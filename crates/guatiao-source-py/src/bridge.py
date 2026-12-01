@@ -111,10 +111,20 @@ def literal_version(module_name, paths):
     )
 
 
-def open_library(module_name, version, kinds, paths):
+def _forget_host(scope):
+    if scope is not None:
+        from guatiao import host as host_module
+
+        host_module.detach(scope)
+
+
+def open_library(module_name, version, kinds, paths, host):
     """Imports `module_name` afresh from `paths`, the module being the
     library, and answers the address of its library descriptor and a
-    handle that `close_library` takes."""
+    handle that `close_library` takes. `host` is the address of the
+    `guatiao_host_info` of the host loading it (0 for none): code under
+    `paths` reaches that host through `guatiao.host`, while the module
+    loads and afterwards."""
     roots = [_real(p) for p in paths]
     top = module_name.split(".")[0]
     held = sys.modules.get(top)
@@ -130,10 +140,16 @@ def open_library(module_name, version, kinds, paths):
     _drop_modules(roots)
     _use_paths(paths)
     importlib.invalidate_caches()
+    scope = None
     try:
+        if host:
+            from guatiao import host as host_module
+
+            scope = host_module.attach(host, roots, loading=True)
         from guatiao.provide import library_of
 
-        library = library_of(importlib.import_module(module_name))
+        module = importlib.import_module(module_name)
+        library = library_of(module)
         if library.version != version:
             raise ValueError(
                 f"the manifest says version `{version}`, and `{module_name}.__version__` is `{library.version}`"
@@ -143,6 +159,7 @@ def open_library(module_name, version, kinds, paths):
                 f"the manifest's kinds {sorted(set(kinds))} are not the library's {sorted(set(library.kinds))}"
             )
     except BaseException:
+        _forget_host(scope)
         _drop_modules(roots)
         _release_paths(paths)
         raise
@@ -152,9 +169,14 @@ def open_library(module_name, version, kinds, paths):
         for name, module in list(sys.modules.items())
         if _under(getattr(module, "__file__", None), roots)
     }
+    # This library's own module, whatever another thread has imported
+    # under the same name since.
+    modules[module_name] = module
     handle = _next[0]
     _next[0] += 1
-    _open[handle] = (library, modules, roots, paths)
+    if scope is not None:
+        host_module.adopt(scope, list(modules.values()))
+    _open[handle] = (library, modules, roots, paths, scope)
     return library.info_address, handle
 
 
@@ -162,9 +184,10 @@ def close_library(handle):
     """Lets the library go: its own instances, the modules its open
     imported (never a newer copy), and its paths once nothing else uses
     them."""
-    library, modules, roots, paths = _open.pop(handle)
+    library, modules, roots, paths, scope = _open.pop(handle)
     try:
         library.close()
     finally:
+        _forget_host(scope)
         _drop_modules(roots, only=modules)
         _release_paths(paths)

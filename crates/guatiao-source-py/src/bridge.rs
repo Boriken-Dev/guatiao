@@ -58,18 +58,21 @@ pub(crate) fn literal_version(module: &str, paths: &[String]) -> Result<String, 
 }
 
 /// Imports `module` from `paths` as the library a manifest describes: the
-/// address of its descriptor, and the handle [`close`] takes.
+/// address of its descriptor, and the handle [`close`] takes. `host` is
+/// the address of the host's description of itself, which the library's
+/// code reaches through `guatiao.host`.
 pub(crate) fn open(
     module: &str,
     version: &str,
     kinds: &[String],
     paths: &[String],
+    host: usize,
 ) -> Result<(usize, i64), String> {
     Python::attach(|py| -> PyResult<(usize, i64)> {
         crate::stack::fit(py);
         bridge(py)?
             .getattr("open_library")?
-            .call1((module, version, kinds.to_vec(), paths.to_vec()))?
+            .call1((module, version, kinds.to_vec(), paths.to_vec(), host))?
             .extract()
     })
     .map_err(|e| e.to_string())

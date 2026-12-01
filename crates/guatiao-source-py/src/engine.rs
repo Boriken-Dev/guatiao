@@ -8,17 +8,20 @@
 #![forbid(unsafe_code)]
 
 use guatiao::Map;
-use guatiao::library::Note;
+use guatiao::library::{Host, Note};
 use guatiao::value::convert::TryAsRef;
 use guatiao_bridge::{
     BridgeError, Config, Engine, Manifest, ManifestFormat, Opened, ThreadModel, text_list,
 };
+use std::sync::{Mutex, PoisonError};
 
 use crate::start::{Got, Isolation, Settings, StartError};
 
 /// The one interpreter this file keeps for the program: started (or
 /// joined, in a Python host) when the source is added, never finalised.
 pub(crate) struct Python {
+    /// The host that is opening a library, set just before each open.
+    host: Mutex<Option<Host>>,
     /// What this source tells its host about how the interpreter runs.
     notes: Vec<Note>,
 }
@@ -53,6 +56,7 @@ impl Engine for Python {
         crate::bridge::start(&paths, crate::exports::own_path().as_deref())
             .map_err(BridgeError::Unavailable)?;
         Ok(Python {
+            host: Mutex::new(None),
             notes: notes(&settings, got),
         })
     }
@@ -63,11 +67,26 @@ impl Engine for Python {
         crate::bridge::literal_version(manifest.id(), manifest.paths()).map_err(BridgeError::Engine)
     }
 
+    fn host(&self, host: Host) {
+        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = Some(host);
+    }
+
     /// Imports the module afresh; `guatiao.provide` builds its library.
+    /// Its code reaches the host that is loading it through `guatiao.host`.
     fn open(&self, manifest: &Manifest, version: &str) -> Result<Opened<i64>, BridgeError> {
-        let (address, library) =
-            crate::bridge::open(manifest.id(), version, manifest.kinds(), manifest.paths())
-                .map_err(BridgeError::Engine)?;
+        let host = self
+            .host
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map_or(0, |host| host.as_raw().expose_provenance());
+        let (address, library) = crate::bridge::open(
+            manifest.id(),
+            version,
+            manifest.kinds(),
+            manifest.paths(),
+            host,
+        )
+        .map_err(BridgeError::Engine)?;
         let descriptor = crate::exports::descriptor(address).inspect_err(|_| {
             crate::bridge::close(library);
         })?;
