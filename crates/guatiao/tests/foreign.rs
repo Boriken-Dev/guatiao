@@ -89,6 +89,16 @@ fn scratch() -> PathBuf {
     dir
 }
 
+/// A directory that is absent for certain: one made and removed here, under
+/// the target folder, where a fixed path such as `/nonexistent` may exist
+/// but be unreadable to the user running the tests (permission denied, not
+/// "not found").
+fn absent() -> PathBuf {
+    let dir = scratch().join("absent");
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
 /// `c_consumer/thread_state.c`, built once per test binary.
 fn fixture() -> &'static PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
@@ -200,16 +210,16 @@ fn a_missing_dynamic_linker_is_a_clear_error() {
     if !in_a_fresh_process("a_missing_dynamic_linker_is_a_clear_error") {
         return;
     }
+    let missing = absent().join("ld-linux.so");
     let mut s = settings();
-    s.ld_so = Some("/nonexistent/ld-linux.so".into());
+    s.ld_so = Some(missing.clone());
     let e = Foreign::start(&s).expect_err("there is no such file");
     assert!(
         matches!(&e, Error::LdSo { path, reason: ImageError::Io(io) }
-            if path.to_str() == Some("/nonexistent/ld-linux.so")
-                && io.kind() == std::io::ErrorKind::NotFound),
+            if *path == missing && io.kind() == std::io::ErrorKind::NotFound),
         "{e:?}"
     );
-    assert!(e.to_string().contains("/nonexistent/ld-linux.so"), "{e}");
+    assert!(e.to_string().contains(&*missing.to_string_lossy()), "{e}");
 }
 
 #[test]
@@ -303,7 +313,7 @@ fn a_library_runs_on_foreign_workers_and_the_host_keeps_its_thread_state() {
         "the signal mask"
     );
     MINE.with(|m| assert_eq!(m.get(), 41, "a thread-local"));
-    let e = std::fs::File::open("/nonexistent/guatiao-foreign").expect_err("absent");
+    let e = std::fs::File::open(absent().join("guatiao-foreign")).expect_err("absent");
     assert_eq!(e.raw_os_error(), Some(2), "errno through std");
     // SAFETY: closing -1 only sets errno.
     assert_eq!(unsafe { close(-1) }, -1);
