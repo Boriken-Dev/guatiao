@@ -59,7 +59,7 @@ pub(crate) struct Core<'js> {
     pub(crate) object_prototype: Object<'js>,
 }
 
-fn key<'js>(ctx: &Ctx<'js>) -> Result<Symbol<'js>> {
+pub(crate) fn key<'js>(ctx: &Ctx<'js>) -> Result<Symbol<'js>> {
     Symbol::new_global(ctx.clone(), KEY)
 }
 

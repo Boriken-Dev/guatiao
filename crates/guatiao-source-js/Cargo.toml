@@ -35,6 +35,8 @@ guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default
 rquickjs = { version = "0.14.0", default-features = false, features = ["loader", "array-buffer", "properties"] }
 
 [dev-dependencies]
+# `#[guatiao::kind]` and `#[derive(Provider)]`, for the providers the tests serve from Rust.
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load", "provider"] }
 # The kinds' traits, which a Rust host calls the JavaScript greeters through.
 greeter_kind = { path = "../../examples/greeter_kind" }
 # The channel kinds and the rules every echo keeps.

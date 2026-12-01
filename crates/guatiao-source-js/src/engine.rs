@@ -28,6 +28,7 @@ use crate::errors::{self, Words};
 use crate::frame::{Entry, Frames};
 use crate::host::{self, Shared};
 use crate::limits::Meter;
+use crate::lookups;
 use crate::modules::{self, Load, Resolve, Roots};
 use crate::prelude::{self, Core};
 use crate::served::{self, Outcome, ReadBack};
@@ -393,6 +394,7 @@ impl JsEngine {
             ))
         };
         prelude::install(ctx).map_err(failed)?;
+        lookups::install(ctx, &self.shared).map_err(failed)?;
         let core = prelude::core(ctx, self.shared.bounds).map_err(failed)?;
         let promise = Module::import(ctx, entry.display().to_string()).map_err(failed)?;
         // The module's jobs run until it settles, and no further once a
@@ -715,6 +717,11 @@ impl Engine for JsEngine {
             collect_due: Cell::new(false),
             runtime,
         })
+    }
+
+    /// What `guatiao/host` asks while the library opens and runs.
+    fn host(&self, host: guatiao::library::Host) {
+        self.shared.set_host(host);
     }
 
     /// The version of the package beside the manifest, which is not run.

@@ -11,10 +11,10 @@ use alloc::rc::{Rc, Weak};
 use alloc::sync::Arc;
 use core::cell::{Cell, RefCell};
 
-use guatiao::library::ProviderError;
 use guatiao::library::kind::{
     Answer, AnswerType, Arg, ArgType, Caller, KindDescription, Pass, RawObject, SlotDescription,
 };
+use guatiao::library::{Host, ProviderError, ProviderView};
 use guatiao::{Status, Value};
 use guatiao_bridge::{Held, Kinds, ObjectHome, PreparedArgs, Reading};
 use guatiao_libffi::Libffi;
@@ -52,6 +52,12 @@ pub(crate) struct Shared {
     pub(crate) bounds: Bounds,
     /// Whether the call running was stopped: a host is not called then.
     stopped: Rc<Cell<bool>>,
+    /// The host that opened the library last: what `guatiao/host` asks.
+    host: Cell<Option<Host>>,
+    /// The providers a host answered a script with, by id: what `bind`
+    /// takes back. A view lives while its script object does.
+    views: RefCell<BTreeMap<u64, (usize, Weak<ProviderView>)>>,
+    next_view: Cell<u64>,
 }
 
 impl Shared {
@@ -66,7 +72,37 @@ impl Shared {
             words,
             bounds: Bounds::of(words.memory),
             stopped,
+            host: Cell::new(None),
+            views: RefCell::new(BTreeMap::new()),
+            next_view: Cell::new(0),
         })
+    }
+
+    /// The host that is opening a library.
+    pub(crate) fn set_host(&self, host: Host) {
+        self.host.set(Some(host));
+    }
+
+    /// The host that opened the library last.
+    pub(crate) fn host(&self) -> Option<Host> {
+        self.host.get()
+    }
+
+    /// Names `view` for a script of `context`.
+    pub(crate) fn register_view(&self, context: usize, view: &Rc<ProviderView>) -> u64 {
+        let id = self.next_view.get() + 1;
+        self.next_view.set(id);
+        let mut views = self.views.borrow_mut();
+        views.retain(|_, (_, w)| w.strong_count() > 0);
+        views.insert(id, (context, Rc::downgrade(view)));
+        id
+    }
+
+    /// The view `id` names, if it was made for `context`.
+    pub(crate) fn find_view(&self, id: u64, context: usize) -> Option<Rc<ProviderView>> {
+        let views = self.views.borrow();
+        let (made_for, view) = views.get(&id)?;
+        (*made_for == context).then(|| view.upgrade()).flatten()
     }
 
     /// The kind named `name`, as the host described it.
@@ -171,7 +207,11 @@ pub(crate) fn method_name(slot: &str) -> String {
 
 /// The failure `error` as a value a script catches: a `GuatiaoError` of
 /// its status, thrown.
-fn throw<'js>(ctx: &Ctx<'js>, core: &Core<'js>, error: &ProviderError) -> rquickjs::Error {
+pub(crate) fn throw<'js>(
+    ctx: &Ctx<'js>,
+    core: &Core<'js>,
+    error: &ProviderError,
+) -> rquickjs::Error {
     match core
         .error_for
         .call::<_, Js<'js>>((u32::from(error.status), error.message()))

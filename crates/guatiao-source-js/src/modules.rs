@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Which modules a library can import: the three it is given
-//! (`guatiao`, `guatiao/kinds`, `guatiao/provide`) and the files under
+//! Which modules a library can import: the four it is given
+//! (`guatiao`, `guatiao/kinds`, `guatiao/provide`, `guatiao/host`) and the files under
 //! its own paths, by relative specifier.
 
 use alloc::collections::BTreeMap;
@@ -16,10 +16,11 @@ use rquickjs::module::Declared;
 use rquickjs::{Ctx, Error, Module, Result};
 
 /// The modules a library is given, by the name it imports them as.
-const BUILTIN: [(&str, &str); 3] = [
+const BUILTIN: [(&str, &str); 4] = [
     ("guatiao", include_str!("prelude/guatiao.js")),
     ("guatiao/kinds", include_str!("prelude/kinds.js")),
     ("guatiao/provide", include_str!("prelude/provide.js")),
+    ("guatiao/host", include_str!("prelude/host.js")),
 ];
 
 /// The paths each open context may import files from, by context.
@@ -111,7 +112,7 @@ impl Resolver for Resolve {
             return Err(Error::new_resolving_message(
                 base,
                 name,
-                "a library imports guatiao, guatiao/kinds, guatiao/provide and files by relative path",
+                "a library imports guatiao, guatiao/kinds, guatiao/provide, guatiao/host and files by relative path",
             ));
         }
         let joined = if relative {

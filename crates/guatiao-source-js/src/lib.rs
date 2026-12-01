@@ -30,6 +30,7 @@ mod exports;
 mod frame;
 mod host;
 mod limits;
+mod lookups;
 mod modules;
 mod prelude;
 mod served;
