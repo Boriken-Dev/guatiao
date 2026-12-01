@@ -39,7 +39,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ABI_VERSION, KIND_TABLE, LIBRARY_INFO, PROVIDER_INFO, SIZE, Status, Tag, VALUE, VIEW } from './abi.js';
 import * as s from './config.js';
 import { NullArgument } from './errors.js';
-import { type KindImpl, type ProviderKindLike, asKind, hold, inCall, refuseInsideACall, release, statusOf, tableFor, writeErr } from './kinds.js';
+import { type KindImpl, type ProviderKindLike, asKind, hold, inCall, refuseInsideACall, release, statusOf, tableFor, withOwner, writeErr } from './kinds.js';
 import * as n from './native.js';
 import { Borrowed, Ref, Value } from './value.js';
 
@@ -191,6 +191,7 @@ export class Library {
   readonly #defaults: bigint[] = [];
   readonly #values: Value[] = [];
   #closed = false;
+  #host: bigint | null = null;
 
   constructor(id: string, version: string, providers: readonly ProviderClass[], meta?: { readonly [key: string]: unknown }) {
     if (typeof id !== 'string' || !id) throw new TypeError('a library has an id');
@@ -222,7 +223,15 @@ export class Library {
     n.setPtr(info, LIBRARY_INFO.meta, this.#map(meta));
     n.setPtr(info, LIBRARY_INFO.unload, k.register(() => (this.#instances.size ? Status.ERR_BUSY : Status.OK), p.unload as never));
     this.infoAddress = info;
-    this.entry = k.register(() => inCall(() => (this.#closed ? null : info)), p.entry as never);
+    this.entry = k.register(
+      (host: bigint | null) =>
+        inCall(() => {
+          if (this.#closed) return null;
+          if (host) this.#host = BigInt(host);
+          return info;
+        }),
+      p.entry as never,
+    );
     kept.add(this);
   }
 
@@ -260,7 +269,7 @@ export class Library {
     n.setSize(info, PROVIDER_INFO.tables + VIEW.stride, SIZE.kindTable);
 
     if (spec.asksAvailable) {
-      const ask = available(cls);
+      const ask = available(cls, this);
       n.setPtr(info, PROVIDER_INFO.available, k.register((ctx: unknown, reason: bigint | null) => inCall(() => ask(ctx, reason)), p.available as never));
     }
     if (spec.buildsInstances) {
@@ -290,7 +299,7 @@ export class Library {
     }
     if (spec.default) {
       const Concrete = cls as unknown as new () => Provider;
-      const ctx = hold(new Concrete());
+      const ctx = withOwner(this, () => hold(new Concrete()));
       this.#defaults.push(ctx);
       n.setPtr(info, PROVIDER_INFO.ctx, ctx);
     }
@@ -307,7 +316,7 @@ export class Library {
         if (!config) throw new NullArgument('no configuration');
         const plain = new Ref(new Borrowed(() => config), []).toJS();
         const made = spec.build === undefined ? plain : spec.build(plain);
-        const handle = hold(new Concrete(made));
+        const handle = withOwner(this, () => hold(new Concrete(made)));
         this.#instances.add(handle);
         n.setPtr(out, 0, handle);
         return Status.OK;
@@ -317,6 +326,15 @@ export class Library {
         return status;
       }
     };
+  }
+
+  /**
+   * The host that last asked for this library's descriptor: the
+   * `guatiao_host_info *` its providers' code reaches through
+   * `guatiao/host`. `null` until a registry has.
+   */
+  get host(): bigint | null {
+    return this.#host;
   }
 
   /** How many instances a host built and has not destroyed. */
@@ -350,11 +368,11 @@ function writeStr(at: bigint, text: string): void {
   n.setSize(at, VIEW.len, bytes.length);
 }
 
-function available(cls: ProviderClass): (ctx: unknown, reason: bigint | null) => boolean {
+function available(cls: ProviderClass, library: Library): (ctx: unknown, reason: bigint | null) => boolean {
   return (_ctx, reason) => {
     let why: string | null | undefined;
     try {
-      why = cls.available();
+      why = withOwner(library, () => cls.available());
     } catch (e) {
       why = statusOf(e)[1];
     }

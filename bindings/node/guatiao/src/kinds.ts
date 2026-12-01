@@ -1769,10 +1769,35 @@ export class RemoteImpl {
 const live = new Map<bigint, object>();
 let nextCtx = 0x10000n;
 
+/**
+ * The library each object served to a host belongs to, and the one whose
+ * code is running now: what `guatiao/host` answers for. @internal
+ */
+const owners = new WeakMap<object, unknown>();
+let running: unknown;
+
+/** Runs `body` as code of `who`, a library (or nothing, which changes nothing). @internal */
+export function withOwner<T>(who: unknown, body: () => T): T {
+  if (who === undefined) return body();
+  const before = running;
+  running = who;
+  try {
+    return body();
+  } finally {
+    running = before;
+  }
+}
+
+/** The library whose code is running, if one is. @internal */
+export function owner(): unknown {
+  return running;
+}
+
 /** A `ctx` naming `target` until `release(ctx)`. @internal */
 export function hold(target: object): bigint {
   nextCtx += 16n;
   live.set(nextCtx, target);
+  if (running !== undefined && !owners.has(target)) owners.set(target, running);
   return nextCtx;
 }
 
@@ -1878,7 +1903,7 @@ function shim(kind: KindImpl, slot: ResolvedSlot): (...args: unknown[]) => numbe
         if (!shape.takes) values[i] = shape.receive(rest[i], scope);
       });
       ran = true;
-      const result = target[slot.name]!(...values);
+      const result = withOwner(owners.get(target), () => target[slot.name]!(...values));
       if (result !== null && typeof result === 'object' && typeof (result as { then?: unknown }).then === 'function') {
         throw new Internal(`${where} answered a promise; a slot answers before it returns`);
       }

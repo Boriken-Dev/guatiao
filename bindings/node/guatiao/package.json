@@ -36,6 +36,10 @@
       "types": "./dist/provide.d.ts",
       "import": "./dist/provide.js"
     },
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js"
+    },
     "./wire": {
       "types": "./dist/wire.d.ts",
       "import": "./dist/wire.js"
