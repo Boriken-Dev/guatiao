@@ -146,7 +146,34 @@ are listed below. Statics, all optional but `kinds`:
 | `guatiao` | `Status`, `GuatiaoError`, `BadValue`, `AllocFailed`, `WrongKind`, `NotFound`, `NullArgument`, `Gone`, `Unsupported`, `Busy`, `Internal`, `errorFor(status, message)`, `ExactNumber`, `yieldCalls()` (the Node binding has none: a library that must run there asks `typeof` of the module's namespace first) |
 | `guatiao/kinds` | `kindsOf(document)` (an object or its JSON text) → kinds by name; `kindOf(description)` |
 | `guatiao/provide` | `Provider`, `s` (a configuration's schema) |
+| `guatiao/host` | `providers(kind)`, `get(key)`, `bind(view, kind)`: the providers the host that loaded the library has loaded (below) |
 | `./x.js`, `../y/z.js` | a file under the library's `paths`, by its exact name |
+
+### `guatiao/host`
+
+```js
+import { providers, get, bind } from 'guatiao/host';
+import { kindsOf } from 'guatiao/kinds';
+const { greeter } = kindsOf(KINDS);
+
+providers(greeter);          // [view, ..]: every provider of the kind, unavailable ones too; [] when none
+providers();                 // every provider
+get('acme_hello');           // one view by key; throws NotFound when none
+view.key; view.kinds; view.displayName; view.version;
+view.available();            // asked of the provider now
+view.whyNot();               // its reason, or undefined
+bind(view, greeter).greet('ana');   // the provider's table as a handle: a method per slot
+```
+
+A kind is its name or a kind from `guatiao/kinds`. `bind` needs the kind's
+description among those the source was given (`kinds` in its configuration),
+as every object of a kind a script holds does: `NotFound` for a kind it was
+not given or one the provider serves no table of, `WrongKind` for a table
+that is not that kind's. All of it is synchronous. A view and a bound handle
+hold the host's pin on the provider's library until the script lets them go
+(`close()` ends a handle's use at once). **A lookup while the module loads
+(the library's `describe`) sees only the libraries registered before this
+one**; look a peer up from a slot, on every call.
 
 Nothing else resolves (no bare package, no `node:`, no JSON modules, no
 URL). QuickJS is given no file, network or process access. Globals: ES2023

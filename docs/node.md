@@ -369,6 +369,24 @@ binding's tests have it call every slot of a TypeScript greeter.
 Serving Node modules to a host that is not a Node process (a bridge, as
 guatiao-source-py is for Python) is not offered.
 
+### Asking the host for providers
+
+```ts
+import { providers, get, bind } from 'guatiao/host';
+
+greet(name: string) {
+  for (const view of providers(Greeter)) {   // [] when none serves the kind
+    if (view.available()) return bind(view, Greeter).greet(name);
+  }
+  return get('acme_hello');                  // by key; throws NotFound when none
+}
+```
+
+They answer for the host that loaded the library whose slot is running, and
+throw anywhere else; a module runs before a host has read its library, so
+there is no lookup at load time. The same module runs under
+[guatiao-source-js](js.md).
+
 ## Secrets
 
 A secret built in the wiping allocator (`guatiao_alloc_wiping`) is

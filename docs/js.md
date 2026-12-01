@@ -126,6 +126,24 @@ slot of that name, as a channel's has, which then keeps it. Two libraries share 
 thread and memory limit. The manifests, stamps and refresh are the
 [bridge's](language-bridges.md).
 
+## Asking the host for providers
+
+```js
+import { providers, get, bind } from 'guatiao/host';
+
+relay(text) {
+  for (const view of providers(echoer)) {      // [] when none serves the kind
+    if (view.available()) return bind(view, echoer).echo(text);
+  }
+  get('acme_echo');                            // by key; throws NotFound when none
+}
+```
+
+`bind` needs the kind's description among those the source was given. A
+lookup while the module loads sees only the libraries registered before
+this one, so look a peer up from a slot, on every call. The Node binding
+has the same module.
+
 ## Limits
 
 The configuration's `limits` are kept per call, opening a library

@@ -234,6 +234,7 @@ PlainDate.parse('2026-01-31').add(Span.parse('1mo')).toString();   // '2026-02-2
 | `guatiao/describe` | `describeInterfaces`: kinds written as TypeScript interfaces, read into their description |
 | `guatiao-kind` (a command) | writes a module and its `.d.ts` from a kinds description, or from TypeScript interfaces |
 | `guatiao/provide` | `Provider`, `library`, `libraryOf`, `s`: providers written in TypeScript, a module as a library |
+| `guatiao/host` | in a library: `providers(kind)`, `get(key)`, `bind(view, kind)`, the providers its host has loaded |
 | `guatiao/time` | `PlainDate`, `PlainTime`, `PlainDateTime`, `Span`, instants, exact lengths, `normalize` |
 | `guatiao/wire` | channel frames (`announce`, `send`, `close`) and a `Receiver` checking each value against its channel's schema |
 | `guatiao/ffi` | for a package over another guatiao library: `openSurface`, memory, `adopt`, `borrow`, `withNodes` |

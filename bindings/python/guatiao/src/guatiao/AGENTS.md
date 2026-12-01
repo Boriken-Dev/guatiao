@@ -428,6 +428,46 @@ casts a `provider_table()` answer to a hand-written struct after
 checking `size >= sizeof(struct_type)` and the `floor_hash`
 (`kinds.FloorMismatch` otherwise), for calling slots with raw ctypes.
 
+## host: a library asks its host for providers
+
+```python
+from guatiao import host
+from greeter_kind import Greeter
+
+for view in host.providers(Greeter):    # list of views: every provider claiming the kind, in the host's order
+    if view.available():                # unavailable ones are listed too; ask each, choose
+        with host.bind(view, Greeter).greet("ana") as answer: ...
+        break
+view = host.get("acme_hello")           # by key; guatiao.NotFound when none
+view.key; view.kinds; view.display_name; view.version
+view.serves(Greeter)                    # has a table for the kind (a name or a kind class)
+view.available(); view.why_not()        # asked of the provider each time; why_not() is None when it can run
+```
+
+`providers(kind)` takes a name or a kind class, none for every provider, and
+answers `[]` when no provider serves it. `bind(view, KindClass)` is the
+proxy `Registry.bind` answers (`kinds.Remote`), over the provider's table
+and `ctx`; `guatiao.NotFound` when it serves no table of the kind and
+`kinds.FloorMismatch` when the table is not the kind's. A view holds the
+host's pin on its provider's library (`get_pinned`/`list_pinned`), and so
+does a bound table, until the Python object is dropped; the host's `unload`
+answers `Busy` meanwhile.
+
+`host.HostServices(address)` is the same over a `guatiao_host_info *` in
+hand (`Registry.host()`; its `get(key)`, `list(kind)` and `bind(view,
+kind)`), for code that is not a library's: `NullArgument` when the host
+offers no services, `Gone` once its registry is dropped.
+
+The module-level functions answer for **the host that loaded the library
+whose code is running**: `guatiao-source-py` tells the module which modules
+a host opened (each open gets modules of its own), and a library registered
+with `Registry.register_library` is attached when the registry reads its
+entry point (a module registered with two registries answers for the one
+that registered it last). The calling frame's module picks the host; from
+code no host loaded as a library they raise `RuntimeError`. **A lookup
+while the module is imported sees only the libraries registered before it**
+(the host's `describe` rule): look a peer up from a slot, on every call.
+
 ## time: dates, times, instants, spans, exact lengths
 
 The forms are text in a value (an exact length is `[seconds,

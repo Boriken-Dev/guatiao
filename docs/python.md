@@ -189,6 +189,27 @@ reg.register_library(greeters)
 reg.bind("greeters_hello", Greeter).greet("ana")
 ```
 
+### Asking the host for providers
+
+A slot can ask the host that loaded the library what else it has: every
+provider of a kind, one by key, and a table to call.
+
+```python
+from guatiao import host
+from greeter_kind import Greeter
+
+def greet_through(self, name: str) -> str:
+    for view in host.providers(Greeter):        # [] when none serves the kind
+        if view.available():                    # unavailable ones are listed too
+            with host.bind(view, Greeter).greet(name) as answer:
+                return answer.to_python()["greeting"]
+    raise NotFound("no greeter")                # host.get(key) raises it too, for an unknown key
+```
+
+The answers hold the host's pin on their library until dropped. A lookup
+while the module is imported sees only the libraries registered before this
+one, so look a peer up from a slot, on every call.
+
 ## Serving Python to any host
 
 `guatiao-source-py` is a source file, built from this repository against the

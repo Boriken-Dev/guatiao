@@ -14,6 +14,18 @@ write now.
 
 ### Added
 
+- **A library written in Python, JavaScript or TypeScript asks its host for
+  providers.** The core already let a library list the providers its host
+  has loaded, find one by key and call it (`Host::list`, `Host::get`, pinned
+  through the host's services); the script sources and bindings now carry that
+  to script code. Python: `guatiao.host` with `providers(kind)`, `get(key)`
+  and `bind(view, KindClass)`; JavaScript: `guatiao/host` with
+  `providers(kind)`, `get(key)` and `bind(view, kind)` in `guatiao-source-js`
+  and in the Node binding; a view holds the host's pin on its provider's
+  library until it is dropped. `guatiao-bridge`'s `Engine` has a `host`
+  method, told the host just before each library opens. As in the core, a
+  lookup while a library loads sees only the libraries registered before it.
+
 - **A source and an offline override for the Dart packages' build hook.** The
   `source` user define names a guatiao checkout to build the native crate
   from, and `offline: true` runs cargo with `--offline`, so a machine that

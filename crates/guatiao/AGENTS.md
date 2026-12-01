@@ -1738,6 +1738,11 @@ host.snapshot() -> HostInfo                   // a copy
 - A lookup from `describe` sees the libraries registered before this one.
   A provider that needs a peer looks it up from a vtable call, on every
   call, never at `describe`.
+- The script sources pass this on: `guatiao.host` in a Python library
+  (`guatiao-source-py`, and the Python binding's own libraries) and
+  `guatiao/host` in a JavaScript one (`guatiao-source-js`, the Node binding)
+  list, find and bind providers through these slots, each from the host that
+  opened the library, with the same describe-time rule.
 - The C side: `guatiao_registry_host(reg)` hands a host the same block,
   to pass to a `guatiao_library_entry` it drives itself; a library reads
   `host->services->list(ctx, kind, out, cap, &total)` (call with `cap = 0`

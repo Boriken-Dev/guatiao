@@ -297,6 +297,7 @@ provider's own words when it gave any.
 | `guatiao.registry` | the plugin host: load, scan, list, rank, configure, instantiate |
 | `guatiao.kinds` | a kind as a typed `Protocol` class; call a provider's table; serve a table over a Python object |
 | `guatiao.provide` | a module of provider classes as a library |
+| `guatiao.host` | in a library: `providers(kind)`, `get(key)`, `bind(view, KindClass)`, the providers its host has loaded |
 | `guatiao.ffi` | for a package over another guatiao library: the loader, the C structs, a tree crossing as its root node |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/bindings/python/guatiao/src/guatiao/AGENTS.md) is

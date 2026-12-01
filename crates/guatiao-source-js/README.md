@@ -29,7 +29,7 @@ embedded device, a small daemon).
   configuration: runaway code is stopped and the host carries on, even
   code that catches the stop.
 - **A pure language.** QuickJS is given no files, network or processes;
-  a library imports `guatiao`, `guatiao/kinds`, `guatiao/provide` and its
+  a library imports `guatiao`, `guatiao/kinds`, `guatiao/provide`, `guatiao/host` and its
   own files.
 
 ## Building
@@ -104,6 +104,7 @@ holds a greeter that runs under Node and here, and one taking trees.
 | configuration | `{"dirs": [..], "manifests": [..], "kinds": [..], "limits": {..}}` |
 | `*.guatiao` | one JavaScript library: `type = "js"`, `name`, `kinds`, optional `version`, `main`, `paths` |
 | `guatiao`, `guatiao/kinds`, `guatiao/provide` | in a library: the errors, `kindsOf`, `Provider` |
+| `guatiao/host` | in a library: `providers(kind)`, `get(key)`, `bind(view, kind)`, the providers its host has loaded |
 | `JsEngine`, `JsValues` | the Rust side: the engine, the value conversion |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-source-js/AGENTS.md)

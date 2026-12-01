@@ -19,6 +19,7 @@ ships no native code of its own.
 | `guatiao/describe` | `describeInterfaces`, `floorHashOf`, `DescribeError`: a kind written as TypeScript interfaces, read into its description (needs `typescript` 7.0 or newer, and the library for the floor hash) |
 | `guatiao-kind` (bin) | writes `<base>.js` and `<base>.d.ts` from a kinds description, or from TypeScript interfaces |
 | `guatiao/provide` | `Provider`, `library`, `libraryOf`, `Library`, `s` (configuration schemas) |
+| `guatiao/host` | `providers`, `get`, `bind`, `HostServices`, `ProviderView`: what a library asks its host |
 | `guatiao/time` | `PlainDate`, `PlainTime`, `PlainDateTime`, `Span`, instants, exact lengths |
 | `guatiao/wire` | `announce`, `send`, `close`, `Receiver`, `Frame`, `Event`, the refusals |
 | `guatiao/ffi` | for a package over another guatiao library: `openSurface`, `Surface`, memory, `adopt`, `borrow`, `nodeOf`, `withNodes`, `wireToJS`, `jsToWire` |
@@ -503,6 +504,38 @@ then on). Its descriptor and callbacks are kept for the process, and its
 `Registry.registerLibrary(library)` files it under its id and keeps it:
 it is linked, not mapped, so `unload` answers `WrongKind` and `retire`
 takes it out.
+
+## host: a library asks its host for providers
+
+```ts
+import { providers, get, bind } from 'guatiao/host';
+
+for (const view of providers(Greeter)) {   // every provider claiming the kind, in the host's order
+  if (view.available()) return bind(view, Greeter).greet('ana');   // unavailable ones are listed too
+}
+get('acme_hello');            // by key; NotFound when none
+view.key; view.kinds; view.displayName; view.version;
+view.serves(Greeter);         // has a table for the kind (a name or a kind)
+view.available(); view.whyNot();   // asked of the provider each time; whyNot() is undefined when it can run
+```
+
+`providers(kind)` takes a name or a kind, none for every provider, and
+answers `[]` when none serves it. `bind(view, kind)` is the `Remote` that
+`Registry.bind` answers, over the provider's table and `ctx` (`NotFound` for
+no table of the kind, `FloorMismatch` for another kind's table). A view holds
+the host's pin on its provider's library until it is garbage collected, and
+so does a bound remote: the host's `unload` answers `Busy` meanwhile.
+All of it is synchronous, as the rest of the API.
+
+The functions answer for **the host that loaded the library whose code is
+running**: a slot, a constructor a host's `create` runs, or `available()`
+of a provider of a `Library` a registry has asked for its descriptor.
+From any other code they throw. There is no lookup at load time: a module
+runs before any host has read the library, so look a peer up from a slot, on
+every call. `new HostServices(address)` is the same over a
+`guatiao_host_info *` in hand (`Registry.host()`; `get(key)`, `list(kind)`,
+`bind(view, kind)`), for code that is not a library's. `Library.host` is the
+address of the host that last asked for its descriptor (`null` before).
 
 ## time
 

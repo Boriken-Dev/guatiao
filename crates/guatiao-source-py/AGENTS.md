@@ -132,11 +132,42 @@ anything else is a refusal asking for `version` in the manifest.
   module whose top-level package is already imported from elsewhere
   (both paths named); any exception the import raises, as
   `TypeName: message`. An id no longer listed is `GUATIAO_ERR_NOT_FOUND`.
+  The host that is opening the library is told to the engine first
+  (`Engine::host`), and the library's code reaches it through
+  `guatiao.host` (below).
 - **`close`**: lets the library's own instances go (`Library.close`),
   drops from `sys.modules` exactly the modules that open imported (never
   a newer build's), and takes its paths off `sys.path` once no open
   library uses them. The registry calls it when nothing holds the
   library, so an old build stays open for an instance built from it.
+
+## Asking the host
+
+The library's code can ask the host that loaded it for the providers the
+host has loaded, with the Python binding's `guatiao.host`:
+
+```python
+from guatiao import host
+from greeter_kind import Greeter
+
+def greet(self, name):
+    for view in host.providers(Greeter):     # every provider of the kind, unavailable ones too
+        if view.available():
+            return host.bind(view, Greeter).greet(name)
+    host.get("acme_hello")                   # one by key; guatiao.NotFound when none
+```
+
+`providers(kind)` is an empty list when no provider serves the kind.
+Each open gets the host that opened it (a source with libraries in two
+registries answers each its own), and a call is answered by the host of the
+module whose code is running, found from the calling frame; from code that
+no host loaded as a library it raises `RuntimeError`. A view holds the
+host's pin on its provider's library, and so does a table bound from it,
+until the Python object is dropped.
+
+**A lookup while the module is imported (the library's `describe`) sees only
+the libraries registered before this one.** Look a peer up from a slot, on
+every call.
 
 ## Where it runs
 
