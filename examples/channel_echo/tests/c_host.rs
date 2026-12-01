@@ -11,19 +11,12 @@ use std::process::Command;
 #[path = "../../../crates/guatiao/tests/support/c_compiler.rs"]
 mod c_compiler;
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// A shared library built beside this test binary.
 fn shared_library(stem: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [deps.to_path_buf(), deps.join("..")]
-        .into_iter()
-        .map(|dir| dir.join(&name))
-        .find(|path| path.is_file())
+    artifacts::library(stem)
 }
 
 /// A skip, unless `GUATIAO_REQUIRE_ALL` says every check must run.

@@ -36,6 +36,9 @@ use guatiao::value::alloc::Allocator;
 use guatiao::value::status::Status;
 use guatiao::{Alloc, Value};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// A built artefact beside this test binary.
 ///
 /// Everything named here is a dev-dependency or a proc-macro this crate
@@ -47,28 +50,7 @@ use guatiao::{Alloc, Value};
 /// lands in `<target-dir>/<profile>`, while this binary is in
 /// `<target-dir>/<triple>/<profile>/deps`, so that directory is tried last.
 fn built(stem: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    let host = deps
-        .parent()
-        .and_then(|profile| Some(profile.parent()?.parent()?.join(profile.file_name()?)))
-        .unwrap_or_default();
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-        host,
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    artifacts::library(stem)
 }
 
 /// A directory holding the four cases, built fresh for one test.

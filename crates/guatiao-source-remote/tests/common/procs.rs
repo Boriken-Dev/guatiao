@@ -91,19 +91,12 @@ pub fn target_dir() -> PathBuf {
     exe.parent().unwrap().parent().unwrap().to_path_buf()
 }
 
+#[path = "../../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// A shared library the workspace builds, `base` named as Cargo names it.
 pub fn library(base: &str) -> Option<PathBuf> {
-    let name = format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    [deps.to_path_buf(), target_dir()]
-        .into_iter()
-        .map(|d| d.join(&name))
-        .find(|p| p.is_file())
+    artifacts::library(base)
 }
 
 /// Builds the C greeter of the core's tests into a shared library in

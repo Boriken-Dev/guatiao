@@ -19,25 +19,12 @@ use std::path::{Path, PathBuf};
 use greeter_kind::Greeter;
 use guatiao::library::{Loading, Registry, Skipped};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// Where cargo put an example library, found from this binary's own path.
 fn library_path(basename: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}{basename}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    panic!("{name} is not beside {}", deps.display());
+    artifacts::library(basename).expect("the example library is built")
 }
 
 /// A provider kept as the trait outlives the registry it came from.

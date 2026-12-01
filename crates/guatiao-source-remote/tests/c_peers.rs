@@ -29,19 +29,8 @@ const KEY: &str = "test-key";
 
 /// The guatiao library beside this test binary, for the C peer's values.
 fn guatiao_library() -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}guatiao{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [deps.to_path_buf(), deps.parent()?.to_path_buf()] {
-        if dir.join(&name).is_file() {
-            return Some((dir.clone(), dir.join(&name)));
-        }
-    }
-    None
+    let path = procs::library("guatiao")?;
+    Some((path.parent()?.to_path_buf(), path))
 }
 
 fn here() -> PathBuf {

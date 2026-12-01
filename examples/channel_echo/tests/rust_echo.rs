@@ -15,20 +15,12 @@ use guatiao::Map;
 use guatiao::Status;
 use guatiao::library::{Registry, UnloadError};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The library built beside this test binary.
 fn library() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("in a directory");
-    let name = format!(
-        "{}channel_echo{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [deps.to_path_buf(), deps.join("..")]
-        .into_iter()
-        .map(|dir| dir.join(&name))
-        .find(|path| path.is_file())
-        .expect("cargo builds the package's cdylib before its tests")
+    artifacts::library("channel_echo").expect("cargo builds the package's cdylib before its tests")
 }
 
 #[test]

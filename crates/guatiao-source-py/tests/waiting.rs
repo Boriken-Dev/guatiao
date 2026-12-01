@@ -24,15 +24,11 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 fn bridge() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let name = format!(
-        "{}guatiao_source_py{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    let path = exe.parent()?.parent()?.join(name);
-    path.is_file().then_some(path)
+    artifacts::library("guatiao_source_py")
 }
 
 fn text_list(items: &[PathBuf]) -> List {

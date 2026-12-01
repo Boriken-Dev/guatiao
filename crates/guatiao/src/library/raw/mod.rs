@@ -109,6 +109,11 @@ pub(crate) fn host_table(table: *const c_void, size: usize) -> *const c_void {
     table
 }
 
+/// Finds the libraries cargo built for the tests, wherever this cargo puts them.
+#[cfg(test)]
+#[path = "../../../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// What the tests of every file here build descriptors with.
 #[cfg(test)]
 mod test_support {
@@ -147,21 +152,8 @@ mod test_support {
     /// `deps/`, where a dev-dependency's cdylib lands.
     #[cfg(feature = "loader")]
     pub(super) fn hello_library() -> std::path::PathBuf {
-        let exe = std::env::current_exe().expect("a test binary knows its path");
-        let deps = exe.parent().expect("it is in a directory");
-        let name = format!(
-            "{}hello_library{}",
-            std::env::consts::DLL_PREFIX,
-            std::env::consts::DLL_SUFFIX
-        );
-        [
-            deps.to_path_buf(),
-            deps.parent().map(Into::into).unwrap_or_default(),
-        ]
-        .into_iter()
-        .map(|d| d.join(&name))
-        .find(|p| p.exists())
-        .expect("hello_library is built as a dev-dependency")
+        super::artifacts::library("hello_library")
+            .expect("hello_library is built as a dev-dependency")
     }
 
     pub(super) fn a_host(size: usize) -> HostInfo<'static> {

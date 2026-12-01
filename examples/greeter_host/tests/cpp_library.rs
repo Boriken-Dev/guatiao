@@ -9,6 +9,9 @@
 //! the guatiao library its CMake package found.
 
 use std::path::PathBuf;
+
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
 use std::process::Command;
 
 fn cpp_library_dir() -> Option<String> {
@@ -24,12 +27,9 @@ fn the_host_calls_greeters_written_in_cpp_as_an_ordinary_library() {
         );
         return;
     };
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let workspace: PathBuf = exe
-        .parent()
-        .and_then(|deps| deps.parent())
-        .expect("target/debug/deps")
-        .to_path_buf();
+    let workspace: PathBuf = artifacts::library("guatiao")
+        .and_then(|file| file.parent().map(PathBuf::from))
+        .expect("the guatiao library is built");
 
     let output = Command::new(env!("CARGO_BIN_EXE_greeter_host"))
         .env("GREETER_HOST_PATH", &dir)

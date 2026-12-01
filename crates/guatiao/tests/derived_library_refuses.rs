@@ -15,22 +15,11 @@ use greeter_kind::{Conversation, Greeter, Listener};
 use guatiao::library::{Object, Registry, UnloadError};
 use guatiao::{Map, Status, Value};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 fn library_path(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let file = format!(
-        "{}{name}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ]
-    .into_iter()
-    .map(|dir| dir.join(&file))
-    .find(|p| p.exists())
-    .expect("cargo built the dev-dependency cdylib")
+    artifacts::library(name).expect("cargo built the dev-dependency cdylib")
 }
 
 struct Deaf;

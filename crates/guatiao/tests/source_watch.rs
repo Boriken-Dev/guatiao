@@ -14,23 +14,12 @@ use std::path::PathBuf;
 
 use guatiao::library::{Registry, ScanRules, SourceError};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The `hello_library` artifact cargo built beside this test binary.
 fn hello_library() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its path");
-    let deps = exe.parent().expect("it is in a directory");
-    let name = format!(
-        "{}hello_library{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [
-        deps.to_path_buf(),
-        deps.parent().map(Into::into).unwrap_or_default(),
-    ]
-    .into_iter()
-    .map(|d| d.join(&name))
-    .find(|p| p.exists())
-    .expect("hello_library is built as a dev-dependency")
+    artifacts::library("hello_library").expect("hello_library is built as a dev-dependency")
 }
 
 fn library_name(base: &str) -> String {

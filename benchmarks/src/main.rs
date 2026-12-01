@@ -45,25 +45,21 @@ fn file_name(name: &str) -> String {
     )
 }
 
-fn artifact(dir: &Path, name: &str) -> PathBuf {
+#[path = "../../testing/artifacts.rs"]
+mod artifacts;
+
+fn artifact(name: &str) -> PathBuf {
     let file = file_name(name);
-    [dir.join("deps").join(&file), dir.join(&file)]
-        .into_iter()
-        .find(|p| p.is_file())
-        .unwrap_or_else(|| {
-            panic!(
-                "{file} is not beside {}: build the workspace in this profile",
-                dir.display()
-            )
-        })
+    artifacts::find(&file)
+        .unwrap_or_else(|| panic!("{file} is not built: build the workspace in this profile"))
 }
 
 impl Libraries {
     fn find() -> Libraries {
         let exe = std::env::current_exe().expect("the runner knows its own path");
         let dir = exe.parent().expect("it is in a directory").to_path_buf();
-        let hello = artifact(&dir, "hello_library");
-        let derived = artifact(&dir, "derived_greeter");
+        let hello = artifact("hello_library");
+        let derived = artifact("derived_greeter");
         // Copied over on every run: the copies of an earlier run are not
         // mapped by anyone once it has exited.
         let scan = dir.join("bench-scan");

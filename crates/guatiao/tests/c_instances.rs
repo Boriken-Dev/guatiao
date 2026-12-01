@@ -20,22 +20,11 @@ use guatiao::library::ProviderError;
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Alloc, List, Map, Status, Str, Value};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 fn derived_greeter() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("it is in a directory");
-    let name = format!(
-        "{}derived_greeter{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ]
-    .into_iter()
-    .map(|dir| dir.join(&name))
-    .find(|p| p.is_file())
-    .expect("cargo built the dev-dependency cdylib")
+    artifacts::library("derived_greeter").expect("cargo built the dev-dependency cdylib")
 }
 
 fn collected(reg: *mut guatiao::exports::library::HostRegistry) -> Vec<String> {

@@ -213,13 +213,13 @@ fn a_lua_host_is_told_a_sources_note_once() {
     assert_eq!(said, "the shelf is dusty, says Rust");
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// This crate's own file, beside the test binary's directory: `cargo
 /// build` puts it there.
 fn source_file() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let debug = exe.parent()?.parent()?;
-    let path = debug.join(library_name("guatiao_source_lua"));
-    path.is_file().then_some(path)
+    artifacts::library("guatiao_source_lua")
 }
 
 /// A Lua host builds instances of a Lua provider from a configuration

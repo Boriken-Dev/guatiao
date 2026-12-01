@@ -33,12 +33,12 @@ fn library_name(base: &str) -> String {
     )
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// This crate's cdylib, beside the test binary's directory.
 fn bridge() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let debug = exe.parent()?.parent()?;
-    let path = debug.join(library_name("guatiao_source_py"));
-    path.is_file().then_some(path)
+    artifacts::library("guatiao_source_py")
 }
 
 fn text_list(items: &[PathBuf]) -> List {

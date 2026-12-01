@@ -12,22 +12,11 @@ use std::path::PathBuf;
 
 use guatiao::library::Registry;
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 fn library_path() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}hello_library{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ]
-    .into_iter()
-    .map(|dir| dir.join(&name))
-    .find(|p| p.is_file())
-    .expect("cargo built the dev-dependency cdylib")
+    artifacts::library("hello_library").expect("cargo built the dev-dependency cdylib")
 }
 
 /// How many times the mapping at `path` has been entered, read through a

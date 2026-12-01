@@ -20,29 +20,17 @@ use std::process::Command;
 #[path = "../../guatiao/tests/support/c_compiler.rs"]
 mod c_compiler;
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The directory holding a built shared library, and that library.
 ///
 /// `cargo test` does not build a cdylib for the package under test, so
 /// this answers `None` rather than panicking and the caller states the
 /// skip.
 fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return Some((dir, candidate));
-        }
-    }
-    None
+    let path = artifacts::library(stem)?;
+    Some((path.parent()?.to_path_buf(), path))
 }
 
 /// **The committed header is what this build rendered.** Never skips.

@@ -37,6 +37,9 @@ use std::process::Command;
 #[path = "support/c_compiler.rs"]
 mod c_compiler;
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The directory holding the built `guatiao` shared library.
 ///
 /// Found from this test binary's own path for the reason `library_load`
@@ -45,44 +48,13 @@ mod c_compiler;
 /// The cdylib is built by `cargo build`, not by `cargo test`, so this
 /// answers `None` rather than panicking and the caller states the skip.
 fn shared_library() -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}guatiao{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return Some((dir, candidate));
-        }
-    }
-    None
+    let path = artifacts::library("guatiao")?;
+    Some((path.parent()?.to_path_buf(), path))
 }
 
 /// Where cargo put the example library, found the way `library_load` does.
 fn example_library() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}hello_library{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    artifacts::library("hello_library")
 }
 
 /// **A HOST written in C**, which is the claim the envelope rests on.

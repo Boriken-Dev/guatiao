@@ -8,6 +8,9 @@
 //! and without it this states a skip.
 
 use std::path::PathBuf;
+
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
 use std::process::Command;
 
 #[test]
@@ -34,8 +37,9 @@ fn the_host_calls_greeters_written_in_python_through_the_bridge() {
         slash(repo.join("bindings/python/guatiao/src")),
         slash(repo.join("examples/greeter_kind/python")),
     );
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("in a directory").to_path_buf();
+    let deps = artifacts::library("derived_greeter")
+        .and_then(|file| file.parent().map(PathBuf::from))
+        .expect("derived_greeter is built");
 
     let output = Command::new(env!("CARGO_BIN_EXE_greeter_host"))
         .arg(&deps)

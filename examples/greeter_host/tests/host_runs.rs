@@ -11,27 +11,25 @@ use std::process::Command;
 
 use guatiao::library::SearchPath;
 
-/// Where cargo put the dev-dependency cdylib: beside this test binary
-/// (`deps/`) and one up (`target/debug`). Both are named, so the run also
-/// shows a library reachable twice loading once.
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
+/// Where cargo put the dev-dependency cdylib: every folder that holds a copy is named, so a
+/// library reachable twice loads once.
 fn places() -> Vec<PathBuf> {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("in a directory").to_path_buf();
     let file = format!(
         "{}derived_greeter{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
-    let mut out = Vec::new();
-    for dir in [
-        deps.clone(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        if dir.join(&file).is_file() {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for copy in artifacts::find_all(&file) {
+        let dir = copy.parent().expect("a file has a directory").to_path_buf();
+        if !out.contains(&dir) {
             out.push(dir);
         }
     }
-    assert!(!out.is_empty(), "{file} is not beside {}", deps.display());
+    assert!(!out.is_empty(), "{file} is not built");
     out
 }
 

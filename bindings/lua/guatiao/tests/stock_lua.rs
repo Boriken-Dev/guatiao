@@ -25,6 +25,9 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
+#[path = "../../../../testing/artifacts.rs"]
+mod artifacts;
+
 fn library_name(base: &str) -> String {
     format!(
         "{}{base}{}",
@@ -50,14 +53,7 @@ fn interpreter() -> Option<PathBuf> {
 /// A directory holding this crate's build under the name `require` looks
 /// for: `guatiao.so` or `guatiao.dll`.
 fn module_dir(test: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let built = exe
-        .parent()?
-        .parent()?
-        .join(library_name("guatiao_lua_module"));
-    if !built.is_file() {
-        return None;
-    }
+    let built = artifacts::library("guatiao_lua_module")?;
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cpath-{test}"));
     std::fs::create_dir_all(&dir).ok()?;
     let ext = if cfg!(windows) { "dll" } else { "so" };

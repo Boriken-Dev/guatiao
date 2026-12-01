@@ -19,20 +19,13 @@ use guatiao::library::{Registry, SourceError};
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// A library built beside this test binary, as a dev-dependency.
 fn beside(base: &str) -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [deps.to_path_buf(), deps.parent()?.to_path_buf()]
-        .into_iter()
-        .map(|d| (d.join(&name), d))
-        .find(|(p, _)| p.is_file())
-        .map(|(p, d)| (d, p))
+    let path = artifacts::library(base)?;
+    Some((path.parent()?.to_path_buf(), path))
 }
 
 fn config(greetings: &[(&str, &str)]) -> Map {

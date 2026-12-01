@@ -697,20 +697,12 @@ fn migrating_kinds_and_providers() -> Result<(), Box<dyn core::error::Error>> {
     Ok(())
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The example library cargo built beside this test binary.
 fn derived_greeter() -> std::path::PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("in a directory");
-    let file = format!(
-        "{}derived_greeter{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [deps.to_path_buf(), deps.join("..")]
-        .into_iter()
-        .map(|dir| dir.join(&file))
-        .find(|path| path.is_file())
-        .expect("the dev-dependency's cdylib is beside the test binary")
+    artifacts::library("derived_greeter").expect("the dev-dependency's cdylib is built")
 }
 
 #[test]

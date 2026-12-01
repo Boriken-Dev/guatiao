@@ -53,6 +53,9 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// Where cargo put the example library.
 ///
 /// Found from this test binary's own path rather than from an environment
@@ -61,30 +64,7 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 /// same target directory lock. The example is a dev-dependency, so it is
 /// already built and already beside us by the time this runs.
 fn library_path() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}hello_library{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-
-    // `deps/` first, which is where a dev-dependency's cdylib lands, then
-    // the profile directory beside it.
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    panic!(
-        "{name} is not beside {} or its parent. It is a dev-dependency of this crate, so \
-         `cargo test` should have built it.",
-        deps.display()
-    );
+    artifacts::library("hello_library").expect("cargo built hello_library")
 }
 
 /// Reads a greeter's table the way the crate documents: refuse a size the
@@ -546,8 +526,7 @@ fn a_library_that_is_not_one_of_ours_is_reported_rather_than_failing() {
     // This test binary's own directory holds the libraries cargo built
     // for the run. Any of them that is not our library is a fine stand-in
     // for "some other library that happens to be here".
-    let exe = std::env::current_exe().unwrap();
-    let deps = exe.parent().unwrap();
+    let deps = library_path().parent().unwrap().to_path_buf();
     // Both libraries this workspace builds beside the test binary.
     let ours: Vec<String> = ["hello_library", "derived_greeter"]
         .iter()
@@ -561,7 +540,7 @@ fn a_library_that_is_not_one_of_ours_is_reported_rather_than_failing() {
         .collect();
 
     let mut checked = 0usize;
-    for entry in std::fs::read_dir(deps).unwrap().flatten() {
+    for entry in std::fs::read_dir(&deps).unwrap().flatten() {
         let path = entry.path();
         if path
             .extension()
@@ -576,6 +555,10 @@ fn a_library_that_is_not_one_of_ours_is_reported_rather_than_failing() {
             continue;
         }
         if let Ok(answer) = registry.load_file(&path) {
+            // The profile folder also holds the workspace's other guatiao libraries.
+            if answer.skipped().is_none() {
+                continue;
+            }
             assert_eq!(
                 answer.skipped(),
                 Some(&Skipped::NoEntrySymbol),

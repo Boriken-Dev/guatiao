@@ -22,20 +22,13 @@ use guatiao_intake::{FormRef, PROVIDER_FORM_KEY, check, is_visible};
 #[path = "../../../crates/guatiao/tests/support/c_compiler.rs"]
 mod c_compiler;
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// Where cargo put a shared library: beside this test binary (`deps/`) or
 /// one up (`target/debug`).
 fn shared_library(stem: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    [deps.to_path_buf(), deps.join("..")]
-        .into_iter()
-        .map(|dir| dir.join(&name))
-        .find(|path| path.is_file())
+    artifacts::library(stem)
 }
 
 /// The example library, which cargo builds as a dev-dependency.

@@ -48,12 +48,12 @@ fn library_name(base: &str) -> String {
     )
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// This crate's own file, beside the test binary's directory.
 fn source_file() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let debug = exe.parent()?.parent()?;
-    let path = debug.join(library_name("guatiao_source_rhai"));
-    path.is_file().then_some(path)
+    artifacts::library("guatiao_source_rhai")
 }
 
 fn texts(items: &[&str]) -> List {

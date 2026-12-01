@@ -31,27 +31,14 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// Where cargo put the example library. As `library_load.rs` finds it:
 /// from this binary's own path, because an integration test gets no
 /// `OUT_DIR` and the example is a dev-dependency already built beside us.
 fn library_path() -> PathBuf {
-    let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let deps = exe.parent().expect("the test binary is in a directory");
-    let name = format!(
-        "{}hello_library{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    panic!("{name} is not beside {}", deps.display());
+    artifacts::library("hello_library").expect("hello_library is built")
 }
 
 /// Retiring takes the library's providers with it, and the key is free

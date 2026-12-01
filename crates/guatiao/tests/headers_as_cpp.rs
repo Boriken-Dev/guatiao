@@ -235,25 +235,13 @@ fn every_header_compiles_as_cpp_alone_and_together() {
     );
 }
 
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
 /// The directory holding a built shared library, and that library.
 fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?;
-    let name = format!(
-        "{}{stem}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    );
-    for dir in [
-        deps.to_path_buf(),
-        deps.parent().map(PathBuf::from).unwrap_or_default(),
-    ] {
-        let candidate = dir.join(&name);
-        if candidate.is_file() {
-            return Some((dir, candidate));
-        }
-    }
-    None
+    let path = artifacts::library(stem)?;
+    Some((path.parent()?.to_path_buf(), path))
 }
 
 #[test]
