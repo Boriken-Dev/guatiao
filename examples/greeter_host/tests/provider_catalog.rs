@@ -287,10 +287,10 @@ fn a_digest_is_kept_once_read_and_never_of_another_file() {
                 .kinds(&["counter"])
                 .table(KindTable::new(
                     "counter",
-                    &TABLE as *const CounterVtable as *const std::ffi::c_void,
+                    &TABLE as *const CounterVtable as *const core::ffi::c_void,
                     size_of::<CounterVtable>(),
                 ))
-                .ctx(&SEVEN as *const Seven as *mut std::ffi::c_void)
+                .ctx(&SEVEN as *const Seven as *mut core::ffi::c_void)
                 .build();
             Some(LibraryParts::new("nothing", "1.0", vec![provider]))
         })
