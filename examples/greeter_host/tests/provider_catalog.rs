@@ -17,8 +17,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use greeter_kind::Counter;
-use guatiao::library::{InstantiateError, Registry, scan_dir};
+use greeter_kind::{Counter, CounterVtable};
+use guatiao::library::kind::{LibraryParts, ProviderParts};
+use guatiao::library::{InstantiateError, KindTable, Registry, scan_dir};
 use guatiao::schema::SchemaRef;
 use guatiao::{Alloc, Map, Value};
 use guatiao_intake::{FormRef, check, provider_form};
@@ -269,19 +270,30 @@ fn a_digest_is_kept_once_read_and_never_of_another_file() {
         .expect_err("the path names another file now");
     assert_eq!(refused.to_string(), "the file changed since it was loaded");
 
-    // A library from no file has none.
+    // A library from no file has none. It registers one provider: a library
+    // of none is refused at load.
+    struct Seven;
+    impl Counter for Seven {
+        fn count(&self) -> i64 {
+            7
+        }
+    }
+    static SEVEN: Seven = Seven;
+    static TABLE: CounterVtable = CounterVtable::of::<Seven>();
     let mut linked = Registry::new("catalog-host", "1.0");
     linked
-        .register_local(
-            "nothing",
-            |_host| -> Option<guatiao::library::kind::LibraryParts> {
-                Some(guatiao::library::kind::LibraryParts::new(
-                    "nothing",
-                    "1.0",
-                    vec![],
+        .register_local("nothing", |_host| {
+            let provider = ProviderParts::builder("seven")
+                .kinds(&["counter"])
+                .table(KindTable::new(
+                    "counter",
+                    &TABLE as *const CounterVtable as *const std::ffi::c_void,
+                    size_of::<CounterVtable>(),
                 ))
-            },
-        )
+                .ctx(&SEVEN as *const Seven as *mut std::ffi::c_void)
+                .build();
+            Some(LibraryParts::new("nothing", "1.0", vec![provider]))
+        })
         .expect("registers");
     assert_eq!(linked.loaded()[0].digest().expect("no I/O"), None);
 }
