@@ -28,7 +28,10 @@ mod artifacts;
 /// Where cargo put a shared library: beside this test binary (`deps/`) or
 /// one up (`target/debug`).
 fn shared_library(stem: &str) -> Option<PathBuf> {
-    artifacts::library(stem)
+    artifacts::staged(
+        stem,
+        &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries"),
+    )
 }
 
 /// The example library, which cargo builds as a dev-dependency.

@@ -69,3 +69,34 @@ pub fn library(stem: &str) -> Option<PathBuf> {
 pub fn program(stem: &str) -> Option<PathBuf> {
     find(&format!("{stem}{}", std::env::consts::EXE_SUFFIX))
 }
+
+/// The library for `stem` copied into `dir` (with its import library on Windows), so that programs linked
+/// against several of them find each beside the program. A copy already there with the same length is kept:
+/// tests in one process stage the same files.
+pub fn staged(stem: &str, dir: &Path) -> Option<PathBuf> {
+    let source = library(stem)?;
+    std::fs::create_dir_all(dir).ok()?;
+    let mut files = vec![source.clone()];
+    files.push(source.with_extension("dll.lib"));
+    for file in files.into_iter().filter(|f| f.is_file()) {
+        let target = dir.join(file.file_name()?);
+        let same = target
+            .metadata()
+            .ok()
+            .zip(file.metadata().ok())
+            .is_some_and(|(a, b)| a.len() == b.len());
+        if !same {
+            let unique = format!(
+                "{}.{:?}.tmp",
+                file.file_name()?.to_string_lossy(),
+                std::thread::current().id()
+            );
+            let part = dir.join(unique);
+            std::fs::copy(&file, &part).ok()?;
+            if std::fs::rename(&part, &target).is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
+        }
+    }
+    Some(dir.join(source.file_name()?))
+}

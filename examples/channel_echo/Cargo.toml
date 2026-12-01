@@ -9,7 +9,8 @@ license.workspace = true
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+# The rlib makes `cargo test` build the cdylib its tests load (cargo 1.100 builds a package's own cdylib for tests only then).
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 guatiao = { path = "../../crates/guatiao", features = ["provider"] }

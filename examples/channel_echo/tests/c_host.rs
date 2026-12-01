@@ -16,7 +16,10 @@ mod artifacts;
 
 /// A shared library built beside this test binary.
 fn shared_library(stem: &str) -> Option<PathBuf> {
-    artifacts::library(stem)
+    artifacts::staged(
+        stem,
+        &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries"),
+    )
 }
 
 /// A skip, unless `GUATIAO_REQUIRE_ALL` says every check must run.

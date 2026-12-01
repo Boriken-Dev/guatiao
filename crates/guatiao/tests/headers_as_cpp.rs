@@ -240,8 +240,9 @@ mod artifacts;
 
 /// The directory holding a built shared library, and that library.
 fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
-    let path = artifacts::library(stem)?;
-    Some((path.parent()?.to_path_buf(), path))
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries");
+    let path = artifacts::staged(stem, &dir)?;
+    Some((dir, path))
 }
 
 #[test]

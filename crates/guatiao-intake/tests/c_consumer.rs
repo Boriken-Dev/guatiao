@@ -29,8 +29,9 @@ mod artifacts;
 /// this answers `None` rather than panicking and the caller states the
 /// skip.
 fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
-    let path = artifacts::library(stem)?;
-    Some((path.parent()?.to_path_buf(), path))
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries");
+    let path = artifacts::staged(stem, &dir)?;
+    Some((dir, path))
 }
 
 /// **The committed header is what this build rendered.** Never skips.
