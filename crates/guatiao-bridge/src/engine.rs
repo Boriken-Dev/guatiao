@@ -8,6 +8,7 @@
 use alloc::sync::Arc;
 
 use guatiao::Value;
+use guatiao::library::Host;
 use guatiao::library::LocalLibrary;
 use guatiao::library::Note;
 use guatiao::library::ProviderError;
@@ -81,6 +82,14 @@ pub trait Engine: 'static {
                 manifest.path().display()
             ),
         })
+    }
+
+    /// The host that is about to open a library, told on the engine's own
+    /// thread just before [`open`](Engine::open), in the same call: what
+    /// the library's code asks of its host while it loads and runs
+    /// (`Host::get`, `Host::list`) goes through it. Ignored by default.
+    fn host(&self, host: Host) {
+        let _ = host;
     }
 
     /// Opens the library `manifest` describes, at `version`: runs its code

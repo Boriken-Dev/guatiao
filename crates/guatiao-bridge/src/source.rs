@@ -226,7 +226,7 @@ impl<E: Engine> Source for BridgeSource<E> {
         Ok(candidates)
     }
 
-    fn open(&self, _host: Host, id: &str) -> Result<LocalLibrary<'static>, ProviderError> {
+    fn open(&self, host: Host, id: &str) -> Result<LocalLibrary<'static>, ProviderError> {
         let found = self
             .manifests()
             .into_iter()
@@ -240,7 +240,10 @@ impl<E: Engine> Source for BridgeSource<E> {
         };
         let version = self.version(&manifest)?;
         let (opening, at) = (manifest.clone(), version.clone());
-        let opened = self.runner.run(move |e| e.open(&opening, &at))??;
+        let opened = self.runner.run(move |e| {
+            e.host(host);
+            e.open(&opening, &at)
+        })??;
         match opened {
             Opened::Built {
                 library,
