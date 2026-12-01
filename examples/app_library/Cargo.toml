@@ -11,7 +11,8 @@ publish = false
 [lib]
 # `cdylib` for a host that loads one file (`myapp.dll`, `libmyapp.so`,
 # `myapp.wasm`), `staticlib` for one that links it into its own binary.
-crate-type = ["cdylib", "staticlib"]
+# `rlib` makes `cargo test` build the cdylib the `app_host` test runs beside (cargo 1.100 builds a package's own cdylib for tests only then).
+crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 # Each crate's `extern "C"` functions are exported from this library
