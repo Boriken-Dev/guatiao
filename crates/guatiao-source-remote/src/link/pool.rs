@@ -188,13 +188,19 @@ impl Pool {
 
     fn place(self: &Arc<Self>, job: Job) -> Result<(), Busy> {
         let max = self.max;
-        let taken = self
-            .places
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < max).then_some(n + 1)
-            });
-        if taken.is_err() {
-            return Err(Busy(None));
+        // A compare-exchange loop: `try_update` is newer than the MSRV.
+        let mut n = self.places.load(Ordering::Acquire);
+        loop {
+            if n >= max {
+                return Err(Busy(None));
+            }
+            match self
+                .places
+                .compare_exchange_weak(n, n + 1, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => break,
+                Err(now) => n = now,
+            }
         }
         let mut task = (job, Place(Arc::clone(&self.places)));
         loop {

@@ -27,6 +27,9 @@ use guatiao::library::{Offer, Registry};
 use guatiao::value::alloc::{Alloc, Allocator, rust_alloc};
 use guatiao::{Map, Status, Str, Value};
 
+// Named so cargo builds its cdylib beside the runner, which loads that file; the rlib is not used.
+use hello_library as _;
+
 // --- the libraries under test -------------------------------------------
 
 /// Where the example libraries are: cargo builds them beside this runner,
