@@ -373,6 +373,32 @@ class HostInfo(ctypes.Structure):
     ]
 
 
+GetFn = ctypes.CFUNCTYPE(c_uint32, c_void_p, Str, ctypes.POINTER(c_void_p))
+ListFn = ctypes.CFUNCTYPE(
+    c_uint32, c_void_p, Str, ctypes.POINTER(c_void_p), c_size_t, ctypes.POINTER(c_size_t)
+)
+AllocOfFn = ctypes.CFUNCTYPE(c_void_p, c_void_p)
+PinFn = ctypes.CFUNCTYPE(None, c_void_p, c_void_p)
+
+
+class HostServices(ctypes.Structure):
+    """`guatiao_host_services`: what a host answers a library that asks.
+    Reached through the pointer `HostInfo.services` holds, which a host
+    keeps valid for the life of the process."""
+
+    _fields_ = [
+        ("struct_size", c_uint32),
+        ("ctx", c_void_p),
+        ("get", GetFn),
+        ("list", ListFn),
+        ("alloc", AllocOfFn),
+        ("get_pinned", GetFn),
+        ("list_pinned", ListFn),
+        ("pin", PinFn),
+        ("unpin", PinFn),
+    ]
+
+
 #: `GUATIAO_ABI_VERSION`: the envelope version this binding speaks.
 ABI_VERSION = 1
 
@@ -428,3 +454,4 @@ assert _offset(ProviderInfo, "kind_descriptions") == 8 + 18 * _W
 assert ctypes.sizeof(LibraryInfo) == 8 + 9 * _W
 assert _offset(LibraryInfo, "unload") == 8 + 8 * _W
 assert ctypes.sizeof(HostInfo) == 8 + 7 * _W
+assert ctypes.sizeof(HostServices) == 9 * _W

@@ -45,6 +45,7 @@ import ctypes
 import dataclasses
 import inspect
 import re
+import sys
 import threading
 import types
 import typing
@@ -255,6 +256,7 @@ class Library:
         self._defaults: list[int] = []
         self._keep: list[Any] = []
         self._closed = False
+        self._scopes: list[Any] = []
         specs = [cls.__guatiao_provider__ for cls in self.providers]
         ids = [spec.id or f"{id}_{spec.name}" for spec in specs]
         if len(set(ids)) != len(ids):
@@ -284,11 +286,33 @@ class Library:
 
         def entry(host: Any) -> int:
             try:
-                return ctypes.addressof(self._info) if not self._closed else 0
+                if self._closed:
+                    return 0
+                self._reach(host)
+                return ctypes.addressof(self._info)
             except BaseException:  # nothing may cross back into C
                 return 0
 
         self.entry: Any = _ENTRY_FN(entry)
+
+    def _reach(self, host: Any) -> None:
+        """Tells `guatiao.host` that the code of this library's providers
+        belongs to the host that is loading it, so a slot can ask that
+        host for providers."""
+        if not host or any(scope.address == int(host) for scope in self._scopes):
+            return
+        tops = {cls.__module__.split(".")[0] for cls in self.providers}
+        modules = [
+            module
+            for name, module in list(sys.modules.items())
+            if module is not None and name.split(".")[0] in tops
+        ]
+        if modules:
+            from . import host as _host
+
+            scope = _host.attach(int(host))
+            _host.adopt(scope, modules)
+            self._scopes.append(scope)
 
     @property
     def info_address(self) -> int:
@@ -418,6 +442,12 @@ class Library:
         if self._closed:
             return
         self._closed = True
+        if self._scopes:
+            from . import host as _host
+
+            for scope in self._scopes:
+                _host.detach(scope)
+            self._scopes.clear()
         for ctx in self._defaults:
             _serve.release(ctx)
         self._defaults.clear()
