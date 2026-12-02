@@ -263,8 +263,34 @@ class _Scope:
         return self._services
 
 
+def _registry() -> "tuple[Any, Any, Any]":
+    """The list of scopes lives in this closure, not in a module attribute.
+    That keeps it out of casual reach (`guatiao.host._scopes` does not
+    exist); it is not a security boundary: every library shares one
+    interpreter, and code in it can reach anything the process can."""
+    lock = threading.Lock()
+    held: "list[_Scope]" = []
+
+    def attach(address: int, roots: Sequence[str] = (), *, loading: bool = False) -> Any:
+        scope = _Scope(address, roots, loading)
+        with lock:
+            held.append(scope)
+        return scope
+
+    def detach(token: Any) -> None:
+        with lock:
+            if token in held:
+                held.remove(token)
+
+    def snapshot() -> "list[_Scope]":
+        with lock:
+            return list(held)
+
+    return attach, detach, snapshot
+
+
+_attach, _detach, _snapshot = _registry()
 _lock = threading.Lock()
-_scopes: "list[_Scope]" = []
 
 
 def attach(address: int, roots: Sequence[str] = (), *, loading: bool = False) -> Any:
@@ -274,10 +300,7 @@ def attach(address: int, roots: Sequence[str] = (), *, loading: bool = False) ->
     directories) is the library's until `adopt`, which is how its module
     asks the host while it is being imported. Answers what `adopt` and
     `detach` take."""
-    scope = _Scope(address, roots, loading)
-    with _lock:
-        _scopes.append(scope)
-    return scope
+    return _attach(address, roots, loading=loading)
 
 
 def adopt(scope: Any, modules: Sequence[Any]) -> None:
@@ -290,17 +313,14 @@ def adopt(scope: Any, modules: Sequence[Any]) -> None:
 
 def detach(token: Any) -> None:
     """Forgets what `attach` told, once the library is closed."""
-    with _lock:
-        if token in _scopes:
-            _scopes.remove(token)
+    _detach(token)
 
 
 def services() -> HostServices:
     """The services of the host that loaded the library whose code is
     calling: the nearest calling frame that belongs to one."""
     frame: Optional[types.FrameType] = sys._getframe(1)
-    with _lock:
-        scopes = list(_scopes)
+    scopes = _snapshot()
     while frame is not None:
         namespace = frame.f_globals
         file = namespace.get("__file__")
