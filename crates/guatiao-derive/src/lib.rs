@@ -208,6 +208,8 @@ pub fn derive_to_value(input: TokenStream) -> TokenStream {
 /// | `#[schema(order = N)]` | sort position within its section |
 /// | `#[schema(advanced)]` | hide unless asked for |
 /// | `#[schema(sensitive)]` | a passphrase or a key: never log it |
+/// | `#[schema(write_only)]` | `writeOnly` alone: accepted, never handed back |
+/// | `#[schema(annotate("x-key", <expr>))]` | an `x-` annotation, any `ToValue` value |
 /// | `#[schema(default = <expr>)]` | the value a consumer starts from |
 /// | `#[schema(read_only)]`, `#[schema(deprecated)]` | JSON Schema's annotations |
 /// | `#[schema(examples(<expr>, ..))]` | sample values, each through `ToValue` |

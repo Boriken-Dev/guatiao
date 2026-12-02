@@ -14,6 +14,19 @@ write now.
 
 ### Added
 
+- **An owned, editable schema, and `x-` keys on a derived field.**
+  `guatiao::schema::SchemaDoc` holds a schema as a tree of its own, read from
+  a derived type (`SchemaDoc::of::<T>()`), a kind builder or a `SchemaRef`:
+  remove or add a property, set or clear `required`, set `writeOnly`,
+  `readOnly`, `deprecated` or `x-sensitive`, add an `x-` annotation, reach a
+  nested property or a list's `items`, and write it back as a value. Every
+  keyword it has no typed view of passes through as a named extra, in order,
+  so reading and writing an unedited schema changes nothing. `KindBuilder`
+  now implements `Extras` and has `option(key, value)` and `write_only()`
+  (`FieldBuilder` has `write_only()`), and `#[derive(Schema)]` takes
+  `#[schema(write_only)]` and `#[schema(annotate("x-key", <expr>))]`, so a
+  consumer no longer edits a schema value by hand to add `x-provides`.
+
 - **A guatiao value inside a serde type.** `guatiao_serde::SerdeValue`
   wraps a `Value` and implements `Serialize` and `Deserialize`, so a
   `#[derive(Serialize, Deserialize)]` type can hold a setting whose shape

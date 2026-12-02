@@ -311,6 +311,16 @@ impl Extras for FieldBuilder {
     }
 }
 
+impl Extras for KindBuilder {
+    fn extra(self, key: &str, value: Result<Value, ValueError>) -> KindBuilder {
+        self.keyword(key, value)
+    }
+
+    fn extra_alloc(&self) -> Alloc {
+        self.alloc
+    }
+}
+
 impl Extras for ArmBuilder {
     fn extra(mut self, key: &str, value: Result<Value, ValueError>) -> ArmBuilder {
         put(&mut self.state, key, value);
@@ -524,6 +534,16 @@ impl FieldBuilder {
     /// [`FieldRef::is_sensitive`](super::read::FieldRef::is_sensitive).
     pub fn sensitive(mut self) -> FieldBuilder {
         put(&mut self.state, vocab::X_SENSITIVE, Ok(Value::from(true)));
+        put(&mut self.state, vocab::WRITE_ONLY, Ok(Value::from(true)));
+        self
+    }
+
+    /// JSON Schema's `writeOnly` alone: accepted, never handed back.
+    ///
+    /// [`sensitive`](FieldBuilder::sensitive) writes this and `x-sensitive`
+    /// together; this is for a field that is only to be kept out of what a
+    /// reader gets back, with no claim that it is a secret.
+    pub fn write_only(mut self) -> FieldBuilder {
         put(&mut self.state, vocab::WRITE_ONLY, Ok(Value::from(true)));
         self
     }
@@ -1144,6 +1164,21 @@ impl KindBuilder {
             Number::new_in(alloc, text).map(Value::from),
         );
         self
+    }
+
+    /// Sets any key at all on this kind: one from [`vocab`], or an
+    /// annotation nobody interprets (`x-` prefixed, by convention). See
+    /// [`SchemaBuilder::option`]; [`Extras`] is the form that takes a
+    /// value built through this builder's allocator.
+    pub fn option(self, key: &str, value: impl Into<Value>) -> KindBuilder {
+        self.keyword(key, Ok(value.into()))
+    }
+
+    /// The same kind marked `writeOnly: true` alone: for a list's items,
+    /// a map's values, or a type that is never handed back. See
+    /// [`FieldBuilder::write_only`].
+    pub fn write_only(self) -> KindBuilder {
+        self.keyword(vocab::WRITE_ONLY, Ok(Value::from(true)))
     }
 
     /// The same kind marked as a secret: `writeOnly: true` and `x-sensitive: true`, the two

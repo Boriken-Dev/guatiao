@@ -409,6 +409,11 @@ struct SchemaAttrs {
     order: Option<i64>,
     advanced: bool,
     sensitive: bool,
+    /// `writeOnly` alone, where `sensitive` writes it with `x-sensitive`.
+    write_only: bool,
+    /// `#[schema(annotate("x-key", <expr>))]`, each written under its own
+    /// key as the expression's `ToValue`.
+    annotations: Vec<(LitStr, syn::Expr)>,
     /// JSON Schema's shape keywords, chained onto the KIND: they say what
     /// the type's values look like, so they go where the kind is built.
     min_length: Option<u64>,
@@ -637,6 +642,27 @@ impl SchemaAttrs {
                 self.advanced = true;
             } else if meta.path.is_ident("sensitive") {
                 self.sensitive = true;
+            } else if meta.path.is_ident("write_only") {
+                self.write_only = true;
+            } else if meta.path.is_ident("annotate") {
+                let content;
+                syn::parenthesized!(content in meta.input);
+                let key: LitStr = content.parse()?;
+                if !key.value().starts_with("x-") {
+                    return Err(syn::Error::new_spanned(
+                        key,
+                        "an annotation's key starts with `x-`: the other keys are JSON                          Schema's own, which have attributes of their own",
+                    ));
+                }
+                content.parse::<syn::Token![,]>()?;
+                let value: syn::Expr = content.parse()?;
+                if self.annotations.iter().any(|(k, _)| k.value() == key.value()) {
+                    return Err(syn::Error::new_spanned(
+                        key,
+                        "this annotation is already written on the field",
+                    ));
+                }
+                self.annotations.push((key, value));
             } else if meta.path.is_ident("default") {
                 self.default = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("min_length") {
@@ -683,8 +709,8 @@ impl SchemaAttrs {
                 return Err(meta.error(format!(
                     "unrecognised `#[schema(...)]` option. {label} knows `title`, \
                      `description`, `section`, `order`, `advanced`, `sensitive`, \
-                     `default`, `read_only`, `deprecated` and `examples(..)` about the \
-                     field, and `min_length`, `max_length`, `pattern`, `format`, \
+                     `write_only`, `annotate(\"x-..\", ..)`, `default`, `read_only`, \
+                     `deprecated` and `examples(..)` about the field, and `min_length`, `max_length`, `pattern`, `format`, \
                      `multiple_of`, `min_items` and `max_items` about its values; the \
                      key and whether the field is required come from `#[map(...)]` and \
                      from the type."
@@ -1166,8 +1192,20 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
             ::guatiao::schema::FieldBuilder::sensitive(#built)
         };
     }
+    if a.write_only {
+        built = quote! { ::guatiao::schema::FieldBuilder::write_only(#built) };
+    }
     if a.read_only {
         built = quote! { ::guatiao::schema::FieldBuilder::read_only(#built) };
+    }
+    for (key, value) in &a.annotations {
+        built = quote! {
+            ::guatiao::schema::Extras::extra(
+                #built,
+                #key,
+                ::guatiao::ToValue::to_value_in(&(#value), __alloc),
+            )
+        };
     }
     if a.deprecated {
         built = quote! { ::guatiao::schema::FieldBuilder::deprecated(#built) };
@@ -2297,6 +2335,24 @@ mod tests {
     /// happens to have imported it and nowhere else, and the person who
     /// hits that has no way to know what is missing.
     #[test]
+    fn an_annotation_key_starts_with_x_and_is_written_once() {
+        let plain = schema(quote! {
+            struct S { #[schema(write_only, annotate("x-a", 1), annotate("x-b", "b"))] a: u8 }
+        });
+        assert!(!plain.contains("compile_error"), "{plain}");
+        assert!(
+            plain.contains("write_only") && plain.contains("\"x-a\""),
+            "{plain}"
+        );
+        let bare = schema(quote! { struct S { #[schema(annotate("title", 1))] a: u8 } });
+        assert!(bare.contains("starts with `x-`"), "{bare}");
+        let twice = schema(quote! {
+            struct S { #[schema(annotate("x-a", 1), annotate("x-a", 2))] a: u8 }
+        });
+        assert!(twice.contains("already written"), "{twice}");
+    }
+
+    #[test]
     fn as_text_stands_apart_from_with_and_transparent() {
         let both = to(quote! { struct S { #[map(as_text, with = m)] a: V } });
         assert!(both.contains("Keep one"), "{both}");
@@ -3053,6 +3109,12 @@ mod tests {
                 let key = &rest[..rest.find('"').expect("a key")];
                 seen += 1;
                 if key == "doc" || key == "schema" || key == "map" {
+                    continue;
+                }
+                // Spellings this derive has beyond the vectors it shares
+                // with the other one; `an_annotation_key_starts_with_x_and_is_written_once`
+                // and `tests/schema_doc.rs` in the core crate say what they mean.
+                if ["write_only", "annotate"].contains(&key) {
                     continue;
                 }
                 assert!(

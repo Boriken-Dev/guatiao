@@ -73,6 +73,8 @@ two parse it and ignore it.
 | `order = <int>` | sort position | `x-order` (a) |
 | `advanced` | hide behind an "advanced" toggle | `x-advanced` (a) |
 | `sensitive` | never render, never log, never quote in an error | `x-sensitive` and `writeOnly` |
+| `write_only` | accepted, never handed back, with no claim it is a secret | `writeOnly` alone |
+| `annotate("x-key", <expr>)` | any `x-` annotation, repeatable, written once per key; the value through `ToValue` | the key |
 | `default = <expr>` | the declared default, as an annotation: the field stays required and `FromValue` does not use it. `#[map(default = <expr>)]` is the one that decodes | `default` |
 | `read_only` | shown, never edited | `readOnly` |
 | `deprecated` | kept for old documents, not offered for new ones | `deprecated` |

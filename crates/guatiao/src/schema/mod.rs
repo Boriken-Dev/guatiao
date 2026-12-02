@@ -97,6 +97,7 @@
 pub mod build;
 // What a Rust type says its schema is. A `//` comment, never a `///`.
 pub mod describe;
+pub mod doc;
 // How a schema declares the way one of its fields combines across
 // layers: the `x-merge` annotation. Here rather than under the merge
 // because the merge touches values only — it is this side that
@@ -115,6 +116,7 @@ pub use describe::Schema;
 pub use differences::{
     Difference, differences, differences_in, differences_value, differences_value_in,
 };
+pub use doc::{DocError, SchemaDoc};
 pub use read::{ArmRef, ChoiceRef, FieldRef, Kind as KindRef, SchemaRef};
 pub use redact::{redact, redact_in};
 pub use refs::{inline_refs, inline_refs_in};

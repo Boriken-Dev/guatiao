@@ -21,7 +21,7 @@ variants, or an enum that names its tag.**
   both ways and its JSON Schema all read the same fields, so the schema
   cannot describe a value the type refuses.
 - **Attributes named after what they write** — `#[schema(title, description,
-  default, sensitive, read_only, examples(..))]` on a field, `#[schema(min_length,
+  default, sensitive, write_only, annotate("x-..", ..), read_only, examples(..))]` on a field, `#[schema(min_length,
   pattern, multiple_of, min_items, ..)]` on its kind, `#[map(rename, skip,
   default)]` for the key and what an absent one reads as.
 - **Refusals at compile time, with a sentence** — an enum with data and
