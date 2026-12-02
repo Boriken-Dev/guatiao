@@ -70,6 +70,13 @@ struct Serde<T, S = Value>(pub T, _)             // re-exported at the root
   impl Walk (T: Serialize), FromWalk (T: DeserializeOwned)   // no tree: through T's own impls
   impl Debug, Clone, PartialEq, Eq, Default on T alone
 
+// a guatiao value as a field of a serde type (src/carried.rs), no feature needed
+struct SerdeValue(Value)                         // re-exported at the root
+  SerdeValue::new(Value) / From<Value> / .into_inner() / AsRef<Value>, Deref, DerefMut
+  SerdeValue::read::<T: FromValue>(&self) -> Result<T, MapError>   // error names the member
+  impl Serialize, Deserialize                    // a fixed presentation, see below
+  impl Debug, Clone, PartialEq, Eq, Default
+
 // the bridges to the visitor (src/bridge/), no feature needed
 struct Walked<'a, T: ?Sized>                       // impl Serialize for T: Walk
   Walked::new(&T, Presentation) / From<&T>        // any walk, written by any serde format
@@ -219,6 +226,29 @@ object; any `Schema` type of yours). A module of your own is
   map's key `a[b]`, a position `[i]`; `missing_field` is
   `MapError::MissingKey`, everything else `BadValue` with what was
   expected (serde's quoting defaults are overridden).
+
+## A guatiao value as a field of a serde type
+
+`SerdeValue` is the inverse of `Serde<T, S>`: a `Value` inside a
+`#[derive(Serialize, Deserialize)]` type, so a setting whose shape only a
+provider knows travels through any serde format and is then read into the
+provider's struct with `settings.read::<Provider>()` (a `FromValue` type;
+the `MapError` names the member, `tls.verify`, `hosts[2]`). Use
+`Option<SerdeValue>` for an optional one.
+
+- **The policy is fixed**: the default `Presentation`, plus
+  `reading_data_uris` when the format is human-readable. Bytes are native
+  in MessagePack and CBOR, and a `data:;base64,` string in JSON, TOML and
+  YAML that reads back as bytes; the price is that a text which is itself
+  a data URI reads back as bytes. For another policy use `Serializable`
+  and `ValueSeed`.
+- **Round trip**: null, booleans, text, bytes, lists and maps (key order
+  kept) are exact; an integer fitting `i64`/`u64` stays an integer, a float
+  keeps its fraction (`2.0` is `2.0`); a number wider than that goes
+  through an `f64`. Exact number text is `text::json`.
+- **Absent is refused on writing** and a document nested past `MAX_DEPTH`
+  is refused on reading, as everywhere else in this crate.
+- **Reading uses the crate's allocator** (`Alloc::rust()`).
 
 ## Why a wrapper and a seed rather than plain impls
 

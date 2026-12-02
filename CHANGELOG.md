@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **A guatiao value inside a serde type.** `guatiao_serde::SerdeValue`
+  wraps a `Value` and implements `Serialize` and `Deserialize`, so a
+  `#[derive(Serialize, Deserialize)]` type can hold a setting whose shape
+  only a provider knows, and read it into the provider's struct with
+  `SerdeValue::read::<T: FromValue>()`, an error naming the failing member.
+  It is a wrapper in `guatiao-serde` rather than an impl on `Value` because
+  the core takes no serde dependency and a writer's policy and an allocator
+  live here. Integers stay integers, floats floats, bytes survive in every
+  format (native in MessagePack, a data URI in text formats), and a map keeps
+  its key order; a number wider than `i64`/`u64` goes through an `f64`.
+
 - **A library written in Python, JavaScript or TypeScript asks its host for
   providers.** The core already let a library list the providers its host
   has loaded, find one by key and call it (`Host::list`, `Host::get`, pinned

@@ -277,6 +277,36 @@ impl<T: serde_core::ser::Serialize, S> guatiao::value::convert::ToValue for guat
 pub fn guatiao_serde::adapt::Serde<T, S>::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 impl<T: serde_core::ser::Serialize, S> guatiao::value::visit::Walk for guatiao_serde::adapt::Serde<T, S>
 pub fn guatiao_serde::adapt::Serde<T, S>::walk<V: guatiao::value::visit::Visitor>(&self, V) -> core::result::Result<<V as guatiao::value::visit::Visitor>::Ok, <V as guatiao::value::visit::Visitor>::Error>
+pub struct guatiao_serde::SerdeValue(_)
+impl guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::into_inner(self) -> guatiao::value::value::Value
+pub const fn guatiao_serde::SerdeValue::new(guatiao::value::value::Value) -> guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::read<T: guatiao::value::convert::FromValue>(&self) -> core::result::Result<T, guatiao::value::convert::MapError>
+impl core::clone::Clone for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_serde::SerdeValue
+impl core::cmp::PartialEq for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::eq(&self, &Self) -> bool
+impl core::convert::AsRef<guatiao::value::value::Value> for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::as_ref(&self) -> &guatiao::value::value::Value
+impl core::convert::From<guatiao::value::value::Value> for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::from(guatiao::value::value::Value) -> guatiao_serde::SerdeValue
+impl core::convert::From<guatiao_serde::SerdeValue> for guatiao::value::value::Value
+pub fn guatiao::value::value::Value::from(guatiao_serde::SerdeValue) -> guatiao::value::value::Value
+impl core::default::Default for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::default() -> Self
+impl core::fmt::Debug for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_serde::SerdeValue
+impl core::ops::deref::Deref for guatiao_serde::SerdeValue
+pub type guatiao_serde::SerdeValue::Target = guatiao::value::value::Value
+pub fn guatiao_serde::SerdeValue::deref(&self) -> &guatiao::value::value::Value
+impl core::ops::deref::DerefMut for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::deref_mut(&mut self) -> &mut guatiao::value::value::Value
+impl serde_core::ser::Serialize for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
+impl<'de> serde_core::de::Deserialize<'de> for guatiao_serde::SerdeValue
+pub fn guatiao_serde::SerdeValue::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<guatiao_serde::SerdeValue, <D as serde_core::de::Deserializer>::Error>
 pub struct guatiao_serde::Serializable<'a>
 impl<'a> guatiao_serde::Serializable<'a>
 pub fn guatiao_serde::Serializable<'a>::new(&'a guatiao::value::value::Value, guatiao_serde::Presentation) -> guatiao_serde::Serializable<'a>
