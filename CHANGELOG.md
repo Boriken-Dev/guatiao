@@ -26,6 +26,20 @@ write now.
   method, told the host just before each library opens. As in the core, a
   lookup while a library loads sees only the libraries registered before it.
 
+- **A host scoped to the kinds a library may reach.** `Registry::host()`
+  answers from every provider the registry holds, which suits a host that
+  trusts every library. `Registry::host_scoped(&[kinds])` (C:
+  `guatiao_registry_host_scoped`) is a host that sees only the providers all
+  of whose kinds are listed: `get` of any other key answers `NOT_FOUND` as an
+  unknown key does, and `list` of any other kind is empty.
+  `Registry::scope_source(name, &[kinds])` (C: `guatiao_registry_scope_source`)
+  opens every library of a source with such a host, for the library's whole
+  life. The application names the kinds; nothing is read from a manifest. A
+  source with no scope is as before. `SourceError` has a new `Unknown`
+  variant. Fixed with it: `guatiao-source-js` answered every library's
+  `guatiao/host` from the host of the library opened last; each library now
+  keeps its own.
+
 - **A source and an offline override for the Dart packages' build hook.** The
   `source` user define names a guatiao checkout to build the native crate
   from, and `offline: true` runs cargo with `--offline`, so a machine that

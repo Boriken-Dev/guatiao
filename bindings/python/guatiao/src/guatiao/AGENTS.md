@@ -456,7 +456,11 @@ answers `Busy` meanwhile.
 `host.HostServices(address)` is the same over a `guatiao_host_info *` in
 hand (`Registry.host()`; its `get(key)`, `list(kind)` and `bind(view,
 kind)`), for code that is not a library's: `NullArgument` when the host
-offers no services, `Gone` once its registry is dropped.
+offers no services, `Gone` once its registry is dropped. A host may scope
+what its libraries see (`Registry::host_scoped`, `scope_source` in Rust and
+the C ABI; this binding's `Registry` does not expose them): a provider
+outside the scope is absent, `NotFound` from `get` and left out of
+`providers`.
 
 The module-level functions answer for **the host that loaded the library
 whose code is running**: `guatiao-source-py` tells the module which modules

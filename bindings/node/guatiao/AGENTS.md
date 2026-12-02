@@ -534,7 +534,11 @@ From any other code they throw. There is no lookup at load time: a module
 runs before any host has read the library, so look a peer up from a slot, on
 every call. `new HostServices(address)` is the same over a
 `guatiao_host_info *` in hand (`Registry.host()`; `get(key)`, `list(kind)`,
-`bind(view, kind)`), for code that is not a library's. `Library.host` is the
+`bind(view, kind)`), for code that is not a library's. A host may scope
+what its libraries see (`Registry::host_scoped`, `scope_source` in Rust and
+the C ABI; this binding's `Registry` does not expose them): a provider
+outside the scope is absent, `NotFound` from `get` and left out of
+`providers`. `Library.host` is the
 address of the host that last asked for its descriptor (`null` before).
 
 ## time
