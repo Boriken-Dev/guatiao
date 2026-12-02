@@ -158,6 +158,11 @@ def greet(self, name):
 ```
 
 `providers(kind)` is an empty list when no provider serves the kind.
+A host that scoped the source (`Registry::scope_source`) gives its
+libraries a host that sees only the providers whose kinds it named: the
+others are as absent (`providers` leaves them out, `get` raises
+`guatiao.NotFound`).
+
 Each open gets the host that opened it (a source with libraries in two
 registries answers each its own), and a call is answered by the host of the
 module whose code is running, found from the calling frame; from code that

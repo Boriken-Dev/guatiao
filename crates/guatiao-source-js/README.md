@@ -104,7 +104,7 @@ holds a greeter that runs under Node and here, and one taking trees.
 | configuration | `{"dirs": [..], "manifests": [..], "kinds": [..], "limits": {..}}` |
 | `*.guatiao` | one JavaScript library: `type = "js"`, `name`, `kinds`, optional `version`, `main`, `paths` |
 | `guatiao`, `guatiao/kinds`, `guatiao/provide` | in a library: the errors, `kindsOf`, `Provider` |
-| `guatiao/host` | in a library: `providers(kind)`, `get(key)`, `bind(view, kind)`, the providers its host has loaded |
+| `guatiao/host` | in a library: `providers(kind)`, `get(key)`, `bind(view, kind)`, the providers its host has loaded, limited to the kinds it scoped the source to |
 | `JsEngine`, `JsValues` | the Rust side: the engine, the value conversion |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-source-js/AGENTS.md)

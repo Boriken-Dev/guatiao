@@ -165,6 +165,12 @@ view.whyNot();               // its reason, or undefined
 bind(view, greeter).greet('ana');   // the provider's table as a handle: a method per slot
 ```
 
+Each library keeps the host it was opened with for its whole life: a host
+that scoped the source (`Registry::scope_source`) gives it a host that sees
+only the providers whose kinds it named, and a library opened after another
+with a wider host cannot widen it. A provider outside the scope is as absent:
+`providers` leaves it out and `get` throws `NotFound`.
+
 A kind is its name or a kind from `guatiao/kinds`. `bind` needs the kind's
 description among those the source was given (`kinds` in its configuration),
 as every object of a kind a script holds does: `NotFound` for a kind it was

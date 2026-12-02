@@ -107,7 +107,7 @@ holds two libraries and the commands that serve them to the example hosts.
 | `guatiao_source` | the entry point a host's `add_source_file` calls; answers a `guatiao_source_info` |
 | configuration | `{"dirs": [..], "manifests": [..], "paths": [..], "isolation": "shipped", "home": ".."}`, and the registry's `import_dirs` |
 | `*.guatiao` | one Python library: `type = "python"`, `module`, `kinds`, `paths`, optional `version` |
-| `guatiao.host` | in a library: `providers(kind)`, `get(key)`, `bind(view, KindClass)`, the providers its host has loaded |
+| `guatiao.host` | in a library: `providers(kind)`, `get(key)`, `bind(view, KindClass)`, the providers its host has loaded, limited to the kinds it scoped the source to |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-source-py/AGENTS.md)
 is the full reference.

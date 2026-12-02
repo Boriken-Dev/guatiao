@@ -79,6 +79,10 @@ pub struct JsEngine {
     frames: Frames,
     libraries: RefCell<BTreeMap<u64, Rc<Library>>>,
     next: Cell<u64>,
+    /// The host told for the library about to open; each library keeps its own
+    /// (`lookups::install`), so a later open cannot change what an earlier
+    /// one reaches.
+    opening: Cell<Option<guatiao::library::Host>>,
     /// Objects released and instances destroyed while a frame was open:
     /// their cleanup is script, which may not run inside another script's
     /// frame, so it waits.
@@ -394,7 +398,7 @@ impl JsEngine {
             ))
         };
         prelude::install(ctx).map_err(failed)?;
-        lookups::install(ctx, &self.shared).map_err(failed)?;
+        lookups::install(ctx, &self.shared, self.opening.get()).map_err(failed)?;
         let core = prelude::core(ctx, self.shared.bounds).map_err(failed)?;
         let promise = Module::import(ctx, entry.display().to_string()).map_err(failed)?;
         // The module's jobs run until it settles, and no further once a
@@ -713,15 +717,16 @@ impl Engine for JsEngine {
             frames: Frames::default(),
             libraries: RefCell::new(BTreeMap::new()),
             next: Cell::new(0),
+            opening: Cell::new(None),
             deferred: RefCell::new(Vec::new()),
             collect_due: Cell::new(false),
             runtime,
         })
     }
 
-    /// What `guatiao/host` asks while the library opens and runs.
+    /// What `guatiao/host` asks while the library opens and for its whole life.
     fn host(&self, host: guatiao::library::Host) {
-        self.shared.set_host(host);
+        self.opening.set(Some(host));
     }
 
     /// The version of the package beside the manifest, which is not run.

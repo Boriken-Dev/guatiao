@@ -42,7 +42,7 @@ pub trait Engine: 'static {
     fn start(config: &Config) -> Result<Self, BridgeError>;            // on the thread it is called from
     fn stack_size(config: &Config) -> Option<usize>;                   // Pinned thread's stack; default: None
     fn version_of(&self, m: &Manifest) -> Result<String, BridgeError>; // default: refused
-    fn host(&self, host: Host);                                         // default: ignored; told just before each open
+    fn host(&self, host: Host);                                         // default: ignored; told just before each open; may be scoped (`Registry::scope_source`), so keep it per library, never replaced by a later open's
     fn open(&self, m: &Manifest, version: &str) -> Result<Opened<Self::Library>, BridgeError>;
     fn call(&self, lib: &Self::Library, call: &mut Call) -> Result<Reply, ProviderError>; // default: UNSUPPORTED
     fn release(&self, lib: &Self::Library, object: u64);                // default: nothing

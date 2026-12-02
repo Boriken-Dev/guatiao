@@ -15,7 +15,7 @@ use alloc::rc::Rc;
 
 use guatiao::Status;
 use guatiao::library::kind::{DescribedRemote, KindMismatch};
-use guatiao::library::{ProviderError, ProviderView};
+use guatiao::library::{Host, ProviderError, ProviderView};
 use guatiao_bridge::Held;
 use rquickjs::{Array, Ctx, Function, Object, Result, Symbol, Value as Js};
 
@@ -24,7 +24,7 @@ use crate::prelude;
 
 /// Leaves `providers`, `get` and `bind` on the script's core object, for
 /// the `guatiao/host` module to export.
-pub(crate) fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>) -> Result<()> {
+pub(crate) fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>, host: Option<Host>) -> Result<()> {
     // No function holds a value of this context: one that did would keep
     // the context alive through itself. A view's key lives on the core
     // object and is read back on each call.
@@ -36,7 +36,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>) -> Result<()> {
     object.set(
         "providers",
         Function::new(ctx.clone(), move |ctx: Ctx<'js>, kind: String| {
-            providers(&ctx, &list_shared, &kind)
+            providers(&ctx, &list_shared, host, &kind)
         })?,
     )?;
 
@@ -44,7 +44,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>) -> Result<()> {
     object.set(
         "get",
         Function::new(ctx.clone(), move |ctx: Ctx<'js>, key: String| {
-            get(&ctx, &get_shared, &key)
+            get(&ctx, &get_shared, host, &key)
         })?,
     )?;
 
@@ -87,8 +87,13 @@ fn lookup_failed(status: Status, what: &str) -> ProviderError {
     ProviderError::new(status, &words)
 }
 
-fn providers<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>, kind: &str) -> Result<Array<'js>> {
-    let host = shared.host().ok_or_else(|| {
+fn providers<'js>(
+    ctx: &Ctx<'js>,
+    shared: &Rc<Shared>,
+    host: Option<Host>,
+    kind: &str,
+) -> Result<Array<'js>> {
+    let host = host.ok_or_else(|| {
         refuse(
             ctx,
             shared,
@@ -105,10 +110,14 @@ fn providers<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>, kind: &str) -> Result<Arr
     Ok(out)
 }
 
-fn get<'js>(ctx: &Ctx<'js>, shared: &Rc<Shared>, key: &str) -> Result<Object<'js>> {
-    let host = shared
-        .host()
-        .ok_or_else(|| refuse(ctx, shared, &lookup_failed(Status::GUATIAO_ERR_NULL, "get")))?;
+fn get<'js>(
+    ctx: &Ctx<'js>,
+    shared: &Rc<Shared>,
+    host: Option<Host>,
+    key: &str,
+) -> Result<Object<'js>> {
+    let host =
+        host.ok_or_else(|| refuse(ctx, shared, &lookup_failed(Status::GUATIAO_ERR_NULL, "get")))?;
     match host.get(key) {
         Ok(Some(view)) => view_object(ctx, shared, view),
         Ok(None) => Err(refuse(

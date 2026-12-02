@@ -243,3 +243,148 @@ fn a_lookup_while_the_module_loads_sees_only_the_libraries_registered_before_it(
     drop(registry);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_source_scoped_to_other_kinds_hides_the_echoer_as_an_absent_one() {
+    let (mut registry, dir) = host_with_source("host-services-scoped-out");
+    register_echo(&mut registry);
+    registry.scope_source("js", &["relay"]).expect("scoped");
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let relay = asker(&registry);
+    assert_eq!(relay.count("echoer"), 0, "the kind is out of scope");
+    assert_eq!(relay.keys("echoer").unwrap(), "");
+    assert!(!relay.knows("rust_echo_loud"), "the key is out of scope");
+    let hidden = relay.must_get("rust_echo_loud").expect_err("hidden");
+    let unknown = relay.must_get("rust_echo_louc").expect_err("unknown");
+    assert_eq!(hidden.status, Status::GUATIAO_ERR_NOT_FOUND, "{hidden:?}");
+    assert_eq!(hidden.status, unknown.status);
+    // The words differ only in the key asked for.
+    assert_eq!(
+        hidden.message.replace("rust_echo_loud", "KEY"),
+        unknown.message.replace("rust_echo_louc", "KEY")
+    );
+    let refused = relay.relay("hi").expect_err("nothing to bind");
+    assert_eq!(refused.status, Status::GUATIAO_ERR_NOT_FOUND, "{refused:?}");
+    assert_eq!(relay.count("relay"), 1, "its own kind is in scope");
+    drop(relay);
+    drop(registry);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_scoped_to_the_echoer_finds_and_binds_it() {
+    let (mut registry, dir) = host_with_source("host-services-scoped-in");
+    register_echo(&mut registry);
+    registry.scope_source("js", &["echoer"]).expect("scoped");
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let relay = asker(&registry);
+    assert_eq!(relay.relay("hi").expect("echoed"), "echo: hi");
+    assert_eq!(relay.count("echoer"), 1);
+    assert!(relay.knows("rust_echo_loud"));
+    assert_eq!(relay.count("relay"), 0, "the library's own kind is not");
+    drop(relay);
+    drop(registry);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_unscoped_source_sees_everything_as_before() {
+    let (mut registry, dir) = host_with_source("host-services-unscoped");
+    register_echo(&mut registry);
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let relay = asker(&registry);
+    assert_eq!(relay.count("echoer"), 1);
+    assert_eq!(relay.count("relay"), 1);
+    drop(relay);
+    drop(registry);
+    assert!(
+        Registry::new("none", "1.0")
+            .scope_source("js", &[])
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Opens `narrow` libraries with the narrow host and every other with the
+/// one it was given: one engine, two reaches.
+struct Mixed {
+    source: Arc<BridgeSource<JsEngine>>,
+    narrow: Host,
+}
+
+impl Source for Mixed {
+    fn list(&self, host: Host) -> Result<Vec<Candidate>, ProviderError> {
+        self.source.list(host)
+    }
+    fn open(&self, host: Host, id: &str) -> Result<LocalLibrary<'static>, ProviderError> {
+        let host = if id.starts_with("narrow") {
+            self.narrow
+        } else {
+            host
+        };
+        self.source.open(host, id)
+    }
+    fn close(&self, id: &str, stamp: &str) {
+        self.source.close(id, stamp);
+    }
+}
+
+#[test]
+fn a_library_keeps_the_host_it_opened_with_whatever_opens_after_it() {
+    let dir = scratch("host-services-mixed");
+    let kinds = kind_document(&[
+        <dyn Echoer as Kind>::describe,
+        <dyn Relay as Kind>::describe,
+    ]);
+    std::fs::write(dir.join("kinds.json"), &kinds).expect("written");
+    // Opened in this order: narrow_a, wide_m, narrow_z.
+    for id in ["narrow_a", "wide_m", "narrow_z"] {
+        std::fs::write(
+            dir.join(format!("{id}.js")),
+            ASKER.replace("KINDS", &kinds).replace("Asks", "Probe"),
+        )
+        .expect("written");
+        std::fs::write(
+            dir.join(format!("{id}.guatiao")),
+            format!(
+                "type = \"js\"\nname = \"{id}\"\nversion = \"1.0.0\"\nmain = \"{id}.js\"\nkinds = [\"relay\"]\n"
+            ),
+        )
+        .expect("written");
+    }
+    let mut config = Map::new();
+    let mut dirs = List::new();
+    dirs.push(dir.display().to_string().as_str());
+    config.set("dirs", dirs);
+    let mut files = List::new();
+    files.push(dir.join("kinds.json").display().to_string().as_str());
+    config.set("kinds", files);
+    let source = Arc::new(
+        BridgeSource::<JsEngine>::pinned(&config, "js-host-services-mixed")
+            .expect("QuickJS starts")
+            .with_mechanism(Arc::new(Libffi)),
+    );
+    let mut registry = Registry::new("mixed", "1.0");
+    let narrow = registry.host_scoped(&["relay"]);
+    registry
+        .add_source("js", Mixed { source, narrow })
+        .expect("added");
+    register_echo(&mut registry);
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    for (id, sees) in [("narrow_a", 0), ("wide_m", 1), ("narrow_z", 0)] {
+        let relay = registry
+            .offer::<dyn Relay>(&format!("{id}_probe"))
+            .expect("served")
+            .expect("as the trait")
+            .shared()
+            .expect("an instance");
+        assert_eq!(relay.count("echoer"), sees, "{id}");
+        assert_eq!(relay.knows("rust_echo_loud"), sees == 1, "{id}");
+    }
+    drop(registry);
+    let _ = std::fs::remove_dir_all(&dir);
+}

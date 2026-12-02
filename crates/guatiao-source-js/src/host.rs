@@ -14,7 +14,7 @@ use core::cell::{Cell, RefCell};
 use guatiao::library::kind::{
     Answer, AnswerType, Arg, ArgType, Caller, KindDescription, Pass, RawObject, SlotDescription,
 };
-use guatiao::library::{Host, ProviderError, ProviderView};
+use guatiao::library::{ProviderError, ProviderView};
 use guatiao::{Status, Value};
 use guatiao_bridge::{Held, Kinds, ObjectHome, PreparedArgs, Reading};
 use guatiao_libffi::Libffi;
@@ -52,8 +52,6 @@ pub(crate) struct Shared {
     pub(crate) bounds: Bounds,
     /// Whether the call running was stopped: a host is not called then.
     stopped: Rc<Cell<bool>>,
-    /// The host that opened the library last: what `guatiao/host` asks.
-    host: Cell<Option<Host>>,
     /// The providers a host answered a script with, by id: what `bind`
     /// takes back. A view lives while its script object does.
     views: RefCell<BTreeMap<u64, (usize, Weak<ProviderView>)>>,
@@ -72,20 +70,9 @@ impl Shared {
             words,
             bounds: Bounds::of(words.memory),
             stopped,
-            host: Cell::new(None),
             views: RefCell::new(BTreeMap::new()),
             next_view: Cell::new(0),
         })
-    }
-
-    /// The host that is opening a library.
-    pub(crate) fn set_host(&self, host: Host) {
-        self.host.set(Some(host));
-    }
-
-    /// The host that opened the library last.
-    pub(crate) fn host(&self) -> Option<Host> {
-        self.host.get()
     }
 
     /// Names `view` for a script of `context`.

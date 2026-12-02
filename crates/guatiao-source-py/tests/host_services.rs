@@ -199,3 +199,60 @@ fn a_lookup_while_the_module_loads_sees_only_the_libraries_registered_before_it(
     assert_eq!(relay.count("echoer"), 1, "a slot sees it now");
     assert_eq!(relay.relay("late").unwrap(), "echo: late");
 }
+
+/// The relay a source scoped to `kinds` serves, with the echoer registered.
+fn scoped_relay(
+    name: &str,
+    kinds: &[&str],
+) -> Option<(Registry, impl core::ops::Deref<Target = dyn Relay>)> {
+    let mut registry = host_with_source(name)?;
+    register_echo(&mut registry);
+    let source = registry.sources().remove(0);
+    registry.scope_source(&source, kinds).expect("scoped");
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let relay = registry
+        .offer::<dyn Relay>("host_probe_asker")
+        .expect("served")
+        .expect("as the trait")
+        .shared()
+        .expect("an instance");
+    Some((registry, relay))
+}
+
+#[test]
+fn a_source_scoped_to_other_kinds_hides_the_echoer_as_an_absent_one() {
+    let _turn = turn();
+    let Some((_registry, relay)) = scoped_relay("host_services_scoped_out", &["relay"]) else {
+        println!("skipped: the bridge is not built beside this test; `cargo build` first");
+        return;
+    };
+    assert_eq!(relay.count("echoer"), 0, "the kind is out of scope");
+    assert_eq!(relay.keys("echoer").unwrap(), "");
+    assert!(!relay.knows("rust_echo_loud"), "the key is out of scope");
+    let hidden = relay.must_get("rust_echo_loud").expect_err("hidden");
+    let unknown = relay.must_get("rust_echo_louc").expect_err("unknown");
+    assert_eq!(hidden.status, Status::GUATIAO_ERR_NOT_FOUND, "{hidden:?}");
+    assert_eq!(hidden.status, unknown.status);
+    // The words differ only in the key asked for.
+    assert_eq!(
+        hidden.message.replace("rust_echo_loud", "KEY"),
+        unknown.message.replace("rust_echo_louc", "KEY")
+    );
+    let refused = relay.relay("hi").expect_err("nothing to bind");
+    assert_eq!(refused.status, Status::GUATIAO_ERR_NOT_FOUND, "{refused:?}");
+    assert_eq!(relay.count("relay"), 1, "its own kind is in scope");
+}
+
+#[test]
+fn a_source_scoped_to_the_echoer_finds_and_binds_it() {
+    let _turn = turn();
+    let Some((_registry, relay)) = scoped_relay("host_services_scoped_in", &["echoer"]) else {
+        println!("skipped: the bridge is not built beside this test; `cargo build` first");
+        return;
+    };
+    assert_eq!(relay.relay("hi").expect("echoed"), "echo: hi");
+    assert_eq!(relay.count("echoer"), 1);
+    assert!(relay.knows("rust_echo_loud"));
+    assert_eq!(relay.count("relay"), 0, "the library's own kind is not");
+}
