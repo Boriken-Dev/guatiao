@@ -135,6 +135,11 @@ pub enum SourceError {
         /// The name.
         name: String,
     },
+    /// No source by that name is added.
+    Unknown {
+        /// The name.
+        name: String,
+    },
     /// A key of the configuration the registry reads itself holds what it
     /// cannot take: `import_dirs` that is not a list of text.
     Config {
@@ -170,6 +175,7 @@ impl core::fmt::Display for SourceError {
                 )
             }
             SourceError::Duplicate { name } => write!(f, "a source named {name} is already added"),
+            SourceError::Unknown { name } => write!(f, "no source named {name} is added"),
             SourceError::Config { path, key, why } => {
                 write!(f, "{}: `{key}` {why}", path.display())
             }
@@ -183,7 +189,7 @@ impl SourceError {
     /// The status this error crosses a C boundary as.
     pub fn status(&self) -> Status {
         match self {
-            SourceError::Open { .. } => Status::GUATIAO_ERR_NOT_FOUND,
+            SourceError::Open { .. } | SourceError::Unknown { .. } => Status::GUATIAO_ERR_NOT_FOUND,
             SourceError::NotASource { .. } => Status::GUATIAO_ERR_WRONG_KIND,
             SourceError::Refused { status, .. } => *status,
             SourceError::Malformed { .. }
@@ -239,6 +245,9 @@ pub(crate) struct SourceState {
     tried: BTreeMap<String, String>,
     /// The notes it answered last: a refresh reports only the new ones.
     noted: Vec<Note>,
+    /// The kinds the libraries it opens may reach through their host, or
+    /// `None` for every provider.
+    scope: Option<Vec<String>>,
 }
 
 /// One directory the registry watches, and what it last saw there.
@@ -286,6 +295,7 @@ impl Registry {
             serving: BTreeMap::new(),
             tried: BTreeMap::new(),
             noted: Vec::new(),
+            scope: None,
         });
         Ok(())
     }
@@ -303,6 +313,36 @@ impl Registry {
             });
         }
         self.keep_source(SourceCell::rust(name, Box::new(source)))
+    }
+
+    /// Opens every library the source `name` serves, from now on, with a
+    /// host that sees only the providers whose every kind is in `kinds`
+    /// ([`host_scoped`](Registry::host_scoped)), and lists them with it.
+    ///
+    /// **The kinds are the application's to name.** Nothing is read from a
+    /// library's manifest: a library that declared the kinds it may reach
+    /// would choose its own scope. A source with no scope gets
+    /// [`host`](Registry::host), every provider. The scope holds for each
+    /// library of the source for its whole life, and again when a library
+    /// is opened afresh by a later [`refresh`](Registry::refresh). Call this
+    /// before the first refresh: a library already open keeps the host it
+    /// was opened with. `kinds` replaces an earlier scope. Whatever a source
+    /// gives a library to reach its host must be that scoped host: a script
+    /// engine keeps one per library, as the bundled Python and JavaScript
+    /// sources do. [`SourceError::Unknown`] when no source has that name.
+    pub fn scope_source(&mut self, name: &str, kinds: &[&str]) -> Result<(), SourceError> {
+        let state = self
+            .sources
+            .iter_mut()
+            .find(|s| s.cell.name == name)
+            .ok_or_else(|| SourceError::Unknown {
+                name: name.to_string(),
+            })?;
+        let mut scope: Vec<String> = kinds.iter().map(|k| (*k).to_string()).collect();
+        scope.sort();
+        scope.dedup();
+        state.scope = Some(scope);
+        Ok(())
     }
 
     /// Adds a source the host links that speaks C: `table` is read and
@@ -453,6 +493,13 @@ impl Registry {
     }
 
     fn refresh_source(&mut self, at: usize, host: Host, report: &mut Refreshed) {
+        let host = match self.sources[at].scope.clone() {
+            Some(kinds) => {
+                let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+                self.host_scoped(&kinds)
+            }
+            None => host,
+        };
         let cell = Arc::clone(&self.sources[at].cell);
         let name = cell.name.clone();
         let refuse = |id: Option<&str>, reason: String| Refused {

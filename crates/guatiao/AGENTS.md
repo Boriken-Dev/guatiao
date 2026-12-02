@@ -1754,6 +1754,31 @@ host.snapshot() -> HostInfo                   // a copy
   does not unload its library meanwhile. A library that keeps an answer
   past a call, or may race a retire, pins it.
 
+- **A host for a library it does not fully trust**: `Registry::host()` is
+  every provider the registry holds, which suits a host that trusts every
+  library. `Registry::host_scoped(&["kind", ..])` (C:
+  `guatiao_registry_host_scoped(reg, kinds, n)`) is a host that sees only the
+  providers **all of whose kinds are in the list** (a provider answers as any
+  kind it serves, so one that also serves an unlisted kind is hidden whole).
+  `get`/`get_pinned` of a hidden key answer `GUATIAO_ERR_NOT_FOUND` and write
+  nothing, exactly as an unknown key does; `list`/`list_pinned` of an unlisted
+  kind count 0, and of every kind (empty `kind`) count the visible ones only;
+  an empty list sees nothing. The scope is in the block handed out and
+  nothing a library holds widens it. One block per distinct set (sorted,
+  deduplicated), leaked like `host()`'s.
+- **Scoping a source's libraries**: `Registry::scope_source(name, &[kinds])`
+  (C: `guatiao_registry_scope_source(reg, name, kinds, n)`), before the first
+  `refresh`, makes the registry open every library of that source, and list
+  them, with `host_scoped(kinds)`; `SourceError::Unknown` (`NOT_FOUND`) when
+  no source has that name. **The application names the kinds**: nothing is
+  read from a library's manifest, because a library that declared its own
+  scope would choose it. Without a scope a source gets `host()`. The scope is
+  per source, so libraries needing different reaches go through different
+  sources. A source's own `start` is still handed `host()`: it runs no
+  library code. A source that keeps the host it is handed must keep one per
+  library (an engine's `Engine::host` is told before each open): the host it
+  keeps for one library must not be replaced by the next open's.
+
 ### A kind is a trait (feature `provider`)
 
 Declare a kind once, as a trait; the host and every library compile

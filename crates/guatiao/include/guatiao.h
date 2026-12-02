@@ -1943,6 +1943,42 @@ void guatiao_registry_provider_destroy(const struct guatiao_registry *reg,
 const struct guatiao_host_info *guatiao_registry_host(struct guatiao_registry *reg);
 
 /*
+ A host that sees only the providers whose every kind is among `kinds`
+ (`n` texts): `guatiao_registry_host`'s, narrowed. A key outside the scope answers
+ `NOT_FOUND` as an unknown key does, and a list of a kind outside it is
+ empty. Leaked once per distinct set, never freed; after
+ `guatiao_registry_free` its services answer `GUATIAO_ERR_GONE`. Null
+ for a null handle, for null `kinds` with `n` above zero, or for a kind
+ that is not UTF-8.
+
+ # Safety
+
+ `reg` is a live handle and `kinds` addresses `n` readable texts for
+ this call.
+ */
+const struct guatiao_host_info *guatiao_registry_host_scoped(struct guatiao_registry *reg,
+                                                             const struct guatiao_str *kinds,
+                                                             size_t n);
+
+/*
+ Opens the libraries of the source `name` from now on with a host that
+ sees only the providers whose every kind is among `kinds` (`n` texts), as
+ `guatiao_registry_host_scoped` builds it. Call it before the first
+ refresh. `GUATIAO_ERR_NOT_FOUND` when no source has that name,
+ `GUATIAO_ERR_NULL` for a null handle or for null `kinds` with `n`
+ above zero.
+
+ # Safety
+
+ `reg` is a live handle, `name` is readable for this call, and `kinds`
+ addresses `n` readable texts for this call.
+ */
+guatiao_status guatiao_registry_scope_source(struct guatiao_registry *reg,
+                                             struct guatiao_str name,
+                                             const struct guatiao_str *kinds,
+                                             size_t n);
+
+/*
  Takes one library out of this registry and **leaves it mapped**.
 
  `key` is the library key — the template `guatiao_registry_libraries_keyed_by`

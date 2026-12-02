@@ -324,6 +324,9 @@ pub(crate) struct HostBlock {
     #[allow(dead_code)]
     version: String,
     state: alloc::sync::Weak<Shared>,
+    /// The kinds this block's lookups see, sorted; `None` sees every
+    /// provider. Fixed when the block is made: no slot widens it.
+    scope: Option<Vec<String>>,
 }
 
 /// What the registry publishes for its services to read: the providers
@@ -358,6 +361,13 @@ impl Snapshot {
     /// while this snapshot, or a pin, holds its lease.
     fn desc(&self, entry: &SnapshotEntry) -> *const ProviderInfo<'static> {
         self.leases[entry.lease].desc(entry.at)
+    }
+
+    /// Whether a lookup through a block scoped to `scope` sees `entry`: only
+    /// when every kind it serves is in scope, since its table answers as any
+    /// of them.
+    fn visible(entry: &SnapshotEntry, scope: Option<&[String]>) -> bool {
+        scope.is_none_or(|s| !entry.kinds.is_empty() && entry.kinds.iter().all(|k| s.contains(k)))
     }
 }
 
@@ -425,6 +435,7 @@ pub(crate) fn leak_host_block(
     version: &str,
     alloc: Option<Alloc>,
     state: alloc::sync::Weak<Shared>,
+    scope: Option<Vec<String>>,
 ) -> &'static HostBlock {
     let id = String::from(id);
     let version = String::from(version);
@@ -457,6 +468,7 @@ pub(crate) fn leak_host_block(
         id,
         version,
         state,
+        scope,
     }));
     // SAFETY: `block` is a live, never-freed allocation; both writes are
     // field projections through it, and the shared reference handed back
@@ -542,8 +554,14 @@ unsafe fn get_one(
             return Status::GUATIAO_ERR_BAD_VALUE;
         };
         let snapshot = shared.read();
-        match snapshot.by_key.get(key) {
-            Some(&i) => {
+        // A key outside the scope is answered as an unknown one is.
+        let found = snapshot
+            .by_key
+            .get(key)
+            .copied()
+            .filter(|&i| Snapshot::visible(&snapshot.entries[i], block.scope.as_deref()));
+        match found {
+            Some(i) => {
                 let desc = snapshot.desc(&snapshot.entries[i]);
                 if pinned {
                     // SAFETY: the snapshot holds this descriptor's lease
@@ -626,6 +644,7 @@ unsafe fn list_all(
         for entry in snapshot
             .entries
             .iter()
+            .filter(|e| Snapshot::visible(e, block.scope.as_deref()))
             .filter(|e| kind.is_empty() || e.kinds.iter().any(|k| k == kind))
         {
             if n < cap {

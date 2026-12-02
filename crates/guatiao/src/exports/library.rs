@@ -625,6 +625,96 @@ pub unsafe extern "C" fn guatiao_registry_host(reg: *mut HostRegistry) -> *const
     })
 }
 
+/// A host that sees only the providers whose every kind is among `kinds`
+/// (`n` texts): `guatiao_registry_host`'s, narrowed. A key outside the scope answers
+/// `NOT_FOUND` as an unknown key does, and a list of a kind outside it is
+/// empty. Leaked once per distinct set, never freed; after
+/// `guatiao_registry_free` its services answer `GUATIAO_ERR_GONE`. Null
+/// for a null handle, for null `kinds` with `n` above zero, or for a kind
+/// that is not UTF-8.
+///
+/// # Safety
+///
+/// `reg` is a live handle and `kinds` addresses `n` readable texts for
+/// this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_registry_host_scoped(
+    reg: *mut HostRegistry,
+    kinds: *const Str,
+    n: usize,
+) -> *const HostInfo<'static> {
+    guard_with(core::ptr::null(), || {
+        // SAFETY: the caller's contract.
+        let Some(registry) = (unsafe { HostRegistry::get_mut(reg) }) else {
+            return core::ptr::null();
+        };
+        // SAFETY: the caller's contract.
+        let Some(kinds) = (unsafe { texts(kinds, n) }) else {
+            return core::ptr::null();
+        };
+        registry.inner.host_scoped(&kinds).as_raw()
+    })
+}
+
+/// Opens the libraries of the source `name` from now on with a host that
+/// sees only the providers whose every kind is among `kinds` (`n` texts), as
+/// `guatiao_registry_host_scoped` builds it. Call it before the first
+/// refresh. `GUATIAO_ERR_NOT_FOUND` when no source has that name,
+/// `GUATIAO_ERR_NULL` for a null handle or for null `kinds` with `n`
+/// above zero.
+///
+/// # Safety
+///
+/// `reg` is a live handle, `name` is readable for this call, and `kinds`
+/// addresses `n` readable texts for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_registry_scope_source(
+    reg: *mut HostRegistry,
+    name: Str,
+    kinds: *const Str,
+    n: usize,
+) -> Status {
+    guard(|| {
+        // SAFETY: the caller's contract.
+        let Some(registry) = (unsafe { HostRegistry::get_mut(reg) }) else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        let name = match core::str::from_utf8(name.into()) {
+            Ok(t) => t,
+            Err(e) => return e.into(),
+        };
+        // SAFETY: the caller's contract.
+        let Some(kinds) = (unsafe { texts(kinds, n) }) else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        match registry.inner.scope_source(name, &kinds) {
+            Ok(()) => Status::GUATIAO_OK,
+            Err(why) => why.status(),
+        }
+    })
+}
+
+/// `n` texts at `at`, or `None` for a null `at` with `n` above zero or a
+/// text that is not UTF-8.
+///
+/// # Safety
+///
+/// `at` addresses `n` readable texts that stay readable while the answer
+/// is used.
+unsafe fn texts<'a>(at: *const Str<'a>, n: usize) -> Option<Vec<&'a str>> {
+    if n == 0 {
+        return Some(Vec::new());
+    }
+    if at.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's contract.
+    let all = unsafe { core::slice::from_raw_parts(at, n) };
+    all.iter()
+        .map(|s| core::str::from_utf8((*s).into()).ok())
+        .collect()
+}
+
 /// Takes one library out of this registry and **leaves it mapped**.
 ///
 /// `key` is the library key — the template `guatiao_registry_libraries_keyed_by`

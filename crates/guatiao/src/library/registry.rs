@@ -993,6 +993,8 @@ pub struct Registry {
     shared: Arc<Shared>,
     /// The block libraries keep, leaked on first use.
     block: Option<&'static HostBlock>,
+    /// The blocks scoped to a set of kinds, one per set, leaked on first use.
+    scoped: BTreeMap<Vec<String>, &'static HostBlock>,
     /// Libraries retired and not yet closed, oldest first.
     leaving: Vec<Leaving>,
     /// The sources the host added, each with what it opened.
@@ -1030,6 +1032,7 @@ impl Registry {
             foreign: super::foreign::Settings::default(),
             shared: Arc::new(Shared::default()),
             block: None,
+            scoped: BTreeMap::new(),
             leaving: Vec::new(),
             sources: Vec::new(),
             watched: Vec::new(),
@@ -1050,11 +1053,45 @@ impl Registry {
                     &self.host_version,
                     self.alloc,
                     Arc::downgrade(&self.shared),
+                    None,
                 );
                 self.block = Some(block);
                 block
             }
         };
+        block.host()
+    }
+
+    /// A host that sees only the providers whose every kind is in `kinds`:
+    /// what `list`, `list_pinned`, `get` and `get_pinned` answer, and so what
+    /// a library reaching providers through it can bind. A provider answers
+    /// as any kind it serves, so one that also serves a kind outside the
+    /// scope is outside it. A key of a provider outside the scope answers
+    /// `NOT_FOUND` exactly as an unknown key does, and a list of a kind
+    /// outside it is empty, so nothing says that the provider exists.
+    ///
+    /// The scope is fixed in the block handed out; nothing a library holds
+    /// widens it. A host that trusts every library uses
+    /// [`host`](Registry::host); one that does not names the kinds each
+    /// source's libraries may reach with
+    /// [`scope_source`](Registry::scope_source). The set is sorted and
+    /// deduplicated, and an empty one sees nothing. A block is leaked like
+    /// [`host`](Registry::host)'s, once per distinct set.
+    pub fn host_scoped(&mut self, kinds: &[&str]) -> Host {
+        let mut scope: Vec<String> = kinds.iter().map(|k| (*k).to_string()).collect();
+        scope.sort();
+        scope.dedup();
+        if let Some(block) = self.scoped.get(&scope) {
+            return block.host();
+        }
+        let block = super::raw::leak_host_block(
+            &self.host_id,
+            &self.host_version,
+            self.alloc,
+            Arc::downgrade(&self.shared),
+            Some(scope.clone()),
+        );
+        self.scoped.insert(scope, block);
         block.host()
     }
 

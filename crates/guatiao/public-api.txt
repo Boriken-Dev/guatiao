@@ -47,6 +47,7 @@ pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_collect(*mut guatiao::exports::library::HostRegistry, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_free(*mut guatiao::exports::library::HostRegistry)
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_host(*mut guatiao::exports::library::HostRegistry) -> *const guatiao::library::desc::HostInfo<'static>
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_host_scoped(*mut guatiao::exports::library::HostRegistry, *const guatiao::value::types::text::Str<'_>, usize) -> *const guatiao::library::desc::HostInfo<'static>
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_import_search(*const guatiao::exports::library::HostRegistry) -> u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_keyed_by(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_kind_descriptions(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
@@ -71,6 +72,7 @@ pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_scan_dir(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, bool, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_scan_dir_rules(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, bool, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_scan_path(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, bool, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_scope_source(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::types::text::Str<'_>, usize) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_import_search(*mut guatiao::exports::library::HostRegistry, u32) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_priority(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, i32) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
@@ -1494,6 +1496,8 @@ pub guatiao::library::registry::LoadError::Duplicate
 pub guatiao::library::registry::LoadError::Duplicate::first: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Duplicate::key: alloc::string::String
 pub guatiao::library::registry::LoadError::Duplicate::second: std::path::PathBuf
+pub guatiao::library::registry::LoadError::Empty
+pub guatiao::library::registry::LoadError::Empty::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Malformed
 pub guatiao::library::registry::LoadError::Malformed::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Malformed::reason: alloc::string::String
@@ -1610,6 +1614,7 @@ pub fn guatiao::library::registry::Registry::add_source(&mut self, &str, impl gu
 pub fn guatiao::library::registry::Registry::add_source_file(&mut self, &std::path::Path, &guatiao::value::types::map::Map) -> core::result::Result<alloc::string::String, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::add_source_table(&mut self, &str, &guatiao::library::desc::SourceInfo) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::refresh(&mut self) -> guatiao::library::source::Refreshed
+pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&str]) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
 impl guatiao::library::registry::Registry
@@ -1621,6 +1626,7 @@ pub fn guatiao::library::registry::Registry::collect(&mut self) -> alloc::vec::V
 pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
 pub fn guatiao::library::registry::Registry::host(&mut self) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_id(&self) -> &str
+pub fn guatiao::library::registry::Registry::host_scoped(&mut self, &[&str]) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_version(&self) -> &str
 pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
 pub fn guatiao::library::registry::Registry::key_template(&self) -> &guatiao::library::key::KeyTemplate
@@ -1801,6 +1807,8 @@ pub guatiao::library::source::SourceError::Refused
 pub guatiao::library::source::SourceError::Refused::message: alloc::string::String
 pub guatiao::library::source::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::source::SourceError::Refused::status: guatiao::value::status::Status
+pub guatiao::library::source::SourceError::Unknown
+pub guatiao::library::source::SourceError::Unknown::name: alloc::string::String
 impl guatiao::library::source::SourceError
 pub fn guatiao::library::source::SourceError::status(&self) -> guatiao::value::status::Status
 impl core::error::Error for guatiao::library::source::SourceError
@@ -1983,6 +1991,8 @@ pub guatiao::library::LoadError::Duplicate
 pub guatiao::library::LoadError::Duplicate::first: std::path::PathBuf
 pub guatiao::library::LoadError::Duplicate::key: alloc::string::String
 pub guatiao::library::LoadError::Duplicate::second: std::path::PathBuf
+pub guatiao::library::LoadError::Empty
+pub guatiao::library::LoadError::Empty::path: std::path::PathBuf
 pub guatiao::library::LoadError::Malformed
 pub guatiao::library::LoadError::Malformed::path: std::path::PathBuf
 pub guatiao::library::LoadError::Malformed::reason: alloc::string::String
@@ -2075,6 +2085,8 @@ pub guatiao::library::SourceError::Refused
 pub guatiao::library::SourceError::Refused::message: alloc::string::String
 pub guatiao::library::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::SourceError::Refused::status: guatiao::value::status::Status
+pub guatiao::library::SourceError::Unknown
+pub guatiao::library::SourceError::Unknown::name: alloc::string::String
 impl guatiao::library::source::SourceError
 pub fn guatiao::library::source::SourceError::status(&self) -> guatiao::value::status::Status
 impl core::error::Error for guatiao::library::source::SourceError
@@ -2638,6 +2650,7 @@ pub fn guatiao::library::registry::Registry::add_source(&mut self, &str, impl gu
 pub fn guatiao::library::registry::Registry::add_source_file(&mut self, &std::path::Path, &guatiao::value::types::map::Map) -> core::result::Result<alloc::string::String, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::add_source_table(&mut self, &str, &guatiao::library::desc::SourceInfo) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::refresh(&mut self) -> guatiao::library::source::Refreshed
+pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&str]) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
 impl guatiao::library::registry::Registry
@@ -2649,6 +2662,7 @@ pub fn guatiao::library::registry::Registry::collect(&mut self) -> alloc::vec::V
 pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
 pub fn guatiao::library::registry::Registry::host(&mut self) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_id(&self) -> &str
+pub fn guatiao::library::registry::Registry::host_scoped(&mut self, &[&str]) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_version(&self) -> &str
 pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
 pub fn guatiao::library::registry::Registry::key_template(&self) -> &guatiao::library::key::KeyTemplate
