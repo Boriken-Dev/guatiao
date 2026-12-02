@@ -129,8 +129,10 @@ pub fn guatiao_intake::path::Segments<'a>::next(&mut self) -> core::option::Opti
 pub fn guatiao_intake::path::get<'v>(&'v guatiao::value::value::Value, guatiao_intake::path::Path<'_>) -> core::option::Option<&'v guatiao::value::value::Value>
 pub fn guatiao_intake::path::get_mut<'v>(&'v mut guatiao::value::value::Value, guatiao_intake::path::Path<'_>) -> core::option::Option<&'v mut guatiao::value::value::Value>
 pub fn guatiao_intake::path::is_bare_name(&str) -> bool
+pub fn guatiao_intake::path::map_texts(&mut guatiao::value::value::Value, impl core::ops::function::FnMut(&str, &str) -> core::option::Option<alloc::string::String>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao_intake::path::needs_quoting(&str) -> bool
 pub fn guatiao_intake::path::parse(&str) -> core::result::Result<guatiao_intake::path::Path<'_>, guatiao_intake::path::PathError>
+pub fn guatiao_intake::path::visit_texts(&guatiao::value::value::Value, impl core::ops::function::FnMut(&str, &str))
 pub mod guatiao_intake::prelude
 pub use guatiao_intake::prelude::ArmBuilder
 pub use guatiao_intake::prelude::ArmRef

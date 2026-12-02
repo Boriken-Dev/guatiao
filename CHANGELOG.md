@@ -14,6 +14,14 @@ write now.
 
 ### Added
 
+- **A walk over a value's string leaves with their paths.**
+  `guatiao_intake::path::visit_texts` calls a closure with each string and
+  the path that names it, and `path::map_texts` replaces the ones the closure
+  answers for, in place, for masking a secret wherever it sits or scanning
+  text for hidden characters. The path is written in the path grammar, so it
+  parses with `path::parse` and reaches the leaf again through `path::get`;
+  the walk is iterative.
+
 - **An owned, editable schema, and `x-` keys on a derived field.**
   `guatiao::schema::SchemaDoc` holds a schema as a tree of its own, read from
   a derived type (`SchemaDoc::of::<T>()`), a kind builder or a `SchemaRef`:

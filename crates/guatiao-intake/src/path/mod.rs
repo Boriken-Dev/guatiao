@@ -74,8 +74,10 @@
 
 #![forbid(unsafe_code)]
 
+mod texts;
 mod walk;
 
+pub use texts::{map_texts, visit_texts};
 pub use walk::{get, get_mut};
 
 use alloc::borrow::Cow;

@@ -91,7 +91,13 @@ the struct:
 path::parse(text) -> Result<Path, PathError>    // every refusal says its byte offset
 path::get(&value, path) -> Option<&Value>  /  path::get_mut(..)
 Segment::{Field(&str), Index(usize), Key(Cow<str>)}
+path::visit_texts(&value, |path: &str, text: &str| ..)     // every string leaf, document order
+path::map_texts(&mut value, |path, text| -> Option<String>) -> Result<(), ValueError>
+                                                // Some(new) replaces that leaf, through its allocator
 // C: guatiao_intake_path_get(value, path) -> const guatiao_value*  (borrowed, null when absent)
+// The text walks report each path in this grammar (`env.PATH`, `args[0]`, `env[a.b]`; the root's is
+// `""`), so it parses and reaches the leaf again through `get`. Only strings are leaves (not numbers,
+// bytes or keys); iterative, any depth; Rust only, no C export.
 
 // projecting a value onto flat `key -> text` storage
 flatten(field, &value, &mut BTreeMap<String, String>) -> bool
