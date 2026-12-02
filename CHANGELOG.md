@@ -1711,6 +1711,15 @@ write now.
 
 ### Changed
 
+- **A host scope is advisory for in-process Python libraries.**
+  `Registry::scope_source` is a boundary for the JavaScript source (each
+  library has its own context and host), but every in-process Python
+  library shares one interpreter and can reach another library's host and
+  the process itself. A host that needs isolation runs untrusted Python
+  libraries out of process through `guatiao-source-remote`; `scope_source`
+  does not apply to a remote source's libraries, which are not handed the
+  registry's host.
+
 - **Breaking: a channel's `close` and `closed` carry a reason.**
   `Channel::close(status, reason: &str)` and
   `ChannelSink::closed(status, reason: &str)` (`guatiao_str` in C): UTF-8

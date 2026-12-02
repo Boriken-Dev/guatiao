@@ -163,6 +163,16 @@ libraries a host that sees only the providers whose kinds it named: the
 others are as absent (`providers` leaves them out, `get` raises
 `guatiao.NotFound`).
 
+**That scope is advisory, not a security boundary.** Every library runs in
+the one interpreter of the process, so a library can reach another
+library's host (through `sys.modules` or the interpreter's objects) and
+the process itself (`ctypes`, `os`). The scope keeps well-behaved code to
+the providers it was meant to use. To isolate an untrusted Python library,
+run it out of process: serve it from a peer through
+`guatiao-source-remote` (its libraries are not handed this registry's host
+at all, so `scope_source` does nothing for them; the peer's own registry
+decides what they see).
+
 Each open gets the host that opened it (a source with libraries in two
 registries answers each its own), and a call is answered by the host of the
 module whose code is running, found from the calling frame; from code that
@@ -211,6 +221,9 @@ the interpreter; a Python host's own symbols still come first.
 
 ## Gotchas
 
+- **One interpreter, one trust level.** A scope given by
+  `Registry::scope_source` is advisory for in-process Python libraries
+  (see the host section above); isolation needs a separate process.
 - **One interpreter, shared modules.** Every library imports into the
   same `sys.modules`: two libraries needing different versions of one
   package need separate processes. A compiled extension module stays

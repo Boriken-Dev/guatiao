@@ -1778,6 +1778,18 @@ host.snapshot() -> HostInfo                   // a copy
   library code. A source that keeps the host it is handed must keep one per
   library (an engine's `Engine::host` is told before each open): the host it
   keeps for one library must not be replaced by the next open's.
+  **A scope is a boundary only where the library runs apart.** The
+  JavaScript source gives each library its own context and host, so the
+  scope holds. The in-process Python source runs every library in one
+  interpreter: a library can reach another library's host and the process
+  itself (`ctypes`, `sys.modules`), so a scope on a Python source is
+  advisory, a guard against mistakes and not against a hostile library. A
+  host that needs isolation runs untrusted Python libraries out of
+  process, behind `guatiao-source-remote`. `scope_source` does not reach a
+  remote source's libraries: its `list` and `open` ignore the host they
+  are handed, and those libraries run in the peer, which gives them its own
+  registry's host. The reach of a remote library is whatever the peer's
+  registry holds, scoped (if at all) by the peer's own `scope_source`.
 
 ### A kind is a trait (feature `provider`)
 

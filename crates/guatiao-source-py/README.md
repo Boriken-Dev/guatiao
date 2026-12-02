@@ -92,6 +92,11 @@ holds two libraries and the commands that serve them to the example hosts.
 - **Keep modules apart.** Every library imports into one interpreter: two
   libraries needing different versions of one package need separate
   processes.
+- **Confine a library.** A host scope (`Registry::scope_source`) limits
+  which providers a library is handed, but any Python library can reach
+  another library's host and the process itself, so the scope is advisory
+  here. Run an untrusted library out of process, through
+  `guatiao-source-remote`.
 - **Reload a compiled extension.** Closing drops a library's modules, so a
   refresh imports edited `.py` files afresh; an extension module (`.so`,
   `.pyd`) stays loaded until the process exits.

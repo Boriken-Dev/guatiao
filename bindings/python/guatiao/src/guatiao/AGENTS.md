@@ -460,7 +460,11 @@ offers no services, `Gone` once its registry is dropped. A host may scope
 what its libraries see (`Registry::host_scoped`, `scope_source` in Rust and
 the C ABI; this binding's `Registry` does not expose them): a provider
 outside the scope is absent, `NotFound` from `get` and left out of
-`providers`.
+`providers`. For libraries running in the in-process interpreter the scope
+is advisory: they share one interpreter, so a library can reach another's
+host and the process itself. The module keeps its list of hosts out of
+module attributes, which is not a security boundary. Isolate an untrusted
+library by running it out of process (`guatiao-source-remote`).
 
 The module-level functions answer for **the host that loaded the library
 whose code is running**: `guatiao-source-py` tells the module which modules
