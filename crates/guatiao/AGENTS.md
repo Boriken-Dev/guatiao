@@ -1809,6 +1809,18 @@ host.snapshot() -> HostInfo                   // a copy
   an empty list sees nothing. The scope is in the block handed out and
   nothing a library holds widens it. One block per distinct set (sorted,
   deduplicated), leaked like `host()`'s.
+- **Registries that answer for each other**: `Registry::add_peer(&other)`
+  (Rust only; takes `&self`, so a shared registry can be given peers) makes
+  every host this registry hands out answer `get`, `get_pinned`, `list` and
+  `list_pinned` from `other`'s providers as well, after its own, so a script
+  loaded by one registry finds the providers another loaded. One way and not
+  transitive: only what was added here is answered. A key held by this
+  registry (hidden by a scope or not) shadows the same key of a peer, an
+  earlier peer's shadows a later one's, and a scope applies over the peers'
+  providers as over its own. Nothing is copied: a peer's later loads and
+  unloads show at once, an answer is pinned in the peer's library, and a peer
+  that is dropped answers nothing (the peer is held weakly, so peers never
+  keep each other alive). One registry's lock is held at a time.
 - **Scoping a source's libraries**: `Registry::scope_source(name, &[kinds])`
   (C: `guatiao_registry_scope_source(reg, name, kinds, n)`), before the first
   `refresh`, makes the registry open every library of that source, and list

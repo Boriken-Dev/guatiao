@@ -1095,6 +1095,27 @@ impl Registry {
         block.host()
     }
 
+    /// Makes the providers of `peer` visible to every host this registry
+    /// hands out, after its own: a library this registry loaded, a script
+    /// above all, then finds them with `list`, `get` and their pinned forms
+    /// as it finds its own.
+    ///
+    /// **One way, and not through a peer's peers**: `peer` answers for this
+    /// registry only if it is added here, and what `peer` itself answers
+    /// for is not. A key this registry holds shadows the same key of a
+    /// peer, and an earlier peer's shadows a later one's. A host's scope
+    /// ([`host_scoped`](Registry::host_scoped),
+    /// [`scope_source`](Registry::scope_source)) is read over the peers'
+    /// providers too, so a scoped library reaches no more than it did.
+    /// Nothing is copied: a peer's later loads and unloads show at once, a
+    /// provider answered is pinned in the peer's library, and a peer that is
+    /// dropped answers nothing. A registry is never its own peer, and a peer
+    /// is added once. It takes `&self`, so a registry already shared can be
+    /// given peers.
+    pub fn add_peer(&self, peer: &Registry) {
+        self.shared.add_peer(&peer.shared);
+    }
+
     /// Republishes what the services read. Called after every change.
     fn publish(&self) {
         self.publish_without(None);

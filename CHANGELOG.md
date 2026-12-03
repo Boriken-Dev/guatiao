@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- **Registries that answer for each other.** `Registry::add_peer(&other)`
+  makes the hosts a registry hands to its libraries answer from `other`'s
+  providers too, after its own, under the host's scope, so a script library
+  one registry loaded reaches the providers another holds. Nothing is
+  copied; a peer that is gone answers nothing.
+
 - **A walk over a value's string leaves with their paths.**
   `guatiao_intake::path::visit_texts` calls a closure with each string and
   the path that names it, and `path::map_texts` replaces the ones the closure

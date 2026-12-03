@@ -398,10 +398,40 @@ unsafe impl Sync for crate::library::registry::Provider {}
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     pub(crate) snapshot: std::sync::RwLock<Snapshot>,
+    /// Registries whose providers a lookup through this one's blocks also
+    /// answers, after this registry's own. Weak: a peer that is dropped
+    /// stops answering, and no peer keeps another alive.
+    peers: std::sync::RwLock<Vec<alloc::sync::Weak<Shared>>>,
 }
 
 #[cfg(feature = "loader")]
 impl Shared {
+    /// Adds `peer` to the registries this one answers for. A registry is
+    /// never its own peer, and one is added once.
+    pub(crate) fn add_peer(self: &alloc::sync::Arc<Self>, peer: &alloc::sync::Arc<Shared>) {
+        if alloc::sync::Arc::ptr_eq(self, peer) {
+            return;
+        }
+        let mut peers = self
+            .peers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let target = alloc::sync::Arc::downgrade(peer);
+        if peers.iter().all(|each| !each.ptr_eq(&target)) {
+            peers.push(target);
+        }
+    }
+
+    /// The peers still alive, in the order they were added.
+    fn live_peers(&self) -> Vec<alloc::sync::Arc<Shared>> {
+        self.peers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter_map(alloc::sync::Weak::upgrade)
+            .collect()
+    }
+
     /// The published snapshot, whatever a poisoned lock says: a panic
     /// while publishing leaves the last complete snapshot in place.
     fn read(&self) -> std::sync::RwLockReadGuard<'_, Snapshot> {
@@ -553,21 +583,41 @@ unsafe fn get_one(
         let Ok(key) = core::str::from_utf8(key.into()) else {
             return Status::GUATIAO_ERR_BAD_VALUE;
         };
-        let snapshot = shared.read();
-        // A key outside the scope is answered as an unknown one is.
-        let found = snapshot
-            .by_key
-            .get(key)
-            .copied()
-            .filter(|&i| Snapshot::visible(&snapshot.entries[i], block.scope.as_deref()));
+        // The registry's own providers answer first; a key it holds, hidden
+        // by the scope or not, is not looked for in a peer. One registry's
+        // lock is held at a time: two registries that are each other's
+        // peers, read from two threads while both publish, would wait on
+        // each other otherwise.
+        let answer = |snapshot: &Snapshot| {
+            // A key outside the scope is answered as an unknown one is.
+            let found = snapshot
+                .by_key
+                .get(key)
+                .copied()
+                .filter(|&i| Snapshot::visible(&snapshot.entries[i], block.scope.as_deref()))?;
+            let desc = snapshot.desc(&snapshot.entries[found]);
+            if pinned {
+                // SAFETY: the snapshot holds this descriptor's lease while
+                // it is read.
+                unsafe { super::lease::pin(desc) };
+            }
+            Some(desc)
+        };
+        let (held, hit) = {
+            let own = shared.read();
+            (own.by_key.contains_key(key), answer(&own))
+        };
+        let found = hit.or_else(|| {
+            if held {
+                return None;
+            }
+            shared
+                .live_peers()
+                .iter()
+                .find_map(|peer| answer(&peer.read()))
+        });
         match found {
-            Some(i) => {
-                let desc = snapshot.desc(&snapshot.entries[i]);
-                if pinned {
-                    // SAFETY: the snapshot holds this descriptor's lease
-                    // while it is read.
-                    unsafe { super::lease::pin(desc) };
-                }
+            Some(desc) => {
                 // SAFETY: `out` is writable by the caller's contract.
                 unsafe { out.write(desc) };
                 Status::GUATIAO_OK
@@ -639,25 +689,40 @@ unsafe fn list_all(
         let Ok(kind) = core::str::from_utf8(kind.into()) else {
             return Status::GUATIAO_ERR_BAD_VALUE;
         };
-        let snapshot = shared.read();
         let mut n = 0usize;
-        for entry in snapshot
-            .entries
-            .iter()
-            .filter(|e| Snapshot::visible(e, block.scope.as_deref()))
-            .filter(|e| kind.is_empty() || e.kinds.iter().any(|k| k == kind))
-        {
-            if n < cap {
-                let desc = snapshot.desc(entry);
-                if pinned {
-                    // SAFETY: the snapshot holds this descriptor's lease
-                    // while it is read.
-                    unsafe { super::lease::pin(desc) };
-                }
-                // SAFETY: `n < cap` and `out` addresses `cap` slots.
-                unsafe { out.add(n).write(desc) };
+        // A key an earlier registry holds shadows the same key of a later
+        // one, as `get` answers it. One registry's lock is held at a time.
+        let mut shadowed: alloc::collections::BTreeSet<String> =
+            alloc::collections::BTreeSet::new();
+        let mut walk = |snapshot: &Snapshot| {
+            let mut named: Vec<&str> = vec![""; snapshot.entries.len()];
+            for (key, &at) in &snapshot.by_key {
+                named[at] = key.as_str();
             }
-            n += 1;
+            for (at, entry) in snapshot.entries.iter().enumerate() {
+                if shadowed.contains(named[at])
+                    || !Snapshot::visible(entry, block.scope.as_deref())
+                    || !(kind.is_empty() || entry.kinds.iter().any(|k| k == kind))
+                {
+                    continue;
+                }
+                if n < cap {
+                    let desc = snapshot.desc(entry);
+                    if pinned {
+                        // SAFETY: the snapshot holds this descriptor's
+                        // lease while it is read.
+                        unsafe { super::lease::pin(desc) };
+                    }
+                    // SAFETY: `n < cap` and `out` addresses `cap` slots.
+                    unsafe { out.add(n).write(desc) };
+                }
+                n += 1;
+            }
+            shadowed.extend(snapshot.by_key.keys().cloned());
+        };
+        walk(&shared.read());
+        for peer in shared.live_peers() {
+            walk(&peer.read());
         }
         // SAFETY: `total` is writable by the caller's contract.
         unsafe { total.write(n) };
