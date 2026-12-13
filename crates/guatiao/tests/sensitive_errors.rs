@@ -180,5 +180,8 @@ fn the_providers_copy_of_a_sensitive_message_is_zeroed() {
 
     let plain = unmarked();
     let control = seen(|| drop(plain.read().expect_err("refused")));
-    assert!(control >= 1, "the watcher sees an unmarked message: {control}");
+    assert!(
+        control >= 1,
+        "the watcher sees an unmarked message: {control}"
+    );
 }
