@@ -280,17 +280,17 @@ const EMPTY_MAP: &str = "{}";
 /// An alternative the store spells by named members: a declared object or
 /// an open map. A variant or a union is not one: it has no flat spelling
 /// inside a union.
-fn is_object(kind: &Kind<'_>) -> bool {
+pub(crate) fn is_object(kind: &Kind<'_>) -> bool {
     matches!(kind, Kind::Map(_) | Kind::MapOf(_))
 }
 
 /// An alternative the store spells by positions.
-fn is_array(kind: &Kind<'_>) -> bool {
+pub(crate) fn is_array(kind: &Kind<'_>) -> bool {
     matches!(kind, Kind::List { .. } | Kind::Tuple(_))
 }
 
 /// A union's alternatives, each as a field over its own schema.
-fn alternatives(any_of: &Value) -> Vec<FieldRef<'_>> {
+pub(crate) fn alternatives(any_of: &Value) -> Vec<FieldRef<'_>> {
     TryAsRef::<List>::try_as_ref(any_of)
         .map(|list| &list[..])
         .unwrap_or(&[])
@@ -380,7 +380,7 @@ pub fn unflatten(
 }
 
 /// Whether anything is stored at or under `path`.
-fn holds(store: &BTreeMap<String, String>, path: &str) -> bool {
+pub(crate) fn holds(store: &BTreeMap<String, String>, path: &str) -> bool {
     store.contains_key(path)
         || [SEPARATOR, '['].into_iter().any(|opener| {
             let prefix = format!("{path}{opener}");
@@ -628,17 +628,27 @@ fn first_step(rest: &str) -> Option<(Step, usize)> {
 pub fn keys(field: FieldRef<'_>) -> Vec<String> {
     let own = root_path(field.key());
     let mut out = vec![own.clone()];
-    for arm in field.kind().arms() {
-        // `member`, not `field`: the inner binding would shadow the
-        // parameter and the key would be built from one of them twice.
-        // It compiles either way, which is the whole danger.
-        for member in arm.fields() {
-            // Spelled the way `flatten` writes it, so a member whose name
-            // holds a `.` is `owner[a.b]` here as it is in the store.
-            let key = named(&own, member.key());
-            if !out.contains(&key) {
-                out.push(key);
-            }
+    let kind = field.kind();
+    // The members an arm adds, and those of a union's object alternative.
+    let object = match kind {
+        Kind::Union(any_of) => alternatives(any_of)
+            .into_iter()
+            .find(|a| matches!(a.kind(), Kind::Map(_))),
+        _ => None,
+    };
+    let members = kind
+        .arms()
+        .flat_map(|arm| arm.fields().collect::<Vec<_>>())
+        .chain(object.into_iter().flat_map(|a| a.kind().fields()));
+    // `member`, not `field`: the inner binding would shadow the
+    // parameter and the key would be built from one of them twice.
+    // It compiles either way, which is the whole danger.
+    for member in members {
+        // Spelled the way `flatten` writes it, so a member whose name
+        // holds a `.` is `owner[a.b]` here as it is in the store.
+        let key = named(&own, member.key());
+        if !out.contains(&key) {
+            out.push(key);
         }
     }
     out
@@ -728,7 +738,7 @@ fn name_of_owned(segment: Segment<'_>) -> Cow<'_, str> {
 }
 
 /// One step INTO a field, by one segment.
-fn into<'a>(field: FieldRef<'a>, segment: &Segment<'_>) -> Option<FieldRef<'a>> {
+pub(crate) fn into<'a>(field: FieldRef<'a>, segment: &Segment<'_>) -> Option<FieldRef<'a>> {
     let kind = field.kind();
     match kind {
         // A declared object, or the members an arm of a variant adds:
@@ -751,8 +761,35 @@ fn into<'a>(field: FieldRef<'a>, segment: &Segment<'_>) -> Option<FieldRef<'a>> 
             Segment::Index(at) => FieldRef::new("", positions_of(owner)?.get(*at)?),
             _ => None,
         },
+        // A union is the alternative the segment names: a position its
+        // array, a name or a key its object (an open map's keys may read
+        // as positions, so an index falls to it when there is no array).
+        Kind::Union(any_of) => {
+            let alternatives = alternatives(any_of);
+            let pick = |wanted: fn(&Kind<'_>) -> bool| {
+                alternatives.iter().copied().find(|a| wanted(&a.kind()))
+            };
+            let alternative = match segment {
+                Segment::Index(_) => pick(is_array).or_else(|| pick(is_object)),
+                _ => pick(is_object),
+            }?;
+            into(alternative, segment)
+        }
         _ => None,
     }
+}
+
+/// The named members a kind has: an object's, or those of a union's
+/// object alternative.
+fn members_of<'a>(kind: Kind<'a>) -> impl Iterator<Item = FieldRef<'a>> {
+    let object = match kind {
+        Kind::Union(any_of) => alternatives(any_of)
+            .into_iter()
+            .find(|a| matches!(a.kind(), Kind::Map(_))),
+        _ => None,
+    };
+    kind.fields()
+        .chain(object.into_iter().flat_map(|a| a.kind().fields()))
 }
 
 /// A tuple's position schemas, as the values they are written as.
@@ -871,7 +908,7 @@ fn step_in<'a>(
         // which element or member a path reaches is not something a
         // store's contents can change.
         return into(field, segment).ok_or_else(|| {
-            let known: Vec<String> = kind.fields().map(|f| f.key().to_string()).collect();
+            let known: Vec<String> = members_of(kind).map(|f| f.key().to_string()).collect();
             if known.is_empty() {
                 ValidationError::BadValue {
                     key: walked.to_string(),

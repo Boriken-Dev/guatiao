@@ -13,7 +13,7 @@ use alloc::collections::BTreeMap;
 
 use guatiao::schema::read::{Kind, SchemaRef};
 use guatiao::{FromValue, Schema, ToValue};
-use guatiao_intake::{Form, Screen, check, flatten, unflatten};
+use guatiao_intake::{Form, Screen, check, flatten, keys, resolve, unflatten, validate_texts};
 
 #[derive(ToValue, FromValue, Schema, Debug, PartialEq)]
 #[map(untagged, rename_all = "lowercase")]
@@ -72,4 +72,36 @@ fn a_map_arm_is_its_members_and_reads_back() {
     );
     let back = unflatten(guatiao::Alloc::rust(), field, &store).unwrap();
     assert_eq!(Tls::from_value(&back).unwrap(), files);
+}
+
+#[test]
+fn a_path_into_the_union_reaches_its_object_arms_member() {
+    let schema = Server::schema().unwrap();
+    let s = SchemaRef::new(&schema).unwrap();
+    assert_eq!(
+        resolve(s, "tls.certificate").map(|f| f.key()),
+        Some("certificate")
+    );
+    assert!(resolve(s, "tls.nope").is_none());
+    assert!(resolve(s, "tls[0]").is_none(), "no array alternative");
+    let field = s.find("tls").unwrap();
+    assert_eq!(keys(field), ["tls", "tls.certificate", "tls.key"]);
+}
+
+#[test]
+fn the_store_a_map_arm_wrote_is_accepted_and_a_stray_member_is_not() {
+    let schema = Server::schema().unwrap();
+    let s = SchemaRef::new(&schema).unwrap();
+    let store = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let ok = store(&[("host", "h"), ("tls.certificate", "c"), ("tls.key", "k")]);
+    assert_eq!(validate_texts(s, &ok), Ok(()));
+    let stray = store(&[("host", "h"), ("tls.nope", "x")]);
+    assert!(validate_texts(s, &stray).is_err());
+    let missing = store(&[("tls", "identity")]);
+    assert!(validate_texts(s, &missing).is_err(), "host is required");
 }

@@ -122,6 +122,12 @@ SEPARATOR = '.'
 
 // checking a whole store of text
 validate_texts(schema, &BTreeMap<String, String>) -> Result<(), ValidationError>
+                       // accepts exactly what `unflatten` reads: every key declared (a
+                       // union's object arm members and positions included), each text
+                       // read by its field's kind (`read_text`) and passing `validate_text`,
+                       // a container's own key only `[]` or `{}`; a refusal names the STORE
+                       // key (`agent[1].port`); a required field is satisfied by any entry
+                       // at or under its key
 ```
 
 **The grammar**: a `.` is a field, `[0]` a list position **or** a map

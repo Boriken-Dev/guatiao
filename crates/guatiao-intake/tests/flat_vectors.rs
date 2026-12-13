@@ -12,7 +12,7 @@ use alloc::collections::BTreeMap;
 
 use guatiao::schema::read::SchemaRef;
 use guatiao::{Alloc, Buffer, List, Map, Number, Value};
-use guatiao_intake::{flatten, unflatten};
+use guatiao_intake::{flatten, unflatten, validate_texts};
 use serde_json::Value as Json;
 
 fn doc() -> Json {
@@ -154,6 +154,41 @@ fn flatten_refuses_what_has_no_spelling() {
         assert!(
             written.is_empty(),
             "{}: what the field held is cleared and nothing written: {written:?}",
+            name(case)
+        );
+    }
+}
+
+#[test]
+fn validate_texts_names_the_entry_it_refuses() {
+    let doc = doc();
+    for case in list(&doc, "texts") {
+        let schema = schema(&case["schema"]);
+        let s = SchemaRef::new(&schema).expect("a schema");
+        let answer = validate_texts(s, &store(&case["store"]));
+        match case["error"].get("key").and_then(Json::as_str) {
+            None => assert_eq!(answer, Ok(()), "{}", name(case)),
+            Some(key) => match answer {
+                Err(
+                    guatiao::schema::ValidationError::BadValue { key: at, .. }
+                    | guatiao::schema::ValidationError::UnknownOption { key: at, .. },
+                ) => assert_eq!(at, key, "{}", name(case)),
+                other => panic!("{}: {other:?}", name(case)),
+            },
+        }
+    }
+}
+
+#[test]
+fn a_store_flatten_wrote_is_one_validate_texts_accepts() {
+    let doc = doc();
+    for case in list(&doc, "cases") {
+        let schema = schema(&case["schema"]);
+        let s = SchemaRef::new(&schema).expect("a schema");
+        assert_eq!(
+            validate_texts(s, &store(&case["store"])),
+            Ok(()),
+            "{}",
             name(case)
         );
     }

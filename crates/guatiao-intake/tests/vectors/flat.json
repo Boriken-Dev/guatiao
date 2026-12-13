@@ -1825,5 +1825,667 @@
    ]
   }
  ],
- "texts": []
+ "texts": [
+  {
+   "name": "a store of typed leaves is accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+     },
+     "verbose": {
+      "type": "boolean"
+     },
+     "ratio": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "port": "5900",
+    "verbose": "yes",
+    "ratio": "1.10"
+   },
+   "error": null
+  },
+  {
+   "name": "a text that is not an integer is refused at its key",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "port": "abc"
+   },
+   "error": {
+    "key": "port"
+   }
+  },
+  {
+   "name": "an integer past its bound is refused at its key",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "agent": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "port": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 65535
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "agent[0].port": "80",
+    "agent[1].port": "70000"
+   },
+   "error": {
+    "key": "agent[1].port"
+   }
+  },
+  {
+   "name": "an undeclared key is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "port": "80",
+    "nope": "x"
+   },
+   "error": {
+    "key": "nope"
+   }
+  },
+  {
+   "name": "a required list is satisfied by one position",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "tags"
+    ]
+   },
+   "store": {
+    "tags[0]": "a"
+   },
+   "error": null
+  },
+  {
+   "name": "a required list is satisfied by []",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "tags"
+    ]
+   },
+   "store": {
+    "tags": "[]"
+   },
+   "error": null
+  },
+  {
+   "name": "a required list that is missing is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "tags"
+    ]
+   },
+   "store": {},
+   "error": {
+    "key": "tags"
+   }
+  },
+  {
+   "name": "a required object is satisfied by a member",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "conn"
+    ]
+   },
+   "store": {
+    "conn.host": "h"
+   },
+   "error": null
+  },
+  {
+   "name": "a required object is satisfied by {}",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "conn"
+    ]
+   },
+   "store": {
+    "conn": "{}"
+   },
+   "error": null
+  },
+  {
+   "name": "other text at a list's own key is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tags": "x"
+   },
+   "error": {
+    "key": "tags"
+   }
+  },
+  {
+   "name": "other text at an object's own key is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "conn": "x"
+   },
+   "error": {
+    "key": "conn"
+   }
+  },
+  {
+   "name": "a union's member is accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tls.certificate": "c.pem",
+    "tls.key": "k.pem"
+   },
+   "error": null
+  },
+  {
+   "name": "a union's member the object arm does not declare is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tls.nope": "x"
+   },
+   "error": {
+    "key": "tls.nope"
+   }
+  },
+  {
+   "name": "a union's scalar arm is accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tls": "identity"
+   },
+   "error": null
+  },
+  {
+   "name": "a union's text no arm reads is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tls": "maybe"
+   },
+   "error": {
+    "key": "tls"
+   }
+  },
+  {
+   "name": "a union's position is accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "command[0]": "a",
+    "command[1]": "b"
+   },
+   "error": null
+  },
+  {
+   "name": "a union's {} is its empty object",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "tls": "{}"
+   },
+   "error": null
+  },
+  {
+   "name": "bytes that are not base64 are refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "blob": "!!"
+   },
+   "error": {
+    "key": "blob"
+   }
+  },
+  {
+   "name": "bytes written as base64 are accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "blob": "/wA="
+   },
+   "error": null
+  },
+  {
+   "name": "an open value that starts a document and stops is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "extra": "{\"a\":"
+   },
+   "error": {
+    "key": "extra"
+   }
+  },
+  {
+   "name": "an open value's plain text is accepted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "extra": "on"
+   },
+   "error": null
+  },
+  {
+   "name": "a variant's payload is checked against the chosen arm",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "auth": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "retries": {
+          "type": "integer"
+         },
+         "user": {
+          "type": "string"
+         },
+         "kind": {
+          "const": "password"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "const": "none"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "auth": "password",
+    "auth.retries": "x"
+   },
+   "error": {
+    "key": "auth.retries"
+   }
+  },
+  {
+   "name": "a variant's payload key of another arm is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "auth": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "retries": {
+          "type": "integer"
+         },
+         "user": {
+          "type": "string"
+         },
+         "kind": {
+          "const": "password"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "const": "none"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "store": {
+    "auth": "none",
+    "auth.retries": "3"
+   },
+   "error": {
+    "key": "auth.retries"
+   }
+  }
+ ]
 }
