@@ -490,10 +490,58 @@ kind and reads the value as it. A value of a kind no alternative has is
 refused, naming the kinds that would be accepted, and text naming no
 alternative is refused naming the names; neither quotes the value.
 
-**In a form**, the field is one entry. An alternative that is a
-string, a number or a boolean is typed as its text; one that is a list
-or a map has no one-line spelling, so a flat store cannot hold it
-(`flatten` answers false) and a form takes it as a whole value.
+**In a flat store**, an alternative that is a string, a number or a
+boolean is its text at the field's key, and one that is a map or a list is
+its members or positions below it: see "A value in a flat store".
+
+## A value in a flat store
+
+A flat store is `key -> text`: a front end holding nothing else (a form's
+fields, a query string, a command line) keeps a whole value in it, and
+guatiao-intake's `flatten` and `unflatten` move between the two. Each leaf is
+the text its field spells it as ("A value as text"), and the schema says how to
+read it back. The same vectors (`crates/guatiao-intake/tests/vectors/flat.json`)
+are read by the Rust crate and by each binding.
+
+**The key of a place.** A field is its name; a member of an object is
+`owner.member`; a list or tuple element is `owner[0]`; an entry of an open map
+is `owner[key]`. A name holding a `.`, a bracket or nothing is `[a.b]` at the
+top and `owner[a.b]` below, and a key that would read as a position is quoted
+(`owner["1"]`). A variant keeps its discriminant at its own key and its
+payload members below it (`auth=password`, `auth.retries=3`).
+
+**A container never writes its own key when it has entries.** Its leaves are
+the entries. One holding nothing writes at its own key the text JSON writes for
+it: `[]` for a list or tuple, `{}` for an object or open map. So an empty list
+and an absent one differ (`Option<Vec<T>>` is `None` or `Some([])`), and
+reading takes `[]` or `{}` there as the empty container; any other text at a
+container's own key is not read. Null is never written: an optional is a key
+that is not there.
+
+**A union** (an enum told apart by kind) keeps the shape of the alternative its
+value is of, so the store's shape names the arm and no discriminant is written:
+
+| the value | the store |
+| --- | --- |
+| a string, number, boolean or bytes | its text at the field's key |
+| a map | the object alternative's members below the key (`tls.certificate`), or its keys (`env[PATH]`) |
+| a list | the array alternative's positions below the key (`command[0]`) |
+| an empty map or list | `{}` or `[]` at the key, when the union has an object or array alternative |
+
+Reading takes named children as the object alternative and positions as the
+array alternative (a store holding both reads the object), `{}` and `[]` at the
+key as the empty values, and any other text at the key by the scalar
+alternatives in declared order. A value with no flat spelling is refused
+(`flatten` answers false): a map or list when no alternative is an object or an
+array, a value going to an alternative that is itself a variant or a union, and
+a string that is exactly `{}` or `[]` where the union has an object or array
+alternative, which would read back as that alternative empty.
+
+**Reading is typed.** `unflatten` reads each leaf by its field's kind, as
+`read_text` does: an integer or real is a number keeping its text, a boolean is
+a boolean, bytes are decoded from base64, an open value is read as JSON. A text
+that does not read as its field's kind is left out of the value, as an
+undeclared entry is; `validate_texts` is the check that names it.
 
 ## An optional with a written `None`
 

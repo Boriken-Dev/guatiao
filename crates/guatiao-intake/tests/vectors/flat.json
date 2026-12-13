@@ -1,0 +1,1829 @@
+{
+ "about": [
+  "Vectors for the flat store: a field's value as `key -> text` and back, in guatiao-intake, in the Rust crate and in every binding.",
+  "A tree is [tag] for absent and null, [tag, x] for a bool, a number (its text), a string, bytes (hex), a list (trees) and a map ([key, tree] pairs), as crates/guatiao/tests/vectors/display.json.",
+  "A schema is a JSON Schema object whose properties are the fields; `key` names the field the case is about.",
+  "cases: flatten of `tree` under `key` answers true and writes exactly `store`; unflatten of `store` under `key` reads `tree` back.",
+  "reads: unflatten of `store` under `key` reads `tree`, or reads nothing when `tree` is null.",
+  "refused: flatten of `tree` under `key` answers false.",
+  "texts: validate_texts of `store` against `schema` accepts when `error` is null, else refuses naming the store key `error.key`.",
+  "The spellings are in docs/encodings.md, 'A value as text' and 'A value in a flat store'."
+ ],
+ "cases": [
+  {
+   "name": "an integer is its digits",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "port",
+   "tree": [
+    "number",
+    "5900"
+   ],
+   "store": {
+    "port": "5900"
+   }
+  },
+  {
+   "name": "a real keeps the text it was written with",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ratio": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "ratio",
+   "tree": [
+    "number",
+    "1.10"
+   ],
+   "store": {
+    "ratio": "1.10"
+   }
+  },
+  {
+   "name": "a boolean is true or false",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "verbose": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "verbose",
+   "tree": [
+    "bool",
+    true
+   ],
+   "store": {
+    "verbose": "true"
+   }
+  },
+  {
+   "name": "a choice whose member is a number",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "level": {
+      "enum": [
+       1,
+       "a"
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "level",
+   "tree": [
+    "number",
+    "1"
+   ],
+   "store": {
+    "level": "1"
+   }
+  },
+  {
+   "name": "a choice whose member is a string",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "level": {
+      "enum": [
+       1,
+       "a"
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "level",
+   "tree": [
+    "string",
+    "a"
+   ],
+   "store": {
+    "level": "a"
+   }
+  },
+  {
+   "name": "empty bytes are the empty text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "blob",
+   "tree": [
+    "bytes",
+    ""
+   ],
+   "store": {
+    "blob": ""
+   }
+  },
+  {
+   "name": "one byte is padded base64",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "blob",
+   "tree": [
+    "bytes",
+    "66"
+   ],
+   "store": {
+    "blob": "Zg=="
+   }
+  },
+  {
+   "name": "bytes that are not UTF-8 survive",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "blob",
+   "tree": [
+    "bytes",
+    "ff00"
+   ],
+   "store": {
+    "blob": "/wA="
+   }
+  },
+  {
+   "name": "an open value holding a string is quoted",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "string",
+    "on"
+   ],
+   "store": {
+    "extra": "\"on\""
+   }
+  },
+  {
+   "name": "an open value holding a number",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "number",
+    "7"
+   ],
+   "store": {
+    "extra": "7"
+   }
+  },
+  {
+   "name": "an open value holding a boolean",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "bool",
+    true
+   ],
+   "store": {
+    "extra": "true"
+   }
+  },
+  {
+   "name": "an open value holding a list",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "list",
+    [
+     [
+      "number",
+      "1"
+     ],
+     [
+      "string",
+      "a"
+     ]
+    ]
+   ],
+   "store": {
+    "extra": "[1,\"a\"]"
+   }
+  },
+  {
+   "name": "an open value holding a map",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "map",
+    [
+     [
+      "k",
+      [
+       "bool",
+       true
+      ]
+     ],
+     [
+      "m",
+      [
+       "map",
+       []
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "extra": "{\"k\":true,\"m\":{}}"
+   }
+  },
+  {
+   "name": "a union's string arm is its text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "tree": [
+    "string",
+    "identity"
+   ],
+   "store": {
+    "tls": "identity"
+   }
+  },
+  {
+   "name": "a union's map arm is its members",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "tree": [
+    "map",
+    [
+     [
+      "certificate",
+      [
+       "string",
+       "c.pem"
+      ]
+     ],
+     [
+      "key",
+      [
+       "string",
+       "k.pem"
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "tls.certificate": "c.pem",
+    "tls.key": "k.pem"
+   }
+  },
+  {
+   "name": "a union's empty map arm is {}",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "tree": [
+    "map",
+    []
+   ],
+   "store": {
+    "tls": "{}"
+   }
+  },
+  {
+   "name": "a union's string arm beside a list arm",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "tree": [
+    "string",
+    "run"
+   ],
+   "store": {
+    "command": "run"
+   }
+  },
+  {
+   "name": "a union's list arm is its positions",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "tree": [
+    "list",
+    [
+     [
+      "string",
+      "a"
+     ],
+     [
+      "string",
+      "b"
+     ]
+    ]
+   ],
+   "store": {
+    "command[0]": "a",
+    "command[1]": "b"
+   }
+  },
+  {
+   "name": "a union's empty list arm is []",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "tree": [
+    "list",
+    []
+   ],
+   "store": {
+    "command": "[]"
+   }
+  },
+  {
+   "name": "a union's open map arm is its keys",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "env": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "env",
+   "tree": [
+    "map",
+    [
+     [
+      "A",
+      [
+       "string",
+       "1"
+      ]
+     ],
+     [
+      "B",
+      [
+       "string",
+       "2"
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "env[A]": "1",
+    "env[B]": "2"
+   }
+  },
+  {
+   "name": "an empty list is []",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "tree": [
+    "list",
+    []
+   ],
+   "store": {
+    "tags": "[]"
+   }
+  },
+  {
+   "name": "an empty open map is {}",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "labels": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "labels",
+   "tree": [
+    "map",
+    []
+   ],
+   "store": {
+    "labels": "{}"
+   }
+  },
+  {
+   "name": "a list is its positions",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "tree": [
+    "list",
+    [
+     [
+      "string",
+      "a"
+     ],
+     [
+      "string",
+      "b"
+     ]
+    ]
+   ],
+   "store": {
+    "tags[0]": "a",
+    "tags[1]": "b"
+   }
+  },
+  {
+   "name": "a nullable list that is empty is not absent",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "tree": [
+    "list",
+    []
+   ],
+   "store": {
+    "tags": "[]"
+   }
+  },
+  {
+   "name": "a variant with a typed payload member",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "auth": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "retries": {
+          "type": "integer"
+         },
+         "user": {
+          "type": "string"
+         },
+         "kind": {
+          "const": "password"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "const": "none"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "auth",
+   "tree": [
+    "map",
+    [
+     [
+      "kind",
+      [
+       "string",
+       "password"
+      ]
+     ],
+     [
+      "retries",
+      [
+       "number",
+       "3"
+      ]
+     ],
+     [
+      "user",
+      [
+       "string",
+       "ann"
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "auth": "password",
+    "auth.retries": "3",
+    "auth.user": "ann"
+   }
+  },
+  {
+   "name": "a variant arm with no members",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "auth": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "retries": {
+          "type": "integer"
+         },
+         "user": {
+          "type": "string"
+         },
+         "kind": {
+          "const": "password"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "const": "none"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "auth",
+   "tree": [
+    "map",
+    [
+     [
+      "kind",
+      [
+       "string",
+       "none"
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "auth": "none"
+   }
+  },
+  {
+   "name": "a list of objects with an integer member",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "agent": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "port": {
+         "type": "integer"
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "agent",
+   "tree": [
+    "list",
+    [
+     [
+      "map",
+      [
+       [
+        "name",
+        [
+         "string",
+         "one"
+        ]
+       ],
+       [
+        "port",
+        [
+         "number",
+         "1"
+        ]
+       ]
+      ]
+     ],
+     [
+      "map",
+      [
+       [
+        "name",
+        [
+         "string",
+         "two"
+        ]
+       ],
+       [
+        "port",
+        [
+         "number",
+         "22"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "agent[0].name": "one",
+    "agent[0].port": "1",
+    "agent[1].name": "two",
+    "agent[1].port": "22"
+   }
+  },
+  {
+   "name": "a nested object holds its members",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       },
+       "port": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "conn",
+   "tree": [
+    "map",
+    [
+     [
+      "host",
+      [
+       "string",
+       "h"
+      ]
+     ],
+     [
+      "port",
+      [
+       "number",
+       "80"
+      ]
+     ]
+    ]
+   ],
+   "store": {
+    "conn.host": "h",
+    "conn.port": "80"
+   }
+  }
+ ],
+ "reads": [
+  {
+   "name": "yes reads as true",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "flag": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "flag",
+   "store": {
+    "flag": "yes"
+   },
+   "tree": [
+    "bool",
+    true
+   ]
+  },
+  {
+   "name": "no reads as false",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "flag": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "flag",
+   "store": {
+    "flag": "no"
+   },
+   "tree": [
+    "bool",
+    false
+   ]
+  },
+  {
+   "name": "a bare flag is true",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "flag": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "flag",
+   "store": {
+    "flag": ""
+   },
+   "tree": [
+    "bool",
+    true
+   ]
+  },
+  {
+   "name": "an integer text is a number",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "port",
+   "store": {
+    "port": "70000"
+   },
+   "tree": [
+    "number",
+    "70000"
+   ]
+  },
+  {
+   "name": "a text that is not an integer reads as nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "port",
+   "store": {
+    "port": "abc"
+   },
+   "tree": null
+  },
+  {
+   "name": "a real keeps its text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "ratio": {
+      "type": "number"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "ratio",
+   "store": {
+    "ratio": "-2.5e3"
+   },
+   "tree": [
+    "number",
+    "-2.5e3"
+   ]
+  },
+  {
+   "name": "bytes that are not base64 read as nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "blob",
+   "store": {
+    "blob": "!!"
+   },
+   "tree": null
+  },
+  {
+   "name": "base64 without its padding reads as nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "blob": {
+      "type": "bytes"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "blob",
+   "store": {
+    "blob": "Zg"
+   },
+   "tree": null
+  },
+  {
+   "name": "an open value's plain text is a string",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "store": {
+    "extra": "on"
+   },
+   "tree": [
+    "string",
+    "on"
+   ]
+  },
+  {
+   "name": "an open value's quoted text is a string",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "store": {
+    "extra": "\"on\""
+   },
+   "tree": [
+    "string",
+    "on"
+   ]
+  },
+  {
+   "name": "an open value's number text is a number",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "store": {
+    "extra": "12"
+   },
+   "tree": [
+    "number",
+    "12"
+   ]
+  },
+  {
+   "name": "an open object with a repeated key reads as nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "store": {
+    "extra": "{\"a\":1,\"a\":2}"
+   },
+   "tree": null
+  },
+  {
+   "name": "an open text starting a list and not finishing it reads as nothing",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "store": {
+    "extra": "[1,"
+   },
+   "tree": null
+  },
+  {
+   "name": "a choice reads as its first member with that text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "level": {
+      "enum": [
+       "1",
+       1
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "level",
+   "store": {
+    "level": "1"
+   },
+   "tree": [
+    "string",
+    "1"
+   ]
+  },
+  {
+   "name": "a union's own text is read by its scalar arms",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "store": {
+    "tls": "off"
+   },
+   "tree": [
+    "string",
+    "off"
+   ]
+  },
+  {
+   "name": "a union holding named children reads its object arm",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "store": {
+    "tls.certificate": "c",
+    "tls.key": "k"
+   },
+   "tree": [
+    "map",
+    [
+     [
+      "certificate",
+      [
+       "string",
+       "c"
+      ]
+     ],
+     [
+      "key",
+      [
+       "string",
+       "k"
+      ]
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "a union holding both reads its object arm",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "store": {
+    "command": "x",
+    "command[A]": "1"
+   },
+   "tree": [
+    "map",
+    [
+     [
+      "A",
+      [
+       "string",
+       "1"
+      ]
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "a list closes up its gaps",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "store": {
+    "tags[0]": "a",
+    "tags[2]": "c"
+   },
+   "tree": [
+    "list",
+    [
+     [
+      "string",
+      "a"
+     ],
+     [
+      "string",
+      "c"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "an empty list is read from []",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "store": {
+    "tags": "[]"
+   },
+   "tree": [
+    "list",
+    []
+   ]
+  },
+  {
+   "name": "other text at a list's own key is not read",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "store": {
+    "tags": "x"
+   },
+   "tree": null
+  },
+  {
+   "name": "an absent nullable list is absent",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tags": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tags",
+   "store": {},
+   "tree": null
+  },
+  {
+   "name": "an empty object is read from {}",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "conn",
+   "store": {
+    "conn": "{}"
+   },
+   "tree": [
+    "map",
+    []
+   ]
+  },
+  {
+   "name": "other text at an object's own key is not read",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "conn",
+   "store": {
+    "conn": "x"
+   },
+   "tree": null
+  },
+  {
+   "name": "an undeclared member is dropped",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "conn",
+   "store": {
+    "conn.host": "h",
+    "conn.extra": "x"
+   },
+   "tree": [
+    "map",
+    [
+     [
+      "host",
+      [
+       "string",
+       "h"
+      ]
+     ]
+    ]
+   ]
+  }
+ ],
+ "refused": [
+  {
+   "name": "null has no spelling",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "port": {
+      "type": "integer"
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "port",
+   "tree": [
+    "null"
+   ]
+  },
+  {
+   "name": "a union with no object arm refuses a map",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "tree": [
+    "map",
+    [
+     [
+      "a",
+      [
+       "string",
+       "b"
+      ]
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "a union with no array arm refuses a list",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "tree": [
+    "list",
+    [
+     [
+      "string",
+      "a"
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "a union's string that spells its empty object is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "tls": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "identity",
+         "off"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "certificate": {
+          "type": "string"
+         },
+         "key": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "certificate",
+         "key"
+        ]
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "tls",
+   "tree": [
+    "string",
+    "{}"
+   ]
+  },
+  {
+   "name": "a union's string that spells its empty list is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "command",
+   "tree": [
+    "string",
+    "[]"
+   ]
+  },
+  {
+   "name": "a variant naming no arm is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "auth": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "retries": {
+          "type": "integer"
+         },
+         "user": {
+          "type": "string"
+         },
+         "kind": {
+          "const": "password"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       },
+       {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "const": "none"
+         }
+        },
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "auth",
+   "tree": [
+    "map",
+    [
+     [
+      "kind",
+      [
+       "string",
+       "x"
+      ]
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "a list where an object is declared is refused",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "conn": {
+      "type": "object",
+      "properties": {
+       "host": {
+        "type": "string"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "key": "conn",
+   "tree": [
+    "list",
+    []
+   ]
+  },
+  {
+   "name": "an open value holding bytes has no text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "bytes",
+    "00"
+   ]
+  },
+  {
+   "name": "an open value holding a map with bytes has no text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extra": {}
+    },
+    "additionalProperties": false
+   },
+   "key": "extra",
+   "tree": [
+    "map",
+    [
+     [
+      "k",
+      [
+       "bytes",
+       "00"
+      ]
+     ]
+    ]
+   ]
+  }
+ ],
+ "texts": []
+}

@@ -49,6 +49,9 @@ guatiao-derive = { path = "../guatiao-derive", version = "=0.0.0-alpha.1", optio
 # A provider carrying a form, registered as a linked library: the test
 # that `#[provider(.., form = ..)]` and this crate agree on the key.
 guatiao = { path = "../guatiao", features = ["provider", "load"] }
+# Reads `tests/vectors/flat.json`, the vectors every language's flat store
+# is checked against; nothing in the crate itself parses a document.
+serde_json = "1"
 
 [build-dependencies]
 # Optional, enabled only by `c-header`, so an ordinary build renders

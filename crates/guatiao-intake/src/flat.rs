@@ -30,7 +30,7 @@ use guatiao::value::convert::TryAsRef;
 use crate::path::{self, Segment};
 use guatiao::schema::ValidationError;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
-use guatiao::schema::validate::text_of;
+use guatiao::schema::validate::{read_text, text_for, text_of};
 use guatiao::schema::vocab as schema_vocab;
 use guatiao::value::alloc::Alloc;
 use guatiao::value::error::MAX_DEPTH;
@@ -41,12 +41,17 @@ use guatiao::value::types::{List, Map, Tag, Text, Value};
 /// Between a field's key and one of its payload fields.
 pub const SEPARATOR: char = '.';
 
-/// Writes a value into flat storage, one entry per scalar leaf.
+/// Writes a value into flat storage, one entry per leaf.
 ///
 /// `{"agent": [{"name": "one"}]}` stores `agent[0].name`. A nested
 /// object, a list and an open map are each walked; a tagged field keeps
 /// its discriminant under its **own** key, because that is the thing a
 /// command line selects (`?auth=userpass&auth.username=alice`).
+///
+/// A leaf is the text its field spells it as
+/// ([`text_for`](guatiao::schema::validate::text_for)): a number as it was
+/// written, bytes as padded standard base64, an open value as compact JSON.
+/// [`unflatten`] reads each back by the same field's kind.
 ///
 /// Answers whether the value fits the field: `false` when the shape
 /// contradicts the kind at the top — a list where an object is declared,
@@ -57,13 +62,24 @@ pub const SEPARATOR: char = '.';
 /// inside the next also answers `false`, and what lies at or past the
 /// bound is not written.
 ///
-/// # An empty container stores nothing
+/// # An empty container is `[]` or `{}`
 ///
-/// So an empty list and an absent one are the same thing here, and
-/// reading back gives the absent one. It is the one fact a flat store
-/// cannot carry, and it is cheaper to say than to work around: a store
-/// of `key -> text` has no way to write "there is a container here and
-/// it is empty".
+/// A list or tuple holding nothing writes `[]` at its own key, an object
+/// or open map holding nothing writes `{}`; a container with entries never
+/// writes its own key. So an empty list and an absent one differ, which
+/// `Option<Vec<T>>` needs. Null is not written: an optional is a key that
+/// is not there.
+///
+/// # A union keeps its arm's shape
+///
+/// A string, number, boolean or bytes value is its text at the field's own
+/// key. A map value is stored as the union's object alternative
+/// (`owner.member`, `owner[key]`) and a list as its array alternative
+/// (`owner[0]`); the store's shape names the arm, as the value's kind does.
+/// A value that would go in an alternative that is itself a variant or a
+/// union, or whose kind no alternative has, answers `false`; so does a
+/// text exactly `{}` or `[]` where the union has an object or array
+/// alternative, which would read back as that alternative's empty value.
 ///
 /// # The deletion is first, and unconditional
 ///
@@ -76,21 +92,21 @@ pub fn flatten(field: FieldRef<'_>, value: &Value, store: &mut BTreeMap<String, 
     let mut stack = Vec::new();
     // The top frame decides the answer; everything it pushes is walked
     // for what it can offer.
-    let mut fits = visit(store, &mut stack, root, field.kind(), value, 0);
-    while let Some((path, kind, value, depth)) = stack.pop() {
+    let mut fits = visit(store, &mut stack, root, field, value, 0);
+    while let Some((path, field, value, depth)) = stack.pop() {
         if depth >= MAX_DEPTH {
             // Bounded like `unflatten`: a value is somebody else's input.
             fits = false;
             continue;
         }
-        let _ = visit(store, &mut stack, path, kind, value, depth);
+        let _ = visit(store, &mut stack, path, field, value, depth);
     }
     fits
 }
 
-/// A frame still to be walked: where it is stored, its kind, its value,
-/// and how many containers are open above it.
-type Frame<'a> = (String, Kind<'a>, &'a Value, u32);
+/// A frame still to be walked: where it is stored, the field that governs
+/// it, its value, and how many containers are open above it.
+type Frame<'a> = (String, FieldRef<'a>, &'a Value, u32);
 
 /// Removes every entry **at or under** `path`.
 ///
@@ -111,16 +127,17 @@ fn at_or_under(key: &str, path: &str) -> bool {
 }
 
 /// One node: writes a leaf, or pushes what it contains. Answers whether
-/// the value fits the kind at all.
+/// the value fits the field's kind at all.
 fn visit<'a>(
     store: &mut BTreeMap<String, String>,
     stack: &mut Vec<Frame<'a>>,
     path: String,
-    kind: Kind<'a>,
+    field: FieldRef<'a>,
     value: &'a Value,
     depth: u32,
 ) -> bool {
     let below = depth + 1;
+    let kind = field.kind();
     match kind {
         Kind::Variant { tag, .. } => {
             let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
@@ -135,7 +152,7 @@ fn visit<'a>(
             store.insert(path.clone(), chosen.to_string());
             for member in arm.fields() {
                 if let Some(v) = map.get(member.key()) {
-                    stack.push((named(&path, member.key()), member.kind(), v, below));
+                    stack.push((named(&path, member.key()), member, v, below));
                 }
             }
             true
@@ -144,12 +161,16 @@ fn visit<'a>(
             let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
                 return false;
             };
+            if map.is_empty() {
+                store.insert(path, EMPTY_MAP.to_string());
+                return true;
+            }
             // Walked in DECLARATION order rather than the value's, so two
             // values of one schema produce keys in one order. The store
             // is sorted anyway; this is for anything reading the walk.
             for declared in kind.fields() {
                 if let Some(v) = map.get(declared.key()) {
-                    stack.push((named(&path, declared.key()), declared.kind(), v, below));
+                    stack.push((named(&path, declared.key()), declared, v, below));
                 }
             }
             true
@@ -158,17 +179,29 @@ fn visit<'a>(
             let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
                 return false;
             };
-            let values = kind.values();
+            if map.is_empty() {
+                store.insert(path, EMPTY_MAP.to_string());
+                return true;
+            }
+            let Some(values) = values_of(field).and_then(|v| FieldRef::new("", v)) else {
+                return false;
+            };
             for entry in map {
                 stack.push((keyed(&path, entry.key()), values, entry.value(), below));
             }
             true
         }
-        Kind::List { .. } => {
+        Kind::List { items, .. } => {
             let Some(list) = TryAsRef::<List>::try_as_ref(value) else {
                 return false;
             };
-            let items = kind.items();
+            if list.is_empty() {
+                store.insert(path, EMPTY_LIST.to_string());
+                return true;
+            }
+            let Some(items) = FieldRef::new("", items) else {
+                return false;
+            };
             for (at, v) in list.iter().enumerate() {
                 stack.push((indexed(&path, at), items, v, below));
             }
@@ -176,16 +209,60 @@ fn visit<'a>(
         }
         // Each position has its own kind; an element past them is
         // described by nothing and stores nothing.
-        Kind::Tuple(_) => {
+        Kind::Tuple(owner) => {
             let Some(list) = TryAsRef::<List>::try_as_ref(value) else {
                 return false;
             };
-            for ((at, v), position) in list.iter().enumerate().zip(kind.positions()) {
-                stack.push((indexed(&path, at), position, v, below));
+            if list.is_empty() {
+                store.insert(path, EMPTY_LIST.to_string());
+                return true;
+            }
+            let positions = positions_of(owner).unwrap_or(&[]);
+            for ((at, v), position) in list.iter().enumerate().zip(positions) {
+                if let Some(position) = FieldRef::new("", position) {
+                    stack.push((indexed(&path, at), position, v, below));
+                }
             }
             true
         }
-        _ => match scalar_text(value) {
+        Kind::Union(any_of) => {
+            let alternatives = alternatives(any_of);
+            let of = |wanted: fn(&Kind<'_>) -> bool| {
+                alternatives.iter().find(|a| wanted(&a.kind())).copied()
+            };
+            match value.tag() {
+                Ok(
+                    Tag::GUATIAO_BOOL
+                    | Tag::GUATIAO_NUMBER
+                    | Tag::GUATIAO_STRING
+                    | Tag::GUATIAO_BYTES,
+                ) => {
+                    let Some(text) = text_for(field, value) else {
+                        return false;
+                    };
+                    // `{}` and `[]` at a union's own key are its empty
+                    // object and array alternatives, so a text that
+                    // spells one cannot also be a scalar.
+                    let reserved = (text == EMPTY_MAP && of(is_object).is_some())
+                        || (text == EMPTY_LIST && of(is_array).is_some());
+                    if reserved {
+                        return false;
+                    }
+                    store.insert(path, text);
+                    true
+                }
+                Ok(Tag::GUATIAO_MAP) => match of(is_object) {
+                    Some(alternative) => visit(store, stack, path, alternative, value, depth),
+                    None => false,
+                },
+                Ok(Tag::GUATIAO_LIST) => match of(is_array) {
+                    Some(alternative) => visit(store, stack, path, alternative, value, depth),
+                    None => false,
+                },
+                _ => false,
+            }
+        }
+        _ => match text_for(field, value) {
             Some(text) => {
                 store.insert(path, text);
                 true
@@ -193,6 +270,33 @@ fn visit<'a>(
             None => false,
         },
     }
+}
+
+/// What a store holds at the key of a container with nothing in it.
+const EMPTY_LIST: &str = "[]";
+/// What a store holds at the key of an object or open map with nothing in it.
+const EMPTY_MAP: &str = "{}";
+
+/// An alternative the store spells by named members: a declared object or
+/// an open map. A variant or a union is not one: it has no flat spelling
+/// inside a union.
+fn is_object(kind: &Kind<'_>) -> bool {
+    matches!(kind, Kind::Map(_) | Kind::MapOf(_))
+}
+
+/// An alternative the store spells by positions.
+fn is_array(kind: &Kind<'_>) -> bool {
+    matches!(kind, Kind::List { .. } | Kind::Tuple(_))
+}
+
+/// A union's alternatives, each as a field over its own schema.
+fn alternatives(any_of: &Value) -> Vec<FieldRef<'_>> {
+    TryAsRef::<List>::try_as_ref(any_of)
+        .map(|list| &list[..])
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|alternative| FieldRef::new("", alternative))
+        .collect()
 }
 
 /// `path.name`, or `path[na.me]` when the name would not read back as
@@ -235,8 +339,20 @@ fn indexed(path: &str, at: usize) -> String {
 /// The inverse of [`flatten`], and the same rule in reverse: **an entry
 /// the schema does not declare is dropped**, so a record that picked up
 /// a stale key some other way still reads back as the schema says. A
-/// container with nothing under it reads as absent, which is the other
-/// half of "an empty container stores nothing".
+/// container with nothing under it reads as absent, unless its own key
+/// holds `[]` or `{}`, which is the empty list or object.
+///
+/// **A leaf is typed by its field's kind**
+/// ([`read_text`](guatiao::schema::validate::read_text)): an integer is a
+/// number, a boolean a boolean, bytes are decoded from base64, an open
+/// value is read as JSON. A text that does not read as its kind is left
+/// out, as an undeclared entry is; [`validate_texts`](crate::validate_texts)
+/// is the check that names it.
+///
+/// A union reads its shape from the store: named children are its object
+/// alternative, positions its array alternative (a store with both reads the
+/// object), `{}` and `[]` at its own key their empty values, and any other
+/// text at its own key is read by its scalar alternatives in declared order.
 ///
 /// `None` when nothing under this field is present at all, or when the
 /// stored shape cannot be a value of this kind — a tagged field whose
@@ -260,7 +376,7 @@ pub fn unflatten(
     if !holds(store, &root) {
         return None;
     }
-    rebuild(alloc, &root, field.kind(), store, 0)
+    rebuild(alloc, &root, field, store, 0)
 }
 
 /// Whether anything is stored at or under `path`.
@@ -280,13 +396,14 @@ fn holds(store: &BTreeMap<String, String>, path: &str) -> bool {
 fn rebuild(
     alloc: Alloc,
     path: &str,
-    kind: Kind<'_>,
+    field: FieldRef<'_>,
     store: &BTreeMap<String, String>,
     depth: u32,
 ) -> Option<Value> {
     if depth >= MAX_DEPTH {
         return None;
     }
+    let kind = field.kind();
     match kind {
         Kind::Variant { tag, .. } => {
             let chosen = store.get(path)?;
@@ -298,7 +415,7 @@ fn rebuild(
                 .ok()?;
             for member in arm.fields() {
                 let at = named(path, member.key());
-                if let Some(v) = rebuild(alloc, &at, member.kind(), store, depth + 1) {
+                if let Some(v) = rebuild(alloc, &at, member, store, depth + 1) {
                     map.try_set(member.key(), v).ok()?;
                 }
             }
@@ -309,15 +426,15 @@ fn rebuild(
             let mut any = false;
             for declared in kind.fields() {
                 let at = named(path, declared.key());
-                if let Some(v) = rebuild(alloc, &at, declared.kind(), store, depth + 1) {
+                if let Some(v) = rebuild(alloc, &at, declared, store, depth + 1) {
                     map.try_set(declared.key(), v).ok()?;
                     any = true;
                 }
             }
-            any.then(|| map.into())
+            (any || holds_empty(store, path, EMPTY_MAP)).then(|| map.into())
         }
         Kind::MapOf(_) => {
-            let values = kind.values();
+            let values = values_of(field).and_then(|v| FieldRef::new("", v))?;
             let mut map = Map::new_in(alloc);
             let mut any = false;
             // A key that reads as a position is still a key here: an open
@@ -347,10 +464,10 @@ fn rebuild(
                     any = true;
                 }
             }
-            any.then(|| map.into())
+            (any || holds_empty(store, path, EMPTY_MAP)).then(|| map.into())
         }
-        Kind::List { .. } => {
-            let items = kind.items();
+        Kind::List { items, .. } => {
+            let items = FieldRef::new("", items)?;
             let mut at: Vec<usize> = children(store, path)
                 .into_iter()
                 .filter_map(|(step, _)| match step {
@@ -371,27 +488,77 @@ fn rebuild(
                     list.push_in(v, alloc).ok()?;
                 }
             }
-            (!list.is_empty()).then(|| list.into())
+            (!list.is_empty() || holds_empty(store, path, EMPTY_LIST)).then(|| list.into())
         }
         // Positions in order, up to the first with nothing stored: a
         // later one cannot move up into a gap, since its kind is its own.
-        Kind::Tuple(_) => {
+        Kind::Tuple(owner) => {
+            let positions = positions_of(owner).unwrap_or(&[]);
             let mut list = List::new_in(alloc);
-            for (index, position) in kind.positions().enumerate() {
+            for (index, position) in positions.iter().enumerate() {
                 let at = indexed(path, index);
                 if !holds(store, &at) {
                     break;
                 }
+                let position = FieldRef::new("", position)?;
                 list.push_in(rebuild(alloc, &at, position, store, depth + 1)?, alloc)
                     .ok()?;
             }
-            (!list.is_empty()).then(|| list.into())
+            (!list.is_empty() || holds_empty(store, path, EMPTY_LIST)).then(|| list.into())
         }
+        Kind::Union(any_of) => rebuild_union(alloc, path, field, any_of, store, depth),
         _ => {
             let text = store.get(path)?;
-            Text::new_in(alloc, text).map(Value::from).ok()
+            read_text(field, text, alloc).ok()
         }
     }
+}
+
+/// Whether the store holds exactly `empty` (`[]` or `{}`) at `path`: the
+/// spelling of a container with nothing in it.
+fn holds_empty(store: &BTreeMap<String, String>, path: &str, empty: &str) -> bool {
+    store.get(path).is_some_and(|text| text == empty)
+}
+
+/// A union read from the shape of its store: named children are its object
+/// alternative and positions its array alternative (both present reads the
+/// object), `{}` and `[]` at its own key are their empty values, and any
+/// other text there is read by its scalar alternatives in declared order.
+fn rebuild_union(
+    alloc: Alloc,
+    path: &str,
+    field: FieldRef<'_>,
+    any_of: &Value,
+    store: &BTreeMap<String, String>,
+    depth: u32,
+) -> Option<Value> {
+    let alternatives = alternatives(any_of);
+    let object = alternatives.iter().copied().find(|a| is_object(&a.kind()));
+    let array = alternatives.iter().copied().find(|a| is_array(&a.kind()));
+    let below = children(store, path);
+    let named = below.iter().any(|(step, _)| matches!(step, Step::Named(_)));
+    let positional = below.iter().any(|(step, _)| matches!(step, Step::At(_)));
+    let shaped = [
+        (named, object),
+        (positional, array),
+        (named || positional, object),
+        (named || positional, array),
+    ];
+    for (present, alternative) in shaped {
+        if let Some(alternative) = alternative.filter(|_| present)
+            && let Some(v) = rebuild(alloc, path, alternative, store, depth + 1)
+        {
+            return Some(v);
+        }
+    }
+    if let Some(object) = object.filter(|_| holds_empty(store, path, EMPTY_MAP)) {
+        return rebuild(alloc, path, object, store, depth + 1);
+    }
+    if let Some(array) = array.filter(|_| holds_empty(store, path, EMPTY_LIST)) {
+        return rebuild(alloc, path, array, store, depth + 1);
+    }
+    let text = store.get(path)?;
+    read_text(field, text, alloc).ok()
 }
 
 /// One step below a path, as the store spells it.
@@ -771,18 +938,6 @@ fn step_in<'a>(
 /// have to.
 pub fn is_sensitive(schema: SchemaRef<'_>, key: &str) -> bool {
     resolve(schema, key).is_some_and(|o| o.is_sensitive())
-}
-
-/// The text spelling of a scalar, or `None` for a container.
-///
-/// A nested container inside an arm has no flat spelling, so it is not
-/// written rather than written wrongly.
-fn scalar_text(value: &Value) -> Option<String> {
-    match value.tag() {
-        Ok(Tag::GUATIAO_BOOL | Tag::GUATIAO_NUMBER | Tag::GUATIAO_STRING)
-        | Ok(Tag::GUATIAO_BYTES) => Some(text_of(value)),
-        _ => None,
-    }
 }
 
 /// The error type a caller of [`unflatten`] sees when an allocation fails.

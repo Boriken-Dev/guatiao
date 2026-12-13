@@ -17,10 +17,11 @@ use crate::schema::schema_in;
 /// The value a form's flat `key -> text` store holds, read against the schema made from
 /// `description` (see [`schema_in`]): [`unflatten`] per top-level field.
 ///
-/// Every scalar is the text the store holds, which the leaf's own parser then reads; a
-/// duration is one stored text (`30s`). An untagged enum's structured arm is a whole value
-/// in a form, not keys below the enum, so a store holds its text side only. The description
-/// must be a group.
+/// Every scalar arrives typed by its field's kind (an integer as a number, a boolean as a
+/// boolean, bytes decoded from base64, an open value read as JSON); a duration is one stored
+/// text (`30s`), a string as written. An untagged enum's structured arm is keys below the
+/// enum, as for any object or list. A text that does not read as its field's kind is left
+/// out, as an undeclared entry is. The description must be a group.
 ///
 /// # Errors
 ///

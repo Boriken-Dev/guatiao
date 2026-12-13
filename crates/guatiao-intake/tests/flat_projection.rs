@@ -693,10 +693,10 @@ fn a_deep_value_survives_the_round_trip() {
     }
 }
 
-/// An empty container stores nothing, so it reads back absent. The one
-/// fact a `key -> text` store cannot carry, stated rather than hidden.
+/// An empty list is `[]` at its key and an empty open map `{}`, so each
+/// reads back empty; a store with nothing at the key reads back absent.
 #[test]
-fn an_empty_container_stores_nothing() {
+fn an_empty_container_is_written_and_read_back_empty() {
     let alloc = Alloc::rust();
     let doc = nested(alloc);
     let s = SchemaRef::new(&doc).expect("a schema");
@@ -708,10 +708,15 @@ fn an_empty_container_stores_nothing() {
         &empty_list,
         &mut store
     ));
-    assert!(store.is_empty(), "nothing to write: {store:?}");
+    assert_eq!(store, store_of(&[("agent", "[]")]));
+    assert_eq!(
+        flat::unflatten(alloc, s.find("agent").unwrap(), &store),
+        Some(empty_list),
+        "the empty list comes back empty"
+    );
     assert!(
-        flat::unflatten(alloc, s.find("agent").unwrap(), &store).is_none(),
-        "and nothing to read, so it comes back absent rather than empty"
+        flat::unflatten(alloc, s.find("agent").unwrap(), &BTreeMap::new()).is_none(),
+        "and nothing stored is absent, not empty"
     );
 
     let empty_map = Value::from(Map::new_in(alloc));
@@ -721,7 +726,23 @@ fn an_empty_container_stores_nothing() {
         &empty_map,
         &mut store
     ));
-    assert!(store.is_empty());
+    assert_eq!(store, store_of(&[("env", "{}")]));
+    assert_eq!(
+        flat::unflatten(alloc, s.find("env").unwrap(), &store),
+        Some(empty_map)
+    );
+
+    // A container with entries never writes its own key, and `[]` beside
+    // entries is not read: the entries are the value.
+    let mut store = store_of(&[("agent", "[]"), ("agent[0].name", "one")]);
+    let back = flat::unflatten(alloc, s.find("agent").unwrap(), &store).expect("one element");
+    assert_eq!(
+        TryAsRef::<guatiao::List>::try_as_ref(&back).unwrap().len(),
+        1
+    );
+    // Text at a container's own key that is not its empty spelling is not read.
+    store = store_of(&[("agent", "x")]);
+    assert!(flat::unflatten(alloc, s.find("agent").unwrap(), &store).is_none());
 }
 
 /// Positions are taken in order and closed up: a store cannot hold a
@@ -1193,7 +1214,11 @@ fn a_tuple_flattens_by_position() {
     let back = flat::unflatten(alloc, pair, &store).unwrap();
     let back = <&guatiao::List>::try_from(&back).unwrap();
     assert_eq!(back.len(), 2);
-    assert_eq!(str_or(back.get(1), ""), "7");
+    // Each position is typed by its own schema: the second is a number.
+    assert_eq!(
+        back.get(1),
+        Some(&Value::from(guatiao::Number::new("7").unwrap()))
+    );
 
     assert!(matches!(
         flat::resolve(s, "pair[1]").unwrap().kind(),

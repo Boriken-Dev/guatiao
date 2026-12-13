@@ -103,9 +103,14 @@ path::map_texts(&mut value, |path, text| -> Option<String>) -> Result<(), ValueE
 flatten(field, &value, &mut BTreeMap<String, String>) -> bool
                        // false: the shape contradicts the kind, or the value has
                        // MAX_DEPTH (128) or more containers nested (not written);
-                       // a union (an untagged enum) stores a scalar arm as its
-                       // text and answers false for a list or map arm
+                       // a leaf is the text `text_for` gives (bytes base64, an open
+                       // value JSON); an empty list is `[]` and an empty object `{}`
+                       // at its key; a union keeps its arm's shape (a scalar its text,
+                       // a map its members, a list its positions) and answers false
+                       // for a value no alternative holds
 unflatten(alloc, field, &store) -> Option<Value>
+                       // each leaf typed by its field's kind (`read_text`); a text that
+                       // does not read as its kind is left out
 resolve(schema, key) -> Option<FieldRef>         // for the schema alone
 resolve_in(schema, key, selected) -> Result<FieldRef, ValidationError>
 keys(field) -> Vec<String>                       // its own key and its arms' members'; a container

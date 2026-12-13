@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What intake does with an enum told apart by kind (`#[map(untagged)]`):
-//! the field is a union. A scalar arm is its text under the field's key;
-//! a map or a list arm has no flat spelling, so `flatten` answers `false`
-//! and the field is entered as a whole value.
+//! the field is a union. A scalar arm is its text under the field's key; a
+//! map arm is its members below the key and reads back as the same value.
 
 #![cfg(feature = "derive")]
 extern crate alloc;
@@ -53,7 +52,7 @@ fn a_string_arm_is_its_text_and_reads_back() {
 }
 
 #[test]
-fn a_map_arm_has_no_flat_spelling() {
+fn a_map_arm_is_its_members_and_reads_back() {
     let schema = Server::schema().unwrap();
     let s = SchemaRef::new(&schema).unwrap();
     let field = s.find("tls").unwrap();
@@ -62,6 +61,15 @@ fn a_map_arm_has_no_flat_spelling() {
         certificate: "c.pem".into(),
         key: "k.pem".into(),
     };
-    assert!(!flatten(field, &files.to_value().unwrap(), &mut store));
-    assert!(store.is_empty(), "what the field held before is cleared");
+    assert!(flatten(field, &files.to_value().unwrap(), &mut store));
+    assert_eq!(
+        store,
+        BTreeMap::from([
+            ("tls.certificate".to_string(), "c.pem".to_string()),
+            ("tls.key".to_string(), "k.pem".to_string()),
+        ]),
+        "what the field held before is cleared, and the arm's members are written"
+    );
+    let back = unflatten(guatiao::Alloc::rust(), field, &store).unwrap();
+    assert_eq!(Tls::from_value(&back).unwrap(), files);
 }
