@@ -184,6 +184,31 @@ until the Python object is dropped.
 the libraries registered before this one.** Look a peer up from a slot, on
 every call.
 
+## Modules, read through the host
+
+While a library is open, a finder first on `sys.meta_path` serves every
+module found under that library's own `paths` from the bytes the host's
+`read_file` answers (`Host::read_file`), compiled from those bytes: the
+file is not opened again and no `.pyc` is read or written for it. Under
+the host registry's verified loading each module is shown to its check
+as a file (`Role::File`) before it runs, the bytes accepted are the
+bytes executed, and a refused module is never executed: the library stays
+unloaded and the refresh reports the check's words
+(`GUATIAO_ERR_REFUSED`). A manifest with no `version` has its module's
+source read at listing too (for the literal `__version__`), through the
+host as well. With no check set the read is the host's plain read of the
+file (no `.pyc` is used for a library's modules either way).
+
+Not covered, because they are the interpreter's installation and not the
+library's: the standard library, site-packages, a compiled extension module,
+and a directory named in the source's `paths` (where `guatiao` and the kind
+modules live) unless it is also under the library's own `paths`. The
+check sees every module the library imports from its own directories, and
+can refuse one it does not know.
+
+`tests/reads_through_host.rs` keeps `src/` free of any other read of a
+library's file.
+
 ## Where it runs
 
 pyo3's embedding links one `libpython` at build:

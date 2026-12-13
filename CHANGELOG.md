@@ -83,7 +83,12 @@ write now.
   `read_file` slot appended to `guatiao_host_services`) reads a file whole;
   under the registry's `Verify` the bytes are shown to the check as
   `Role::File` (C `GUATIAO_ROLE_FILE`) first, and a refusal is the new
-  status `GUATIAO_ERR_REFUSED` (15) with the check's words. guatiao-bridge's
+  status `GUATIAO_ERR_REFUSED` (15) with the check's words. guatiao-source-py
+  does the same for a library written in Python: a finder first on `sys.meta_path`
+  serves the modules under the library's own `paths` from the bytes the host's
+  `read_file` answers, compiled from them (no `.pyc` read or written), so a refused
+  module never executes; the standard library, site-packages and the source's own
+  `paths` are not covered (`docs/python.md`). guatiao-bridge's
   sources read every manifest and kind document this way, and the Rhai,
   JavaScript, Lua and WebAssembly sources every script, imported module
   and module file (`Manifest::read_file`), so the bytes checked are the

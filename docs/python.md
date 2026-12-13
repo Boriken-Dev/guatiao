@@ -219,6 +219,16 @@ Python it will run with:
 PYO3_PYTHON=python3 cargo build --release --manifest-path crates/guatiao-source-py/Cargo.toml
 ```
 
+Under the registry's verified loading, the bridge's libraries are checked
+as far as the library's own directories reach: the manifest, the kind
+documents and every module imported from the library's `paths` are read
+through the host and shown to its check, and the bytes accepted are the
+bytes compiled and run; a refused module is never executed. The
+standard library, site-packages and the bridge's own `paths` (where
+`guatiao` and the kind modules are) belong to the interpreter's
+installation, not to the library, and are not covered; neither is a compiled
+extension module. A library's modules are not compiled to `.pyc` files.
+
 Each library beside it gets a manifest, `greeters.guatiao`:
 
 ```toml
