@@ -131,15 +131,37 @@ impl Source for Held {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
+/// A scratch directory, removed when it drops so a failing test leaves nothing.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch(name: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!("guatiao-js-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
-    dir
+    Scratch(dir)
 }
 
 /// A registry whose source serves the library above, not yet refreshed.
-fn host_with_source(name: &str) -> (Registry, PathBuf) {
+fn host_with_source(name: &str) -> (Registry, Scratch) {
     let dir = scratch(name);
     let kinds = kind_document(&[
         <dyn Echoer as Kind>::describe,

@@ -116,11 +116,21 @@ impl Drop for Recording {
     }
 }
 
+/// Removes the directory when the test ends, even by a failed assertion.
+struct RemoveOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn close_on_a_handle_reaches_the_provider_with_its_status_and_reason() {
     let dir = std::env::temp_dir().join(format!("guatiao-js-closer-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let _cleanup = RemoveOnDrop(dir.clone());
     let document = format!(
         "{{\"kinds\":[{},{},{}]}}",
         CloserVtable::description(),
