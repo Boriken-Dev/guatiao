@@ -172,14 +172,22 @@ impl Gate {
         let Some(mut writer) = free else {
             // Copied outside the lock: the thread writing takes its next
             // batch meanwhile.
+            if wipe {
+                // Joined in a block of exactly its length, and the part it
+                // was joined from overwritten, so nothing is left behind by a
+                // vector that grew.
+                let mut joined = Vec::with_capacity(head.len() + tail.len());
+                joined.extend_from_slice(&head);
+                joined.extend_from_slice(tail);
+                Wipe::wipe(&mut head);
+                return self.send_secret(call, joined);
+            }
             head.extend_from_slice(tail);
-            return if wipe {
-                self.send_secret(call, head)
-            } else {
-                self.send(call, head)
-            };
+            return self.send(call, head);
         };
+        writer.mark_secret(wipe);
         let written = guarded(|| writer.write_frame_parts(&head, tail));
+        writer.mark_secret(false);
         if wipe {
             Wipe::wipe(&mut head);
         }
@@ -283,23 +291,39 @@ fn guarded(write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
 /// tail as its two parts.
 fn write_batch(writer: &mut dyn FrameWrite, batch: &[Queued]) -> io::Result<()> {
     let mut whole: Vec<&[u8]> = Vec::with_capacity(batch.len());
+    // Whether the frames collected in `whole` carry a secret: a run holds
+    // frames alike in that, so the writer is told once for the run.
+    let mut run_secret = false;
     for q in batch {
         match &q.tail {
-            None => whole.push(&q.head),
-            Some((tail, from)) => {
-                if !whole.is_empty() {
+            None => {
+                if !whole.is_empty() && run_secret != q.wipe {
+                    writer.mark_secret(run_secret);
                     writer.write_frames(&whole)?;
                     whole.clear();
                 }
+                run_secret = q.wipe;
+                whole.push(&q.head);
+            }
+            Some((tail, from)) => {
+                if !whole.is_empty() {
+                    writer.mark_secret(run_secret);
+                    writer.write_frames(&whole)?;
+                    whole.clear();
+                }
+                writer.mark_secret(q.wipe);
                 writer.write_frame_parts(&q.head, &tail[*from..])?;
             }
         }
     }
-    if whole.is_empty() {
+    let written = if whole.is_empty() {
         Ok(())
     } else {
+        writer.mark_secret(run_secret);
         writer.write_frames(&whole)
-    }
+    };
+    writer.mark_secret(false);
+    written
 }
 
 #[cfg(test)]

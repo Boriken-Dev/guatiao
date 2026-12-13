@@ -380,6 +380,12 @@ impl Handler for ServerInner {
 
     fn open(&self, link: &Arc<Inner>, library: &str, stamp: &str) -> Result<(), ProviderError> {
         let held = self.hold(library, stamp)?;
+        if held
+            .iter()
+            .any(|(_, t)| t.kind().slots().iter().any(|s| s.sensitive()))
+        {
+            link.note_secrets();
+        }
         self.give_kinds(link);
         let mut links = lock(&self.links);
         let opened = links.entry(link_key(link)).or_default();

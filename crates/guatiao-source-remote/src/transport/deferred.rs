@@ -212,6 +212,12 @@ impl FrameWrite for Writer {
         self.inner()?.write_frames(frames)
     }
 
+    fn mark_secret(&mut self, secret: bool) {
+        if let Some(inner) = self.inner.as_deref_mut() {
+            inner.mark_secret(secret);
+        }
+    }
+
     fn set_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.timeout = timeout;
         match &mut self.inner {

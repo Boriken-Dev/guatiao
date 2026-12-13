@@ -17,12 +17,14 @@ use super::{Connection, FrameRead, FrameWrite};
 const DEPTH: usize = 64;
 
 struct Reader {
-    from: Receiver<Vec<u8>>,
+    from: Receiver<(Vec<u8>, bool)>,
     timeout: Option<Duration>,
 }
 
 struct Writer {
-    to: Option<SyncSender<Vec<u8>>>,
+    to: Option<SyncSender<(Vec<u8>, bool)>>,
+    /// The frames being written carry a secret.
+    secret: bool,
 }
 
 impl FrameRead for Reader {
@@ -36,7 +38,7 @@ impl FrameRead for Reader {
         max: usize,
         room: &mut dyn FnMut(usize) -> Vec<u8>,
     ) -> io::Result<bool> {
-        let mut frame = match self.timeout {
+        let (mut frame, secret) = match self.timeout {
             None => match self.from.recv() {
                 Ok(f) => f,
                 Err(_) => return Ok(false),
@@ -59,9 +61,11 @@ impl FrameRead for Reader {
         }
         buf.clear();
         buf.extend_from_slice(body);
-        // The queue held a copy of what was written: it does not outlive the
-        // read, whatever the frame carried.
-        guatiao::Wipe::wipe(&mut frame);
+        // The queue held a copy of what was written: one that carried a
+        // secret does not outlive the read.
+        if secret {
+            guatiao::Wipe::wipe(&mut frame);
+        }
         Ok(true)
     }
 
@@ -76,8 +80,12 @@ impl FrameWrite for Writer {
         self.to
             .as_ref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?
-            .send(frame.to_vec())
+            .send((frame.to_vec(), self.secret))
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn mark_secret(&mut self, secret: bool) {
+        self.secret = secret;
     }
 
     /// Joined once, in the vector the queue carries, rather than in a copy
@@ -89,7 +97,7 @@ impl FrameWrite for Writer {
         self.to
             .as_ref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?
-            .send(joined)
+            .send((joined, self.secret))
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
@@ -108,7 +116,10 @@ pub fn pair() -> (Connection, Connection) {
                 from: a_from_b,
                 timeout: None,
             }),
-            writer: Box::new(Writer { to: Some(a_to_b) }),
+            writer: Box::new(Writer {
+                to: Some(a_to_b),
+                secret: false,
+            }),
             peer: "memory:b".to_string(),
             closer: None,
         },
@@ -117,7 +128,10 @@ pub fn pair() -> (Connection, Connection) {
                 from: b_from_a,
                 timeout: None,
             }),
-            writer: Box::new(Writer { to: Some(b_to_a) }),
+            writer: Box::new(Writer {
+                to: Some(b_to_a),
+                secret: false,
+            }),
             peer: "memory:a".to_string(),
             closer: None,
         },

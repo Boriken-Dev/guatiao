@@ -172,9 +172,13 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
   kind's description marks `sensitive` has its frames (arguments and answer)
   overwritten once used rather than kept for reuse, on both peers: the one
   written, the one read, the span of the reader's own buffer a small frame was
-  read into, and one queued when the link ends. No protocol change;
-  `transport::memory` overwrites each frame it queued as it is read. A
-  transport's own buffers are its own.
+  read into, one queued when the link ends, an answer arriving after its
+  caller gave up and a refused call. An answer is encoded into one block sized
+  for it, a refusal and a sensitive slot's arguments are built in the wiping
+  allocator. No protocol change; `FrameWrite::mark_secret(bool)` (default
+  does nothing) tells a writer whether the frames it is handed carry a
+  secret, and `transport::memory` overwrites those it queued as they are
+  read. A transport's own buffers are its own.
 - **Dropping a `Link` ends it.** Calls waiting answer `GONE`; objects held
   for the peer are dropped.
 - **Polling adapts.** A thread waiting for an answer, or an idle pool
@@ -205,7 +209,7 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
 trait FrameRead { fn read_frame(&mut self, &mut Vec<u8>, max) -> io::Result<bool>; fn read_frame_in(&mut self, &mut Vec<u8>, max, room: &mut dyn FnMut(usize) -> Vec<u8>) -> io::Result<bool>; fn set_timeout(..); fn peer_id(&self) -> Option<String>; fn encrypted(&self) -> bool; fn datagrams(&self) -> Option<Arc<dyn Datagrams>> }
 // read_frame_in: room(n) gives the buffer for a frame of n bytes buf cannot hold (the link's kept one); a wrapper forwards it, as peer_id; default: read_frame
 trait Datagrams { fn send(&self, &[u8]) -> io::Result<()>; fn recv(&self, Option<Duration>) -> io::Result<Option<Vec<u8>>>; fn max_size(&self) -> Option<usize> }
-trait FrameWrite { fn write_frame(&mut self, &[u8]); fn write_frames(&mut self, &[&[u8]]); fn write_frame_parts(&mut self, head, tail); fn set_timeout(..); fn shutdown(&mut self) }
+trait FrameWrite { fn write_frame(&mut self, &[u8]); fn mark_secret(&mut self, bool); fn write_frames(&mut self, &[&[u8]]); fn write_frame_parts(&mut self, head, tail); fn set_timeout(..); fn shutdown(&mut self) }
 struct Connection { reader, writer, peer: String, closer: Option<Box<dyn Fn()>> }
 trait Connect { fn connect(&self) -> io::Result<Connection>; fn describe(&self) -> String }
 memory::pair() -> (Connection, Connection)        // tests

@@ -155,6 +155,14 @@ pub trait FrameWrite: Send {
     /// Writes one frame, its 4-byte length first, as the link built it.
     fn write_frame(&mut self, frame: &[u8]) -> io::Result<()>;
 
+    /// Says whether the frames about to be written carry a secret, until it
+    /// is told otherwise. A writer that keeps a copy of a frame beyond the
+    /// call (a queue) overwrites it when it is done with it if they do; the
+    /// default ignores it.
+    fn mark_secret(&mut self, secret: bool) {
+        let _ = secret;
+    }
+
     /// Writes one frame whose last bytes are `tail`, a large buffer kept
     /// out of `head`: `head` holds the length (counting `tail`) and the
     /// body up to it. A stream writes both without joining them.

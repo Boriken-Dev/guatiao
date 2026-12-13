@@ -430,6 +430,9 @@ pub(crate) struct Inner {
     /// The frame the reader just routed carried a sensitive slot's call or
     /// answer: it overwrites the span it read it into.
     wipe_read: AtomicBool,
+    /// A sensitive slot has been called or served on this link: until then no
+    /// frame is looked up to see whether it carries a secret.
+    secrets: AtomicBool,
     peer: String,
     /// The identity the transport proved, `sha256:<hex>`.
     peer_id: Option<String>,
@@ -893,6 +896,7 @@ impl Link {
             proxies: setup.proxies,
             next_call: AtomicU64::new(1),
             wipe_read: AtomicBool::new(false),
+            secrets: AtomicBool::new(false),
             peer,
             peer_id,
             datagrams,
@@ -1500,7 +1504,7 @@ impl Inner {
 
     /// Routes one frame the reader took off the transport. An error ends
     /// the link with its words.
-    fn route(self: &Arc<Self>, frame: Vec<u8>) -> Result<(), String> {
+    fn route(self: &Arc<Self>, mut frame: Vec<u8>) -> Result<(), String> {
         let decoded = match Frame::decode(&frame, Alloc::rust()) {
             Ok(f) => f,
             Err(e) => {
@@ -1521,6 +1525,12 @@ impl Inner {
                 } else if let Some(slot) = state.cancelled.remove(&call) {
                     drop(state);
                     self.settle_cancelled(&slot, &frame);
+                    // A late answer of a sensitive slot is a secret nobody
+                    // is left to use.
+                    if slot.sensitive() {
+                        self.wipe_read.store(true, Ordering::Release);
+                        Wipe::wipe(&mut frame);
+                    }
                 }
             }
             Frame::Pong { n } => {
@@ -1539,7 +1549,8 @@ impl Inner {
                 slot,
                 args,
             } if parent != 0 => {
-                if self.slot_is_sensitive(target, slot) {
+                let secret = self.slot_is_sensitive(target, slot);
+                if secret {
                     self.wipe_read.store(true, Ordering::Release);
                 }
                 let waiting = lock(&self.state).calls.get(&parent).cloned();
@@ -1552,6 +1563,9 @@ impl Inner {
                         Status::GUATIAO_ERR_BUSY,
                         "too many calls wait for the call they were made during",
                     );
+                    if secret {
+                        Wipe::wipe(&mut frame);
+                    }
                     return Ok(());
                 }
                 let refused = match waiting {
@@ -1565,8 +1579,11 @@ impl Inner {
                         }
                     }
                 };
-                if let Some(frame) = refused {
+                if let Some(mut frame) = refused {
                     self.let_go_frame(&frame);
+                    if secret {
+                        Wipe::wipe(&mut frame);
+                    }
                     self.refuse(
                         call,
                         Status::GUATIAO_ERR_GONE,
@@ -1577,12 +1594,14 @@ impl Inner {
             Frame::Call {
                 call, target, slot, ..
             } => {
-                if self.slot_is_sensitive(target, slot) {
+                let secret = self.slot_is_sensitive(target, slot);
+                if secret {
                     self.wipe_read.store(true, Ordering::Release);
                 }
                 let job = Unrun {
                     link: Arc::clone(self),
                     frame: Some(frame),
+                    secret,
                 };
                 if let Err(busy) = self.pool.run(Box::new(move |place| job.run(place))) {
                     let why = busy.words("the peer is running as many calls as it allows");
@@ -1724,6 +1743,11 @@ impl Inner {
             ..
         }) = Frame::decode(&frame, Alloc::rust())
         else {
+            // Not a call it can read: on a link that carries secrets it is
+            // not kept.
+            if self.secrets.load(Ordering::Acquire) {
+                Wipe::wipe(&mut frame);
+            }
             return;
         };
         if RUNNING.with(|r| r.borrow().len()) >= MAX_DEPTH {
@@ -1734,6 +1758,9 @@ impl Inner {
                 Status::GUATIAO_ERR_BUSY,
                 "calls made during calls nest too deep on this thread",
             );
+            if self.slot_is_sensitive(target, slot) {
+                Wipe::wipe(&mut frame);
+            }
             return;
         }
         let secret = Cell::new(false);
@@ -1771,12 +1798,22 @@ impl Inner {
                     if secret {
                         // Whatever of the answer was written is not kept.
                         Wipe::wipe(&mut out);
-                        out = Vec::new();
                     }
                     if !cancelled.load(Ordering::Acquire) {
-                        out.clear();
-                        protocol::refusal(&mut out, call, e.status.into(), e.message());
-                        let _ = self.write(out);
+                        // A sensitive slot's refusal may quote what it
+                        // refused: sized before it is written, and wiped.
+                        let mut refusal = if secret {
+                            Vec::with_capacity(e.message().len() + 64)
+                        } else {
+                            out
+                        };
+                        refusal.clear();
+                        protocol::refusal(&mut refusal, call, e.status.into(), e.message());
+                        let _ = if secret {
+                            self.gate_secret(refusal)
+                        } else {
+                            self.write(refusal)
+                        };
                     }
                 }
             }
@@ -1796,11 +1833,21 @@ impl Inner {
         self.unsent(sent)
     }
 
+    /// Tells the link a sensitive slot is served on it, so the frames of a
+    /// call are looked at to see whether they carry a secret.
+    pub(crate) fn note_secrets(&self) {
+        self.secrets.store(true, Ordering::Release);
+    }
+
     /// Whether the slot a call names is one its kind marks sensitive.
     ///
     /// Asked on the reader's thread, where a handler that panics must not
     /// end the link: such a call is answered by the thread that runs it.
     fn slot_is_sensitive(self: &Arc<Self>, target: Target, slot: u64) -> bool {
+        // A link that has seen no sensitive slot looks nothing up.
+        if !self.secrets.load(Ordering::Acquire) {
+            return false;
+        }
         catch_unwind(AssertUnwindSafe(|| {
             let Ok(callee) = self.callee(target) else {
                 return false;
@@ -1860,7 +1907,16 @@ impl Inner {
             ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "the kind has no such slot")
         })?;
         secret.set(desc.sensitive());
-        let mut decoded = decode_args(desc, args, Alloc::rust()).map_err(bad)?;
+        if desc.sensitive() {
+            self.secrets.store(true, Ordering::Release);
+        }
+        // What a sensitive slot is handed is a secret as much as its answer.
+        let home = if desc.sensitive() {
+            Alloc::wiping()
+        } else {
+            Alloc::rust()
+        };
+        let mut decoded = decode_args(desc, args, home).map_err(bad)?;
 
         // Objects first: handles on the peer's, or this side's own back.
         // Every one handed over is taken before a refusal is answered, so
@@ -2004,6 +2060,13 @@ impl Inner {
                 Export::Lent { .. } => None,
             },
         };
+        if desc.sensitive() {
+            // The answer is encoded into one block sized for it, so no
+            // smaller block is left behind holding a piece of the secret.
+            let sized = Vec::with_capacity(answer_bound(&answer) + 128);
+            let kept = core::mem::replace(out, sized);
+            self.gate.buffers().give(kept);
+        }
         let at = protocol::start_reply(out, call, 0);
         let mut failed = None;
         let large = protocol::args::encode_answer_tail(desc, answer, out, &mut |object| {
@@ -2185,6 +2248,9 @@ impl Inner {
         // A sensitive slot's frames hold its arguments and its answer: each
         // is overwritten once used, not kept for reuse.
         let secret = desc.sensitive();
+        if secret {
+            self.secrets.store(true, Ordering::Release);
+        }
         let written = match tail {
             Some(tail) => self.write_call_parts(id, frame, tail, secret),
             None => self.write_call(id, frame, secret),
@@ -2206,11 +2272,22 @@ impl Inner {
                 why: "a REPLY",
             }));
         };
+        let home = if secret {
+            Alloc::wiping()
+        } else {
+            Alloc::rust()
+        };
         if status != 0 {
             let words = protocol::refusal_words(body).unwrap_or("the peer refused");
-            return Err(ProviderError::new(Status::from(status), words));
+            let mut e = ProviderError::new(Status::from(status), "");
+            if secret && let Ok(message) = guatiao::Text::new_in(home, words) {
+                e.message = message;
+            } else {
+                e = ProviderError::new(Status::from(status), words);
+            }
+            return Err(e);
         }
-        let answer = decode_answer(desc, body, args, Alloc::rust(), &mut |kind, r| match r {
+        let answer = decode_answer(desc, body, args, home, &mut |kind, r| match r {
             ObjectRef::Senders(remote) => {
                 let kind = self
                     .kind(kind)
@@ -2229,6 +2306,49 @@ impl Inner {
             self.gate.buffers().give(bytes);
         }
         answer
+    }
+}
+
+/// More bytes than a tree encodes to: each node a header's worth, and
+/// what a text, bytes, a number or a key holds.
+fn tree_bound(root: &Value) -> usize {
+    use guatiao::value::convert::TryAsRef;
+    let mut total = 0;
+    let mut stack: Vec<&Value> = vec![root];
+    while let Some(v) = stack.pop() {
+        total += 16;
+        if let Some(s) = TryAsRef::<str>::try_as_ref(v) {
+            total += s.len();
+        } else if let Some(b) = TryAsRef::<[u8]>::try_as_ref(v) {
+            total += b.len();
+        } else if let Some(n) = TryAsRef::<guatiao::Number>::try_as_ref(v) {
+            total += AsRef::<str>::as_ref(n).len();
+        } else if let Some(m) = TryAsRef::<guatiao::Map>::try_as_ref(v) {
+            for entry in m.entries() {
+                total += entry.key().len() + 16;
+                stack.push(entry.value());
+            }
+        } else if let Some(l) = TryAsRef::<guatiao::List>::try_as_ref(v) {
+            stack.extend(l.iter());
+        }
+    }
+    total
+}
+
+/// More bytes than `answer` encodes to.
+fn answer_bound(answer: &Answer) -> usize {
+    match answer {
+        Answer::Text(t) => t.len() + 16,
+        Answer::Value(v) => tree_bound(v),
+        Answer::Map(m) => {
+            16 + m
+                .entries()
+                .iter()
+                .map(|e| e.key().len() + 16 + tree_bound(e.value()))
+                .sum::<usize>()
+        }
+        Answer::List(l) => 16 + l.iter().map(tree_bound).sum::<usize>(),
+        _ => 32,
     }
 }
 
@@ -2263,6 +2383,9 @@ impl Drop for Held {
 struct Unrun {
     link: Arc<Inner>,
     frame: Option<Vec<u8>>,
+    /// The call is a sensitive slot's: its frame is overwritten if it never
+    /// runs.
+    secret: bool,
 }
 
 impl Unrun {
@@ -2275,8 +2398,11 @@ impl Unrun {
 
 impl Drop for Unrun {
     fn drop(&mut self) {
-        if let Some(frame) = self.frame.take() {
+        if let Some(mut frame) = self.frame.take() {
             self.link.let_go_frame(&frame);
+            if self.secret {
+                Wipe::wipe(&mut frame);
+            }
         }
     }
 }

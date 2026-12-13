@@ -19,11 +19,15 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::alloc::System;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
+
+use std::io;
 
 use common::{Memory, host};
 use guatiao::library::{ProviderError, Registry};
-use guatiao::{Alloc, Text, Value};
+use guatiao::{Alloc, Status, Text, Value};
+use guatiao_source_remote::protocol::Frame;
+use guatiao_source_remote::transport::{Connect, Connection, FrameWrite, memory};
 use guatiao_source_remote::{Kinds, LinkOptions, RemoteSource, Server, Trust};
 
 const SECRET: &str = "hunter2-SECRET-token";
@@ -70,30 +74,43 @@ fn alone() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What the provider answers: the secret, or many of it, as text the
-/// provider holds for the life of the process.
-fn answer(large: bool) -> &'static str {
-    static SMALL: OnceLock<String> = OnceLock::new();
-    static LARGE: OnceLock<String> = OnceLock::new();
-    if large {
-        LARGE.get_or_init(|| SECRET.repeat(5000))
-    } else {
-        SMALL.get_or_init(|| SECRET.to_string())
+/// What the provider answers: the secret repeated to at least `len` bytes,
+/// as text the provider holds for the life of the process; none for 0.
+fn answer(len: u32) -> &'static str {
+    static KEPT: Mutex<Vec<(u32, &'static str)>> = Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, text)) = kept.iter().find(|(n, _)| *n == len) {
+        return text;
     }
+    let text: &'static str = Box::leak(
+        SECRET
+            .repeat((len as usize).div_ceil(SECRET.len()))
+            .into_boxed_str(),
+    );
+    kept.push((len, text));
+    text
 }
+
+/// What the provider refuses with, quoting the secret.
+const REFUSAL: &str = "refused hunter2-SECRET-token, and then a long explanation of why the token \nwas refused, padded to well past a hundred bytes so that a buffer built up a piece at a time grows more than once";
 
 #[guatiao::kind(name = "vault_wire")]
 pub trait Vault: Send + Sync {
-    /// The secret.
+    /// The secret, `len` bytes of it at least; a refusal quoting it for 0.
     #[sensitive]
-    fn read(&self, large: bool) -> Result<Value, ProviderError>;
+    fn read(&self, len: u32) -> Result<Value, ProviderError>;
+    /// Takes a secret and answers a plain word.
+    #[sensitive]
+    fn probe(&self, v: &Value) -> Result<Value, ProviderError>;
 }
 
 /// [`Vault`] with no slot marked.
 #[guatiao::kind(name = "vault_wire_open")]
 pub trait VaultOpen: Send + Sync {
-    /// The secret.
-    fn read(&self, large: bool) -> Result<Value, ProviderError>;
+    /// The secret, `len` bytes of it at least; a refusal quoting it for 0.
+    fn read(&self, len: u32) -> Result<Value, ProviderError>;
+    /// Takes a secret and answers a plain word.
+    fn probe(&self, v: &Value) -> Result<Value, ProviderError>;
 }
 
 #[derive(Default, guatiao::Provider)]
@@ -101,28 +118,51 @@ pub trait VaultOpen: Send + Sync {
 struct Safe;
 
 impl Vault for Safe {
-    fn read(&self, large: bool) -> Result<Value, ProviderError> {
-        <Safe as Vault>::read_in(self, large, Alloc::wiping())
+    fn read(&self, len: u32) -> Result<Value, ProviderError> {
+        <Safe as Vault>::read_in(self, len, Alloc::wiping())
     }
 
-    fn read_in(&self, large: bool, alloc: Alloc) -> Result<Value, ProviderError> {
-        Ok(Text::new_in(alloc, answer(large))?.into())
+    fn read_in(&self, len: u32, alloc: Alloc) -> Result<Value, ProviderError> {
+        if len == 0 {
+            return Err(ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, REFUSAL));
+        }
+        if len == 1 {
+            // Slow, so a caller with a short timeout has gone by the time
+            // the answer is written.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        Ok(Text::new_in(alloc, answer(len))?.into())
+    }
+
+    fn probe(&self, _: &Value) -> Result<Value, ProviderError> {
+        Ok(Text::new_in(Alloc::wiping(), "ok")?.into())
     }
 }
 
 impl VaultOpen for Safe {
-    fn read(&self, large: bool) -> Result<Value, ProviderError> {
-        <Safe as VaultOpen>::read_in(self, large, Alloc::rust())
+    fn probe(&self, _: &Value) -> Result<Value, ProviderError> {
+        Ok(Text::new("ok").into())
     }
 
-    fn read_in(&self, large: bool, alloc: Alloc) -> Result<Value, ProviderError> {
-        Ok(Text::new_in(alloc, answer(large))?.into())
+    fn read(&self, len: u32) -> Result<Value, ProviderError> {
+        <Safe as VaultOpen>::read_in(self, len, Alloc::rust())
+    }
+
+    fn read_in(&self, len: u32, alloc: Alloc) -> Result<Value, ProviderError> {
+        if len == 0 {
+            return Err(ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, REFUSAL));
+        }
+        Ok(Text::new_in(alloc, answer(len))?.into())
     }
 }
 
 guatiao::local_providers!(id = "vault_wire", version = "1.0.0", providers = [Safe]);
 
 fn linked() -> (Server, RemoteSource, Registry) {
+    linked_within(Duration::from_secs(20))
+}
+
+fn linked_within(timeout: Duration) -> (Server, RemoteSource, Registry) {
     let mut registry = Registry::new("server", "1.0");
     registry
         .register_local("vault_wire", library)
@@ -132,23 +172,34 @@ fn linked() -> (Server, RemoteSource, Registry) {
     let server = Server::new(registry, Kinds::new(), LinkOptions::new(Trust::Local));
     let source = RemoteSource::new(
         Box::new(Memory(server.clone())),
-        LinkOptions::new(Trust::Local).timeout(Some(Duration::from_secs(20))),
+        LinkOptions::new(Trust::Local).timeout(Some(timeout)),
     );
     let registry = host(&source);
     (server, source, registry)
 }
 
-/// Calls `read` once and answers how many freed blocks held the secret,
-/// counted once both peers' threads have let go of the frames.
+/// Runs `call` and answers how many freed blocks held the secret, counted
+/// once both peers' threads have let go of the frames: the count is read
+/// until it has held still for a while.
 fn seen_after(call: impl FnOnce()) -> usize {
     SEEN.store(0, Ordering::SeqCst);
     call();
-    std::thread::sleep(Duration::from_millis(500));
-    SEEN.load(Ordering::SeqCst)
+    let mut last = usize::MAX;
+    let mut still = 0;
+    let started = std::time::Instant::now();
+    while still < 4 && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = SEEN.load(Ordering::SeqCst);
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+    }
+    last
 }
 
-#[test]
-fn a_sensitive_answer_leaves_no_copy_in_the_links_frames() {
+/// Every size is called through a link nothing else has used, warmed only
+/// by sensitive calls, so no pool of buffers an ordinary call filled stands
+/// in.
+fn sensitive_leaves_nothing(len: u32) {
     let _g = alone();
     let (_server, _source, registry) = linked();
     let vault = registry
@@ -163,23 +214,154 @@ fn a_sensitive_answer_leaves_no_copy_in_the_links_frames() {
         .expect("the remote open vault is offered")
         .shared()
         .expect("a default instance");
-
-    for large in [false, true] {
-        // Once to warm the link: its first call sets up what it keeps.
-        drop(vault.read(large).unwrap());
-        drop(open.read(large).unwrap());
-
-        let n = seen_after(|| {
-            let read = vault.read(large).unwrap();
+    let call = |vault: &dyn Vault| match vault.read(len) {
+        Ok(read) => {
             assert!(read.is_sensitive());
-            drop(read);
-        });
-        assert_eq!(n, 0, "large: {large}");
+            assert!(len > 0, "a refusal is expected for 0");
+        }
+        Err(e) => {
+            assert_eq!(len, 0, "{e:?}");
+            assert_eq!(e.status, Status::GUATIAO_ERR_BAD_VALUE);
+            assert_eq!(e.message(), REFUSAL);
+        }
+    };
+    // Warmed by sensitive calls alone, twice.
+    call(&*vault);
+    call(&*vault);
+    let n = seen_after(|| call(&*vault));
+    assert_eq!(n, 0, "len {len}: a sensitive call");
 
-        let control = seen_after(|| drop(open.read(large).unwrap()));
-        assert!(
-            control >= 1,
-            "large: {large}: the watcher sees an ordinary slot's frames: {control}"
-        );
+    // The control: the same call through the slot not marked.
+    let control = seen_after(|| {
+        let _ = open.read(len);
+    });
+    assert!(
+        control >= 1,
+        "len {len}: the watcher sees an ordinary slot's frames: {control}"
+    );
+}
+
+#[test]
+fn a_refusal_quoting_a_secret_leaves_nothing_in_the_links_frames() {
+    sensitive_leaves_nothing(0);
+}
+
+#[test]
+fn a_small_answer_leaves_nothing_in_the_links_frames() {
+    sensitive_leaves_nothing(20);
+}
+
+#[test]
+fn a_medium_answer_leaves_nothing_in_the_links_frames() {
+    sensitive_leaves_nothing(2000);
+}
+
+#[test]
+fn a_large_answer_leaves_nothing_in_the_links_frames() {
+    sensitive_leaves_nothing(100_000);
+}
+
+/// What a sensitive slot is handed is a secret as much as what it answers:
+/// the server holds the argument in the wiping allocator, not Rust's.
+#[test]
+fn a_secret_argument_leaves_nothing_on_the_server() {
+    let _g = alone();
+    let (_server, _source, registry) = linked();
+    let vault = registry
+        .offers::<dyn Vault>()
+        .next()
+        .expect("the remote vault is offered")
+        .shared()
+        .expect("a default instance");
+    let open = registry
+        .offers::<dyn VaultOpen>()
+        .next()
+        .expect("the remote open vault is offered")
+        .shared()
+        .expect("a default instance");
+    // The caller's own copy lives in the wiping allocator, or is kept
+    // outside the count.
+    let secret: Value = Text::new_in(Alloc::wiping(), SECRET).unwrap().into();
+    let plain: Value = Text::new(SECRET).into();
+    drop(vault.probe(&secret).unwrap());
+    let n = seen_after(|| drop(vault.probe(&secret).unwrap()));
+    assert_eq!(n, 0, "a sensitive slot's argument");
+    let control = seen_after(|| drop(open.probe(&plain).unwrap()));
+    assert!(
+        control >= 1,
+        "an ordinary slot's argument is seen: {control}"
+    );
+}
+
+/// A writer that does not pass CANCEL on, so the server answers a call its
+/// caller has given up on.
+struct NoCancel(Box<dyn FrameWrite>);
+
+impl FrameWrite for NoCancel {
+    fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
+        if let Ok(Frame::Cancel { .. }) = Frame::decode(&frame[4..], Alloc::rust()) {
+            return Ok(());
+        }
+        self.0.write_frame(frame)
     }
+
+    fn mark_secret(&mut self, secret: bool) {
+        self.0.mark_secret(secret);
+    }
+
+    fn shutdown(&mut self) {
+        self.0.shutdown();
+    }
+}
+
+struct Deaf(Server);
+
+impl Connect for Deaf {
+    fn connect(&self) -> io::Result<Connection> {
+        let (mut host, device) = memory::pair();
+        let server = self.0.clone();
+        std::thread::spawn(move || {
+            let _ = server.serve(device);
+        });
+        host.writer = Box::new(NoCancel(host.writer));
+        Ok(host)
+    }
+
+    fn describe(&self) -> String {
+        "memory, deaf to cancelling".to_string()
+    }
+}
+
+/// An answer that arrives after its caller gave up is a secret nobody is
+/// left to use: it is overwritten, not dropped.
+#[test]
+fn a_late_answer_to_a_cancelled_call_leaves_nothing() {
+    let _g = alone();
+    let mut registry = Registry::new("server", "1.0");
+    registry
+        .register_local("vault_wire", library)
+        .expect("registers")
+        .loaded()
+        .expect("loaded");
+    let server = Server::new(registry, Kinds::new(), LinkOptions::new(Trust::Local));
+    let source = RemoteSource::new(
+        Box::new(Deaf(server)),
+        LinkOptions::new(Trust::Local).timeout(Some(Duration::from_millis(100))),
+    );
+    let registry = host(&source);
+    let vault = registry
+        .offers::<dyn Vault>()
+        .next()
+        .expect("the remote vault is offered")
+        .shared()
+        .expect("a default instance");
+    // Warmed by a quick sensitive call, so the link knows it carries secrets.
+    drop(vault.read(20).unwrap());
+    let n = seen_after(|| {
+        let gone = vault.read(1).expect_err("it outlasts the timeout");
+        assert_eq!(gone.status, Status::GUATIAO_ERR_GONE, "{gone:?}");
+        // The provider answers 500 ms after it was asked, and is heard.
+        std::thread::sleep(Duration::from_millis(900));
+    });
+    assert_eq!(n, 0);
 }
