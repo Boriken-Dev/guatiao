@@ -70,7 +70,9 @@ fn read_image(path: &Path) -> Result<Vec<u8>, ImageError> {
 
 impl Foreign {
     /// The process's foreign C library: started with `settings` the first
-    /// time, and the one already started (whatever its settings) after.
+    /// time, and the one already started after, when `settings` equal
+    /// those it started with; [`Error::AlreadyStarted`] when they do not
+    /// ([`Foreign::get`] answers it whatever its settings).
     ///
     /// Nothing runs before the dynamic linker has been read and checked,
     /// so a missing or unusable `ld.so` is an error with the host
@@ -83,11 +85,11 @@ impl Foreign {
     /// whatever its settings.
     pub fn start(settings: &Settings) -> Result<Foreign, Error> {
         if let Some(world) = world::world() {
-            return Ok(Foreign { world });
+            return Foreign::running(world, settings);
         }
         let _one = STARTING_ONE.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(world) = world::world() {
-            return Ok(Foreign { world });
+            return Foreign::running(world, settings);
         }
         if let Some(first) = FAILED_ENTERED
             .lock()
@@ -109,6 +111,14 @@ impl Foreign {
                 }
                 Err(e)
             }
+        }
+    }
+
+    /// The running loader, when `settings` are those it started with.
+    fn running(world: &'static World, settings: &Settings) -> Result<Foreign, Error> {
+        match world.settings.first_difference(settings) {
+            None => Ok(Foreign { world }),
+            Some(setting) => Err(Error::AlreadyStarted { setting }),
         }
     }
 
@@ -442,6 +452,15 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
     if ld.interpreter().map_err(ld_error)?.is_some() {
         return Err(ld_error(ImageError::HasInterpreter));
     }
+    if !settings.accept_any_ld_so {
+        let soname = ld.soname().map_err(ld_error)?;
+        if !soname.is_some_and(|n| n.starts_with(b"ld-linux") || n.starts_with(b"ld64")) {
+            return Err(Error::NotALinker {
+                path: ld_path.clone(),
+                soname: soname.map(|n| String::from_utf8_lossy(n).into_owned()),
+            });
+        }
+    }
 
     let random = sys::random().map_err(Error::Memory)?;
     let mark_bytes = sys::random().map_err(Error::Memory)?;
@@ -606,6 +625,7 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
         tls_offset: control.tls_offset.load(Ordering::Acquire),
         callback_threads: settings.callback_threads,
         worker_wait: settings.worker_wait,
+        settings: settings.clone(),
     })));
     std::thread::Builder::new()
         .name("guatiao-foreign-dispatch".into())

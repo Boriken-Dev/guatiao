@@ -71,7 +71,8 @@
 //!   handles 32 or 33 ([`Settings::allow_reserved_signal_handlers`]) and
 //!   reports what changed ([`Foreign::signals_taken`]).
 //! - **One per process.** The first start's settings hold for the life of
-//!   the process.
+//!   the process; a later start with other settings is
+//!   [`Error::AlreadyStarted`].
 //! - **`fork`**: the child has no workers; a call there is
 //!   [`Error::Forked`], and one made through a stub ends the child.
 //! - **Credentials**: a host `setuid` reaches its own C library's threads,

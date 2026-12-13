@@ -530,6 +530,8 @@ impl core::fmt::Debug for guatiao::library::foreign::Environment
 pub fn guatiao::library::foreign::Environment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::foreign::Environment
 #[non_exhaustive] pub enum guatiao::library::foreign::Error
+pub guatiao::library::foreign::Error::AlreadyStarted
+pub guatiao::library::foreign::Error::AlreadyStarted::setting: &'static str
 pub guatiao::library::foreign::Error::Busy
 pub guatiao::library::foreign::Error::Busy::waited: core::time::Duration
 pub guatiao::library::foreign::Error::Close
@@ -549,6 +551,9 @@ pub guatiao::library::foreign::Error::LdSo::reason: guatiao::library::foreign::I
 pub guatiao::library::foreign::Error::Memory(core::io::error::Error)
 pub guatiao::library::foreign::Error::Name(std::ffi::os_str::OsString)
 pub guatiao::library::foreign::Error::NoMark
+pub guatiao::library::foreign::Error::NotALinker
+pub guatiao::library::foreign::Error::NotALinker::path: std::path::PathBuf
+pub guatiao::library::foreign::Error::NotALinker::soname: core::option::Option<alloc::string::String>
 pub guatiao::library::foreign::Error::Open
 pub guatiao::library::foreign::Error::Open::message: alloc::string::String
 pub guatiao::library::foreign::Error::Open::name: std::ffi::os_str::OsString
@@ -641,6 +646,7 @@ impl core::ops::bit::BitOr for guatiao::library::foreign::OpenFlags
 pub type guatiao::library::foreign::OpenFlags::Output = guatiao::library::foreign::OpenFlags
 pub fn guatiao::library::foreign::OpenFlags::bitor(self, guatiao::library::foreign::OpenFlags) -> guatiao::library::foreign::OpenFlags
 #[non_exhaustive] pub struct guatiao::library::foreign::Settings
+pub guatiao::library::foreign::Settings::accept_any_ld_so: bool
 pub guatiao::library::foreign::Settings::allow_reserved_signal_handlers: bool
 pub guatiao::library::foreign::Settings::blocked_signals: guatiao::library::foreign::SignalSet
 pub guatiao::library::foreign::Settings::bootstrap_stack: usize
@@ -668,10 +674,14 @@ pub fn guatiao::library::foreign::Settings::program(&self) -> alloc::vec::Vec<u8
 pub fn guatiao::library::foreign::Settings::program_needs(&self) -> core::result::Result<alloc::vec::Vec<guatiao::library::foreign::VersionNeed>, guatiao::library::foreign::Error>
 impl core::clone::Clone for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::foreign::Settings
+impl core::cmp::PartialEq for guatiao::library::foreign::Settings
+pub fn guatiao::library::foreign::Settings::eq(&self, &Self) -> bool
 impl core::default::Default for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::default() -> guatiao::library::foreign::Settings
 impl core::fmt::Debug for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::foreign::Settings
 pub struct guatiao::library::foreign::SignalSet(_)
 impl guatiao::library::foreign::SignalSet
 pub const guatiao::library::foreign::SignalSet::EMPTY: guatiao::library::foreign::SignalSet

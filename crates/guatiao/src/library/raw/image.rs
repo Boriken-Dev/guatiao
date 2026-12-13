@@ -924,7 +924,7 @@ pub(crate) unsafe fn open(
         return unsafe { open_foreign(path, host, settings) };
         #[cfg(not(guatiao_foreign))]
         {
-            let () = *settings;
+            let _: Option<&()> = settings;
             return Err(
                 "this build has no foreign loader (`static-dlopen` on Linux, x86_64 or aarch64)"
                     .into(),
@@ -1340,10 +1340,11 @@ type UnloadSlot = unsafe extern "C" fn() -> Status;
 pub(crate) enum Opener<'a> {
     /// The platform's own.
     System,
-    /// The foreign loader, started with these settings if it is not yet;
-    /// an error in a build without one.
+    /// The foreign loader, started with these settings if it is not yet
+    /// (and refused if it runs with others); `None` shares the running one,
+    /// or starts it with its defaults. An error in a build without one.
     #[cfg_attr(not(guatiao_foreign), allow(dead_code))]
-    Foreign(&'a ForeignSettings),
+    Foreign(Option<&'a ForeignSettings>),
 }
 
 /// How the foreign loader starts, in a build that has one.
@@ -1364,10 +1365,15 @@ pub(crate) type ForeignSettings = ();
 unsafe fn open_foreign(
     path: &std::path::Path,
     host: Host,
-    settings: &crate::library::foreign::Settings,
+    settings: Option<&crate::library::foreign::Settings>,
 ) -> Result<Opened, String> {
-    use crate::library::foreign::Foreign;
-    let foreign = Foreign::start(settings).map_err(|e| format!("the foreign loader: {e}"))?;
+    use crate::library::foreign::{Foreign, Settings};
+    let foreign = match (settings, Foreign::get()) {
+        (None, Some(running)) => Ok(running),
+        (None, None) => Foreign::start(&Settings::default()),
+        (Some(settings), _) => Foreign::start(settings),
+    }
+    .map_err(|e| format!("the foreign loader: {e}"))?;
     let library = foreign.open(path).map_err(|e| e.to_string())?;
     let Some(entry) = library.entry().map_err(|e| e.to_string())? else {
         return Ok(Opened::NoEntrySymbol);

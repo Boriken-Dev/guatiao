@@ -49,7 +49,7 @@ use std::time::Instant;
 
 use super::bare::{self, Frame, Request, Slot, futex_wait, futex_wake, thread_pointer};
 use super::error::Error;
-use super::settings::{OpenFlags, SignalSet};
+use super::settings::{OpenFlags, Settings, SignalSet};
 use super::sys;
 use super::worker::{Control, SpawnRequest};
 
@@ -140,6 +140,8 @@ pub(crate) struct World {
     /// Tables copied with their foreign slots made callable, by the
     /// original's address and size: the original's bytes, and the copy.
     tables: Mutex<Copies>,
+    /// What it was started with, which a later start must equal.
+    pub(crate) settings: Settings,
 }
 
 // SAFETY: the raw parts are leaked blocks shared with the foreign side
@@ -170,6 +172,7 @@ pub(crate) struct Parts {
     pub(crate) tls_offset: isize,
     pub(crate) callback_threads: Option<usize>,
     pub(crate) worker_wait: Option<Duration>,
+    pub(crate) settings: Settings,
 }
 
 impl World {
@@ -204,6 +207,7 @@ impl World {
             code: RwLock::new(BTreeMap::new()),
             stubs: Mutex::new(BTreeMap::new()),
             tables: Mutex::new(BTreeMap::new()),
+            settings: p.settings,
         }
     }
 

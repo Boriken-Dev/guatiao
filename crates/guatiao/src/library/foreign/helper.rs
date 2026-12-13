@@ -324,6 +324,7 @@ mod tests {
         let elf = Elf::parse(&written.bytes).expect("parses");
         assert_eq!(elf.kind, ET_DYN);
         assert_eq!(elf.interpreter().unwrap(), Some(DEFAULT_LD_SO.as_bytes()));
+        assert_eq!(elf.soname().unwrap(), None, "a program names no soname");
         let needs = elf.version_needs().expect("reads");
         assert!(needs.iter().all(|n| n.file == "libc.so.6"));
         let versions: Vec<&str> = needs.iter().map(|n| n.version.as_str()).collect();
@@ -339,6 +340,17 @@ mod tests {
                 .iter()
                 .all(|&s| s % 8 == 0 && (s as usize) < written.bytes.len())
         );
+    }
+
+    #[test]
+    fn the_system_dynamic_linker_names_itself_as_one() {
+        let Ok(bytes) = std::fs::read(DEFAULT_LD_SO) else {
+            std::eprintln!("skipped: no {DEFAULT_LD_SO} here");
+            return;
+        };
+        let elf = Elf::parse(&bytes).expect("parses");
+        let name = elf.soname().unwrap().expect("a soname");
+        assert!(name.starts_with(b"ld-linux"), "{name:?}");
     }
 
     #[test]

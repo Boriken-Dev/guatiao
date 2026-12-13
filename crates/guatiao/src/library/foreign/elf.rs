@@ -23,6 +23,7 @@ pub(crate) const PF_W: u32 = 2;
 pub(crate) const PF_R: u32 = 4;
 const PT_DYNAMIC: u32 = 2;
 const DT_STRTAB: u64 = 5;
+const DT_SONAME: u64 = 14;
 const DT_VERNEED: u64 = 0x6fff_fffe;
 const DT_VERNEEDNUM: u64 = 0x6fff_ffff;
 
@@ -207,28 +208,54 @@ impl<'a> Elf<'a> {
             ))
     }
 
+    /// The dynamic section's entries up to `DT_NULL`, as `(tag, value)`;
+    /// empty when the file has none.
+    fn dynamic(&self) -> Result<Vec<(u64, u64)>, ImageError> {
+        let mut entries = Vec::new();
+        let Some(dynamic) = self.programs.iter().find(|p| p.kind == PT_DYNAMIC) else {
+            return Ok(entries);
+        };
+        let mut at = dynamic.offset;
+        let end = dynamic.offset.saturating_add(dynamic.filesz);
+        while at.saturating_add(16) <= end {
+            let tag = u64_at(self.bytes, at)?;
+            if tag == 0 {
+                break;
+            }
+            entries.push((tag, u64_at(self.bytes, at + 8)?));
+            at += 16;
+        }
+        Ok(entries)
+    }
+
+    /// The name the file gives itself (`DT_SONAME`), without its NUL;
+    /// `None` when it gives none.
+    pub(crate) fn soname(&self) -> Result<Option<&'a [u8]>, ImageError> {
+        let entries = self.dynamic()?;
+        let find = |wanted| entries.iter().find(|&&(t, _)| t == wanted).map(|&(_, v)| v);
+        let (Some(name), Some(strtab)) = (find(DT_SONAME), find(DT_STRTAB)) else {
+            return Ok(None);
+        };
+        let at = self
+            .offset_of(strtab)?
+            .checked_add(name)
+            .ok_or(ImageError::Malformed("a string past the file"))?;
+        c_str(self.bytes, at).map(Some)
+    }
+
     /// The versions the file needs from each library it links, read
     /// through its dynamic section (`DT_VERNEED`); empty when it names
     /// none.
     pub(crate) fn version_needs(&self) -> Result<Vec<VersionNeed>, ImageError> {
         let mut needs = Vec::new();
-        let Some(dynamic) = self.programs.iter().find(|p| p.kind == PT_DYNAMIC) else {
-            return Ok(needs);
-        };
         let (mut verneed, mut count, mut strtab) = (None, 0u64, None);
-        let mut at = dynamic.offset;
-        let end = dynamic.offset.saturating_add(dynamic.filesz);
-        while at + 16 <= end {
-            let tag = u64_at(self.bytes, at)?;
-            let value = u64_at(self.bytes, at + 8)?;
+        for (tag, value) in self.dynamic()? {
             match tag {
-                0 => break,
                 DT_STRTAB => strtab = Some(value),
                 DT_VERNEED => verneed = Some(value),
                 DT_VERNEEDNUM => count = value,
                 _ => {}
             }
-            at += 16;
         }
         let (Some(verneed), Some(strtab)) = (verneed, strtab) else {
             return Ok(needs);

@@ -1120,9 +1120,9 @@ pub struct Registry {
     /// Which loader opens a file.
     dlopen: Dlopen,
     /// How the foreign loader starts, if this registry is the first to
-    /// start it.
+    /// start it; `None` shares the running one, whatever its settings.
     #[cfg(guatiao_foreign)]
-    foreign: super::foreign::Settings,
+    foreign: Option<super::foreign::Settings>,
     /// What the services read. This is the strong handle; the block holds
     /// a weak one, so dropping the registry is what makes it `GONE`.
     shared: Arc<Shared>,
@@ -1165,7 +1165,7 @@ impl Registry {
             verify: None,
             dlopen: Dlopen::default(),
             #[cfg(guatiao_foreign)]
-            foreign: super::foreign::Settings::default(),
+            foreign: None,
             shared: Arc::new(Shared::default()),
             block: None,
             scoped: BTreeMap::new(),
@@ -1414,20 +1414,22 @@ impl Registry {
     }
 
     /// How the foreign loader (`static-dlopen`) starts, when this registry
-    /// is the first in the process to need it; later registries share the
-    /// one started. Its defaults unless the host says otherwise.
+    /// is the first in the process to need it. A registry told nothing
+    /// shares the one running, or starts it with its defaults; one told
+    /// these settings refuses to load through a loader started with other
+    /// ones ([`foreign::Error::AlreadyStarted`](super::foreign::Error::AlreadyStarted)).
     #[cfg(guatiao_foreign)]
     pub fn set_foreign_settings(&mut self, settings: super::foreign::Settings) {
-        self.foreign = settings;
+        self.foreign = Some(settings);
     }
 
     /// The loader a file is opened with, `Auto` resolved.
     fn opener(&self) -> super::raw::Opener<'_> {
         match self.dlopen.resolved() {
             #[cfg(guatiao_foreign)]
-            Dlopen::Foreign => super::raw::Opener::Foreign(&self.foreign),
+            Dlopen::Foreign => super::raw::Opener::Foreign(self.foreign.as_ref()),
             #[cfg(not(guatiao_foreign))]
-            Dlopen::Foreign => super::raw::Opener::Foreign(&()),
+            Dlopen::Foreign => super::raw::Opener::Foreign(None),
             _ => super::raw::Opener::System,
         }
     }

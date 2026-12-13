@@ -258,6 +258,61 @@ fn files_that_are_not_a_dynamic_linker_are_refused_before_anything_runs() {
 }
 
 #[test]
+fn settings_that_cannot_be_meant_are_refused_before_anything_runs() {
+    if !in_a_fresh_process("settings_that_cannot_be_meant_are_refused_before_anything_runs") {
+        return;
+    }
+    // A stack no address space holds: a start that got past every check of
+    // the dynamic linker stops there, before anything is entered.
+    let unmappable = |mut s: Settings| {
+        s.bootstrap_stack = 1 << 62;
+        s
+    };
+
+    // A shared library named as the dynamic linker: it gives itself no
+    // linker's name, or none at all.
+    let mut libraries = vec![fixture().clone()];
+    libraries.extend(library_dir().map(|d| d.join("libderived_greeter.so")));
+    for library in libraries {
+        let mut s = unmappable(settings());
+        s.ld_so = Some(library.clone());
+        let refused = Foreign::start(&s).expect_err("not a dynamic linker");
+        assert!(
+            matches!(&refused, Error::NotALinker { path, .. } if *path == library),
+            "{refused:?}"
+        );
+        // Taken anyway when the host says so: the next refusal is the stack.
+        s.accept_any_ld_so = true;
+        let past = Foreign::start(&s).expect_err("the stack cannot be mapped");
+        assert!(matches!(past, Error::Memory(_)), "{past:?}");
+    }
+    // The real one names itself as one, and is checked the same way.
+    let real = Foreign::start(&unmappable(settings())).expect_err("the stack cannot be mapped");
+    assert!(matches!(real, Error::Memory(_)), "{real:?}");
+
+    // A relative path, which would be read against the working directory.
+    let mut s = settings();
+    s.ld_so = Some("ld-linux.so".into());
+    assert!(matches!(
+        Foreign::start(&s),
+        Err(Error::Setting { name: "ld_so", .. })
+    ));
+
+    // An exact environment entry holding a NUL is refused, not dropped.
+    let mut s = settings();
+    s.environment =
+        guatiao::library::foreign::Environment::Exact(vec!["A=b".into(), "A=\0b".into()]);
+    assert!(matches!(
+        Foreign::start(&s),
+        Err(Error::Setting {
+            name: "environment",
+            ..
+        })
+    ));
+    assert!(Foreign::get().is_none(), "nothing started");
+}
+
+#[test]
 fn the_program_needs_no_newer_c_library_than_the_oldest_of_its_architecture() {
     let needs = Settings::default().program_needs().expect("reads back");
     eprintln!("the program needs: {needs:?}");

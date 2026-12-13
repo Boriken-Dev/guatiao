@@ -22,14 +22,24 @@ use super::helper::{self, DEFAULT_LD_SO, DEFAULT_NEEDED, VersionNeed};
 
 /// How the loader starts and behaves. Start from [`Settings::default`] and
 /// change what the host needs.
-#[derive(Debug, Clone)]
+///
+/// A process has one loader, started with the first settings given; a later
+/// [`Foreign::start`](super::Foreign::start) with settings that compare
+/// unequal is [`Error::AlreadyStarted`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Settings {
     /// The dynamic linker to enter, and the interpreter the program it
-    /// starts names. `None`: the architecture's usual one
+    /// starts names: an absolute path. `None`: the architecture's usual one
     /// (`/lib64/ld-linux-x86-64.so.2` on x86_64, `/lib/ld-linux-aarch64.so.1`
     /// on aarch64).
     pub ld_so: Option<PathBuf>,
+    /// Enter `ld_so` even when the name it gives itself (`DT_SONAME`) is not
+    /// a dynamic linker's (`ld-linux*`, `ld64*`). Default false: such a file
+    /// is [`Error::NotALinker`], since a shared library or a static program
+    /// entered in its place runs its code on a thread with no C library
+    /// set up.
+    pub accept_any_ld_so: bool,
     /// The libraries the program `ld.so` starts names, in order. Default
     /// `libdl.so.2`, `libpthread.so.0`, `libc.so.6`: before glibc 2.34 the
     /// first two hold `dlopen` and `pthread_create`.
@@ -82,7 +92,8 @@ pub struct Settings {
     /// 33) open whatever is asked.
     pub blocked_signals: SignalSet,
     /// The environment the foreign C library starts with. Default: the
-    /// host's, without the dynamic linker's own variables.
+    /// host's, without the variables glibc ignores in a set-id program
+    /// ([`Environment::WithoutLoaderVariables`]).
     pub environment: Environment,
     /// How long to wait for the foreign C library to report ready. `None`
     /// waits for ever. Default 10 s.
@@ -113,6 +124,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             ld_so: None,
+            accept_any_ld_so: false,
             needed: DEFAULT_NEEDED.iter().map(|&n| n.into()).collect(),
             workers: 2,
             max_workers: 256,
@@ -182,7 +194,79 @@ impl Settings {
         if self.needed.iter().any(|n| n.is_empty() || n.contains('\0')) {
             return refuse("needed", "a library name is empty or holds a NUL byte");
         }
+        if self.ld_so.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return refuse(
+                "ld_so",
+                "an absolute path: a relative one would be read against the working directory",
+            );
+        }
+        if let Environment::Exact(entries) = &self.environment
+            && entries.iter().any(|e| e.as_bytes().contains(&0))
+        {
+            return refuse("environment", "an entry holds a NUL byte");
+        }
         Ok(())
+    }
+
+    /// The first field whose value differs between the two, by name.
+    pub(crate) fn first_difference(&self, other: &Settings) -> Option<&'static str> {
+        // Destructured, so a new field cannot be left out of the comparison.
+        let Settings {
+            ld_so,
+            accept_any_ld_so,
+            needed,
+            workers,
+            max_workers,
+            bootstrap_stack,
+            stack_alignment,
+            worker_stack,
+            spin,
+            stack_arguments,
+            callback_threads,
+            worker_wait,
+            worker_idle,
+            blocked_signals,
+            environment,
+            start_timeout,
+            error_capacity,
+            declaration_window,
+            read_unsized_declaration,
+            open_flags,
+            allow_reserved_signal_handlers,
+            fence_program_break,
+        } = self;
+        macro_rules! first {
+            ($($field:ident),* $(,)?) => {
+                $(if *$field != other.$field {
+                    return Some(stringify!($field));
+                })*
+            };
+        }
+        first!(
+            ld_so,
+            accept_any_ld_so,
+            needed,
+            workers,
+            max_workers,
+            bootstrap_stack,
+            stack_alignment,
+            worker_stack,
+            spin,
+            stack_arguments,
+            callback_threads,
+            worker_wait,
+            worker_idle,
+            blocked_signals,
+            environment,
+            start_timeout,
+            error_capacity,
+            declaration_window,
+            read_unsized_declaration,
+            open_flags,
+            allow_reserved_signal_handlers,
+            fence_program_break,
+        );
+        None
     }
 
     /// The program `ld.so` would start with these settings, as bytes: what
@@ -214,31 +298,73 @@ impl Settings {
     }
 }
 
+/// What glibc removes from a set-id program's environment besides `LD_*`
+/// (`UNSECURE_ENVVARS` in its `sysdeps/generic/unsecvars.h`, as of 2.43):
+/// each names a file it reads or loads, or tunes its allocator.
+const UNSECURE: [&[u8]; 20] = [
+    b"GCONV_PATH",
+    b"GETCONF_DIR",
+    b"GLIBC_TUNABLES",
+    b"HOSTALIASES",
+    b"LOCALDOMAIN",
+    b"LOCPATH",
+    b"MALLOC_ARENA_MAX",
+    b"MALLOC_ARENA_TEST",
+    b"MALLOC_MMAP_MAX_",
+    b"MALLOC_MMAP_THRESHOLD_",
+    b"MALLOC_PERTURB_",
+    b"MALLOC_TOP_PAD_",
+    b"MALLOC_TRACE",
+    b"MALLOC_TRIM_THRESHOLD_",
+    b"NIS_PATH",
+    b"NLSPATH",
+    b"RESOLV_HOST_CONF",
+    b"RES_OPTIONS",
+    b"TMPDIR",
+    b"TZDIR",
+];
+
 /// The environment the foreign C library starts with. It reads it once, so
 /// a later change to the host's environment does not reach it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Environment {
-    /// The host's, without the variables that steer the dynamic linker
-    /// (`LD_*`, `GLIBC_TUNABLES`), which a static host was never subject
-    /// to.
+    /// The host's, without what glibc drops for a set-id program: every
+    /// `LD_*` variable and its other unsecure ones (`GLIBC_TUNABLES`,
+    /// `GCONV_PATH`, `LOCPATH`, `NLSPATH`, `HOSTALIASES`, `RES_OPTIONS`,
+    /// `LOCALDOMAIN`, `RESOLV_HOST_CONF`, `NIS_PATH`, `GETCONF_DIR`, `TZDIR`,
+    /// `TMPDIR` and the `MALLOC_*` tunables). Several name a file the
+    /// foreign C library reads or a library it maps, which a static host
+    /// was never subject to.
     #[default]
     WithoutLoaderVariables,
     /// The host's as it is.
     Inherit,
-    /// Exactly these `NAME=value` entries.
+    /// Exactly these `NAME=value` entries. One holding a NUL byte is
+    /// refused when the loader starts.
     Exact(Vec<OsString>),
 }
 
 impl Environment {
-    /// The entries, each with its NUL.
+    /// The entries, each with its NUL, from the host's environment.
     pub(crate) fn entries(&self) -> Vec<Vec<u8>> {
+        self.entries_from(std::env::vars_os())
+    }
+
+    /// The entries, each with its NUL, from `host` as the host's.
+    fn entries_from(&self, host: impl Iterator<Item = (OsString, OsString)>) -> Vec<Vec<u8>> {
         let with_nul = |mut bytes: Vec<u8>| {
             bytes.push(0);
             bytes
         };
-        let host = |keep: &dyn Fn(&[u8]) -> bool| {
-            std::env::vars_os()
+        let keep = |name: &[u8]| match self {
+            Environment::WithoutLoaderVariables => {
+                !name.starts_with(b"LD_") && !UNSECURE.contains(&name)
+            }
+            _ => true,
+        };
+        match self {
+            Environment::WithoutLoaderVariables | Environment::Inherit => host
                 .filter(|(name, _)| keep(name.as_bytes()))
                 .map(|(name, value)| {
                     let mut entry = name.as_bytes().to_vec();
@@ -246,16 +372,10 @@ impl Environment {
                     entry.extend_from_slice(value.as_bytes());
                     with_nul(entry)
                 })
-                .collect()
-        };
-        match self {
-            Environment::WithoutLoaderVariables => {
-                host(&|name| !name.starts_with(b"LD_") && name != b"GLIBC_TUNABLES")
-            }
-            Environment::Inherit => host(&|_| true),
+                .collect(),
+            // `Settings::check` refused an entry holding a NUL.
             Environment::Exact(entries) => entries
                 .iter()
-                .filter(|e| !e.as_bytes().contains(&0))
                 .map(|e| with_nul(e.as_bytes().to_vec()))
                 .collect(),
         }
@@ -422,6 +542,93 @@ mod tests {
         s.error_capacity = 0;
         s.declaration_window = 0;
         assert!(s.check().is_ok());
+    }
+
+    #[test]
+    fn an_exact_entry_holding_a_nul_is_refused_naming_the_environment() {
+        let mut s = Settings {
+            environment: Environment::Exact(vec!["A=b".into()]),
+            ..Settings::default()
+        };
+        assert!(s.check().is_ok());
+        s.environment = Environment::Exact(vec!["A=b".into(), "A=\0b".into()]);
+        assert!(matches!(
+            s.check(),
+            Err(Error::Setting {
+                name: "environment",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_relative_ld_so_is_refused() {
+        let mut s = Settings {
+            ld_so: Some("/lib/ld.so".into()),
+            ..Settings::default()
+        };
+        assert!(s.check().is_ok());
+        for relative in ["ld.so", "lib/ld.so", "./ld.so"] {
+            s.ld_so = Some(relative.into());
+            assert!(
+                matches!(s.check(), Err(Error::Setting { name: "ld_so", .. })),
+                "{relative}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_environment_drops_what_glibc_drops_for_a_set_id_program() {
+        let host = [
+            ("PATH", "/bin"),
+            ("HOME", "/home/a"),
+            ("GCONV_PATH", "/tmp/gconv"),
+            ("LOCPATH", "/tmp/locale"),
+            ("NLSPATH", "/tmp/nls"),
+            ("LD_PRELOAD", "/tmp/x.so"),
+            ("LD_LIBRARY_PATH", "/tmp"),
+            ("GLIBC_TUNABLES", "glibc.malloc.arena_max=1"),
+            ("MALLOC_TRACE", "/tmp/trace"),
+            ("TZDIR", "/tmp/zones"),
+            ("RES_OPTIONS", "debug"),
+            ("HOSTALIASES", "/tmp/aliases"),
+            ("GCONV_PATH_NOT", "kept"),
+        ];
+        let vars = || {
+            host.iter()
+                .map(|&(n, v)| (OsString::from(n), OsString::from(v)))
+        };
+        let kept = Environment::WithoutLoaderVariables.entries_from(vars());
+        let names: Vec<&[u8]> = kept
+            .iter()
+            .map(|e| &e[..e.iter().position(|&b| b == b'=').unwrap()])
+            .collect();
+        assert_eq!(
+            names,
+            [b"PATH".as_slice(), b"HOME", b"GCONV_PATH_NOT"],
+            "{kept:?}"
+        );
+        assert_eq!(kept[0], b"PATH=/bin\0");
+        assert_eq!(Environment::Inherit.entries_from(vars()).len(), host.len());
+    }
+
+    #[test]
+    fn the_first_difference_is_named() {
+        let s = Settings::default();
+        assert_eq!(s.first_difference(&Settings::default()), None);
+        assert_eq!(s, Settings::default());
+        let other = Settings {
+            workers: 5,
+            spin: 1,
+            ..Settings::default()
+        };
+        assert_eq!(s.first_difference(&other), Some("workers"));
+        assert_ne!(s, other);
+        let other = Settings {
+            fence_program_break: false,
+            ..Settings::default()
+        };
+        assert_eq!(s.first_difference(&other), Some("fence_program_break"));
     }
 
     #[test]
