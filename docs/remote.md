@@ -1056,6 +1056,17 @@ Numbers meant for computation (samples, a tensor) cross best as one
 `f64` are 0.8 MB as bytes and 1.96 MB as number texts, which decode about
 300 times slower.
 
+**A slot its kind marks `sensitive`** (the description's `"sensitive":
+true`) has its secret on the wire, and nothing else changes: the protocol
+is the same. Each side that holds such a call's frames overwrites them
+once they are used instead of keeping them for reuse: the caller the
+frame it wrote and the reply it read, the receiver the call it read and the
+reply it wrote, the reader the span of its own buffer a small frame was
+read into, and a frame still queued when the link ends. The in-process
+memory transport overwrites each frame it queued as it is read. What a
+transport itself keeps (a socket's buffers, TLS's records) is the
+transport's, and a slot not marked keeps its frames as before.
+
 `greet("world")` is a 15-byte frame and its answer, `{"greeting":
 "hello, world"}`, 33 bytes; the same call as one wire value naming its
 provider, kind and method is 88, its answer 56.

@@ -14,6 +14,22 @@ write now.
 
 ### Added
 
+- **A secret written to a document, or read from one, leaves no unwiped
+  copy of its own.** `guatiao-serde`'s `text::{json,toml,yaml}::to_text`
+  (and `to_text_of`, `to_text_pretty*` for JSON) write a document into a
+  `Text` through an allocator; into `Alloc::wiping()`, or under the new
+  `Presentation::wiping()` (`wipes()` reads it back), it is written into a
+  block of exactly its length that is overwritten once the `Text` holds it.
+  JSON is written by `serde_json` that way; TOML and YAML by this crate, since
+  their format crates keep intermediate strings it cannot reach, so such a
+  TOML document is `key = value` lines holding inline tables and such a YAML
+  one is flow style, and each reads back as the same value. The C emit, wire
+  and walker writers do it for a wiping allocator and for a tree that
+  `is_sensitive()`. Readers building through the wiping allocator overwrite the
+  owned strings, keys and decoded bytes they hold, the keys they track to
+  refuse a repeat, and `TreeSink`'s pending map key. A string with an escape in
+  it is still unescaped in a buffer the format crate frees unwiped. New
+  `Error::Alloc` for an allocator that refused the document.
 - **`SchemaDoc` types `anyOf`, and tells an empty `properties` from none.**
   `any_of`, `any_of_mut`, `set_any_of` and `remove_any_of` read and edit a
   union's arms as schemas (an `anyOf` that is not a list of schemas is carried
@@ -2449,6 +2465,20 @@ write now.
   `foreign::Error::DeclarationOutsideImage`, and an unsized declaration is
   read up to the window or the segment's end.
 
+- **A flat store of a secret is overwritten.** `guatiao_intake_flatten`,
+  `_unflatten` and `_validate_texts` overwrite the `key -> text` store they
+  build when the caller's allocator is the wiping one or the value holds a
+  secret; `guatiao_intake::flat::wipe` does it for a store a Rust caller holds.
+  In `guatiao`, the text an open value is written as is sized before it is
+  written when the value is a secret, and reading one into the wiping
+  allocator overwrites the strings and keys the reader held, as decoding
+  bytes does.
+- **A sensitive slot's frames on a link are overwritten.** In
+  `guatiao-source-remote` the frames of a call to a slot its kind marks
+  `sensitive` (the call and the answer, on both peers, and the span of the
+  reader's buffer a small frame was read into) are overwritten once used
+  instead of kept for reuse; the in-process memory transport overwrites each
+  frame it queued as it is read. No protocol change.
 - **A sensitive slot's refusal no longer leaves its message in plain
   memory.** The side receiving a `ProviderError` from a `#[sensitive]` slot
   (a derived proxy, a run-time table's caller) moves the message into

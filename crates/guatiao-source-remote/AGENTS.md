@@ -168,6 +168,13 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
   on HELLO, a client presenting none refused. A token empty or only
   white space is refused at either end: the client's before it sends,
   the server's on every HELLO (`UNSUPPORTED`).
+- **A sensitive slot's frames are overwritten.** A call of a slot the
+  kind's description marks `sensitive` has its frames (arguments and answer)
+  overwritten once used rather than kept for reuse, on both peers: the one
+  written, the one read, the span of the reader's own buffer a small frame was
+  read into, and one queued when the link ends. No protocol change;
+  `transport::memory` overwrites each frame it queued as it is read. A
+  transport's own buffers are its own.
 - **Dropping a `Link` ends it.** Calls waiting answer `GONE`; objects held
   for the peer are dropped.
 - **Polling adapts.** A thread waiting for an answer, or an idle pool

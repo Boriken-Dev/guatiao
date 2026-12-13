@@ -650,6 +650,32 @@ in memory guatiao manages.
 - **Your own allocator can wipe too**: a `free` that overwrites the
   `size` bytes it is given before releasing them covers everything
   guatiao frees through it.
+- **A document written from, or read into, the wiping allocator leaves
+  none of its own.** JSON, TOML and YAML (`guatiao_json_emit`, `_toml_`,
+  `_yaml_`, the wire and walker forms, and the Rust `text::*::to_text`) write
+  a tree that lives in the wiping allocator, or is built in it, into one block
+  of exactly the document's length, copy it into the answer and overwrite it;
+  JSON is written by `serde_json` that way, TOML and YAML by this crate
+  rather than by their format crates (whose intermediate strings it cannot
+  reach), so a TOML document is `key = value` lines with every nested table
+  inline (`a = { b = 1 }`) and a YAML one is flow style (`{"a": [1, 2]}`,
+  which is YAML as well as JSON); each reads back as the same value. A
+  byte string spelled as base64 or a data URI is sized and overwritten the
+  same way. The readers overwrite what they hold themselves: an owned
+  string, key or byte string a format handed over, the bytes a data URI
+  decodes to, and the keys they track to refuse a repeat. **What a format's
+  own crate keeps while it parses is its own**: a string with an escape in
+  it is built in a buffer `serde_json`, `toml` or `serde-saphyr` frees
+  unwiped, so a secret written with `\n` or `\"` leaves such a copy; a
+  string with none is handed over as a slice of the document and leaves
+  none.
+- **A flat store of text is wiped when it held a secret.**
+  `guatiao_intake_flatten`, `_unflatten` and `_validate_texts` build a
+  `key -> text` store for the call; when the allocator is the wiping one, or
+  the value or store holds anything that lives there, every key and text of it
+  is overwritten before it is freed, as are the bytes a base64 text decodes to,
+  and a text written for an open value is sized before it is written. A Rust
+  caller keeping its own store of a secret calls `guatiao_intake::flat::wipe`.
 - **What no allocator reaches.** A copy taken out of the tree into a
   language's own string is that language's: an immutable string in
   Python, JavaScript, Dart, Go, Julia, R, MATLAB or Lua cannot be wiped
