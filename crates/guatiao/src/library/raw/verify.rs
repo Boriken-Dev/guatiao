@@ -99,6 +99,7 @@ pub(crate) enum MapError {
     Open(String),
     /// The check refused a library the file imports, mapped first from
     /// `import_dirs` or the wider search; nothing was mapped.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Refused {
         /// The import, where it was found.
         path: PathBuf,
