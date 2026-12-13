@@ -25,14 +25,6 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn library_name(base: &str) -> String {
-    format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 

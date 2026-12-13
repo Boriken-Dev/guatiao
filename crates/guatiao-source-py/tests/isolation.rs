@@ -72,14 +72,6 @@ fn manifest_file(dir: &Path, stem: &str) -> PathBuf {
     dir.join(format!("{stem}.guatiao"))
 }
 
-fn library_name(base: &str) -> String {
-    format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 
