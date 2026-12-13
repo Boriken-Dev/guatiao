@@ -2252,6 +2252,14 @@ write now.
 
 ### Fixed
 
+- **A call waiting for a foreign worker has a bound.** Once every one of the
+  `max_workers` was busy, the next call waited for ever, so 256 hung calls
+  stalled every library the foreign loader held. `foreign::Settings` gains
+  `worker_wait` (default 30 s): past it the call answers the new
+  `foreign::Error::Busy { waited }` and runs nothing; `None` waits as before.
+  A running job is never interrupted, and a library's own functions called
+  through their stubs, which cannot answer an error, still wait.
+
 - **A foreign start that failed after the dynamic linker was entered is
   final.** The start timing out, the program refusing its control block or a
   worker not being made left a dynamic linker's thread alive, and the next

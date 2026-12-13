@@ -60,6 +60,15 @@ pub struct Settings {
     /// from threads of its own, at once. `None`: as many as there are such
     /// calls waiting. Default `None`.
     pub callback_threads: Option<usize>,
+    /// How long a call waits for a free worker once every one of the
+    /// `max_workers` is busy: past it the call is [`Error::Busy`] and runs
+    /// nothing. `None` waits for ever. Default 30 s. A job already running is
+    /// never interrupted, so this bounds the wait, not the work; and it
+    /// bounds the calls this crate makes as `Result`s (`open`, `symbol`,
+    /// `close`, [`Foreign::call`](super::Foreign::call)), not a library's
+    /// own functions called through their stubs, which have no way to answer
+    /// an error and wait for a worker as long as it takes.
+    pub worker_wait: Option<Duration>,
     /// The signals workers block. Default: every asynchronous signal
     /// ([`SignalSet::asynchronous`]), so a signal meant for the host never
     /// runs its handler on a foreign thread. glibc keeps its own two (32 and
@@ -106,6 +115,7 @@ impl Default for Settings {
             spin: 2000,
             stack_arguments: 256,
             callback_threads: None,
+            worker_wait: Some(Duration::from_secs(30)),
             blocked_signals: SignalSet::asynchronous(),
             environment: Environment::default(),
             start_timeout: Some(Duration::from_secs(10)),

@@ -58,7 +58,11 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   made; host code calls it through stubs the registry puts in the tables it
   copies, in objects and allocators a library hands over, and in the entry
   and descriptor slots. A call finding every worker busy starts another, up
-  to `Settings::max_workers` (256).
+  to `Settings::max_workers` (256); then it waits `Settings::worker_wait`
+  (default 30 s, `None` for ever) for one and answers `Error::Busy`. That
+  bound covers the `Result` calls (`open`, `symbol`, `close`, `call`), not a
+  library function called through its stub, which has no way to answer an
+  error and waits as long as it takes.
 - **A library's calls into the host run on a host thread**: every slot this
   crate generates (kinds, objects, providers), its allocators, the host's
   services and the C exports check first; from a worker they run on the
@@ -69,7 +73,7 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
-  `max_workers`, the stacks and their alignment, `spin`,
+  `max_workers`, `worker_wait`, the stacks and their alignment, `spin`,
   `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
   `start_timeout`, `error_capacity`, `declaration_window`), and every check a
   strict default the host may weaken (`read_unsized_declaration`,

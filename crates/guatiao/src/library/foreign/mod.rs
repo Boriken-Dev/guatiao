@@ -35,7 +35,9 @@
 //!   registry puts in its place, which hands the call to a worker and
 //!   waits (a short spin, then a futex): that hop is the cost of a call. A
 //!   call finding every worker busy starts another, up to
-//!   [`Settings::max_workers`].
+//!   [`Settings::max_workers`]; then it waits [`Settings::worker_wait`] for
+//!   one and is [`Error::Busy`] past it (a stub cannot answer an error and
+//!   waits as long as it takes).
 //! - **A call into the host comes back to a host thread.** Every way a
 //!   library reaches host code through this crate (a kind's slots, an
 //!   object's, the allocators, the host's services, the C exports) asks

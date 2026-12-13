@@ -600,6 +600,7 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
         mark,
         tls_offset: control.tls_offset.load(Ordering::Acquire),
         callback_threads: settings.callback_threads,
+        worker_wait: settings.worker_wait,
     })));
     std::thread::Builder::new()
         .name("guatiao-foreign-dispatch".into())

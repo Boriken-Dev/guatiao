@@ -491,6 +491,8 @@ impl core::fmt::Debug for guatiao::library::foreign::Environment
 pub fn guatiao::library::foreign::Environment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::foreign::Environment
 #[non_exhaustive] pub enum guatiao::library::foreign::Error
+pub guatiao::library::foreign::Error::Busy
+pub guatiao::library::foreign::Error::Busy::waited: core::time::Duration
 pub guatiao::library::foreign::Error::Close
 pub guatiao::library::foreign::Error::Close::message: alloc::string::String
 pub guatiao::library::foreign::Error::DeclarationSizeUnknown
@@ -618,6 +620,7 @@ pub guatiao::library::foreign::Settings::stack_alignment: usize
 pub guatiao::library::foreign::Settings::stack_arguments: usize
 pub guatiao::library::foreign::Settings::start_timeout: core::option::Option<core::time::Duration>
 pub guatiao::library::foreign::Settings::worker_stack: core::option::Option<usize>
+pub guatiao::library::foreign::Settings::worker_wait: core::option::Option<core::time::Duration>
 pub guatiao::library::foreign::Settings::workers: usize
 impl guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::interpreter(&self) -> std::path::PathBuf
