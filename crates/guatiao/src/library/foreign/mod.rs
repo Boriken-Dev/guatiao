@@ -121,6 +121,9 @@
 //!   foreign caller; so does a call through a stub in a forked child.
 //! - **Faults**: the synchronous faults are never blocked, so a fault in
 //!   library code runs the host's handler for it on the foreign thread.
+//! - **Signal handlers on a library thread** must not call into the host:
+//!   no host entry point is async-signal-safe, and one reached from a
+//!   handler while that thread waits on a host call is undefined behaviour.
 //! - **Host functions handed over raw** (see [Threads](#threads)) run with
 //!   the foreign thread's state.
 //!
