@@ -231,6 +231,139 @@ int cmd_registry_import_search(gt_call *c) {
   return 1;
 }
 
+/* ---- verified loading ------------------------------------------------------------ */
+
+/* The check is an M function handle held by guatiao.internal.verify_state;
+ * the core's ctx is its number there. */
+static int verify_words(mxArray *words, char *buf, size_t n) {
+  buf[0] = '\0';
+  if (!words || !mxIsChar(words)) return 0;
+  gt_call tmp;
+  memset(&tmp, 0, sizeof tmp);
+  guatiao_str t;
+  if (gt_mx_utf8(&tmp, words, "the words", &t)) snprintf(buf, n, "%.*s", (int)t.len, (const char *)t.ptr);
+  gt_scratch_release(&tmp);
+  return 1;
+}
+
+static mxArray *checked_struct(const guatiao_checked *c) {
+  static const char *const roles[] = {"library", "source", "import", "file"};
+  static const char *const hex = "0123456789abcdef";
+  const char *fields[] = {"role", "path", "data", "sha256", "digest"};
+  mxArray *s = mxCreateStructMatrix(1, 1, 5, fields);
+  mxSetField(s, 0, "role", mxCreateString(c->role < 4 ? roles[c->role] : "library"));
+  mxArray *path = gt_utf8_mx(c->path);
+  if (!path) {
+    char *lossy = (char *)mxCalloc(c->path.len + 1, 1);
+    memcpy(lossy, c->path.ptr, c->path.len);
+    path = mxCreateString(lossy);
+    mxFree(lossy);
+  }
+  mxSetField(s, 0, "path", path);
+  mxArray *data = mxCreateNumericMatrix(1, c->len, mxUINT8_CLASS, mxREAL);
+  if (c->len) memcpy(mxGetData(data), c->bytes, c->len);
+  mxSetField(s, 0, "data", data);
+  mxArray *sum = mxCreateNumericMatrix(1, 32, mxUINT8_CLASS, mxREAL);
+  memcpy(mxGetData(sum), c->sha256, 32);
+  mxSetField(s, 0, "sha256", sum);
+  char digest[7 + 64 + 1];
+  memcpy(digest, "sha256:", 7);
+  for (int i = 0; i < 32; i++) {
+    digest[7 + 2 * i] = hex[c->sha256[i] >> 4];
+    digest[7 + 2 * i + 1] = hex[c->sha256[i] & 15];
+  }
+  digest[7 + 64] = '\0';
+  mxSetField(s, 0, "digest", mxCreateString(digest));
+  return s;
+}
+
+static guatiao_status verify_check(void *ctx, const guatiao_checked *c, guatiao_provider_error *err) {
+  if (!gt_may_run_m()) {
+    gt_write_err(err, GUATIAO_ERR_UNSUPPORTED, GT_WRONG_THREAD);
+    return GUATIAO_ERR_UNSUPPORTED;
+  }
+  mxArray *in[3] = {mxCreateString("run"), mxCreateDoubleScalar((double)(uintptr_t)ctx), checked_struct(c)};
+  mxArray *out[2] = {NULL, NULL};
+  char msg[1024];
+  guatiao_status status = GUATIAO_ERR_REFUSED;
+  if (!gt_call_m_quiet("guatiao.internal.verify_state", 2, out, 3, in, msg, sizeof msg)) {
+    if (!msg[0]) snprintf(msg, sizeof msg, "the check could not run");
+  } else {
+    status = (guatiao_status)(out[0] && mxIsNumeric(out[0]) ? (unsigned)mxGetScalar(out[0]) : GUATIAO_ERR_REFUSED);
+    verify_words(out[1], msg, sizeof msg);
+  }
+  for (int i = 0; i < 3; i++) mxDestroyArray(in[i]);
+  for (int i = 0; i < 2; i++)
+    if (out[i]) mxDestroyArray(out[i]);
+  if (status != GUATIAO_OK) gt_write_err(err, status, msg);
+  return status;
+}
+
+static void verify_release(void *ctx) {
+  if (!gt_may_run_m()) return;
+  mxArray *in[2] = {mxCreateString("drop"), mxCreateDoubleScalar((double)(uintptr_t)ctx)};
+  char msg[256];
+  (void)gt_call_m_quiet("guatiao.internal.verify_state", 0, NULL, 2, in, msg, sizeof msg);
+  mxDestroyArray(in[0]);
+  mxDestroyArray(in[1]);
+}
+
+/* registry_set_verify(reg, check or [], placement, allow, dir or []): the
+ * check is held by id on the M side until the core releases it. */
+int cmd_registry_set_verify(gt_call *c) {
+  guatiao_registry *reg = NULL;
+  double placement = 0, allow = 0;
+  if (!reg_arg(c, 0, &reg) || !GT_NEED_CORE(c, guatiao_registry_set_verify)) return 0;
+  const mxArray *fn = gt_arg(c, 1);
+  if (!fn || mxIsEmpty(fn)) {
+    guatiao_status st = gt_core.guatiao_registry_set_verify(reg, NULL);
+    if (st) return gt_fail(c, st, "verified loading was not cleared");
+    return 1;
+  }
+  if (!mxIsClass(fn, "function_handle")) return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "the check is a function handle");
+  if (!gt_arg_double(c, 2, "the placement", &placement) || !gt_arg_double(c, 3, "the weakenings", &allow)) return 0;
+  guatiao_str dir = {NULL, 0};
+  const mxArray *dir_arg = gt_arg(c, 4);
+  if (dir_arg && !mxIsEmpty(dir_arg) && !gt_arg_text(c, 4, "the copy directory", &dir)) return 0;
+  if (!gt_may_run_m()) return gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "%s", GT_WRONG_THREAD);
+  mxArray *held[1] = {NULL};
+  mxArray *in[2] = {mxCreateString("hold"), (mxArray *)fn};
+  char msg[256];
+  int ok = gt_call_m_quiet("guatiao.internal.verify_state", 1, held, 2, in, msg, sizeof msg);
+  mxDestroyArray(in[0]);
+  if (!ok || !held[0]) return gt_fail(c, GUATIAO_ERR_INTERNAL, "%s", msg);
+  uintptr_t id = (uintptr_t)mxGetScalar(held[0]);
+  mxDestroyArray(held[0]);
+  guatiao_verify v;
+  memset(&v, 0, sizeof v);
+  v.struct_size = (uint32_t)sizeof v;
+  v.placement = (uint32_t)placement;
+  v.allow = (uint32_t)allow;
+  v.dir = dir;
+  v.ctx = (void *)id;
+  v.check = verify_check;
+  v.release = verify_release;
+  guatiao_status st = gt_core.guatiao_registry_set_verify(reg, &v);
+  if (st) {
+    /* The core kept nothing and released nothing: drop what was held. */
+    verify_release((void *)id);
+    return gt_fail(c, st, "the verified loading setting was refused");
+  }
+  return 1;
+}
+
+/* verify_live() -> how many checks the M side still holds. */
+int cmd_verify_live(gt_call *c) {
+  mxArray *in[1] = {mxCreateString("live")};
+  mxArray *out[1] = {NULL};
+  char msg[256];
+  int ok = gt_call_m_quiet("guatiao.internal.verify_state", 1, out, 1, in, msg, sizeof msg);
+  mxDestroyArray(in[0]);
+  if (!ok || !out[0]) return gt_fail(c, GUATIAO_ERR_INTERNAL, "%s", msg);
+  gt_answer(c, 0, out[0]);
+  return 1;
+}
+
 /* registry_provider_table(reg, key, kind or []) -> struct(table, size, ctx);
  * table [] for none */
 int cmd_registry_provider_table(gt_call *c) {

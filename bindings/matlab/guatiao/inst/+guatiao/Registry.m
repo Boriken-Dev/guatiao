@@ -170,6 +170,45 @@ classdef Registry < handle
       s = guatiao_mex('registry_import_search', self.id());
     end
 
+    function set_verify(self, check, varargin)
+    % Shows every file this registry opens from now on to check(file)
+    % before any of it is mapped or run. `file` is a struct: role
+    % ('library', 'source', 'import' or 'file'), path, data (the exact
+    % bytes, a uint8 row), sha256 (a uint8 row) and digest ('sha256:' and
+    % its hex). A check accepts by returning (anything but false) and
+    % refuses by raising an error (guatiao:<Status> keeps its status) or
+    % returning false; an anonymous function must return a value. A refused
+    % file maps nothing, and its load's answer is a struct with failed and
+    % digest; an accepted library's carries verified (digest, weakened,
+    % copy). set_verify([]) stops checking.
+    %
+    % Options: 'Placement' ('held', the default, or 'copy'), 'Dir' (the copy
+    % directory), 'Allow' (a cell of the weakenings a load may use rather
+    % than refuse: 'shared_copy_dir', 'unheld', 'copy_by_path',
+    % 'changed_declaration').
+      placement = guatiao.internal.option(varargin, 'Placement', 'held');
+      allow = guatiao.internal.option(varargin, 'Allow', {});
+      dir = guatiao.internal.option(varargin, 'Dir', []);
+      if isempty(check)
+        guatiao_mex('registry_set_verify', self.id(), [], 0, 0, []);
+        return
+      end
+      code = find(strcmp(placement, {'held', 'copy'})) - 1;
+      if isempty(code)
+        error('guatiao:BadValue', 'the placement is held or copy');
+      end
+      names = {'shared_copy_dir', 'unheld', 'copy_by_path', 'changed_declaration'};
+      bits = 0;
+      for k = 1:numel(allow)
+        at = find(strcmp(allow{k}, names));
+        if isempty(at)
+          error('guatiao:BadValue', 'no such weakening: %s', allow{k});
+        end
+        bits = bits + 2 ^ (at - 1);
+      end
+      guatiao_mex('registry_set_verify', self.id(), check, code, bits, dir);
+    end
+
     function t = provider_table(self, key, kind)
     % struct(table, size, ctx): the table a provider speaks `kind` through
     % (table [] for none); without `kind`, its single table.

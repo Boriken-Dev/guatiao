@@ -16,6 +16,8 @@ function out = gt_env(op, varargin)
 %   gt_env('c_greeter')               the folder holding the C greeter, or ''
 %   gt_env('c_greeter_own', define)   a fresh build of the C greeter in a folder of its own, with
 %                                     -D<define> when given (not kept: a test unloads it), or ''
+%   gt_env('c_marker', id, marker)    ctor_marker.c as the library `id`, its initialiser appending the id to
+%                                     the file `marker` (a fresh build, not kept), its file, or ''
 %   gt_env('c_catalog')               a fresh build of the catalog library in a folder of its
 %                                     own (not kept: a test renames it), its file, or ''
 %   gt_env('c_source', name)          the C shelf source built as `name`, or ''
@@ -66,6 +68,17 @@ function out = gt_env(op, varargin)
       dir = scratch('c-greeter-own');
       if build_c(src, fullfile(dir, lib_file('c_greeter')), false, varargin{:})
         out = dir;
+      else
+        out = '';
+      end
+    case 'c_marker'
+      id = varargin{1};
+      marker = strrep(varargin{2}, '\', '/');
+      src = fullfile(repo_root(), 'crates', 'guatiao', 'tests', 'c_consumer', 'ctor_marker.c');
+      path = fullfile(scratch(['c-marker-' id]), lib_file(id));
+      define = sprintf('MARKER_ID=\\"%s\\" -DMARKER_FILE=\\"%s\\"', id, marker);
+      if build_c(src, path, false, define)
+        out = path;
       else
         out = '';
       end

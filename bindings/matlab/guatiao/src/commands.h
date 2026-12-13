@@ -94,6 +94,8 @@
   X(registry_priority)                                                         \
   X(registry_set_import_search)                                                \
   X(registry_import_search)                                                    \
+  X(registry_set_verify)                                                       \
+  X(verify_live)                                                               \
   X(registry_provider_table)                                                   \
   X(registry_provider_config)                                                  \
   X(registry_provider_meta)                                                    \
