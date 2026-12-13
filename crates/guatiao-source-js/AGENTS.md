@@ -282,7 +282,7 @@ itself. However many a call left, none outlives it.
 | JavaScript | status |
 | --- | --- |
 | `throw new BadValue('why')` and the other `GuatiaoError`s | their status |
-| any other thrown value | `GUATIAO_ERR_INTERNAL`, its first line |
+| any other thrown value | `GUATIAO_ERR_INTERNAL`, its first line, then the throw's frames, one `at fn (file:line:col)` per line |
 | a value that cannot cross as the slot's answer | `GUATIAO_ERR_BAD_VALUE`, or `GUATIAO_ERR_WRONG_KIND` for a wrong kind of answer |
 | QuickJS's out of memory | `GUATIAO_ERR_ALLOC` |
 | QuickJS's out of memory with no memory left even for its error | `GUATIAO_ERR_INTERNAL`, `thrown: null` |
