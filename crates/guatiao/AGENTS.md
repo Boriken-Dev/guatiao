@@ -72,16 +72,20 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   host thread whose call it is running, and a call back into the library
   from there goes to the same worker; from a thread the library started,
   on a host thread kept for that (`Settings::callback_threads`, default 64:
-  a call past them waits for one, so libraries whose threads wait on each
-  other through the host can deadlock at the bound; `None` is unbounded). A
+  a call past them waits for one; a call back into the library from there,
+  and that thread's calls into the host meanwhile, stay on the same host
+  thread however deep; libraries whose threads wait on each other through
+  the host can deadlock at the bound; `None` is unbounded). A
   host function given to a library any other way (an
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
-- **Settings refuse what cannot be meant**: `Settings` is `PartialEq`, and a
-  later `Foreign::start` with settings unequal to the first's answers
-  `Error::AlreadyStarted { setting }` (the first field that differs); a
-  registry given `set_foreign_settings` refuses to load through a loader
-  running with others, one given none shares it. `ld_so` must be absolute
+- **Settings refuse what cannot be meant**: `Settings` is `PartialEq`
+  (every field as written, `ld_so` by the interpreter it names: `None`
+  equals the usual path), and a later `Foreign::start` with settings
+  unequal to the first's answers `Error::AlreadyStarted { setting }` (the
+  first field that differs); a registry given `set_foreign_settings` refuses
+  to load through a loader running with others, one given none shares it,
+  whoever started it. `ld_so` must be absolute
   and name itself a dynamic linker (`DT_SONAME` starting `ld-linux` or
   `ld64`), else `Error::NotALinker` (`accept_any_ld_so` takes it anyway).
   The default environment (`Environment::WithoutLoaderVariables`) drops
@@ -100,13 +104,16 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   `fence_program_break`). Refused as unworkable: no workers, fewer
   `max_workers` than `workers`, a stack alignment not a power of two of at
   least 16, `stack_arguments` not a multiple of 16, no callback threads, a
-  `mark_search` of zero, a relative `ld_so`, an `Exact` environment entry
-  holding a NUL. Past `max_table_copies` (default 4096) a table handed over
-  at run time that needs a copy (an object, a table given to
-  `Remote::from_raw`) is `KindMismatch::TableCopies { limit }`, answered by a
-  slot as `GUATIAO_ERR_WRONG_KIND`; a loaded library's own tables are copied
-  whatever the count. `Library::declaration` reads within the loaded segment
-  holding it: a size past it is `Error::DeclarationPastImage`.
+  `mark_search` of zero or past 4096, a relative `ld_so`, an `Exact`
+  environment entry holding a NUL. Past `max_table_copies` (default 4096) a
+  table handed over at run time that needs a copy is refused: an object or a
+  table given to `Remote::from_raw` as `KindMismatch::TableCopies { limit }`,
+  answered by a slot as `GUATIAO_ERR_WRONG_KIND`; `ProviderInfo::view` and an
+  unpinned answer of a host's services as no view. A loaded library's own
+  tables are copied whatever the count. `Library::declaration` reads within
+  the readable loaded segment holding it: a size past it is
+  `Error::DeclarationPastImage`, a declaration in no readable segment
+  `Error::DeclarationOutsideImage`.
 - **Gotchas**: one foreign C library per process (the first start's
   settings hold, and a start with others is refused); a start that fails after `ld.so` was entered
   (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later

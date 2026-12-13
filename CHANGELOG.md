@@ -2410,9 +2410,11 @@ write now.
   A second `Foreign::start` with settings unequal to the first's answered the
   running loader and ignored them; it now answers the new
   `foreign::Error::AlreadyStarted { setting }`, naming the first field that
-  differs (`Settings` is `PartialEq`). A registry told no foreign settings
-  shares the running loader as before; one given them with
-  `set_foreign_settings` refuses to load through a loader started with others.
+  differs (`Settings` is `PartialEq`: every field as written, `ld_so` by the
+  interpreter it names, so `None` equals the usual path). A registry told no
+  foreign settings shares the running loader, whoever started it; one given
+  them with `set_foreign_settings` refuses to load through a loader started
+  with others.
   An `ld_so` whose `DT_SONAME` does not start `ld-linux` or `ld64` (a shared
   library, a static program) is the new `foreign::Error::NotALinker` instead of
   being entered; `Settings::accept_any_ld_so` takes it anyway. A relative
@@ -2429,16 +2431,23 @@ write now.
   own; a call past them, or one for which no thread can be started, waits for
   a running one instead of starting another or aborting (the process aborts
   only when no such thread runs at all), and a call queued as one went idle is
-  no longer missed. `foreign::Settings` gains `max_table_copies` (default
-  4096): a table handed over at run time that needs a copy past it is refused
-  as the new `KindMismatch::TableCopies { limit }`, which a slot answers as
-  `GUATIAO_ERR_WRONG_KIND`, rather than growing host memory for the life of
-  the process; a loaded library's own tables are copied whatever the count.
-  `mark_search` (default 512, zero refused) replaces the fixed window the
-  program searched for its thread-local mark. `Library::declaration` reads no
-  further than the loaded segment holding the declaration: a symbol size that
-  runs past it is the new `foreign::Error::DeclarationPastImage`, and an
-  unsized declaration is read up to the window or the segment's end.
+  no longer missed. A call back into the library from such a host thread, and
+  the library thread's calls into the host meanwhile, stay on that one host
+  thread however deep, as they do for a worker, where each used to take
+  another. `foreign::Settings` gains `max_table_copies` (default 4096): a
+  table handed over at run time that needs a copy past it is refused, as the
+  new `KindMismatch::TableCopies { limit }` (which a slot answers as
+  `GUATIAO_ERR_WRONG_KIND`) for an object or `Remote::from_raw`, and as no
+  view from `ProviderInfo::view` or an unpinned answer of a host's services,
+  rather than growing host memory for the life of the process; a loaded
+  library's own tables are copied whatever the count. `mark_search` (default
+  512, refused at zero or past 4096) replaces the fixed window the program
+  searched for its thread-local mark. `Library::declaration` reads no
+  further than the readable loaded segment holding the declaration: a symbol
+  size that runs past it is the new `foreign::Error::DeclarationPastImage`, a
+  declaration in no readable segment the new
+  `foreign::Error::DeclarationOutsideImage`, and an unsized declaration is
+  read up to the window or the segment's end.
 
 - **Foreign workers past the starting count end when idle.** A burst of calls
   left up to `max_workers` threads and their stacks for the life of the
