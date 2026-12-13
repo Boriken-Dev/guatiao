@@ -24,10 +24,13 @@ const BUILTIN: [(&str, &str); 4] = [
     ("guatiao/host", include_str!("prelude/host.js")),
 ];
 
-/// The paths each open context may import files from, by context, and the
-/// manifest its library's files are read through.
+/// What one open context may import: the paths its files may come from,
+/// and the manifest they are read through.
+type Allowed = (Vec<PathBuf>, Manifest);
+
+/// What each open context may import, by context.
 #[derive(Clone, Default)]
-pub(crate) struct Roots(Rc<RefCell<BTreeMap<usize, (Vec<PathBuf>, Manifest)>>>);
+pub(crate) struct Roots(Rc<RefCell<BTreeMap<usize, Allowed>>>);
 
 impl Roots {
     fn key(ctx: &Ctx<'_>) -> usize {

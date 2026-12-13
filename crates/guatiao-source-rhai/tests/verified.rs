@@ -16,13 +16,25 @@ let p = #{ kinds: ["greeter"], greet: |name| #{ greeting: "checked " + name } };
 #{ providers: #{ p: p } }
 "#;
 
+/// `put` with the manifest stating the version, so the script is read only
+/// when the library is opened (a manifest without one has the engine read
+/// it at listing too, each read checked on its own).
+fn put_versioned(dir: &std::path::Path, id: &str) {
+    put(dir, id, CODE);
+    std::fs::write(
+        dir.join(format!("{id}.guatiao")),
+        format!("type = \"rhai\"\nmodule = \"{id}\"\nversion = \"1.0.0\"\nkinds = [\"greeter\"]\n"),
+    )
+    .expect("written");
+}
+
 /// The check is shown the manifest, the kind document and the script as
 /// files, and the script it was shown runs, though it replaced the file on
 /// disk with text that does not parse.
 #[test]
 fn a_script_runs_the_text_its_check_was_shown() {
     let dir = scratch("verified-swap");
-    put(&dir, "rhai_checked", CODE);
+    put_versioned(&dir, "rhai_checked");
     let (registry, seen) = checking(&dir, "rhai_checked.rhai", None);
     let mut registry = serving_in(registry, &config(&dir, None));
     let changed = registry.refresh();
@@ -57,7 +69,7 @@ fn a_script_runs_the_text_its_check_was_shown() {
 fn a_script_the_check_refuses_never_runs() {
     for refused in ["rhai_refused.rhai", "rhai_refused.guatiao"] {
         let dir = scratch(&format!("verified-{refused}"));
-        put(&dir, "rhai_refused", CODE);
+        put_versioned(&dir, "rhai_refused");
         let (registry, _) = checking(&dir, "", Some(refused));
         let mut registry = serving_in(registry, &config(&dir, None));
         let changed = registry.refresh();
