@@ -43,6 +43,9 @@ include("json.jl")
     @testset "registry" begin
         include("registry.jl")
     end
+    @testset "verify" begin
+        include("verify.jl")
+    end
     @testset "examples" begin
         include("examples.jl")
     end

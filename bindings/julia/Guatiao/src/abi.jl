@@ -100,6 +100,27 @@ struct GProviderError
     message::GString
 end
 
+"`guatiao_checked`: what a verified loading's check is shown."
+struct GChecked
+    struct_size::UInt32
+    role::UInt32
+    path::GStr
+    bytes::Ptr{UInt8}
+    len::Csize_t
+    sha256::Ptr{UInt8}
+end
+
+"`guatiao_verify`: a registry's verified loading."
+struct GVerify
+    struct_size::UInt32
+    placement::UInt32
+    allow::UInt32
+    dir::GStr
+    ctx::Ptr{Cvoid}
+    check::Ptr{Cvoid}
+    release::Ptr{Cvoid}
+end
+
 struct GDate
     year::Int32
     month::UInt8
@@ -236,7 +257,7 @@ const OWNED_ALLOC = 3 * WORD  # offset of the allocator in an owned string, buff
 let W = WORD, V = 8 + 4 * WORD
     for (T, n) in ((GAlloc, 5W), (GStr, 2W), (GBytes, 2W), (GBytesMut, 2W), (GString, 4W),
         (GBuffer, 4W), (GValue, V), (GList, 4W), (GEntry, 4W + V), (GMap, 4W),
-        (GProviderError, 5W), (GDate, 8), (GTime, 8), (GDateTime, 16),
+        (GProviderError, 5W), (GChecked, 8 + 5W), (GVerify, cld(12, W) * W + 5W), (GDate, 8), (GTime, 8), (GDateTime, 16),
         (GTimestamp, 16), (GSpan, 64), (GTextError, W + V), (GKindHeader, 8), (GObject, 3W),
         (GKinds, 2W), (GKindTable, 8 + 3W), (GKindTables, 3W), (GProviderInfo, 8 + 20W),
         (GProviders, 3W), (GLibraryInfo, 8 + 9W), (GHostInfo, 8 + 7W),

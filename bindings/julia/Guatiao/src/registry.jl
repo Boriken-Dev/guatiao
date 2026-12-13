@@ -20,11 +20,12 @@ mutable struct Registry
     handle::Ptr{Cvoid}
     alloc::Ptr{GAlloc}
     libraries::Vector{Any}   # Julia libraries registered here, kept as long as it lives
+    verifying::Any           # the callback state of `set_verify!`, kept until the registry releases it
     function Registry(id::AbstractString, version::AbstractString; alloc::Ptr{GAlloc} = binding_alloc())
         i, v = String(id), String(version)
         handle = GC.@preserve i v guatiao_registry_new(gstr(i), gstr(v), alloc)
         handle == C_NULL && throw(GuatiaoError(BadValue, "guatiao_registry_new refused the id, the version or the allocator"))
-        reg = new(handle, alloc, Any[])
+        reg = new(handle, alloc, Any[], nothing)
         finalizer(free_registry!, reg)
         return reg
     end
@@ -164,6 +165,129 @@ end
 "`import_search(reg)`: `:library` or `:path`, where a file `reg` opens has its imports found."
 import_search(reg::Registry) =
     (GC.@preserve reg guatiao_registry_import_search(handle(reg))) == 1 ? :path : :library
+
+# ---- verified loading --------------------------------------------------------------
+
+const VERIFY_ROLES = (:library, :source, :import, :file)
+const VERIFY_PLACEMENTS = Dict(:held => UInt32(0), :copy => UInt32(1))
+const VERIFY_ALLOW = Dict(:shared_copy_dir => UInt32(1), :unheld => UInt32(2),
+    :copy_by_path => UInt32(4), :changed_declaration => UInt32(8))
+
+"""
+    Checked
+
+What a check is shown: `role` (`:library`, `:source`, `:import` for a library
+a file imports, `:file` for a source's own file), `path`, the exact `data`
+bytes that will be mapped or interpreted, and their `sha256`. Valid for the
+call; `digest(c)` spells the hash as a load report does.
+"""
+struct Checked
+    role::Symbol
+    path::String
+    data::Vector{UInt8}
+    sha256::Vector{UInt8}
+end
+
+"`digest(c)`: `\"sha256:\"` and the hex of the hash of a `Checked`'s bytes."
+digest(c::Checked) = "sha256:" * bytes2hex(c.sha256)
+
+# What one `set_verify!` leaves in the core: the check, and whether the core
+# has released it. Kept alive by `VERIFY_STATES` until it does.
+mutable struct Verifying
+    check::Any
+    released::Bool
+end
+const VERIFY_STATES = Dict{Ptr{Cvoid},Verifying}()
+const VERIFY_LOCK = ReentrantLock()
+
+function verify_check(ctx::Ptr{Cvoid}, checked::Ptr{GChecked}, err::Ptr{GProviderError})::UInt32
+    try
+        state = unsafe_pointer_to_objref(ctx)::Verifying
+        c = unsafe_load(checked)
+        data = c.len == 0 ? UInt8[] : copy(unsafe_wrap(Vector{UInt8}, c.bytes, Int(c.len)))
+        sha = copy(unsafe_wrap(Vector{UInt8}, c.sha256, 32))
+        answer = state.check(Checked(VERIFY_ROLES[Int(c.role) + 1], str_of(c.path), data, sha))
+        if answer === false
+            write_err(err, UInt32(CheckRefused), "the host's check refused it")
+            return UInt32(CheckRefused)
+        end
+        return UInt32(OK)
+    catch e
+        status, message = status_of(e)
+        if status == UInt32(Internal)
+            status = UInt32(CheckRefused)
+        end
+        write_err(err, status, message)
+        return status
+    end
+end
+
+function verify_release(ctx::Ptr{Cvoid})::Cvoid
+    lock(VERIFY_LOCK) do
+        state = pop!(VERIFY_STATES, ctx, nothing)
+        state === nothing || (state.released = true)
+    end
+    return nothing
+end
+
+"""
+    set_verify!(reg, check_fn; placement = :held, allow = Symbol[], dir = nothing)
+
+Shows every file `reg` opens from now on to `check(::Checked)` before any of
+it is mapped or run: `load_file`, a scan, a watched directory and a source
+file. `check` accepts by returning (`nothing` or `true`) and refuses by
+throwing or answering `false`; a thrown `GuatiaoError` keeps its status,
+anything else is `CheckRefused` with its words. A refused file maps nothing
+and its load's report is `Dict("failed" => ..., "digest" => ...)`; an
+accepted library's carries `"verified" => Dict("digest", "weakened",
+"copy")`. `placement` is `:held` (the file itself, held) or `:copy` (a copy
+kept in `dir`); `allow` lists the weakenings a load may use rather than
+refuse (`:shared_copy_dir`, `:unheld`, `:copy_by_path`,
+`:changed_declaration`). `check = nothing` stops checking. A bad setting
+throws `GuatiaoError` (`BadValue`), a placement the platform lacks `Unsupported`;
+a refused setting changes nothing. The check runs on the loading thread
+and must not call `reg`. Replacing the setting, or closing the registry,
+frees the callback state.
+"""
+function set_verify!(reg::Registry, check_fn; placement::Symbol = :held, allow = Symbol[], dir = nothing)
+    h = handle(reg)
+    if check_fn === nothing
+        status = GC.@preserve reg guatiao_registry_set_verify(h, C_NULL)
+        status == 0 && (reg.verifying = nothing)
+        check(status)
+        return reg
+    end
+    code = get(VERIFY_PLACEMENTS, placement, nothing)
+    code === nothing && throw(GuatiaoError(BadValue, "no placement $(repr(placement)): :held or :copy"))
+    bits = UInt32(0)
+    for w in allow
+        bit = get(VERIFY_ALLOW, w, nothing)
+        bit === nothing && throw(GuatiaoError(BadValue, "no weakening $(repr(w))"))
+        bits |= bit
+    end
+    state = Verifying(check_fn, false)
+    ctx = pointer_from_objref(state)
+    text = dir === nothing ? "" : String(dir)
+    lock(VERIFY_LOCK) do
+        VERIFY_STATES[ctx] = state
+    end
+    status = GC.@preserve reg state text begin
+        setting = Ref(GVerify(sizeof(GVerify), code, bits, gstr(text), ctx,
+            @cfunction(verify_check, UInt32, (Ptr{Cvoid}, Ptr{GChecked}, Ptr{GProviderError})),
+            @cfunction(verify_release, Cvoid, (Ptr{Cvoid},))))
+        GC.@preserve setting guatiao_registry_set_verify(h, Ptr{Cvoid}(Base.unsafe_convert(Ptr{GVerify}, setting)))
+    end
+    if status != 0
+        # The core kept nothing and releases nothing.
+        lock(VERIFY_LOCK) do
+            delete!(VERIFY_STATES, ctx)
+        end
+    else
+        reg.verifying = state
+    end
+    check(status)
+    return reg
+end
 
 """
     provider_table(reg, key; kind = nothing) -> (table, size, ctx)

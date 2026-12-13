@@ -10,7 +10,7 @@
 using Guatiao: GAlloc, GStr, GBytes, GBytesMut, GString, GBuffer, GValue, GList, GEntry, GMap,
     GProviderError, GDate, GTime, GDateTime, GTimestamp, GSpan, GTextError, GKindHeader,
     GObject, GKinds, GKindTable, GKindTables, GProviderInfo, GProviders, GLibraryInfo, GHostInfo,
-    GWireEvent
+    GWireEvent, GChecked, GVerify
 
 const MIRRORS = Dict(
     "guatiao_alloc" => GAlloc, "guatiao_str" => GStr, "guatiao_bytes" => GBytes,
@@ -23,7 +23,7 @@ const MIRRORS = Dict(
     "guatiao_kind_table" => GKindTable, "guatiao_kind_tables" => GKindTables,
     "guatiao_provider_info" => GProviderInfo, "guatiao_providers" => GProviders,
     "guatiao_library_info" => GLibraryInfo, "guatiao_host_info" => GHostInfo,
-    "guatiao_wire_event" => GWireEvent,
+    "guatiao_wire_event" => GWireEvent, "guatiao_checked" => GChecked, "guatiao_verify" => GVerify,
 )
 
 # A pointer and a size_t are a word wide; a 64-bit integer is 8-aligned on
