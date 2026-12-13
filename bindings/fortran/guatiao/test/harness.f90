@@ -15,7 +15,7 @@ module harness
   private
 
   public :: check, check_text, check_status, skip, finish, setup, read_file, repo_path, library_dir, &
-            counting, counting_new, counting_allocator, counting_live, counting_free, require_all, build_c, sha256_of, catalog_built
+            counting, counting_new, counting_allocator, counting_live, counting_free, require_all, build_c, sha256_of, catalog_built, write_file
 
   integer :: passed = 0, failed = 0, skipped = 0
 
@@ -279,8 +279,9 @@ contains
   !> `crates/guatiao/tests/c_consumer/<source>` built as the library file
   !> `out` (its folder made first), with the repository's headers; '' without
   !> a C compiler or when the build fails.
-  function build_c(source, out) result(built)
+  function build_c(source, out, defines) result(built)
     character(*), intent(in) :: source, out
+    character(*), intent(in), optional :: defines
     character(:), allocatable :: built
     character(:), allocatable :: cc, command, folder
     integer :: code, cut
@@ -295,6 +296,7 @@ contains
       call execute_command_line('mkdir -p ' // folder, exitstat=code)
     end if
     command = cc // ' -shared -std=c11 -Wall -Wextra'
+    if (present(defines)) command = command // ' ' // defines
     if (.not. gt_windows) command = command // ' -fPIC -pthread'
     command = command // ' -I ' // repo_path('crates/guatiao/include') // &
               ' -I ' // repo_path('examples/greeter_kind/include') // ' -o ' // out // ' ' // &
@@ -306,6 +308,15 @@ contains
     end if
     built = out
   end function
+
+  !> `text` written as the file at `path`, byte for byte.
+  subroutine write_file(path, text)
+    character(*), intent(in) :: path, text
+    integer :: u
+    open (newunit=u, file=path, access='stream', form='unformatted', status='replace', action='write')
+    write (u) text
+    close (u)
+  end subroutine
 
   !> The lowercase hex SHA-256 of the file at `path`, read through the
   !> platform's own tool, or '' when it has none.

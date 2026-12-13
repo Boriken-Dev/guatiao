@@ -302,6 +302,8 @@ contains
     type(gt_provider_info) :: pi
     type(gt_host_services) :: hs
     type(gt_host_info) :: hi
+    type(gt_checked) :: ck
+    type(gt_verify) :: vf
     type(gt_providers) :: ps
     type(gt_library_info) :: li
     type(gt_span) :: sp
@@ -332,6 +334,8 @@ contains
     call size_is(c_sizeof(pi), 8 + 20 * w, 'guatiao_provider_info')
     call size_is(c_sizeof(hs), 9 * w, 'guatiao_host_services')
     call size_is(c_sizeof(hi), 8 + 7 * w, 'guatiao_host_info')
+    call size_is(c_sizeof(ck), 8 + 5 * w, 'guatiao_checked')
+    call size_is(c_sizeof(vf), (12 + w - 1) / w * w + 5 * w, 'guatiao_verify')
     call size_is(c_sizeof(ps), 3 * w, 'guatiao_providers')
     call size_is(c_sizeof(li), 8 + 9 * w, 'guatiao_library_info')
     call size_is(c_sizeof(sp), 64, 'guatiao_span')

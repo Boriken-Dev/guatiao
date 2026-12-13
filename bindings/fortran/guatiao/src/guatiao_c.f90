@@ -143,6 +143,29 @@ module guatiao_c
     type(c_ptr) :: services = c_null_ptr
   end type
 
+  !> `guatiao_checked`: what a verified loading's check is shown, valid
+  !> for the call: 8 bytes and five words.
+  type, bind(c) :: gt_checked
+    integer(c_int32_t) :: struct_size = 0
+    integer(c_int32_t) :: role = 0
+    type(gt_str) :: path
+    type(c_ptr) :: bytes = c_null_ptr
+    integer(c_size_t) :: len = 0
+    type(c_ptr) :: sha256 = c_null_ptr
+  end type
+
+  !> `guatiao_verify`: a registry's verified loading, three 32-bit fields
+  !> and then five words.
+  type, bind(c) :: gt_verify
+    integer(c_int32_t) :: struct_size = 0
+    integer(c_int32_t) :: placement = 0
+    integer(c_int32_t) :: allow = 0
+    type(gt_str) :: dir
+    type(c_ptr) :: ctx = c_null_ptr
+    type(c_funptr) :: check = c_null_funptr
+    type(c_funptr) :: release = c_null_funptr
+  end type
+
   !> `guatiao_providers`: three words.
   type, bind(c) :: gt_providers
     type(c_ptr) :: ptr = c_null_ptr
@@ -240,6 +263,20 @@ module guatiao_c
   !> opens imports (`guatiao_registry_set_import_search`).
   integer(c_int32_t), parameter :: GUATIAO_IMPORT_SEARCH_LIBRARY = 0, GUATIAO_IMPORT_SEARCH_PATH = 1
 
+  !> `GUATIAO_ROLE_*`: why a file is shown to a registry's check
+  !> (`guatiao_checked`'s `role`).
+  integer(c_int32_t), parameter :: GUATIAO_ROLE_LIBRARY = 0, GUATIAO_ROLE_SOURCE = 1, GUATIAO_ROLE_IMPORT = 2, &
+                                   GUATIAO_ROLE_FILE = 3
+
+  !> `GUATIAO_PLACEMENT_*`: where a verified file is mapped from.
+  integer(c_int32_t), parameter :: GUATIAO_PLACEMENT_HELD = 0, GUATIAO_PLACEMENT_COPY = 1
+
+  !> `GUATIAO_VERIFY_ALLOW_*`: the weakenings a verified load may use;
+  !> add them to allow several.
+  integer(c_int32_t), parameter :: GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR = 1, GUATIAO_VERIFY_ALLOW_UNHELD = 2, &
+                                   GUATIAO_VERIFY_ALLOW_COPY_BY_PATH = 4, &
+                                   GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION = 8
+
   !> `guatiao_visitor`: thirteen words. What receives a walk's events:
   !> `struct_size` (`c_sizeof` of this type), `ctx` handed back to each
   !> function, then a function per event; a null one refuses its event
@@ -276,7 +313,7 @@ module guatiao_c
     character(len=8) :: feature
   end type
 
-  type(gt_export), parameter :: gt_core_exports(87) = [ &
+  type(gt_export), parameter :: gt_core_exports(88) = [ &
     gt_export('guatiao_alloc_default              ', 1, ''), &
     gt_export('guatiao_value_free                 ', 1, ''), &
     gt_export('guatiao_value_clone                ', 3, ''), &
@@ -353,6 +390,7 @@ module guatiao_c
     gt_export('guatiao_registry_priority          ', 2, 'load'), &
     gt_export('guatiao_registry_set_import_search ', 2, 'load'), &
     gt_export('guatiao_registry_import_search     ', 1, 'load'), &
+    gt_export('guatiao_registry_set_verify        ', 2, 'load'), &
     gt_export('guatiao_registry_provider_vtable   ', 3, 'load'), &
     gt_export('guatiao_registry_provider_table    ', 4, 'load'), &
     gt_export('guatiao_registry_provider_ctx      ', 2, 'load'), &
@@ -860,6 +898,12 @@ module guatiao_c
       type(c_ptr), value :: reg
       integer(c_int32_t) :: r
     end function
+    function guatiao_registry_set_verify_i(reg, verify) bind(c) result(r)
+      import :: c_int32_t, c_ptr
+      type(c_ptr), value :: reg
+      type(c_ptr), value :: verify
+      integer(c_int32_t) :: r
+    end function
     function guatiao_registry_provider_vtable_i(reg, key, size_out) bind(c) result(r)
       import :: c_ptr, gt_str
       type(c_ptr), value :: reg
@@ -1060,6 +1104,7 @@ module guatiao_c
   procedure(guatiao_registry_priority_i), pointer :: gt_registry_priority => null()
   procedure(guatiao_registry_set_import_search_i), pointer :: gt_registry_set_import_search => null()
   procedure(guatiao_registry_import_search_i), pointer :: gt_registry_import_search => null()
+  procedure(guatiao_registry_set_verify_i), pointer :: gt_registry_set_verify => null()
   procedure(guatiao_registry_provider_vtable_i), pointer :: gt_registry_provider_vtable => null()
   procedure(guatiao_registry_provider_table_i), pointer :: gt_registry_provider_table => null()
   procedure(guatiao_registry_provider_ctx_i), pointer :: gt_registry_provider_ctx => null()
@@ -1156,6 +1201,7 @@ contains
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_priority'), gt_registry_priority)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_set_import_search'), gt_registry_set_import_search)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_import_search'), gt_registry_import_search)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_set_verify'), gt_registry_set_verify)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_provider_vtable'), gt_registry_provider_vtable)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_provider_table'), gt_registry_provider_table)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_provider_ctx'), gt_registry_provider_ctx)

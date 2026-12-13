@@ -13,11 +13,52 @@ module guatiao_host
   use guatiao_values
   use guatiao_holds
   use guatiao_loader, only: gt_windows
+  use, intrinsic :: iso_fortran_env, only: int8
   implicit none
   private
 
+  integer :: verify_live = 0
+
   public :: guatiao_registry, guatiao_instance, guatiao_open_registry, gt_registry_ptr, gt_registry_hold, &
             gt_instance_ctx, gt_instance_key, gt_instance_reg
+  public :: guatiao_checked_file, guatiao_check_fn, guatiao_verify_live
+
+  !> What a registry's check is shown: the file, exactly the bytes that
+  !> will be mapped or interpreted, and their SHA-256. Valid for the call.
+  type :: guatiao_checked_file
+    !> GUATIAO_ROLE_LIBRARY, _SOURCE, _IMPORT or _FILE.
+    integer :: role = GUATIAO_ROLE_LIBRARY
+    character(:), allocatable :: path
+    !> The file's bytes.
+    integer(int8), allocatable :: data(:)
+    !> The 32 bytes of the SHA-256 of `data`.
+    integer(int8) :: sha256(32) = 0_int8
+    !> 'sha256:' and the hex of sha256, as a load report names it.
+    character(:), allocatable :: digest
+  end type
+
+  abstract interface
+    !> A host's check: set `accept` to .false. to refuse the file (nothing
+    !> of it is then mapped or run), with the words in `words`; `status`
+    !> is the status a refusal crosses with (GUATIAO_ERR_REFUSED when left
+    !> as it comes). `context` is what was given to set_verify. It runs while
+    !> the registry loads, and must not call that registry.
+    subroutine guatiao_check_fn(file, context, accept, status, words)
+      import :: guatiao_checked_file
+      type(guatiao_checked_file), intent(in) :: file
+      class(*), pointer, intent(in) :: context
+      logical, intent(out) :: accept
+      integer, intent(inout) :: status
+      character(:), allocatable, intent(inout) :: words
+    end subroutine
+  end interface
+
+  !> What one set_verify leaves in the core: the check and its context,
+  !> freed when the core releases the setting.
+  type :: gt_verifying
+    procedure(guatiao_check_fn), pointer, nopass :: check => null()
+    class(*), pointer :: context => null()
+  end type
 
   !> A registry. Copies share it; `close()` frees it once nothing else
   !> (an instance) holds it, and every call then answers
@@ -50,6 +91,8 @@ module guatiao_host
     procedure :: priority => reg_priority
     procedure :: set_import_search => reg_set_import_search
     procedure :: import_search => reg_import_search
+    procedure :: set_verify => reg_set_verify
+    procedure :: clear_verify => reg_clear_verify
     procedure :: provider_table => reg_provider_table
     procedure :: provider_ctx => reg_provider_ctx
     procedure :: provider_config => reg_provider_config
@@ -618,6 +661,155 @@ contains
     p = gt_registry_ptr(self)
     if (c_associated(p)) reg_import_search = gt_registry_import_search(p)
   end function
+
+  !> How many settings still hold their check: one per registry until it
+  !> releases it.
+  integer function guatiao_verify_live()
+    guatiao_verify_live = verify_live
+  end function
+
+  !> Runs a registry's check over `file`, as the core calls it.
+  function gt_run_check(ctx, checked, err) bind(c) result(status)
+    type(c_ptr), value :: ctx, checked, err
+    integer(c_int32_t) :: status
+    type(gt_verifying), pointer :: state
+    type(gt_checked), pointer :: c
+    type(gt_provider_error), pointer :: e
+    type(guatiao_checked_file) :: file
+    integer(int8), pointer :: bytes(:), sha(:)
+    character(:), allocatable :: words
+    character(len=16), parameter :: hex = '0123456789abcdef'
+    logical :: accept
+    integer :: st, i, v
+    status = GUATIAO_OK
+    if (.not. c_associated(ctx) .or. .not. c_associated(checked)) then
+      status = GUATIAO_ERR_NULL
+      return
+    end if
+    call c_f_pointer(ctx, state)
+    call c_f_pointer(checked, c)
+    file%role = int(c%role)
+    call gt_copy_text(c%path%ptr, c%path%len, file%path)
+    allocate (file%data(int(c%len)))
+    if (c%len > 0) then
+      call c_f_pointer(c%bytes, bytes, [int(c%len)])
+      file%data = bytes
+    end if
+    call c_f_pointer(c%sha256, sha, [32])
+    file%sha256 = sha
+    file%digest = 'sha256:'
+    do i = 1, 32
+      v = iand(int(file%sha256(i)), 255)
+      file%digest = file%digest // hex(v / 16 + 1:v / 16 + 1) // hex(mod(v, 16) + 1:mod(v, 16) + 1)
+    end do
+    accept = .true.
+    st = GUATIAO_ERR_REFUSED
+    words = ''
+    call state%check(file, state%context, accept, st, words)
+    if (accept) return
+    status = int(st, c_int32_t)
+    if (status == GUATIAO_OK) status = GUATIAO_ERR_REFUSED
+    if (c_associated(err)) then
+      call c_f_pointer(err, e)
+      call gt_write_words(e, status, words)
+    end if
+  end function
+
+  !> Fills a provider error with `status` and owned `words`.
+  subroutine gt_write_words(e, status, words)
+    type(gt_provider_error), intent(inout) :: e
+    integer(c_int32_t), intent(in) :: status
+    character(*), intent(in) :: words
+    type(gt_value), target :: node
+    character(:), allocatable, target :: text
+    integer(c_int32_t) :: st
+    e%status = status
+    e%message = gt_owned()
+    if (len(words) == 0) return
+    text = words
+    st = gt_value_string(gt_default_alloc(), gt_view(text), c_loc(node))
+    if (st == GUATIAO_OK) e%message = node%payload
+  end subroutine
+
+  !> Releases what one set_verify made: the core calls it once.
+  subroutine gt_release_check(ctx) bind(c)
+    type(c_ptr), value :: ctx
+    type(gt_verifying), pointer :: state
+    if (.not. c_associated(ctx)) return
+    call c_f_pointer(ctx, state)
+    verify_live = verify_live - 1
+    deallocate (state)
+  end subroutine
+
+  !> Shows every file this registry opens from now on to `check` before any
+  !> of it is mapped or run: load_file, a scan, a watched directory and a
+  !> source file (GUATIAO_ROLE_LIBRARY, _SOURCE; _IMPORT for a library a file
+  !> imports and _FILE for a source's own file). A refused file maps
+  !> nothing, and its load's answer holds `failed` and `digest`; an accepted
+  !> library's holds `verified` (digest, weakened, copy). `context` is
+  !> handed back to each call. `placement` is GUATIAO_PLACEMENT_HELD (the
+  !> default) or _COPY (kept in `dir`); `allow` adds up the
+  !> GUATIAO_VERIFY_ALLOW_* weakenings a load may use rather than refuse.
+  !> GUATIAO_STAT_BAD_VALUE for a bad setting and _UNSUPPORTED for a placement
+  !> the platform lacks; a refused setting changes nothing. Replacing the
+  !> setting, or closing the registry, frees the check.
+  recursive subroutine reg_set_verify(self, check, context, placement, allow, dir, stat, errmsg)
+    class(guatiao_registry), intent(in) :: self
+    procedure(guatiao_check_fn) :: check
+    class(*), pointer, intent(in), optional :: context
+    integer, intent(in), optional :: placement, allow
+    character(*), intent(in), optional :: dir
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: p
+    integer :: st
+    character(:), allocatable :: msg
+    type(gt_verifying), pointer :: state
+    type(gt_verify), target :: setting
+    character(:), allocatable, target :: dirtext
+    call open_reg(self, p, st, msg)
+    if (st == GUATIAO_OK) then
+      allocate (state)
+      state%check => check
+      if (present(context)) state%context => context
+      dirtext = ''
+      if (present(dir)) dirtext = dir
+      setting%struct_size = int(c_sizeof(setting), c_int32_t)
+      setting%placement = GUATIAO_PLACEMENT_HELD
+      if (present(placement)) setting%placement = int(placement, c_int32_t)
+      setting%allow = 0
+      if (present(allow)) setting%allow = int(allow, c_int32_t)
+      setting%dir = gt_view(dirtext)
+      setting%ctx = c_loc(state)
+      setting%check = c_funloc(gt_run_check)
+      setting%release = c_funloc(gt_release_check)
+      verify_live = verify_live + 1
+      st = gt_registry_set_verify(p, c_loc(setting))
+      if (st /= GUATIAO_OK) then
+        ! The core kept nothing and releases nothing.
+        verify_live = verify_live - 1
+        deallocate (state)
+        msg = 'guatiao: the verified loading setting was refused'
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> Stops checking.
+  recursive subroutine reg_clear_verify(self, stat, errmsg)
+    class(guatiao_registry), intent(in) :: self
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: p
+    integer :: st
+    character(:), allocatable :: msg
+    call open_reg(self, p, st, msg)
+    if (st == GUATIAO_OK) then
+      st = gt_registry_set_verify(p, c_null_ptr)
+      if (st /= GUATIAO_OK) msg = 'guatiao: verified loading was not cleared'
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
 
   !> The table the provider under `key` offers for `kind` ('' for its
   !> single table) and its size; GUATIAO_ERR_NOT_FOUND for none.
