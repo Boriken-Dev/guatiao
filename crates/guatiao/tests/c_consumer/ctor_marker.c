@@ -10,7 +10,9 @@
  * MARKER_FILE (required) is the marker's path as a C string, MARKER_ID
  * the library's id (default "ctor_marker"), and MARKER_FLAVOUR, when
  * given, is declared as `flavour=<it>` beside `kind=marker`. Its one
- * provider has no table: a library listing none is refused.
+ * provider has no table: a library listing none is refused. With
+ * MARKER_DECLINES defined, its entry point answers null: a library with
+ * nothing for this host.
  */
 
 #define _CRT_SECURE_NO_WARNINGS
@@ -49,6 +51,9 @@ static guatiao_library_info LIBRARY;
 
 EXPORT const guatiao_library_info *guatiao_library_entry(const guatiao_host_info *host) {
   (void)host;
+#if defined(MARKER_DECLINES)
+  return NULL;
+#endif
   memset(&LIBRARY, 0, sizeof(LIBRARY));
   LIBRARY.struct_size = (uint32_t)sizeof(guatiao_library_info);
   LIBRARY.abi_version = GUATIAO_ABI_VERSION;

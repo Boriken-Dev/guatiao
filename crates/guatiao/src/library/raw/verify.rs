@@ -175,7 +175,17 @@ pub(crate) unsafe fn map_read(
     Ok((library, hold))
 }
 
-/// Windows: the path the held handle names, mapped with the import search.
+/// Windows: the path the held handle names, mapped with the import search,
+/// unless the module the loader answers for that path was mapped from
+/// another file.
+///
+/// The loader answers a module already loaded under the same name,
+/// whatever file is at that path now: one mapped from this path before the
+/// file was renamed away and another put there keeps answering for it. So
+/// the module found under the name before the map, and the one the map
+/// answers, must each be an image of the held file itself; a file backing
+/// a loaded image cannot be opened for writing, so such a module holds the
+/// bytes read.
 ///
 /// # Safety
 ///
@@ -194,9 +204,148 @@ unsafe fn map_held(
     let named = final_path(file).map_err(|e| {
         MapError::Unverifiable(format!("the held file's path could not be read: {e}"))
     })?;
+    if let Some(module) = module::loaded(&named) {
+        module::of_file(module, file).map_err(|why| MapError::Unverifiable(stale(path, &why)))?;
+    }
     // SAFETY: forwarded; `named` is the file `hold` holds, which no one can
-    // write, rename or delete while it is held.
-    unsafe { super::image::map(&named, search, import_dirs) }.map_err(MapError::Open)
+    // write, rename or delete while it is held, and no module of another
+    // file answered that name just now.
+    let library =
+        unsafe { super::image::map(&named, search, import_dirs) }.map_err(MapError::Open)?;
+    // Another thread may have loaded something under that name since the
+    // look above; what the map answered is checked the same way.
+    let raw = libloading::os::windows::Library::from(library).into_raw();
+    // SAFETY: the handle just given up, taken back once.
+    let library = unsafe { libloading::os::windows::Library::from_raw(raw) };
+    match module::of_file(raw as usize, file) {
+        Ok(()) => Ok(library.into()),
+        Err(why) => {
+            // The count this map added to a module loaded before it, given
+            // back.
+            let _ = library.close();
+            Err(MapError::Unverifiable(stale(path, &why)))
+        }
+    }
+}
+
+/// Why a held file was not mapped: a module of another file answers for
+/// its path.
+#[cfg(windows)]
+fn stale(path: &Path, why: &str) -> String {
+    format!(
+        "a module already loaded in this process answers for {}, and it is not an image of the \
+         file read ({why}): one loaded earlier from this path, which another file has replaced \
+         since; unload it, or load this library from another path",
+        path.display()
+    )
+}
+
+/// Which module the loader answers for a path, and whether it is an image
+/// of a given file.
+#[cfg(windows)]
+mod module {
+    use core::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
+        fn CreateFileMappingW(
+            file: *mut c_void,
+            attributes: *mut c_void,
+            protect: u32,
+            size_high: u32,
+            size_low: u32,
+            name: *const u16,
+        ) -> *mut c_void;
+        fn MapViewOfFile(
+            section: *mut c_void,
+            access: u32,
+            offset_high: u32,
+            offset_low: u32,
+            len: usize,
+        ) -> *mut c_void;
+        fn UnmapViewOfFile(view: *const c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        /// `STATUS_SUCCESS` (0) when both addresses lie in views of one
+        /// file. Compares image views only: a data view never matches.
+        fn NtAreMappedFilesTheSame(first: *const c_void, second: *const c_void) -> i32;
+    }
+
+    const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x2;
+    const PAGE_READONLY: u32 = 0x02;
+    const SEC_IMAGE: u32 = 0x0100_0000;
+    const FILE_MAP_READ: u32 = 0x0004;
+
+    /// The module the loader answers for `path`, its count unchanged; none
+    /// when a load of `path` would map it afresh.
+    pub(super) fn loaded(path: &std::path::Path) -> Option<usize> {
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        wide.push(0);
+        let mut module = core::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a writable out pointer; the
+        // flag takes no count, so nothing is owed back.
+        let found = unsafe {
+            GetModuleHandleExW(
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                wide.as_ptr(),
+                &mut module,
+            )
+        };
+        (found != 0 && !module.is_null()).then_some(module as usize)
+    }
+
+    /// `Ok` when `module` is an image of `file`, or why it is not shown to
+    /// be.
+    ///
+    /// The file is mapped as an image, read-only, for the comparison and
+    /// unmapped after; mapping an image runs none of its code.
+    pub(super) fn of_file(module: usize, file: &std::fs::File) -> Result<(), String> {
+        // SAFETY: a handle this file owns; no name, no attributes.
+        let section = unsafe {
+            CreateFileMappingW(
+                file.as_raw_handle(),
+                core::ptr::null_mut(),
+                PAGE_READONLY | SEC_IMAGE,
+                0,
+                0,
+                core::ptr::null(),
+            )
+        };
+        if section.is_null() {
+            return Err(format!(
+                "the file read could not be mapped as an image to compare: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: the section just made; the whole of it, read-only.
+        let view = unsafe { MapViewOfFile(section, FILE_MAP_READ, 0, 0, 0) };
+        let failed = std::io::Error::last_os_error();
+        // SAFETY: the section just made, closed once; a view keeps it.
+        unsafe { CloseHandle(section) };
+        if view.is_null() {
+            return Err(format!(
+                "the file read could not be mapped as an image to compare: {failed}"
+            ));
+        }
+        // SAFETY: two addresses; one a view just made, the other read by
+        // the kernel, which answers an error for one no view holds.
+        let status = unsafe { NtAreMappedFilesTheSame(view, module as *const c_void) };
+        // SAFETY: the view just made, unmapped once.
+        unsafe { UnmapViewOfFile(view) };
+        if status == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "the module is a view of another file, status {status:#010x}"
+            ))
+        }
+    }
 }
 
 /// The path an open file is at now, as `GetFinalPathNameByHandleW` names

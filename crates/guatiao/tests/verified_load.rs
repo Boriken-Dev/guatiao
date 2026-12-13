@@ -67,6 +67,18 @@ fn compiler() -> Option<PathBuf> {
 /// Compiles the marker library with `id`, appending to `marker` when its
 /// initialiser runs, declaring `flavour` when given; into `dir/build`.
 fn compile(cc: &Path, dir: &Path, id: &str, marker: &Path, flavour: Option<&str>) -> PathBuf {
+    compile_with(cc, dir, id, marker, flavour, &[])
+}
+
+/// [`compile`], with each of `defines` (`-D<it>`) as well.
+fn compile_with(
+    cc: &Path,
+    dir: &Path,
+    id: &str,
+    marker: &Path,
+    flavour: Option<&str>,
+    defines: &[&str],
+) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = dir.join("build").join(library_name(id));
     let mut command = c_compiler::command(cc);
@@ -82,6 +94,9 @@ fn compile(cc: &Path, dir: &Path, id: &str, marker: &Path, flavour: Option<&str>
         .arg(format!("-DMARKER_ID=\"{id}\""));
     if let Some(flavour) = flavour {
         command.arg(format!("-DMARKER_FLAVOUR=\"{flavour}\""));
+    }
+    for define in defines {
+        command.arg(format!("-D{define}"));
     }
     let compiled = command
         .arg("-I")
@@ -526,6 +541,164 @@ fn rust_libraries_load_through_a_held_file() {
         assert!(loaded.providers > 0, "{stem}");
         assert!(loaded.verified().is_some());
     }
+}
+
+/// How an earlier mapping of a file was left in the process with nothing
+/// holding the file.
+#[derive(Debug, Clone, Copy)]
+enum Left {
+    /// Loaded by a verifying registry that was then dropped.
+    DroppedRegistry,
+    /// Its entry point declined the host, so it was kept mapped unrecorded.
+    Declined,
+    /// Passed over: a library of the same key was already loaded.
+    PassedOver,
+    /// Loaded by a registry with no check, by its plain path.
+    Unverified,
+}
+
+/// Leaves a mapping of the file at `p.library` in the process, as `how`
+/// says, with nothing holding the file. Answers the id that mapping has.
+fn leave_mapped(how: Left, cc: &Path, p: &Pair) -> &'static str {
+    match how {
+        Left::DroppedRegistry => {
+            let mut first = verifying(|_| Ok(()));
+            first.load_file(&p.library).unwrap().loaded().unwrap();
+            drop(first);
+            "verified_checked"
+        }
+        Left::Declined => {
+            let declining = compile_with(
+                cc,
+                &p.dir,
+                "verified_declining",
+                &p.marker,
+                None,
+                &["MARKER_DECLINES"],
+            );
+            std::fs::copy(&declining, &p.library).unwrap();
+            let mut first = verifying(|_| Ok(()));
+            assert!(matches!(
+                first.load_file(&p.library).unwrap(),
+                Loading::Skipped(Skipped::DeclinedThisHost)
+            ));
+            "verified_declining"
+        }
+        Left::PassedOver => {
+            // The same id built twice: two files, one key.
+            let twin = compile(cc, &p.dir, "verified_checked", &p.marker, Some("twin"));
+            let mut first = verifying(|_| Ok(()));
+            first.load_file(&twin).unwrap().loaded().unwrap();
+            assert!(matches!(
+                first.load_file(&p.library).unwrap(),
+                Loading::Skipped(Skipped::AlreadyLoaded { .. })
+            ));
+            "verified_checked"
+        }
+        Left::Unverified => {
+            let mut first = Registry::new("verified-load-unverified", "1.0");
+            first.load_file(&p.library).unwrap().loaded().unwrap();
+            drop(first);
+            "verified_checked"
+        }
+    }
+}
+
+/// A module mapped from a path earlier keeps answering for that path on
+/// Windows after its file is renamed away and another put there; a
+/// verified load of the new file must not be answered with it. Windows
+/// refuses it when the module answers the path the held file names;
+/// Linux maps the new bytes through their sealed copy. A plain path loaded
+/// earlier is a name the held path does not match, so the new file maps
+/// there too.
+#[test]
+fn a_module_left_mapped_under_the_path_never_answers_for_another_file() {
+    let Some(cc) = compiler() else { return };
+    for how in [
+        Left::DroppedRegistry,
+        Left::Declined,
+        Left::PassedOver,
+        Left::Unverified,
+    ] {
+        let p = pair(&cc, &format!("left-{how:?}"));
+        let old = leave_mapped(how, &cc, &p);
+        let before = ran(&p.marker);
+        assert_eq!(before.last().map(String::as_str), Some(old), "{how:?}");
+        std::fs::rename(&p.library, p.library.with_extension("old"))
+            .expect("nothing holds a file once its mapping is left behind");
+        std::fs::copy(&p.replacement, &p.library).unwrap();
+        let replacement = digest_of(&std::fs::read(&p.library).unwrap());
+
+        let shown: Arc<Mutex<Vec<String>>> = Arc::default();
+        let record = Arc::clone(&shown);
+        let mut registry = verifying(move |checked| {
+            record
+                .lock()
+                .unwrap()
+                .push(format!("sha256:{}", hex(checked.sha256)));
+            Ok(())
+        });
+        let answer = registry.load_file(&p.library);
+        assert_eq!(
+            *shown.lock().unwrap(),
+            core::slice::from_ref(&replacement),
+            "{how:?}"
+        );
+        let refused = cfg!(windows) && !matches!(how, Left::Unverified);
+        if refused {
+            match answer {
+                Err(LoadError::Unverifiable { path, reason }) => {
+                    assert_eq!(path, p.library);
+                    assert!(reason.contains("already loaded"), "{how:?}: {reason}");
+                }
+                other => panic!("{how:?}: expected unverifiable, got {other:?}"),
+            }
+            assert_eq!(ran(&p.marker), before, "{how:?}: nothing new ran");
+            assert!(registry.loaded().is_empty());
+        } else {
+            let loaded = answer
+                .unwrap_or_else(|e| panic!("{how:?}: {e}"))
+                .loaded()
+                .unwrap_or_else(|| panic!("{how:?}: the replacement offers a provider"));
+            assert_eq!(loaded.id, "verified_swapped", "{how:?}: the bytes checked");
+            assert_eq!(loaded.verified().unwrap().sha256, replacement);
+            assert_eq!(
+                ran(&p.marker).last().map(String::as_str),
+                Some("verified_swapped")
+            );
+        }
+    }
+}
+
+/// A module that is an image of the held file itself is the bytes read,
+/// so it is answered: a second registry loading a file the first still
+/// holds, and a registry loading a file whose earlier mapping was left
+/// behind unchanged.
+#[test]
+fn a_module_of_the_held_file_itself_is_answered() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "same-file");
+    let mut first = verifying(|_| Ok(()));
+    first.load_file(&p.library).unwrap().loaded().unwrap();
+    let mut second = verifying(|_| Ok(()));
+    let loaded = second
+        .load_file(&p.library)
+        .expect("the same file, held by both")
+        .loaded()
+        .expect("one provider");
+    assert_eq!(loaded.id, "verified_checked");
+    drop(second);
+    drop(first);
+    let mut third = verifying(|_| Ok(()));
+    let loaded = third
+        .load_file(&p.library)
+        .expect("the file its mapping was made from, unchanged")
+        .loaded()
+        .expect("one provider");
+    assert_eq!(loaded.id, "verified_checked");
+    // One image on Windows; a sealed copy per load on Linux.
+    let times = if cfg!(windows) { 1 } else { 3 };
+    assert_eq!(ran(&p.marker), vec!["verified_checked"; times]);
 }
 
 #[test]

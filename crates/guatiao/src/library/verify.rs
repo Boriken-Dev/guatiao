@@ -69,7 +69,8 @@ pub enum Weakening {
     /// A file that cannot be held: on Windows, one another handle has open
     /// for writing, or a writable mapping of. Allowed, the file is read and
     /// checked and then mapped by its path with no hold, so a writer can
-    /// change it between the check and the mapping and the check no longer
+    /// change it between the check and the mapping, or a module loaded
+    /// earlier under that path answers for it, and the check no longer
     /// describes what runs.
     Unheld,
     /// A copy reopened by its path. Copies are not offered yet; allowing it
