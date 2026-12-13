@@ -119,6 +119,9 @@ libloading = "0.8"
 # Reads `tests/vectors/time.json`, the vectors every language's
 # implementation of the date and time forms is checked against.
 serde_json = "1"
+# `tests/verified_load.rs` hashes a file itself, to check the digest a
+# verified load reports and to stand in for a host's own hash.
+sha2 = { version = "0.10", default-features = false }
 # The kind crate `derived_greeter` and the kind tests share.
 greeter_kind = { path = "../../examples/greeter_kind" }
 # The channel kinds and the echo's kind, whose rule suite

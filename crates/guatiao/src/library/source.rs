@@ -30,9 +30,14 @@ use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use super::desc::SourceInfo;
-use super::raw::{Host, Opened, Opening, Rejected, SourceCell, SourceFileError, open_source_file};
+use super::raw::{
+    Host, Opened, Opening, Rejected, SourceCell, SourceFileError, open_source_file,
+    open_source_read,
+};
+use super::registry::LoadError;
 use super::registry::{Loading, Registry, Skipped};
-use super::scan::{ScanRules, admit, candidate};
+use super::scan::{Admitted, Declared, ScanRules, admit, candidate};
+use super::verify::Role;
 use crate::value::status::Status;
 use crate::value::types::{Map, Value};
 
@@ -150,6 +155,25 @@ pub enum SourceError {
         /// What is wrong with it.
         why: String,
     },
+    /// The registry's [`Verify`](super::Verify) check refused the source
+    /// file; nothing of it was mapped.
+    CheckRefused {
+        /// The file.
+        path: PathBuf,
+        /// `sha256:` and the hex digest of the bytes the check was shown.
+        sha256: String,
+        /// The check's own words.
+        reason: String,
+    },
+    /// The source file could not be verified: a strict check failed (the
+    /// reason names the [`Weakening`](super::Weakening) that would allow
+    /// it), or the placement cannot work here. Nothing of it was mapped.
+    Unverifiable {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        reason: String,
+    },
 }
 
 impl core::fmt::Display for SourceError {
@@ -179,6 +203,18 @@ impl core::fmt::Display for SourceError {
             SourceError::Config { path, key, why } => {
                 write!(f, "{}: `{key}` {why}", path.display())
             }
+            SourceError::CheckRefused {
+                path,
+                sha256,
+                reason,
+            } => write!(
+                f,
+                "{} ({sha256}) was refused by the host's check: {reason}",
+                path.display()
+            ),
+            SourceError::Unverifiable { path, reason } => {
+                write!(f, "{} could not be verified: {reason}", path.display())
+            }
         }
     }
 }
@@ -194,7 +230,9 @@ impl SourceError {
             SourceError::Refused { status, .. } => *status,
             SourceError::Malformed { .. }
             | SourceError::Duplicate { .. }
-            | SourceError::Config { .. } => Status::GUATIAO_ERR_BAD_VALUE,
+            | SourceError::Config { .. }
+            | SourceError::CheckRefused { .. } => Status::GUATIAO_ERR_BAD_VALUE,
+            SourceError::Unverifiable { .. } => Status::GUATIAO_ERR_UNSUPPORTED,
         }
     }
 }
@@ -378,6 +416,12 @@ impl Registry {
     /// **The file is never unmapped**, whatever happens to the libraries it
     /// serves, and it is not a library: it cannot be retired. Mapping it
     /// runs its static initialisers, so name files you are willing to run.
+    ///
+    /// Under the registry's [`Verify`](super::Verify) the file is read,
+    /// checked with [`Role::Source`] and mapped from the bytes read, as
+    /// [`load_file`](Registry::load_file) does a library:
+    /// [`SourceError::CheckRefused`] when the check refuses,
+    /// [`SourceError::Unverifiable`] when it cannot be verified.
     pub fn add_source_file(&mut self, path: &Path, config: &Map) -> Result<String, SourceError> {
         let name = path.display().to_string();
         if self.has_source(&name) {
@@ -403,22 +447,52 @@ impl Registry {
         }
         let config = Value::from(config);
         let search = self.import_search();
-        let cell =
-            open_source_file(path, host, &config, search, &import_dirs).map_err(|e| match e {
-                SourceFileError::Open(reason) => SourceError::Open {
-                    path: path.to_path_buf(),
-                    reason,
-                },
-                SourceFileError::NotASource => SourceError::NotASource {
-                    path: path.to_path_buf(),
-                },
-                SourceFileError::Refused(status, message) => SourceError::Refused {
-                    name: name.clone(),
-                    status,
-                    message,
-                },
-                SourceFileError::Rejected(why) => rejected(&name, why),
-            })?;
+        let opened = match self.verify_setting() {
+            None => open_source_file(path, host, &config, search, &import_dirs),
+            Some(verify) => {
+                let read = self
+                    .read_checked(path, &verify, Role::Source)
+                    .map_err(|e| match e {
+                        LoadError::Refused {
+                            path,
+                            sha256,
+                            reason,
+                        } => SourceError::CheckRefused {
+                            path,
+                            sha256,
+                            reason,
+                        },
+                        LoadError::Open { path, reason } => SourceError::Open { path, reason },
+                        LoadError::Unverifiable { path, reason } => {
+                            SourceError::Unverifiable { path, reason }
+                        }
+                        other => SourceError::Unverifiable {
+                            path: path.to_path_buf(),
+                            reason: other.to_string(),
+                        },
+                    })?;
+                open_source_read(path, read.file, host, &config, search, &import_dirs)
+            }
+        };
+        let cell = opened.map_err(|e| match e {
+            SourceFileError::Open(reason) => SourceError::Open {
+                path: path.to_path_buf(),
+                reason,
+            },
+            SourceFileError::NotASource => SourceError::NotASource {
+                path: path.to_path_buf(),
+            },
+            SourceFileError::Refused(status, message) => SourceError::Refused {
+                name: name.clone(),
+                status,
+                message,
+            },
+            SourceFileError::Rejected(why) => rejected(&name, why),
+            SourceFileError::Unverifiable(reason) => SourceError::Unverifiable {
+                path: path.to_path_buf(),
+                reason,
+            },
+        })?;
         self.keep_source(cell)?;
         Ok(name)
     }
@@ -677,13 +751,19 @@ impl Registry {
                 report.retired.push(retired);
             }
             let rules = self.watched[at].rules.clone();
-            if let Err(why) = admit(&path, &mut |declared| {
-                rules.check(declared).map_err(str::to_string)
-            }) {
-                report.skipped.push((source.clone(), id, why));
-                continue;
-            }
-            let outcome = match self.load_from(&path, &source) {
+            let mut filter = |declared: &Declared| rules.check(declared).map_err(str::to_string);
+            let declared = match admit(&path, &mut filter) {
+                Ok(declared) => declared,
+                Err(why) => {
+                    report.skipped.push((source.clone(), id, why));
+                    continue;
+                }
+            };
+            let admitted = Admitted {
+                declared,
+                filter: &mut filter,
+            };
+            let outcome = match self.load_admitted(&path, &source, Some(admitted)) {
                 Ok(Loading::Loaded(one)) => Ok(Ok(one.key.to_string())),
                 Ok(Loading::Skipped(why)) => Ok(Err(why)),
                 Err(e) => Err(e.to_string()),

@@ -338,6 +338,42 @@ pub fn probe(path: &Path) -> Result<Probe, std::io::Error> {
     }
 }
 
+/// [`probe`] over a file's bytes already read, as verified loading
+/// re-probes what it read.
+pub(crate) fn probe_bytes(bytes: &[u8]) -> Result<Probe, std::io::Error> {
+    match object::FileKind::parse(bytes) {
+        Ok(object::FileKind::MachOFat32) => {
+            let fat = object::read::macho::MachOFatFile32::parse(bytes).map_err(|_| unparsed())?;
+            probe_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
+        }
+        Ok(object::FileKind::MachOFat64) => {
+            let fat = object::read::macho::MachOFatFile64::parse(bytes).map_err(|_| unparsed())?;
+            probe_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
+        }
+        _ => probe_object(bytes),
+    }
+}
+
+/// The slice of a universal file's bytes the loader would map here.
+fn fat_slice<'a, A: object::read::macho::FatArch>(
+    bytes: &'a [u8],
+    arches: &[A],
+) -> Option<&'a [u8]> {
+    let want = running_cputype();
+    let arch = arches.iter().find(|a| Some(a.cputype()) == want)?;
+    let (offset, size) = arch.file_range();
+    let start = usize::try_from(offset).ok()?;
+    let end = start.checked_add(usize::try_from(size).ok()?)?;
+    bytes.get(start..end)
+}
+
+fn no_slice() -> std::io::Error {
+    std::io::Error::new(
+        io::ErrorKind::InvalidData,
+        "a universal file with no slice for this architecture",
+    )
+}
+
 fn unparsed() -> std::io::Error {
     std::io::Error::new(
         io::ErrorKind::InvalidData,
@@ -500,6 +536,22 @@ pub(crate) fn layout(path: &Path) -> Option<Layout> {
             layout_slice(&cache, fat.arches())
         }
         _ => layout_object(&cache),
+    }
+}
+
+/// [`layout`] over a file's bytes already read: where verified loading
+/// places an image the platform's loader keeps no record of.
+pub(crate) fn layout_bytes(bytes: &[u8]) -> Option<Layout> {
+    match object::FileKind::parse(bytes) {
+        Ok(object::FileKind::MachOFat32) => {
+            let fat = object::read::macho::MachOFatFile32::parse(bytes).ok()?;
+            layout_object(fat_slice(bytes, fat.arches())?)
+        }
+        Ok(object::FileKind::MachOFat64) => {
+            let fat = object::read::macho::MachOFatFile64::parse(bytes).ok()?;
+            layout_object(fat_slice(bytes, fat.arches())?)
+        }
+        _ => layout_object(bytes),
     }
 }
 
@@ -745,12 +797,19 @@ fn consider(
     report: &mut LoadReport,
     filter: &mut impl FnMut(&Declared) -> Result<(), String>,
 ) {
-    if let Err(why) = admit(&path, filter) {
-        report.skipped.push((path, why));
-        return;
-    }
+    let declared = match admit(&path, filter) {
+        Ok(declared) => declared,
+        Err(why) => {
+            report.skipped.push((path, why));
+            return;
+        }
+    };
 
-    match registry.load_file(&path) {
+    let admitted = Admitted {
+        declared,
+        filter: filter as &mut dyn FnMut(&Declared) -> Result<(), String>,
+    };
+    match registry.load_admitted(&path, "", Some(admitted)) {
         Ok(Loading::Loaded(one)) => {
             let key = one.key.to_string();
             report.loaded.push((path, key));
@@ -762,18 +821,23 @@ fn consider(
 
 /// Whether a file is a library worth mapping, decided from its bytes
 /// alone: a source, a file with no entry symbol, one `filter` refuses and
-/// one that cannot be read are each the skip that says so.
+/// one that cannot be read are each the skip that says so. Answers what
+/// an admitted file declares.
 pub(crate) fn admit(
     path: &Path,
     filter: &mut impl FnMut(&Declared) -> Result<(), String>,
-) -> Result<(), Skipped> {
-    let probed = match probe(path) {
-        Ok(probed) => probed,
-        // Unreadable, unparseable, or a malformed declaration. Reported,
-        // because a person looking for a plugin that did not appear needs
-        // to see the file was considered.
-        Err(_) => return Err(Skipped::NotExaminable),
-    };
+) -> Result<Declared, Skipped> {
+    // Unreadable, unparseable, or a malformed declaration. Reported,
+    // because a person looking for a plugin that did not appear needs to
+    // see the file was considered.
+    admit_probe(probe(path).map_err(|_| Skipped::NotExaminable)?, filter)
+}
+
+/// [`admit`] over a probe already made.
+fn admit_probe(
+    probed: Probe,
+    filter: &mut (impl FnMut(&Declared) -> Result<(), String> + ?Sized),
+) -> Result<Declared, Skipped> {
     if let Some(serves) = probed.declared.values("source").next() {
         return Err(Skipped::Source {
             serves: serves.to_string(),
@@ -782,7 +846,51 @@ pub(crate) fn admit(
     if !probed.entry {
         return Err(Skipped::NoEntrySymbol);
     }
-    filter(&probed.declared).map_err(|by| Skipped::Filtered { by })
+    filter(&probed.declared).map_err(|by| Skipped::Filtered { by })?;
+    Ok(probed.declared)
+}
+
+/// A file a scan admitted by its path's probe: what it declared there, and
+/// the rules or filter that admitted it.
+pub(crate) struct Admitted<'a> {
+    /// What the probe of the path showed.
+    pub(crate) declared: Declared,
+    /// What admitted it, run again when its bytes declare otherwise.
+    pub(crate) filter: &'a mut dyn FnMut(&Declared) -> Result<(), String>,
+}
+
+/// What a re-probe of an admitted file's bytes came to.
+pub(crate) enum Reprobe {
+    /// The bytes declare what the path's probe showed.
+    Same,
+    /// They differ, and the host allowed loading by the bytes'
+    /// declaration: admitted again, or the skip that says why not.
+    Changed(Result<(), Skipped>),
+    /// They differ, and the host did not allow it.
+    Refused(String),
+}
+
+/// Probes the bytes verified loading read of a file a scan admitted, and
+/// compares what they declare with what its path's probe showed.
+pub(crate) fn reprobe(bytes: &[u8], admitted: Admitted<'_>, allow_changed: bool) -> Reprobe {
+    let probed = probe_bytes(bytes);
+    if let Ok(now) = &probed
+        && now.entry
+        && now.declared == admitted.declared
+    {
+        return Reprobe::Same;
+    }
+    if !allow_changed {
+        return Reprobe::Refused(
+            "the file changed between its probe and its read: the bytes read declare otherwise; \
+             allow `changed-declaration` to admit it by what the bytes declare"
+                .to_string(),
+        );
+    }
+    Reprobe::Changed(match probed {
+        Ok(now) => admit_probe(now, admitted.filter).map(drop),
+        Err(_) => Err(Skipped::NotExaminable),
+    })
 }
 
 /// Loads every library along a search path, and reports the rest.

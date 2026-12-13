@@ -766,6 +766,9 @@ pub(crate) enum Origin {
     Mapped {
         library: core::mem::ManuallyDrop<libloading::Library>,
         image: usize,
+        /// What keeps a verified file as it was checked, released once the
+        /// mapping is closed or given up; empty for a file loaded unchecked.
+        hold: super::verify::Hold,
     },
     /// Code in the host's own binary: `register_local`, `register_entry`,
     /// and the descriptor's parts when the registry owns them.
@@ -780,11 +783,12 @@ pub(crate) enum Origin {
 #[cfg(feature = "loader")]
 impl Origin {
     /// A mapping this registry holds.
-    pub(crate) fn mapped(library: libloading::Library) -> Origin {
+    pub(crate) fn mapped(library: libloading::Library, hold: super::verify::Hold) -> Origin {
         let (library, image) = image_of(library);
         Origin::Mapped {
             library: core::mem::ManuallyDrop::new(library),
             image,
+            hold,
         }
     }
 
@@ -842,9 +846,14 @@ impl Origin {
     /// close error leaves the handle given up, as `libloading` does.
     pub(crate) fn close(self) -> Result<(), String> {
         match self {
-            Origin::Mapped { library, .. } => core::mem::ManuallyDrop::into_inner(library)
-                .close()
-                .map_err(|e| e.to_string()),
+            // The hold goes after the close: the file stays as checked
+            // for as long as it is mapped.
+            Origin::Mapped { library, hold, .. } => {
+                let _released_after_the_close = hold;
+                core::mem::ManuallyDrop::into_inner(library)
+                    .close()
+                    .map_err(|e| e.to_string())
+            }
             Origin::Linked(_) => Ok(()),
             Origin::Served(served) => {
                 served.close();
@@ -924,20 +933,41 @@ pub(crate) unsafe fn open(
     }
     // SAFETY: the caller's side of the contract, stated above.
     let library = unsafe { map(path, search, &[])? };
+    // SAFETY: forwarded; `library` was just mapped from `path`.
+    Ok(unsafe {
+        enter(library, super::verify::Hold::default(), host, |entry_at| {
+            super::mapped::place(path, entry_at, crate::library::scan::layout)
+        })
+    })
+}
 
+/// Calls the entry point of a library just mapped and reads what it
+/// answers, `place` saying where its image lies; the mapping and `hold`
+/// travel with a library that loaded.
+///
+/// # Safety
+///
+/// As [`open`]; `library` is a mapping of the file `place` describes.
+#[cfg(feature = "loader")]
+pub(super) unsafe fn enter(
+    library: libloading::Library,
+    hold: super::verify::Hold,
+    host: Host,
+    place: impl FnOnce(usize) -> Option<super::check::Image>,
+) -> Opened {
     // SAFETY: the symbol either is absent, which is an answer, or has the
     // signature this crate defines for it.
     let entry = unsafe { library.get::<EntryFn>(ENTRY_SYMBOL) };
     let Ok(entry) = entry else {
         core::mem::forget(library);
-        return Ok(Opened::NoEntrySymbol);
+        return Opened::NoEntrySymbol;
     };
     // Where the image's code and data lie in this process: the platform
     // loader's record of the mapping, or the file's parse where there is
     // none. An image neither places is read under the checks that need
     // no image.
     let entry_at = *entry as usize;
-    let image = super::mapped::place(path, entry_at, crate::library::scan::layout);
+    let image = place(entry_at);
 
     // SAFETY: the library's side of the contract is that its entry point
     // reads a host descriptor and returns a descriptor or null. The
@@ -946,15 +976,15 @@ pub(crate) unsafe fn open(
 
     if desc.is_null() {
         core::mem::forget(library);
-        return Ok(Opened::Declined);
+        return Opened::Declined;
     }
     // SAFETY: non-null, from the entry point, and the mapping is held for
     // the whole read.
     match unsafe { read_library(desc, Bounds::of(image.as_ref())) } {
-        Ok(view) => Ok(Opened::Loaded(view, Origin::mapped(library))),
+        Ok(view) => Opened::Loaded(view, Origin::mapped(library, hold)),
         Err(why) => {
             core::mem::forget(library);
-            Ok(Opened::Rejected(why))
+            Opened::Rejected(why)
         }
     }
 }
@@ -1078,7 +1108,7 @@ pub(crate) unsafe fn map(
 /// The loader's message with the system's own words beneath it, which
 /// `libloading` keeps as the error's source.
 #[cfg(feature = "loader")]
-fn loader_words(e: &libloading::Error) -> String {
+pub(super) fn loader_words(e: &libloading::Error) -> String {
     match core::error::Error::source(e) {
         Some(cause) => format!("{e}: {cause}"),
         None => e.to_string(),

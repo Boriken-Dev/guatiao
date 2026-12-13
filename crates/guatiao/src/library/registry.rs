@@ -34,9 +34,11 @@ use std::path::{Path, PathBuf};
 use super::key::{KeyError, KeyFields, KeyTemplate};
 use super::kind::{Kind, KindMismatch, Offer, Remote};
 use super::raw::{
-    EntryFn, Host, HostBlock, Lease, LibraryView, LocalLibrary, Opened, Origin, ProviderView,
-    Rejected, Shared, Snapshot, SnapshotEntry,
+    EntryFn, Host, HostBlock, Lease, LibraryView, LocalLibrary, MapError, Opened, Origin,
+    ProviderView, ReadError, ReadFile, Rejected, Shared, Snapshot, SnapshotEntry,
 };
+use super::scan::{Admitted, Reprobe};
+use super::verify::{Checked, Role, Unsupported, Verified, Verify, Weakening};
 use crate::value::alloc::Alloc;
 use crate::value::status::Status;
 use crate::value::types::Text;
@@ -137,6 +139,26 @@ pub enum LoadError {
         /// The file.
         path: PathBuf,
     },
+    /// The registry's [`Verify`] check refused the file; nothing of it was
+    /// mapped and none of its initialisers ran.
+    Refused {
+        /// The file.
+        path: PathBuf,
+        /// `sha256:` and the hex digest of the bytes the check was shown.
+        sha256: String,
+        /// The check's own words.
+        reason: String,
+    },
+    /// The file could not be verified, and nothing of it was mapped: a
+    /// strict check failed, and the reason names the [`Weakening`] that
+    /// would allow it; or the placement cannot work here (no sealed
+    /// anonymous file, no `/proc`, the foreign loader).
+    Unverifiable {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        reason: String,
+    },
 }
 
 impl core::fmt::Display for LoadError {
@@ -161,6 +183,18 @@ impl core::fmt::Display for LoadError {
                 "{} loaded but lists no providers, so nothing was registered",
                 path.display()
             ),
+            LoadError::Refused {
+                path,
+                sha256,
+                reason,
+            } => write!(
+                f,
+                "{} ({sha256}) was refused by the host's check: {reason}",
+                path.display()
+            ),
+            LoadError::Unverifiable { path, reason } => {
+                write!(f, "{} could not be verified: {reason}", path.display())
+            }
         }
     }
 }
@@ -583,6 +617,9 @@ pub struct Loaded {
     /// The file it was mapped from, or `None` for a library that came from
     /// no file.
     file: Option<LibraryFile>,
+    /// What verified loading did for it, or `None` when the registry had
+    /// no [`Verify`] when it loaded.
+    verified: Option<Verified>,
 }
 
 /// What a library file was when it was mapped: enough to tell later that
@@ -746,8 +783,22 @@ impl Loaded {
     /// the reason when the identity could not be recorded at load (the file
     /// could not be examined, or changed during the load); the I/O error of
     /// a read. Only a success is kept, so a later call asks again.
+    ///
+    /// A library loaded under the registry's [`Verify`] answers the digest
+    /// of the bytes that were checked and mapped, without opening the file
+    /// again.
     pub fn digest(&self) -> Result<Option<String>, std::io::Error> {
+        if let Some(verified) = &self.verified {
+            return Ok(Some(verified.sha256.clone()));
+        }
         self.file.as_ref().map(LibraryFile::digest).transpose()
+    }
+
+    /// What verified loading did for this library: the digest of the bytes
+    /// checked and mapped, and the weakenings that applied. `None` when the
+    /// registry had no [`Verify`] when it loaded.
+    pub fn verified(&self) -> Option<&Verified> {
+        self.verified.as_ref()
     }
 
     /// Everything a library [`KeyTemplate`] can name.
@@ -776,6 +827,84 @@ impl Loaded {
     /// The lease every handle into it holds.
     pub(crate) fn lease(&self) -> &Arc<Lease> {
         &self.lease
+    }
+}
+
+/// A file read under a [`Verify`]'s hold and hashed: the bytes to map, and
+/// what verified loading did for it so far.
+#[derive(Debug)]
+pub(crate) struct ReadChecked {
+    /// The bytes, and what holds them.
+    pub(crate) file: ReadFile,
+    /// Their SHA-256.
+    digest: [u8; 32],
+    /// The digest as text, and the weakenings that applied.
+    pub(crate) verified: Verified,
+}
+
+impl ReadChecked {
+    /// Shows the bytes to `verify`'s check as `role`.
+    fn check(&self, path: &Path, verify: &Verify, role: Role) -> Result<(), LoadError> {
+        let checked = Checked {
+            path,
+            bytes: &self.file.bytes,
+            sha256: &self.digest,
+            role,
+        };
+        verify.check(&checked).map_err(|reason| LoadError::Refused {
+            path: path.to_path_buf(),
+            sha256: self.verified.sha256.clone(),
+            reason,
+        })
+    }
+}
+
+/// Reads the file at `path` in full under `verify`'s hold and hashes it.
+fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
+    let file =
+        super::raw::read_held(path, verify.allows(Weakening::Unheld)).map_err(|e| match e {
+            ReadError::Io(e) => LoadError::Open {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            },
+            ReadError::Unheld(reason) => LoadError::Unverifiable {
+                path: path.to_path_buf(),
+                reason,
+            },
+        })?;
+    let weakened = if file.unheld() {
+        vec![Weakening::Unheld]
+    } else {
+        Vec::new()
+    };
+    let digest = super::verify::sha256(&file.bytes);
+    let sha256 = super::verify::digest_text(&digest);
+    Ok(ReadChecked {
+        file,
+        digest,
+        verified: Verified {
+            sha256,
+            copy: None,
+            reused: false,
+            weakened,
+        },
+    })
+}
+
+impl LoadError {
+    /// The same error, naming `path` as the file.
+    fn at(self, path: &Path) -> LoadError {
+        let path = path.to_path_buf();
+        match self {
+            LoadError::Open { reason, .. } => LoadError::Open { path, reason },
+            LoadError::Unverifiable { reason, .. } => LoadError::Unverifiable { path, reason },
+            LoadError::Refused { sha256, reason, .. } => LoadError::Refused {
+                path,
+                sha256,
+                reason,
+            },
+            other => other,
+        }
     }
 }
 
@@ -982,6 +1111,8 @@ pub struct Registry {
     priorities: BTreeMap<String, i32>,
     /// Where a file this registry opens has its imports found.
     import_search: ImportSearch,
+    /// The host's check over every file this registry opens, or `None`.
+    verify: Option<Verify>,
     /// Which loader opens a file.
     dlopen: Dlopen,
     /// How the foreign loader starts, if this registry is the first to
@@ -1027,6 +1158,7 @@ impl Registry {
             by_key: BTreeMap::new(),
             priorities: BTreeMap::new(),
             import_search: ImportSearch::default(),
+            verify: None,
             dlopen: Dlopen::default(),
             #[cfg(guatiao_foreign)]
             foreign: super::foreign::Settings::default(),
@@ -1201,6 +1333,60 @@ impl Registry {
     /// Where a file this registry opens has its imports found.
     pub fn import_search(&self) -> ImportSearch {
         self.import_search
+    }
+
+    /// Checks every file this registry opens from now on with `verify`,
+    /// or stops checking with `None` (the default):
+    /// [`load_file`](Registry::load_file), a scan, a watched directory and
+    /// [`add_source_file`](Registry::add_source_file). What is already
+    /// open stays as it was opened.
+    ///
+    /// Each file is read once, hashed, shown to the check as [`Checked`],
+    /// and mapped from those same bytes; a refusal maps nothing
+    /// ([`LoadError::Refused`]). A library whose digest is already loaded
+    /// is [`Skipped::AlreadyLoaded`] before anything is checked or mapped.
+    /// What it costs is paid per file at load, never per call: one read of
+    /// the whole file (held in memory meanwhile), one SHA-256, the check,
+    /// and on Linux one copy into a sealed anonymous file kept for the
+    /// mapping's life. A library mapped through `/proc/self/fd` is named so
+    /// in debuggers and backtraces; one whose imports sit beside it
+    /// (`RUNPATH $ORIGIN`) does not find them that way on Linux.
+    ///
+    /// # Errors
+    ///
+    /// [`Unsupported`] for a placement this platform cannot offer, and
+    /// nothing changes: [`Placement::Held`](super::Placement::Held)
+    /// outside Windows and Linux; [`Placement::Copy`](super::Placement::Copy)
+    /// everywhere, for now.
+    pub fn set_verify(&mut self, verify: Option<Verify>) -> Result<(), Unsupported> {
+        if let Some(verify) = &verify {
+            verify.offered()?;
+        }
+        self.verify = verify;
+        Ok(())
+    }
+
+    /// Whether this registry checks the files it opens.
+    pub fn verifies(&self) -> bool {
+        self.verify.is_some()
+    }
+
+    /// The setting, for a load to use while the registry changes.
+    pub(crate) fn verify_setting(&self) -> Option<Verify> {
+        self.verify.clone()
+    }
+
+    /// Reads `path` under `verify`'s hold, hashes it and runs the check as
+    /// `role`: the bytes to map, and what verified loading did so far.
+    pub(crate) fn read_checked(
+        &self,
+        path: &Path,
+        verify: &Verify,
+        role: Role,
+    ) -> Result<ReadChecked, LoadError> {
+        let read = read_hashed(path, verify)?;
+        read.check(path, verify, role)?;
+        Ok(read)
     }
 
     /// Which loader opens every file this registry opens from now on:
@@ -1383,6 +1569,18 @@ impl Registry {
         path: &Path,
         source: &str,
     ) -> Result<Loading<'_>, LoadError> {
+        self.load_admitted(path, source, None)
+    }
+
+    /// [`load_from`](Registry::load_from) for a file a scan or a watched
+    /// directory admitted by what its path's probe declared: verified
+    /// loading compares that with what the bytes it reads declare.
+    pub(crate) fn load_admitted(
+        &mut self,
+        path: &Path,
+        source: &str,
+        admitted: Option<Admitted<'_>>,
+    ) -> Result<Loading<'_>, LoadError> {
         self.collect();
         // By path first: the only dedup that can happen without loading.
         if let Some(already) = self.loaded_from_path(path) {
@@ -1398,6 +1596,9 @@ impl Registry {
         // name is the file in the current directory on every platform, not
         // whatever the loader's own search finds.
         let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(verify) = self.verify.clone() {
+            return self.load_verified(path, &absolute, source, host, &verify, admitted);
+        }
         let before = Identity::at(&absolute);
         let opened = super::raw::open_library(&absolute, host, self.import_search, self.opener())
             .map_err(|reason| LoadError::Open {
@@ -1406,7 +1607,69 @@ impl Registry {
         })?;
         let after = Identity::at(&absolute);
         let file = LibraryFile::new(absolute, before, after);
-        self.absorb_file(path, source, opened, Some(file))
+        self.absorb_file(path, source, opened, Some(file), None)
+    }
+
+    /// [`load_admitted`](Registry::load_admitted) under `verify`: read and
+    /// hash the file at `absolute`, skip a digest already loaded, re-probe
+    /// what a scan admitted, run the check, and map the bytes read.
+    fn load_verified(
+        &mut self,
+        path: &Path,
+        absolute: &Path,
+        source: &str,
+        host: Host,
+        verify: &Verify,
+        admitted: Option<Admitted<'_>>,
+    ) -> Result<Loading<'_>, LoadError> {
+        if self.dlopen.resolved() == Dlopen::Foreign {
+            return Err(LoadError::Unverifiable {
+                path: path.to_path_buf(),
+                reason: "verified loading maps through the platform's own loader, and this \
+                         registry opens files with the foreign loader"
+                    .to_string(),
+            });
+        }
+        let mut read = read_hashed(absolute, verify).map_err(|e| e.at(path))?;
+        if let Some(already) = self.loaded.iter().find(|l| {
+            l.verified
+                .as_ref()
+                .is_some_and(|v| v.sha256 == read.verified.sha256)
+        }) {
+            let from = already.path.clone();
+            return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
+        }
+        if let Some(admitted) = admitted {
+            let allow = verify.allows(Weakening::ChangedDeclaration);
+            match super::scan::reprobe(&read.file.bytes, admitted, allow) {
+                Reprobe::Same => {}
+                Reprobe::Changed(Ok(())) => {
+                    read.verified.weakened.push(Weakening::ChangedDeclaration);
+                }
+                Reprobe::Changed(Err(skipped)) => return Ok(Loading::Skipped(skipped)),
+                Reprobe::Refused(reason) => {
+                    return Err(LoadError::Unverifiable {
+                        path: path.to_path_buf(),
+                        reason,
+                    });
+                }
+            }
+        }
+        read.check(path, verify, Role::Library)?;
+        let ReadChecked { file, verified, .. } = read;
+        let opened = super::raw::open_read(absolute, file, host, self.import_search).map_err(
+            |e| match e {
+                MapError::Open(reason) => LoadError::Open {
+                    path: path.to_path_buf(),
+                    reason,
+                },
+                MapError::Unverifiable(reason) => LoadError::Unverifiable {
+                    path: path.to_path_buf(),
+                    reason,
+                },
+            },
+        )?;
+        self.absorb_file(path, source, opened, None, Some(verified))
     }
 
     /// Registers a library the host **links** rather than loads: its
@@ -1481,17 +1744,18 @@ impl Registry {
         source: &str,
         opened: Opened,
     ) -> Result<Loading<'_>, LoadError> {
-        self.absorb_file(path, source, opened, None)
+        self.absorb_file(path, source, opened, None, None)
     }
 
     /// [`absorb`](Registry::absorb) for a library mapped from `file`, kept
-    /// with its record when it is loaded.
+    /// with its record when it is loaded, and what verified loading did.
     fn absorb_file(
         &mut self,
         path: &Path,
         source: &str,
         opened: Opened,
         file: Option<LibraryFile>,
+        verified: Option<Verified>,
     ) -> Result<Loading<'_>, LoadError> {
         let (lib, mut origin) = match opened {
             Opened::NoEntrySymbol => return Ok(Loading::Skipped(Skipped::NoEntrySymbol)),
@@ -1632,6 +1896,7 @@ impl Registry {
             lease,
             unload,
             file,
+            verified,
         });
         self.publish();
         Ok(Loading::Loaded(self.loaded.last().expect("just pushed")))

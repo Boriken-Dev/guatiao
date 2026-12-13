@@ -56,6 +56,8 @@ mod lease;
 mod mapped;
 #[cfg(feature = "loader")]
 mod source;
+#[cfg(feature = "loader")]
+mod verify;
 
 pub use self::entry::*;
 pub use self::export::source_entry;
@@ -63,7 +65,11 @@ pub use self::host::*;
 pub use self::image::*;
 pub(crate) use self::lease::{Hold, Lease, Pin};
 #[cfg(feature = "loader")]
-pub(crate) use self::source::{Opening, SourceCell, SourceFileError, open_source_file};
+pub(crate) use self::source::{
+    Opening, SourceCell, SourceFileError, open_source_file, open_source_read,
+};
+#[cfg(feature = "loader")]
+pub(crate) use self::verify::{MapError, ReadError, ReadFile, open_read, read as read_held};
 
 /// Runs `f` on a host thread: here, unless this is one of a foreign C
 /// library's threads (`static-dlopen`), which hands it to the host thread

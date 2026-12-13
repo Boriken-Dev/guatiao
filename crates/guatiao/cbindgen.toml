@@ -543,6 +543,8 @@ include = [
   "WireEvent",
   "VisitorTable",
   "WalkerTable",
+  "VerifyChecked",
+  "VerifySettings",
 ]
 # `Entry` is defined in the trailer instead; see `after_includes`. The
 # other two are the platform loader's own functions, which the loader
@@ -561,6 +563,9 @@ exclude = [
   "munmap",
   "getauxval",
   "pthread_atfork",
+  # Verified loading's sealed anonymous file (Linux).
+  "memfd_create",
+  "fcntl",
 ]
 
 # A public C header shares one flat namespace with everything a consumer
@@ -636,6 +641,10 @@ exclude = [
 # that hands its own data to one.
 "VisitorTable" = "guatiao_visitor"
 "WalkerTable" = "guatiao_walker"
+# Verified loading: what a host's check is shown, and the setting that
+# names the check.
+"VerifyChecked" = "guatiao_checked"
+"VerifySettings" = "guatiao_verify"
 # cbindgen monomorphises the generic newtype and emits the Rust name.
 # A header shares one flat namespace, so the typedef it introduces has to
 # carry the prefix like every other name here.

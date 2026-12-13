@@ -149,6 +149,56 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_IMPORT_SEARCH_PATH 1
 
 /*
+ `guatiao_verify`'s `placement`: map the file itself,
+ held so it cannot change between the read and the mapping (Windows and
+ Linux).
+ */
+#define GUATIAO_PLACEMENT_HELD 0
+
+/*
+ `guatiao_verify`'s `placement`: map a copy of the
+ checked bytes kept in `dir`. Not offered yet: answered
+ `GUATIAO_ERR_UNSUPPORTED`.
+ */
+#define GUATIAO_PLACEMENT_COPY 1
+
+/*
+ `guatiao_checked`'s `role`: a library.
+ */
+#define GUATIAO_ROLE_LIBRARY 0
+
+/*
+ `guatiao_checked`'s `role`: a source file.
+ */
+#define GUATIAO_ROLE_SOURCE 1
+
+/*
+ A bit of `guatiao_verify`'s `allow`: a copy directory
+ another account can write (`shared-copy-dir`).
+ */
+#define GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR 1
+
+/*
+ A bit of `guatiao_verify`'s `allow`: a file that
+ cannot be held is read, checked and mapped by its path with no hold
+ (`unheld`); on Windows, one another handle has open for writing.
+ */
+#define GUATIAO_VERIFY_ALLOW_UNHELD 2
+
+/*
+ A bit of `guatiao_verify`'s `allow`: a copy reopened
+ by its path (`copy-by-path`).
+ */
+#define GUATIAO_VERIFY_ALLOW_COPY_BY_PATH 4
+
+/*
+ A bit of `guatiao_verify`'s `allow`: a scanned file
+ whose bytes declare otherwise than its probe showed is admitted again by
+ what the bytes declare (`changed-declaration`).
+ */
+#define GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION 8
+
+/*
  Shallow: top-level keys replace, nested maps are not recursed into.
  */
 #define GUATIAO_MERGE_SIMPLE 1
@@ -1285,6 +1335,81 @@ typedef struct guatiao_source_info {
 } guatiao_source_info;
 
 /*
+ What a check is shown: every byte of the file, exactly the bytes that
+ will be mapped, and their SHA-256. Valid only for the call.
+ */
+typedef struct guatiao_checked {
+  /*
+   `sizeof(guatiao_checked)` as this build wrote it.
+   */
+  uint32_t struct_size;
+  /*
+   `GUATIAO_ROLE_LIBRARY` or `GUATIAO_ROLE_SOURCE`.
+   */
+  uint32_t role;
+  /*
+   The file, as the host named it (UTF-8; lossy where the name is not).
+   */
+  struct guatiao_str path;
+  /*
+   The file's bytes.
+   */
+  const uint8_t *bytes;
+  /*
+   How many.
+   */
+  size_t len;
+  /*
+   32 bytes: the SHA-256 of `bytes`.
+   */
+  const uint8_t *sha256;
+} guatiao_checked;
+
+/*
+ A registry's verified loading, as `guatiao_registry_set_verify` takes
+ it: where the checked bytes are mapped from, the weakenings allowed,
+ and the host's check.
+
+ `check` answers `GUATIAO_OK` to map the file, or any other status, with
+ its words in `err` (written as a provider writes one), to refuse it; it
+ runs on the loading thread and must not call the registry that is
+ loading. `release`, when not null, is called once with `ctx` when the
+ setting is replaced, cleared or the registry freed.
+ */
+typedef struct guatiao_verify {
+  /*
+   `sizeof(guatiao_verify)`; a smaller one is refused.
+   */
+  uint32_t struct_size;
+  /*
+   `GUATIAO_PLACEMENT_HELD` or `GUATIAO_PLACEMENT_COPY`.
+   */
+  uint32_t placement;
+  /*
+   `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check strict.
+   */
+  uint32_t allow;
+  /*
+   The copy directory, for `GUATIAO_PLACEMENT_COPY`; ignored otherwise.
+   */
+  struct guatiao_str dir;
+  /*
+   Handed to `check` and `release`.
+   */
+  void *ctx;
+  /*
+   The host's check.
+   */
+  guatiao_status (*check)(void *ctx,
+                          const struct guatiao_checked *checked,
+                          struct guatiao_provider_error *err);
+  /*
+   Frees `ctx`, or null.
+   */
+  void (*release)(void *ctx);
+} guatiao_verify;
+
+/*
  One per-path mode override: what the *declarer* of an option knows
  that whoever merges two maps does not.
  */
@@ -2127,6 +2252,11 @@ guatiao_status guatiao_registry_libraries_keyed_by(struct guatiao_registry *reg,
  (`already-loaded`). A failure is a file the loader could not map or a
  descriptor this build cannot read.
 
+ Under the registry's check (`guatiao_registry_set_verify`) a refusal's
+ map carries `"digest": "sha256:..."` as well, and a loaded library's
+ map `"verified": {"digest", "reused", "weakened": ["unheld", ...]}`,
+ with `"copy"` when it was mapped from one.
+
  `GUATIAO_ERR_BAD_VALUE` when `path` is not UTF-8, and
  `GUATIAO_ERR_ALLOC` when `alloc` is null or incomplete; `out` is
  written ABSENT first, so either leaves it ABSENT.
@@ -2210,6 +2340,11 @@ guatiao_status guatiao_registry_add_source(struct guatiao_registry *reg,
  `import_dirs` that is not a list of text, a table the checks refuse or
  a source already added, and the source's own status when it refuses the
  configuration.
+
+ Under the registry's check (`guatiao_registry_set_verify`) the file is
+ read, checked and mapped from the bytes read: `GUATIAO_ERR_BAD_VALUE`
+ when the check refuses it, `GUATIAO_ERR_UNSUPPORTED` when it cannot be
+ verified, and nothing of it is mapped.
 
  **Mapping a file runs its static initialisers**, which may do
  anything. Name files you are willing to run.
@@ -2569,6 +2704,33 @@ guatiao_status guatiao_registry_set_import_search(struct guatiao_registry *reg, 
  `reg` is a live handle.
  */
 uint32_t guatiao_registry_import_search(const struct guatiao_registry *reg);
+
+/*
+ Checks every file this registry opens from now on with the host's
+ `check`, or stops checking when `verify` is null (the default):
+ `guatiao_registry_load_file`, a scan, a watched directory and
+ `guatiao_registry_add_source_file`. Each file is read once, hashed,
+ shown to `check` as a `guatiao_checked`, and mapped from those same
+ bytes; a refusal maps nothing and none of its initialisers run. What is
+ already open stays as it was opened.
+
+ `GUATIAO_ERR_NULL` for a null registry or a null `check`;
+ `GUATIAO_ERR_BAD_VALUE` for a `struct_size` below this build's, an
+ unknown `placement`, an unknown `allow` bit, or `GUATIAO_PLACEMENT_COPY`
+ with an empty or non-UTF-8 `dir`; `GUATIAO_ERR_UNSUPPORTED` for a
+ placement this platform does not offer (`GUATIAO_PLACEMENT_HELD`
+ outside Windows and Linux, `GUATIAO_PLACEMENT_COPY` everywhere for
+ now). On an error nothing changes and `release` is not called: `ctx`
+ is still the caller's.
+
+ # Safety
+
+ `reg` is a live handle; `verify` is null or readable for its
+ `struct_size`; `check` and `release` behave as `guatiao_verify` says
+ for as long as the registry keeps the setting.
+ */
+guatiao_status guatiao_registry_set_verify(struct guatiao_registry *reg,
+                                           const struct guatiao_verify *verify);
 
 /*
  The best provider serving `kind` that can actually run here, as a map.

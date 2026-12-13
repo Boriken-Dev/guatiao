@@ -56,9 +56,9 @@ use std::path::Path;
 use super::{guard, guard_with, out};
 use crate::library::ProviderError;
 use crate::library::{
-    EntryFn, HostInfo, ImportSearch, LibraryInfo, LoadReport, Loading, Order, Provider, Refreshed,
-    Registry, ScanRules, SearchPath, Served, Skipped, SourceError, SourceInfo, UnloadError, WhyNot,
-    scan_dir_rules, scan_path,
+    Checked, EntryFn, HostInfo, ImportSearch, LibraryInfo, LoadError, LoadReport, Loading, Order,
+    Placement, Provider, Refreshed, Registry, Role, ScanRules, SearchPath, Served, Skipped,
+    SourceError, SourceInfo, UnloadError, Verify, Weakening, WhyNot, scan_dir_rules, scan_path,
 };
 use crate::schema::read::SchemaRef;
 use crate::schema::validate::validate_map;
@@ -144,7 +144,12 @@ impl HostRegistry {
                 map.try_set("loaded", described)?;
             }
             Ok(Loading::Skipped(why)) => return Ok(skip_value(alloc, &why)?),
-            Err(e) => map.try_set("failed", e.to_string().as_str())?,
+            Err(e) => {
+                map.try_set("failed", e.to_string().as_str())?;
+                if let LoadError::Refused { sha256, .. } = &e {
+                    map.try_set("digest", Text::new_in(alloc, sha256).map(Value::from)?)?;
+                }
+            }
         }
         Ok(map.into())
     }
@@ -960,6 +965,11 @@ pub unsafe extern "C" fn guatiao_registry_libraries_keyed_by(
 /// (`already-loaded`). A failure is a file the loader could not map or a
 /// descriptor this build cannot read.
 ///
+/// Under the registry's check (`guatiao_registry_set_verify`) a refusal's
+/// map carries `"digest": "sha256:..."` as well, and a loaded library's
+/// map `"verified": {"digest", "reused", "weakened": ["unheld", ...]}`,
+/// with `"copy"` when it was mapped from one.
+///
 /// `GUATIAO_ERR_BAD_VALUE` when `path` is not UTF-8, and
 /// `GUATIAO_ERR_ALLOC` when `alloc` is null or incomplete; `out` is
 /// written ABSENT first, so either leaves it ABSENT.
@@ -1117,6 +1127,11 @@ pub unsafe extern "C" fn guatiao_registry_add_source(
 /// `import_dirs` that is not a list of text, a table the checks refuse or
 /// a source already added, and the source's own status when it refuses the
 /// configuration.
+///
+/// Under the registry's check (`guatiao_registry_set_verify`) the file is
+/// read, checked and mapped from the bytes read: `GUATIAO_ERR_BAD_VALUE`
+/// when the check refuses it, `GUATIAO_ERR_UNSUPPORTED` when it cannot be
+/// verified, and nothing of it is mapped.
 ///
 /// **Mapping a file runs its static initialisers**, which may do
 /// anything. Name files you are willing to run.
@@ -1864,6 +1879,244 @@ pub unsafe extern "C" fn guatiao_registry_import_search(reg: *const HostRegistry
     })
 }
 
+/// `guatiao_verify`'s `placement`: map the file itself,
+/// held so it cannot change between the read and the mapping (Windows and
+/// Linux).
+pub const GUATIAO_PLACEMENT_HELD: u32 = 0;
+/// `guatiao_verify`'s `placement`: map a copy of the
+/// checked bytes kept in `dir`. Not offered yet: answered
+/// `GUATIAO_ERR_UNSUPPORTED`.
+pub const GUATIAO_PLACEMENT_COPY: u32 = 1;
+/// `guatiao_checked`'s `role`: a library.
+pub const GUATIAO_ROLE_LIBRARY: u32 = 0;
+/// `guatiao_checked`'s `role`: a source file.
+pub const GUATIAO_ROLE_SOURCE: u32 = 1;
+/// A bit of `guatiao_verify`'s `allow`: a copy directory
+/// another account can write (`shared-copy-dir`).
+pub const GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR: u32 = 1;
+/// A bit of `guatiao_verify`'s `allow`: a file that
+/// cannot be held is read, checked and mapped by its path with no hold
+/// (`unheld`); on Windows, one another handle has open for writing.
+pub const GUATIAO_VERIFY_ALLOW_UNHELD: u32 = 2;
+/// A bit of `guatiao_verify`'s `allow`: a copy reopened
+/// by its path (`copy-by-path`).
+pub const GUATIAO_VERIFY_ALLOW_COPY_BY_PATH: u32 = 4;
+/// A bit of `guatiao_verify`'s `allow`: a scanned file
+/// whose bytes declare otherwise than its probe showed is admitted again by
+/// what the bytes declare (`changed-declaration`).
+pub const GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION: u32 = 8;
+
+/// What a check is shown: every byte of the file, exactly the bytes that
+/// will be mapped, and their SHA-256. Valid only for the call.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VerifyChecked<'a> {
+    /// `sizeof(guatiao_checked)` as this build wrote it.
+    pub struct_size: u32,
+    /// `GUATIAO_ROLE_LIBRARY` or `GUATIAO_ROLE_SOURCE`.
+    pub role: u32,
+    /// The file, as the host named it (UTF-8; lossy where the name is not).
+    pub path: Str<'a>,
+    /// The file's bytes.
+    pub bytes: *const u8,
+    /// How many.
+    pub len: usize,
+    /// 32 bytes: the SHA-256 of `bytes`.
+    pub sha256: *const u8,
+}
+
+/// A registry's verified loading, as `guatiao_registry_set_verify` takes
+/// it: where the checked bytes are mapped from, the weakenings allowed,
+/// and the host's check.
+///
+/// `check` answers `GUATIAO_OK` to map the file, or any other status, with
+/// its words in `err` (written as a provider writes one), to refuse it; it
+/// runs on the loading thread and must not call the registry that is
+/// loading. `release`, when not null, is called once with `ctx` when the
+/// setting is replaced, cleared or the registry freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VerifySettings<'a> {
+    /// `sizeof(guatiao_verify)`; a smaller one is refused.
+    pub struct_size: u32,
+    /// `GUATIAO_PLACEMENT_HELD` or `GUATIAO_PLACEMENT_COPY`.
+    pub placement: u32,
+    /// `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check strict.
+    pub allow: u32,
+    /// The copy directory, for `GUATIAO_PLACEMENT_COPY`; ignored otherwise.
+    pub dir: Str<'a>,
+    /// Handed to `check` and `release`.
+    pub ctx: *mut c_void,
+    /// The host's check.
+    pub check: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            checked: *const VerifyChecked<'static>,
+            err: *mut ProviderError,
+        ) -> Status,
+    >,
+    /// Frees `ctx`, or null.
+    pub release: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+}
+
+/// A C host's check, as the registry's [`Verify`] calls it; `release` runs
+/// once, when the last copy of the setting goes.
+struct CCheck {
+    ctx: *mut c_void,
+    check: unsafe extern "C" fn(
+        *mut c_void,
+        *const VerifyChecked<'static>,
+        *mut ProviderError,
+    ) -> Status,
+    release: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+// SAFETY: a C host hands `ctx` to one registry, which it uses from one
+// thread at a time; the check is called on the thread that loads, and
+// `release` once, from whichever thread drops the setting last.
+unsafe impl Send for CCheck {}
+// SAFETY: as above; nothing here is touched but through the C calls.
+unsafe impl Sync for CCheck {}
+
+impl CCheck {
+    fn call(&self, checked: &Checked<'_>) -> Result<(), String> {
+        let path = checked.path.to_string_lossy();
+        let raw = VerifyChecked {
+            struct_size: size_of::<VerifyChecked<'_>>() as u32,
+            role: match checked.role {
+                Role::Library => GUATIAO_ROLE_LIBRARY,
+                Role::Source => GUATIAO_ROLE_SOURCE,
+            },
+            path: Str::new(&path),
+            bytes: checked.bytes.as_ptr(),
+            len: checked.bytes.len(),
+            sha256: checked.sha256.as_ptr(),
+        };
+        let mut err = ProviderError::none();
+        let status = guard_with(Status::GUATIAO_ERR_INTERNAL, || {
+            // SAFETY: the host's check, handed what it was promised: a
+            // `guatiao_checked` valid for the call and a writable error.
+            unsafe {
+                (self.check)(
+                    self.ctx,
+                    (&raw as *const VerifyChecked<'_>).cast(),
+                    &mut err,
+                )
+            }
+        });
+        if status == Status::GUATIAO_OK {
+            return Ok(());
+        }
+        let e = crate::library::kind::take_err(err, status);
+        Err(if e.message().is_empty() {
+            format!("the check answered {status:?}")
+        } else {
+            e.message().to_string()
+        })
+    }
+}
+
+impl Drop for CCheck {
+    fn drop(&mut self) {
+        if let Some(release) = self.release {
+            let ctx = self.ctx;
+            // SAFETY: the host's own release, once, with its own `ctx`.
+            guard_with((), || unsafe { release(ctx) });
+        }
+    }
+}
+
+/// Every `GUATIAO_VERIFY_ALLOW_*` bit.
+const ALLOW_ALL: u32 = GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR
+    | GUATIAO_VERIFY_ALLOW_UNHELD
+    | GUATIAO_VERIFY_ALLOW_COPY_BY_PATH
+    | GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION;
+
+/// Checks every file this registry opens from now on with the host's
+/// `check`, or stops checking when `verify` is null (the default):
+/// `guatiao_registry_load_file`, a scan, a watched directory and
+/// `guatiao_registry_add_source_file`. Each file is read once, hashed,
+/// shown to `check` as a `guatiao_checked`, and mapped from those same
+/// bytes; a refusal maps nothing and none of its initialisers run. What is
+/// already open stays as it was opened.
+///
+/// `GUATIAO_ERR_NULL` for a null registry or a null `check`;
+/// `GUATIAO_ERR_BAD_VALUE` for a `struct_size` below this build's, an
+/// unknown `placement`, an unknown `allow` bit, or `GUATIAO_PLACEMENT_COPY`
+/// with an empty or non-UTF-8 `dir`; `GUATIAO_ERR_UNSUPPORTED` for a
+/// placement this platform does not offer (`GUATIAO_PLACEMENT_HELD`
+/// outside Windows and Linux, `GUATIAO_PLACEMENT_COPY` everywhere for
+/// now). On an error nothing changes and `release` is not called: `ctx`
+/// is still the caller's.
+///
+/// # Safety
+///
+/// `reg` is a live handle; `verify` is null or readable for its
+/// `struct_size`; `check` and `release` behave as `guatiao_verify` says
+/// for as long as the registry keeps the setting.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_registry_set_verify(
+    reg: *mut HostRegistry,
+    verify: *const VerifySettings<'_>,
+) -> Status {
+    guard(|| {
+        // SAFETY: the caller's contract.
+        let Some(registry) = (unsafe { HostRegistry::get_mut(reg) }) else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        if verify.is_null() {
+            // Clearing cannot be refused.
+            let _ = registry.inner.set_verify(None);
+            return Status::GUATIAO_OK;
+        }
+        // SAFETY: non-null and readable for at least its first field.
+        let declared = unsafe { verify.cast::<u32>().read_unaligned() } as usize;
+        if declared < size_of::<VerifySettings<'_>>() {
+            return Status::GUATIAO_ERR_BAD_VALUE;
+        }
+        // SAFETY: readable for `declared` bytes, at least this build's
+        // struct; the fields past it are not read.
+        let settings = unsafe { verify.read_unaligned() };
+        let Some(check) = settings.check else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        if settings.allow & !ALLOW_ALL != 0 {
+            return Status::GUATIAO_ERR_BAD_VALUE;
+        }
+        let placement = match settings.placement {
+            GUATIAO_PLACEMENT_HELD => Placement::Held,
+            GUATIAO_PLACEMENT_COPY => match core::str::from_utf8(settings.dir.into()) {
+                Ok(dir) if !dir.is_empty() => Placement::Copy(dir.into()),
+                _ => return Status::GUATIAO_ERR_BAD_VALUE,
+            },
+            _ => return Status::GUATIAO_ERR_BAD_VALUE,
+        };
+        // Asked before the host's check is taken, so a refusal leaves
+        // `ctx` the caller's and `release` uncalled.
+        if Verify::new(placement.clone(), |_| Ok(()))
+            .offered()
+            .is_err()
+        {
+            return Status::GUATIAO_ERR_UNSUPPORTED;
+        }
+        let host = CCheck {
+            ctx: settings.ctx,
+            check,
+            release: settings.release,
+        };
+        let mut setting = Verify::new(placement, move |checked| host.call(checked));
+        for weakening in Weakening::ALL {
+            if settings.allow & weakening.bit() != 0 {
+                setting = setting.allow(weakening);
+            }
+        }
+        match registry.inner.set_verify(Some(setting)) {
+            Ok(()) => Status::GUATIAO_OK,
+            Err(_) => Status::GUATIAO_ERR_INTERNAL,
+        }
+    })
+}
+
 /// The best provider serving `kind` that can actually run here, as a map.
 ///
 /// `GUATIAO_ERR_NOT_FOUND` when nothing can. The question a host usually
@@ -2166,6 +2419,26 @@ fn library_value(alloc: Alloc, one: &crate::library::Loaded) -> Result<Value, Va
         skipped.try_push(skip_value(alloc, why)?)?;
     }
     map.try_set("skipped", skipped)?;
+    if let Some(verified) = one.verified() {
+        let mut v = Map::new_in(alloc);
+        v.try_set(
+            "digest",
+            Text::new_in(alloc, &verified.sha256).map(Value::from)?,
+        )?;
+        if let Some(copy) = &verified.copy {
+            v.try_set(
+                "copy",
+                Text::new_in(alloc, &copy.to_string_lossy()).map(Value::from)?,
+            )?;
+        }
+        v.try_set("reused", Value::from(verified.reused))?;
+        let mut weakened = List::new_in(alloc);
+        for w in &verified.weakened {
+            weakened.try_push(Text::new_in(alloc, &w.to_string()).map(Value::from)?)?;
+        }
+        v.try_set("weakened", weakened)?;
+        map.try_set("verified", v)?;
+    }
     Ok(map.into())
 }
 
@@ -2284,6 +2557,9 @@ fn report_value(alloc: Alloc, report: &LoadReport) -> Result<Value, ValueError> 
             "error",
             Text::new_in(alloc, &error.to_string()).map(Value::from)?,
         )?;
+        if let LoadError::Refused { sha256, .. } = error {
+            one.try_set("digest", Text::new_in(alloc, sha256).map(Value::from)?)?;
+        }
         failed.try_push(one)?;
     }
     map.try_set("failed", failed)?;

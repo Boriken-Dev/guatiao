@@ -37,8 +37,41 @@ pub mod guatiao::exports::library
 pub struct guatiao::exports::library::HostRegistry
 impl core::fmt::Debug for guatiao::exports::library::HostRegistry
 pub fn guatiao::exports::library::HostRegistry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[repr(C)] pub struct guatiao::exports::library::VerifyChecked<'a>
+pub guatiao::exports::library::VerifyChecked::bytes: *const u8
+pub guatiao::exports::library::VerifyChecked::len: usize
+pub guatiao::exports::library::VerifyChecked::path: guatiao::value::types::text::Str<'a>
+pub guatiao::exports::library::VerifyChecked::role: u32
+pub guatiao::exports::library::VerifyChecked::sha256: *const u8
+pub guatiao::exports::library::VerifyChecked::struct_size: u32
+impl<'a> core::clone::Clone for guatiao::exports::library::VerifyChecked<'a>
+pub fn guatiao::exports::library::VerifyChecked<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for guatiao::exports::library::VerifyChecked<'a>
+pub fn guatiao::exports::library::VerifyChecked<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for guatiao::exports::library::VerifyChecked<'a>
+#[repr(C)] pub struct guatiao::exports::library::VerifySettings<'a>
+pub guatiao::exports::library::VerifySettings::allow: u32
+pub guatiao::exports::library::VerifySettings::check: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::exports::library::VerifyChecked<'static>, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
+pub guatiao::exports::library::VerifySettings::ctx: *mut core::ffi::c_void
+pub guatiao::exports::library::VerifySettings::dir: guatiao::value::types::text::Str<'a>
+pub guatiao::exports::library::VerifySettings::placement: u32
+pub guatiao::exports::library::VerifySettings::release: core::option::Option<fn(*mut core::ffi::c_void)>
+pub guatiao::exports::library::VerifySettings::struct_size: u32
+impl<'a> core::clone::Clone for guatiao::exports::library::VerifySettings<'a>
+pub fn guatiao::exports::library::VerifySettings<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for guatiao::exports::library::VerifySettings<'a>
+pub fn guatiao::exports::library::VerifySettings<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for guatiao::exports::library::VerifySettings<'a>
 pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_LIBRARY: u32
 pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
+pub const guatiao::exports::library::GUATIAO_PLACEMENT_COPY: u32
+pub const guatiao::exports::library::GUATIAO_PLACEMENT_HELD: u32
+pub const guatiao::exports::library::GUATIAO_ROLE_LIBRARY: u32
+pub const guatiao::exports::library::GUATIAO_ROLE_SOURCE: u32
+pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION: u32
+pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_COPY_BY_PATH: u32
+pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR: u32
+pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_UNHELD: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_add_source(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::library::desc::SourceInfo, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_add_source_file(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::value::Value, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_available(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
@@ -75,6 +108,7 @@ pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_scope_source(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::types::text::Str<'_>, usize) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_import_search(*mut guatiao::exports::library::HostRegistry, u32) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_priority(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, i32) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_verify(*mut guatiao::exports::library::HostRegistry, *const guatiao::exports::library::VerifySettings<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload_unchecked(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_watch_dir(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
@@ -1510,6 +1544,13 @@ pub guatiao::library::registry::LoadError::Malformed::reason: alloc::string::Str
 pub guatiao::library::registry::LoadError::Open
 pub guatiao::library::registry::LoadError::Open::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Open::reason: alloc::string::String
+pub guatiao::library::registry::LoadError::Refused
+pub guatiao::library::registry::LoadError::Refused::path: std::path::PathBuf
+pub guatiao::library::registry::LoadError::Refused::reason: alloc::string::String
+pub guatiao::library::registry::LoadError::Refused::sha256: alloc::string::String
+pub guatiao::library::registry::LoadError::Unverifiable
+pub guatiao::library::registry::LoadError::Unverifiable::path: std::path::PathBuf
+pub guatiao::library::registry::LoadError::Unverifiable::reason: alloc::string::String
 impl core::error::Error for guatiao::library::registry::LoadError
 impl core::fmt::Debug for guatiao::library::registry::LoadError
 pub fn guatiao::library::registry::LoadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -1585,6 +1626,7 @@ pub guatiao::library::registry::Loaded::source: alloc::string::String
 pub guatiao::library::registry::Loaded::version: alloc::string::String
 impl guatiao::library::registry::Loaded
 pub fn guatiao::library::registry::Loaded::digest(&self) -> core::result::Result<core::option::Option<alloc::string::String>, core::io::error::Error>
+pub fn guatiao::library::registry::Loaded::verified(&self) -> core::option::Option<&guatiao::library::verify::Verified>
 impl core::fmt::Debug for guatiao::library::registry::Loaded
 pub fn guatiao::library::registry::Loaded::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao::library::registry::Provider
@@ -1650,6 +1692,8 @@ pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::libr
 pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
 pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
 pub fn guatiao::library::registry::Registry::set_priority(&mut self, &str, i32)
+pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
+pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 pub fn guatiao::library::registry::Registry::why_not(&self, &str) -> core::option::Option<guatiao::library::registry::WhyNot<'_>>
 pub fn guatiao::library::registry::Registry::with_alloc(&str, &str, core::option::Option<guatiao::value::alloc::Alloc>) -> guatiao::library::registry::Registry
 impl guatiao::library::registry::Registry
@@ -1796,6 +1840,10 @@ pub fn guatiao::library::scan::scan_path(&mut guatiao::library::registry::Regist
 pub fn guatiao::library::scan::scan_path_with(&mut guatiao::library::registry::Registry, &guatiao::library::scan::SearchPath, guatiao::library::scan::Order, impl core::ops::function::FnMut(&guatiao::library::scan::Declared) -> core::result::Result<(), alloc::string::String>) -> guatiao::library::scan::LoadReport
 pub mod guatiao::library::source
 #[non_exhaustive] pub enum guatiao::library::source::SourceError
+pub guatiao::library::source::SourceError::CheckRefused
+pub guatiao::library::source::SourceError::CheckRefused::path: std::path::PathBuf
+pub guatiao::library::source::SourceError::CheckRefused::reason: alloc::string::String
+pub guatiao::library::source::SourceError::CheckRefused::sha256: alloc::string::String
 pub guatiao::library::source::SourceError::Config
 pub guatiao::library::source::SourceError::Config::key: alloc::string::String
 pub guatiao::library::source::SourceError::Config::path: std::path::PathBuf
@@ -1816,6 +1864,9 @@ pub guatiao::library::source::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::source::SourceError::Refused::status: guatiao::value::status::Status
 pub guatiao::library::source::SourceError::Unknown
 pub guatiao::library::source::SourceError::Unknown::name: alloc::string::String
+pub guatiao::library::source::SourceError::Unverifiable
+pub guatiao::library::source::SourceError::Unverifiable::path: std::path::PathBuf
+pub guatiao::library::source::SourceError::Unverifiable::reason: alloc::string::String
 impl guatiao::library::source::SourceError
 pub fn guatiao::library::source::SourceError::status(&self) -> guatiao::value::status::Status
 impl core::error::Error for guatiao::library::source::SourceError
@@ -1901,6 +1952,100 @@ pub fn guatiao::library::source::Source::close(&self, &str, &str)
 pub fn guatiao::library::source::Source::list(&self, guatiao::library::raw::Host) -> core::result::Result<alloc::vec::Vec<guatiao::library::Candidate>, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::source::Source::notes(&self) -> core::result::Result<alloc::vec::Vec<guatiao::library::Note>, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::source::Source::open(&self, guatiao::library::raw::Host, &str) -> core::result::Result<guatiao::library::raw::LocalLibrary<'static>, guatiao::library::kind::ProviderError>
+pub mod guatiao::library::verify
+#[non_exhaustive] pub enum guatiao::library::verify::Placement
+pub guatiao::library::verify::Placement::Copy(std::path::PathBuf)
+pub guatiao::library::verify::Placement::Held
+impl core::clone::Clone for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Placement
+impl core::cmp::PartialEq for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
+#[non_exhaustive] pub enum guatiao::library::verify::Role
+pub guatiao::library::verify::Role::Library
+pub guatiao::library::verify::Role::Source
+impl core::clone::Clone for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Role
+impl core::cmp::PartialEq for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao::library::verify::Role
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Role
+#[non_exhaustive] pub enum guatiao::library::verify::Weakening
+pub guatiao::library::verify::Weakening::ChangedDeclaration
+pub guatiao::library::verify::Weakening::CopyByPath
+pub guatiao::library::verify::Weakening::SharedCopyDir
+pub guatiao::library::verify::Weakening::Unheld
+impl core::clone::Clone for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Weakening
+impl core::cmp::Ord for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao::library::verify::Weakening
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Weakening
+pub struct guatiao::library::verify::Checked<'a>
+pub guatiao::library::verify::Checked::bytes: &'a [u8]
+pub guatiao::library::verify::Checked::path: &'a std::path::Path
+pub guatiao::library::verify::Checked::role: guatiao::library::verify::Role
+pub guatiao::library::verify::Checked::sha256: &'a [u8; 32]
+impl<'a> core::clone::Clone for guatiao::library::verify::Checked<'a>
+pub fn guatiao::library::verify::Checked<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for guatiao::library::verify::Checked<'a>
+pub fn guatiao::library::verify::Checked<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for guatiao::library::verify::Checked<'a>
+pub struct guatiao::library::verify::Unsupported
+pub guatiao::library::verify::Unsupported::reason: alloc::string::String
+impl core::clone::Clone for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Unsupported
+impl core::cmp::PartialEq for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::eq(&self, &Self) -> bool
+impl core::error::Error for guatiao::library::verify::Unsupported
+impl core::fmt::Debug for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Unsupported
+#[non_exhaustive] pub struct guatiao::library::verify::Verified
+pub guatiao::library::verify::Verified::copy: core::option::Option<std::path::PathBuf>
+pub guatiao::library::verify::Verified::reused: bool
+pub guatiao::library::verify::Verified::sha256: alloc::string::String
+pub guatiao::library::verify::Verified::weakened: alloc::vec::Vec<guatiao::library::verify::Weakening>
+impl core::clone::Clone for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Verified
+impl core::cmp::PartialEq for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Verified
+pub struct guatiao::library::verify::Verify
+impl guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::allow(self, guatiao::library::verify::Weakening) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::allows(&self, guatiao::library::verify::Weakening) -> bool
+pub fn guatiao::library::verify::Verify::new(guatiao::library::verify::Placement, impl core::ops::function::Fn(&guatiao::library::verify::Checked<'_>) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::placement(&self) -> &guatiao::library::verify::Placement
+impl core::clone::Clone for guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::clone(&self) -> Self
+impl core::fmt::Debug for guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum guatiao::library::Dlopen
 pub guatiao::library::Dlopen::Auto
 pub guatiao::library::Dlopen::Foreign
@@ -2006,6 +2151,13 @@ pub guatiao::library::LoadError::Malformed::reason: alloc::string::String
 pub guatiao::library::LoadError::Open
 pub guatiao::library::LoadError::Open::path: std::path::PathBuf
 pub guatiao::library::LoadError::Open::reason: alloc::string::String
+pub guatiao::library::LoadError::Refused
+pub guatiao::library::LoadError::Refused::path: std::path::PathBuf
+pub guatiao::library::LoadError::Refused::reason: alloc::string::String
+pub guatiao::library::LoadError::Refused::sha256: alloc::string::String
+pub guatiao::library::LoadError::Unverifiable
+pub guatiao::library::LoadError::Unverifiable::path: std::path::PathBuf
+pub guatiao::library::LoadError::Unverifiable::reason: alloc::string::String
 impl core::error::Error for guatiao::library::registry::LoadError
 impl core::fmt::Debug for guatiao::library::registry::LoadError
 pub fn guatiao::library::registry::LoadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -2048,6 +2200,31 @@ impl core::fmt::Debug for guatiao::library::scan::Order
 pub fn guatiao::library::scan::Order::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for guatiao::library::scan::Order
 impl core::marker::StructuralPartialEq for guatiao::library::scan::Order
+#[non_exhaustive] pub enum guatiao::library::Placement
+pub guatiao::library::Placement::Copy(std::path::PathBuf)
+pub guatiao::library::Placement::Held
+impl core::clone::Clone for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Placement
+impl core::cmp::PartialEq for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Placement
+pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
+#[non_exhaustive] pub enum guatiao::library::Role
+pub guatiao::library::Role::Library
+pub guatiao::library::Role::Source
+impl core::clone::Clone for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Role
+impl core::cmp::PartialEq for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao::library::verify::Role
+pub fn guatiao::library::verify::Role::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao::library::verify::Role
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Role
 #[non_exhaustive] pub enum guatiao::library::Skipped
 pub guatiao::library::Skipped::AlreadyLoaded
 pub guatiao::library::Skipped::AlreadyLoaded::from: std::path::PathBuf
@@ -2074,6 +2251,10 @@ impl core::fmt::Display for guatiao::library::registry::Skipped
 pub fn guatiao::library::registry::Skipped::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::registry::Skipped
 #[non_exhaustive] pub enum guatiao::library::SourceError
+pub guatiao::library::SourceError::CheckRefused
+pub guatiao::library::SourceError::CheckRefused::path: std::path::PathBuf
+pub guatiao::library::SourceError::CheckRefused::reason: alloc::string::String
+pub guatiao::library::SourceError::CheckRefused::sha256: alloc::string::String
 pub guatiao::library::SourceError::Config
 pub guatiao::library::SourceError::Config::key: alloc::string::String
 pub guatiao::library::SourceError::Config::path: std::path::PathBuf
@@ -2094,6 +2275,9 @@ pub guatiao::library::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::SourceError::Refused::status: guatiao::value::status::Status
 pub guatiao::library::SourceError::Unknown
 pub guatiao::library::SourceError::Unknown::name: alloc::string::String
+pub guatiao::library::SourceError::Unverifiable
+pub guatiao::library::SourceError::Unverifiable::path: std::path::PathBuf
+pub guatiao::library::SourceError::Unverifiable::reason: alloc::string::String
 impl guatiao::library::source::SourceError
 pub fn guatiao::library::source::SourceError::status(&self) -> guatiao::value::status::Status
 impl core::error::Error for guatiao::library::source::SourceError
@@ -2134,6 +2318,28 @@ impl core::fmt::Debug for guatiao::library::registry::UnloadError
 pub fn guatiao::library::registry::UnloadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for guatiao::library::registry::UnloadError
 pub fn guatiao::library::registry::UnloadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum guatiao::library::Weakening
+pub guatiao::library::Weakening::ChangedDeclaration
+pub guatiao::library::Weakening::CopyByPath
+pub guatiao::library::Weakening::SharedCopyDir
+pub guatiao::library::Weakening::Unheld
+impl core::clone::Clone for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Weakening
+impl core::cmp::Ord for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao::library::verify::Weakening
+pub fn guatiao::library::verify::Weakening::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao::library::verify::Weakening
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Weakening
 pub enum guatiao::library::WhyNot<'a>
 pub guatiao::library::WhyNot::NoneAvailable(alloc::vec::Vec<(&'a guatiao::library::registry::Provider, &'a str)>)
 pub guatiao::library::WhyNot::NothingClaimsIt
@@ -2185,6 +2391,16 @@ pub fn guatiao::library::Candidate::eq(&self, &Self) -> bool
 impl core::fmt::Debug for guatiao::library::Candidate
 pub fn guatiao::library::Candidate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::Candidate
+pub struct guatiao::library::Checked<'a>
+pub guatiao::library::Checked::bytes: &'a [u8]
+pub guatiao::library::Checked::path: &'a std::path::Path
+pub guatiao::library::Checked::role: guatiao::library::verify::Role
+pub guatiao::library::Checked::sha256: &'a [u8; 32]
+impl<'a> core::clone::Clone for guatiao::library::verify::Checked<'a>
+pub fn guatiao::library::verify::Checked<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for guatiao::library::verify::Checked<'a>
+pub fn guatiao::library::verify::Checked<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for guatiao::library::verify::Checked<'a>
 pub struct guatiao::library::Declared
 impl guatiao::library::scan::Declared
 pub fn guatiao::library::scan::Declared::has(&self, &str, &str) -> bool
@@ -2407,6 +2623,7 @@ pub guatiao::library::Loaded::source: alloc::string::String
 pub guatiao::library::Loaded::version: alloc::string::String
 impl guatiao::library::registry::Loaded
 pub fn guatiao::library::registry::Loaded::digest(&self) -> core::result::Result<core::option::Option<alloc::string::String>, core::io::error::Error>
+pub fn guatiao::library::registry::Loaded::verified(&self) -> core::option::Option<&guatiao::library::verify::Verified>
 impl core::fmt::Debug for guatiao::library::registry::Loaded
 pub fn guatiao::library::registry::Loaded::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao::library::Note
@@ -2687,6 +2904,8 @@ pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::libr
 pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
 pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
 pub fn guatiao::library::registry::Registry::set_priority(&mut self, &str, i32)
+pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
+pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 pub fn guatiao::library::registry::Registry::why_not(&self, &str) -> core::option::Option<guatiao::library::registry::WhyNot<'_>>
 pub fn guatiao::library::registry::Registry::with_alloc(&str, &str, core::option::Option<guatiao::value::alloc::Alloc>) -> guatiao::library::registry::Registry
 impl guatiao::library::registry::Registry
@@ -2805,6 +3024,42 @@ pub fn guatiao::library::desc::SourceInfo::clone(&self) -> Self
 impl core::fmt::Debug for guatiao::library::desc::SourceInfo
 pub fn guatiao::library::desc::SourceInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for guatiao::library::desc::SourceInfo
+pub struct guatiao::library::Unsupported
+pub guatiao::library::Unsupported::reason: alloc::string::String
+impl core::clone::Clone for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Unsupported
+impl core::cmp::PartialEq for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::eq(&self, &Self) -> bool
+impl core::error::Error for guatiao::library::verify::Unsupported
+impl core::fmt::Debug for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::library::verify::Unsupported
+pub fn guatiao::library::verify::Unsupported::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Unsupported
+#[non_exhaustive] pub struct guatiao::library::Verified
+pub guatiao::library::Verified::copy: core::option::Option<std::path::PathBuf>
+pub guatiao::library::Verified::reused: bool
+pub guatiao::library::Verified::sha256: alloc::string::String
+pub guatiao::library::Verified::weakened: alloc::vec::Vec<guatiao::library::verify::Weakening>
+impl core::clone::Clone for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verify::Verified
+impl core::cmp::PartialEq for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verify::Verified
+pub fn guatiao::library::verify::Verified::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verify::Verified
+pub struct guatiao::library::Verify
+impl guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::allow(self, guatiao::library::verify::Weakening) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::allows(&self, guatiao::library::verify::Weakening) -> bool
+pub fn guatiao::library::verify::Verify::new(guatiao::library::verify::Placement, impl core::ops::function::Fn(&guatiao::library::verify::Checked<'_>) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::placement(&self) -> &guatiao::library::verify::Placement
+impl core::clone::Clone for guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::clone(&self) -> Self
+impl core::fmt::Debug for guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const guatiao::library::ABI_VERSION: u32
 pub const guatiao::library::DECLARES_SYMBOL: &[u8]
 pub const guatiao::library::ENTRY_SYMBOL: &[u8]

@@ -47,6 +47,10 @@ pub(crate) struct SourceCell {
     /// served may outlive the registry.
     #[cfg(feature = "loader")]
     _mapping: Option<core::mem::ManuallyDrop<libloading::Library>>,
+    /// What keeps a verified source file as it was checked while it is
+    /// mapped; empty for one added unchecked.
+    #[cfg(feature = "loader")]
+    _hold: super::verify::Hold,
 }
 
 impl core::fmt::Debug for SourceCell {
@@ -98,6 +102,8 @@ impl SourceCell {
             imp: SourceImpl::Rust(source),
             #[cfg(feature = "loader")]
             _mapping: None,
+            #[cfg(feature = "loader")]
+            _hold: super::verify::Hold::default(),
         })
     }
 
@@ -111,6 +117,8 @@ impl SourceCell {
             imp: SourceImpl::Table(table),
             #[cfg(feature = "loader")]
             _mapping: None,
+            #[cfg(feature = "loader")]
+            _hold: super::verify::Hold::default(),
         }))
     }
 
@@ -438,6 +446,9 @@ pub(crate) enum SourceFileError {
     Refused(Status, String),
     /// Its table was refused where it entered.
     Rejected(Rejected),
+    /// It was read and checked, and its bytes cannot be placed as the
+    /// registry's verified loading says.
+    Unverifiable(String),
 }
 
 /// Maps a source file, asks its entry point for the table configured by
@@ -457,6 +468,48 @@ pub(crate) fn open_source_file(
     // SAFETY: naming a file is choosing to run it.
     let library =
         unsafe { super::image::map(path, search, import_dirs) }.map_err(SourceFileError::Open)?;
+    // SAFETY: forwarded; `library` was just mapped.
+    unsafe { enter_source(path, library, super::verify::Hold::default(), host, config) }
+}
+
+/// [`open_source_file`] for a file read and accepted by the registry's
+/// check: the bytes read are what is mapped, held as
+/// [`super::verify::map_read`] holds them.
+#[cfg(feature = "loader")]
+pub(crate) fn open_source_read(
+    path: &std::path::Path,
+    mut read: super::verify::ReadFile,
+    host: Host,
+    config: &Value,
+    search: crate::library::registry::ImportSearch,
+    import_dirs: &[std::path::PathBuf],
+) -> Result<Arc<SourceCell>, SourceFileError> {
+    use super::verify::MapError;
+    // SAFETY: naming a file is choosing to run it, and the host's check
+    // accepted these bytes.
+    let (library, hold) = unsafe { super::verify::map_read(path, &mut read, search, import_dirs) }
+        .map_err(|e| match e {
+            MapError::Open(reason) => SourceFileError::Open(reason),
+            MapError::Unverifiable(reason) => SourceFileError::Unverifiable(reason),
+        })?;
+    // SAFETY: forwarded; `library` was just mapped.
+    unsafe { enter_source(path, library, hold, host, config) }
+}
+
+/// Asks the entry point of a source file just mapped for its table and
+/// reads it; the mapping and `hold` are kept with the source.
+///
+/// # Safety
+///
+/// `library` is a mapping of the source file at `path`.
+#[cfg(feature = "loader")]
+unsafe fn enter_source(
+    path: &std::path::Path,
+    library: libloading::Library,
+    hold: super::verify::Hold,
+    host: Host,
+    config: &Value,
+) -> Result<Arc<SourceCell>, SourceFileError> {
     // SAFETY: the symbol is absent, which is an answer, or has the
     // signature this crate defines for it.
     let entry = match unsafe { library.get::<SourceFn>(SOURCE_SYMBOL) } {
@@ -494,6 +547,7 @@ pub(crate) fn open_source_file(
         name: path.display().to_string(),
         imp: SourceImpl::Table(table),
         _mapping: Some(core::mem::ManuallyDrop::new(library)),
+        _hold: hold,
     }))
 }
 
