@@ -444,3 +444,25 @@ in plain TypeScript, for a browser page or Node, with no native library
 - `examples/tally_kind/` is a kind written as TypeScript interfaces,
   `tally_kind.ts`, with the description and the Node and Dart modules
   written from it.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```ts
+reg.setVerify(
+  (file) => {
+    if (!pinned.has(file.digest)) throw new Error(`${file.path} is not pinned`); // nothing of it runs
+  },
+  { placement: 'copy', dir: '/var/lib/myapp/verified' },
+);
+const report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
+// report.loaded.verified: { digest, weakened, copy }
+```
+
+The check is given the `role`, the `path`, the exact `data` and its `sha256`.
+Returning accepts; throwing, or returning `false`, refuses. A refusal's answer
+is `{ failed, digest }`; `setVerify(null)` stops checking.

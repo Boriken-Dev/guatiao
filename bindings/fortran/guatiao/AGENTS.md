@@ -279,6 +279,21 @@ Windows finds what a file the registry opens imports:
 beside the host's executable and in the system directory,
 `GUATIAO_IMPORT_SEARCH_PATH` also in the current directory and on `PATH`,
 as a host adding a Python bridge needs; unix ignores it),
+`set_verify(check, context, placement, allow, dir [, stat, errmsg])` and
+`clear_verify()` (verified loading: every file the registry opens from now
+on is shown to `check(file, context, accept, status, words)`, `check` a
+`guatiao_check_fn` and `file` a `guatiao_checked_file` of `role`
+(`GUATIAO_ROLE_LIBRARY`, `_SOURCE`, `_IMPORT`, `_FILE`), `path`, `data` (the
+exact bytes), `sha256` and `digest`; leave `accept` `.true.` to accept, set it
+`.false.` to refuse, with a `status` (default `GUATIAO_ERR_REFUSED`) and
+`words`, and nothing of the file is mapped or run. `context` is a `class(*)`
+pointer handed back to each call. `placement` is `GUATIAO_PLACEMENT_HELD` or
+`_COPY` (kept in `dir`); `allow` adds up `GUATIAO_VERIFY_ALLOW_*`. A load's
+answer holds `failed` and `digest` when refused and `loaded%verified`
+(`digest`, `weakened`, `copy`) when accepted; a bad setting is
+`GUATIAO_ERR_BAD_VALUE`, a placement the platform lacks `_UNSUPPORTED`, and
+the check is freed when the core releases the setting;
+`guatiao_verify_live()` counts the settings holding one),
 `provider_table(key, kind, table, size)` (`kind` `''` for a single
 table), `provider_ctx(key)`, `provider_config(key)` (a read-only handle on
 the schema, absent for none), `catalog(answer [, stat, errmsg])` (every provider of every loaded

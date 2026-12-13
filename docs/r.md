@@ -221,3 +221,22 @@ Rust frames between the library and R; it crosses as a status
   slot of the kind; its README has the commands.
 - `examples/r_provider/rgreeter/` is the library above.
 - `examples/greeter_kind/r/greeterkind/` declares the greeter kinds.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```r
+reg$set_verify(function(file) {
+  if (!(file$digest %in% pinned)) stop(file$path, " is not pinned")  # nothing of it runs
+}, placement = "copy", dir = "/var/lib/myapp/verified")
+report <- reg$load_file("/opt/myapp/plugins/libgreeters.so")
+report$loaded$verified   # digest, weakened, copy
+```
+
+`file` is a list of `role`, `path`, the exact `data` (raw), `sha256` (raw) and
+`digest`. Returning accepts; `stop()`, or `FALSE`, refuses. A refusal's report
+is `list(failed, digest)`; `reg$set_verify(NULL)` stops checking.

@@ -42,6 +42,7 @@ reg:retire(key)                  --> true; raises on refusal
 reg:collect()                    --> the keys of the libraries closed
 reg:set_import_search("path")    --> where Windows finds what a file opened from now on imports
 reg:import_search()              --> "library" (the default) or "path"
+reg:set_verify(check, options)   --> shows every file opened from now on to check(file) first; nil stops it
 reg:close()
 ```
 
@@ -49,6 +50,19 @@ reg:close()
   executable and in the system directory; `"path"` also in the current
   directory and on `PATH`, as a host adding a Python bridge needs. Unix
   ignores it. Any other word raises.
+- `set_verify(check, options)`: verified loading. `check(file)` is shown
+  every file the registry opens from now on, `file` a table of `role`
+  (`"library"`, `"source"`, `"import"`, `"file"`), `path`, `data` (the exact
+  bytes, a string), `sha256` (32 bytes) and `digest` (`"sha256:"` and its
+  hex); returning nothing, `nil` or `true` accepts, raising or returning
+  `false` (and, second, words) refuses and nothing of the file is mapped or
+  run. `options` is `{ placement = "held" | "copy", dir = ..., allow = {
+  "unheld", "shared-copy-dir", "copy-by-path", "changed-declaration" } }`; a
+  copy needs `dir`. A refused `load_file` answers `nil, why` (the check's words
+  and the digest); an accepted library's table carries `verified` (`digest`,
+  `reused`, `copy`, `weakened`). `set_verify(nil)` stops checking; the check
+  runs only on the thread that set it; the function is released with the
+  setting or the registry.
 
 - `refresh` entries: `loaded` and `retired` are `{source, id, stamp,
   key}`, `skipped` `{source, id, why}`, `refused` `{source, id, reason}`.

@@ -119,6 +119,23 @@ system directory and in `os.add_dll_directory` directories;
 `ImportSearch.PATH` then looks for a library the file imports itself
 and those leave missing in the current directory and on `PATH`, as a non-Python
 host adding a Python bridge needs; unix ignores it),
+`set_verify(check, placement=Placement.HELD, allow=Weakening.NONE, dir=None)`
+(verified loading: every file the registry opens from now on, a library, a
+source file, a library's import or a source's own file, is first shown to
+`check(Checked)` as `Checked.role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`,
+`FILE`), `path`, the exact `data` bytes that will be mapped or interpreted,
+and their `sha256`/`digest`; the check accepts by returning (`None` or
+`True`) and refuses by raising (`CheckRefused` with its words; a
+`GuatiaoError` keeps its own status) or answering `False`, and nothing of a
+refused file is mapped or run. `Placement.HELD` maps the file itself,
+held; `Placement.COPY` maps a copy kept in `dir`. `allow` is the
+`Weakening` bits the host lets a load use rather than refuse, and a
+load's report says which it used: `report["loaded"]["verified"]` is
+`{"digest", "weakened": [...], "copy"?}`, a refusal's report `{"failed",
+"digest"}`. `None` stops checking; a bad setting raises `BadValue`, a
+placement the platform lacks `Unsupported`, and the registry keeps the
+callbacks alive until the setting is replaced or it is closed. The check
+runs on the loading thread and must not call the registry),
 `provider_config(key)` (a borrowed, read-only `Ref` onto the schema --
 writing through it raises `TypeError`, and it is never `.close()`d),
 `provider_meta(key)` (a copy of the provider's `meta` as a `Value` you

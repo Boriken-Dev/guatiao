@@ -182,7 +182,21 @@ data is plain Go data, already freed (numbers as `Number`). Also
 imports: `ImportSearchLibrary`, the default, looks beside the file, beside
 the host's executable and in the system directory, `ImportSearchPath` also
 in the current directory and on `PATH`, as a Go host adding a Python
-bridge needs; unix ignores it), `ProviderTable(key, kind)
+bridge needs; unix ignores it), `SetVerify(&Verify{Check, Placement, Allow, Dir})`
+(verified loading: every file the registry opens from now on is shown to
+`Check(Checked) error` as `Checked{Role, Path, Data, SHA256}` (`Digest()`
+spells the hash as a report does), `Role` one of `RoleLibrary`,
+`RoleSource`, `RoleImport`, `RoleFile`; a nil error accepts, any other
+refuses and nothing of the file is mapped or run, an `*Error` keeping its
+status and anything else `CheckRefused` with its text. `PlacementHeld` maps
+the file itself, held; `PlacementCopy` maps a copy kept in `Dir`; `Allow`
+adds up `AllowUnheld`, `AllowSharedCopyDir`, `AllowCopyByPath` and
+`AllowChangedDeclaration`. A load's report is `{"failed", "digest"}` when
+refused and carries `loaded.verified` (`digest`, `weakened`, `copy`) when
+accepted; `SetVerify(nil)` stops checking; a bad setting is `ErrBadValue`,
+a placement the platform lacks `ErrUnsupported`, and the callback state (a
+cgo handle) is freed when the setting is replaced or the registry
+released), `ProviderTable(key, kind)
 (Table, error)` (`ErrNotFound` for none; `kind` "" for a single table),
 `ProviderConfig(key) (Ref, bool, error)` (a borrowed, read-only view of the
 schema), `Catalog() ([]map[string]any, error)` (every provider of

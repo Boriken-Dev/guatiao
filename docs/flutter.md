@@ -118,6 +118,28 @@ final answer = greeter.greet('ana');            // a Value: close it
 if (greeter.has('shout')) print(greeter.shout('ana'));
 ```
 
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing (not on the web, where the module is the page's own):
+
+```dart
+reg.setVerify(
+  (file) {
+    if (!pinned.contains(file.digest)) {
+      throw StateError('${file.path} is not pinned'); // nothing of it runs
+    }
+  },
+  placement: Placement.copy,
+  dir: '/var/lib/myapp/verified',
+);
+final report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
+// (report['loaded'] as Map)['verified']: digest, weakened, copy
+```
+
+`Checked` carries the `role`, the `path`, the exact `data` and `sha256`. A
+refusal's report is `{failed, digest}`; `reg.setVerify(null)` stops checking.
+
 **As a provider**, a class extends `Provider` and implements the
 interfaces of what it serves, which is what the analyzer checks: a
 missing required method, or a method taking or answering the wrong type,

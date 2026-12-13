@@ -95,6 +95,18 @@ write now.
   bytes run; a refused file leaves its library unloaded, the refresh
   reporting the check's words (`BridgeError::Refused`). Every binding names
   the new status (`CheckRefused`; C++ `status::refused`).
+- **Every binding takes a registry's check.** Python `Registry.set_verify`,
+  Dart `setVerify`, Node `setVerify`, Go `SetVerify`, C++ `set_verify`, Julia
+  `set_verify!`, R `set_verify`, MATLAB and Octave `set_verify`, Fortran
+  `set_verify` and Lua `set_verify` show every file the registry opens to a
+  function of the host's language as its role, path, exact bytes and SHA-256
+  (a `Checked`, a struct, a list or a table, by idiom); accepting maps it and
+  refusing maps and runs nothing. Each takes the placement (held or a copy
+  in a directory) and the weakenings it allows, and a load's report names the
+  digest and `weakened`. Replacing the setting, or releasing the registry,
+  frees the binding's callback state. The Python binding's `Registry`,
+  `Placement`, `Weakening`, `Role` and `Checked`, and the other bindings'
+  equivalents, are documented in each binding's `AGENTS.md` and language page.
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s

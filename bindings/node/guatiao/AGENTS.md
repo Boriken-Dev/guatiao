@@ -142,6 +142,19 @@ where Windows finds what a file the registry opens imports; `'library'`,
 the default, looks beside the file, beside the host's executable and in
 the system directory, `'path'` also in the current directory and on
 `PATH`, as a Node host adding a Python bridge needs; unix ignores it),
+`setVerify(check, { placement, allow, dir }?)` (verified loading: every file
+the registry opens from now on is shown to `check(Checked)` as its `role`
+(`'library'`, `'source'`, `'import'`, `'file'`), `path`, the exact `data`
+bytes and their `sha256` (`digest` spells the hash as a report does);
+returning (or `true`) accepts, throwing or returning `false` refuses and
+nothing of the file is mapped or run, a `GuatiaoError` keeping its status
+and anything else `CheckRefused` with its text. `placement` is `'held'` (the
+file itself, held) or `'copy'` (kept in `dir`); `allow` lists `'unheld'`,
+`'sharedCopyDir'`, `'copyByPath'`, `'changedDeclaration'`. A load's answer is
+`{ failed, digest }` when refused and carries `loaded.verified` (`digest`,
+`weakened`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
+setting is `BadValue`, a placement the platform lacks `Unsupported`, and the
+koffi callbacks are unregistered after the core releases the setting),
 `providerTable(key, kind?)` (`{ table, size,
 ctx }`, `table` `0n` for none), `providerConfig(key)` (a borrowed,
 read-only `Ref` onto the schema, never closed), `providerMeta(key)` (a

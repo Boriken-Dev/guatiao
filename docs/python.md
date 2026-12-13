@@ -118,6 +118,37 @@ showing that is neither a refusal nor a skip, such as the TLS settings a
 remote source's policy weakens; each is told once, by the first refresh
 that finds it.
 
+### Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every
+file the registry opens afterwards is read once, hashed, shown to the
+check, and mapped (or, for a source's script, interpreted) from those same
+bytes, so a file replaced while the check runs changes nothing:
+
+```python
+from guatiao import Checked, Placement, Registry
+
+PINNED = {"sha256:9f2c...": "greeters"}
+
+def check(c: Checked) -> None:
+    if c.digest not in PINNED:
+        raise PermissionError(f"{c.path} is not pinned")   # refuses: nothing of it runs
+
+with Registry("my-host", "1.0") as reg:
+    reg.set_verify(check, placement=Placement.COPY, dir="/var/lib/myapp/verified")
+    report = reg.load_file("/opt/myapp/plugins/libgreeters.so")
+    report["loaded"]["verified"]    # {"digest": "sha256:...", "weakened": [], "copy": "..."}
+```
+
+`Checked` carries the `role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`, `FILE`),
+the `path`, the exact `data` and its `sha256` (`digest` spells it as the
+reports do). The check accepts by returning and refuses by raising or
+answering `False`. `Placement.HELD`, the default, maps the file itself
+while holding it; `Placement.COPY` maps a copy kept in `dir`. `allow`
+(`Weakening`) names what a load may do without rather than refuse, and a
+load that did says so in its report's `weakened`. A refusal's report is
+`{"failed": ..., "digest": ...}`. `set_verify(None)` stops checking.
+
 ## As a provider
 
 A module is a library. Its `__name__` is the library's id, its

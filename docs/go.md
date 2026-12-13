@@ -384,3 +384,28 @@ goroutine, as its provider allows. What C holds of a Go value is a
 - `examples/tally_kind/go/` holds the tally kinds born in Go, the glue
   written from the document they describe as, and a test serving them
   from Go and calling every slot.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```go
+err := reg.SetVerify(&guatiao.Verify{
+	Placement: guatiao.PlacementCopy,
+	Dir:       "/var/lib/myapp/verified",
+	Check: func(c guatiao.Checked) error {
+		if !pinned[c.Digest()] {
+			return fmt.Errorf("%s is not pinned", c.Path) // nothing of it runs
+		}
+		return nil
+	},
+})
+report, _ := reg.LoadFile("/opt/myapp/plugins/libgreeters.so")
+// report["loaded"].(map[string]any)["verified"]: digest, weakened, copy
+```
+
+`Checked` carries the `Role`, the `Path`, the exact `Data` and its `SHA256`.
+A refusal's report is `{"failed", "digest"}`; `SetVerify(nil)` stops checking.

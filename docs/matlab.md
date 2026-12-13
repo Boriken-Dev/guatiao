@@ -236,3 +236,25 @@ library's.
 - `examples/tally_kind/matlab/+tallykind/` holds the tally kinds, which
   exist only as a description, written from it; the suite serves them
   from M and calls every slot.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```matlab
+function ok = pinned_only(file)
+  ok = any(strcmp(file.digest, PINNED));      % false refuses: nothing of it runs
+end
+
+reg.set_verify(@pinned_only, 'Placement', 'copy', 'Dir', '/var/lib/myapp/verified');
+report = reg.load_file('/opt/myapp/plugins/libgreeters.so');
+report.loaded.verified     % digest, weakened, copy
+```
+
+`file` is a struct of `role`, `path`, the exact `data` (a `uint8` row),
+`sha256` and `digest`. Returning anything but `false` accepts; an error, or
+`false`, refuses. A refusal's answer has `failed` and `digest`;
+`reg.set_verify([])` stops checking.

@@ -290,7 +290,19 @@ the registry opens imports; `ImportSearch.library`, the default, looks
 beside the file, beside the host's executable and in the system
 directory, `ImportSearch.path` also in the current directory and on
 `PATH`, as a host adding a Python bridge needs; unix ignores it),
-`providerConfig(key)` (a borrowed, read-only `Ref` onto the
+`setVerify(check, {placement, allow, dir})` (verified loading: every file the
+registry opens from now on is shown to `check(Checked)` as its `role`
+(`Role.library`, `source`, `import`, `file`), `path`, the exact `data` bytes
+and their `sha256` (`digest` spells the hash as a report does); returning
+accepts, throwing refuses and nothing of the file is mapped or run, a
+`GuatiaoException` keeping its status and anything else `CheckRefused` with
+its text. `Placement.held` maps the file itself, held; `Placement.copy` maps
+a copy kept in `dir`; `allow` is a `Set<Weakening>`. A load's report is
+`{failed, digest}` when refused and carries `loaded.verified` (`digest`,
+`weakened`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
+setting is `BadValue`, a placement the platform lacks `Unsupported`, and the
+native callables are closed after the core releases the setting; not on the
+web), `providerConfig(key)` (a borrowed, read-only `Ref` onto the
 schema — writing through it throws), `providerMeta(key)` (a copy of the
 provider's `meta` as a `Value` to close, `null` when it declares none,
 `NotFound` for an unknown key; its form is under `'form'`,

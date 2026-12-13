@@ -275,3 +275,29 @@ provider's procedures that a slot reaches need the same (or ifx's
 - `examples/greeter_kind/fortran/` holds the greeter kinds as abstract
   types, with their remotes and glue, written by `guatiao-kind` from
   their description.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```fortran
+subroutine only_pinned(file, context, accept, status, words)
+  type(guatiao_checked_file), intent(in) :: file
+  class(*), pointer, intent(in) :: context
+  logical, intent(out) :: accept
+  integer, intent(inout) :: status
+  character(:), allocatable, intent(inout) :: words
+  accept = is_pinned(file%digest)
+  if (.not. accept) words = file%path // ' is not pinned'   ! nothing of it runs
+end subroutine
+
+call reg%set_verify(only_pinned, context, placement=GUATIAO_PLACEMENT_COPY, dir='/var/lib/myapp/verified')
+call reg%load_file('/opt/myapp/plugins/libgreeters.so', report)
+```
+
+`file` carries the `role`, the `path`, the exact `data`, `sha256` and `digest`.
+A refusal's report holds `failed` and `digest`; `reg%clear_verify()` stops
+checking.

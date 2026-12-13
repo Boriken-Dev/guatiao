@@ -230,3 +230,24 @@ a text answer becomes a Lua string, which nothing can wipe.
 - **Load the module into Luau**, which has no C modules, or **run the
   source on LuaJIT**, whose instruction count is not kept in compiled
   code.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```lua
+reg:set_verify(function(file)
+  if not pinned[file.digest] then
+    return false, file.path .. " is not pinned"      -- nothing of it runs
+  end
+end, { placement = "copy", dir = "/var/lib/myapp/verified" })
+local loaded, why = reg:load_file("/opt/myapp/plugins/libgreeters.so")
+-- loaded.verified: digest, reused, copy, weakened
+```
+
+`file` is a table of `role`, `path`, the exact `data` (a string), `sha256` and
+`digest`. A refused `load_file` answers `nil, why`; `reg:set_verify(nil)` stops
+checking.

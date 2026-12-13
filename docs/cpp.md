@@ -236,3 +236,29 @@ Each suite builds twice, with exceptions on and off, with warnings as
 errors; files that must not compile (a misdeclared method, a view of a
 temporary) are tests too. `examples/cpp_host` calls the greeters written
 in Rust, C, Python, Go and C++ through one description of the kind.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```cpp
+guatiao::verify_options options;
+options.placement = guatiao::verify_placement::copy;
+options.dir = "/var/lib/myapp/verified";
+reg.set_verify(
+    [&](const guatiao::checked_file& file) -> guatiao::result<void> {
+      if (!pinned.count(file.digest()))
+        return guatiao::error(guatiao::status::refused, std::string(file.path) + " is not pinned");  // nothing of it runs
+      return {};
+    },
+    options);
+guatiao::value report = reg.load_file("/opt/myapp/plugins/libgreeters.so");
+// report["loaded"]["verified"]: digest, weakened, copy
+```
+
+`checked_file` carries the `role`, the `path`, the exact `data`/`size` and
+`sha256`. A refusal's report is `{"failed", "digest"}`; `reg.clear_verify()`
+stops checking.

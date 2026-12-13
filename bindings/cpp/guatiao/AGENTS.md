@@ -235,6 +235,20 @@ nothing. Not safe to call from two threads at once. Each method has its
   host's executable and in the system directory, `import_search::path`
   also in the current directory and on `PATH`, as a host adding a Python
   bridge needs. Unix ignores it.
+- `set_verify(check, options)` / `clear_verify()` (verified loading: every
+  file the registry opens from now on is shown to `check`, a
+  `std::function<result<void>(const checked_file&)>`, as its `role`
+  (`verify_role::library`, `source`, `import`, `file`), `path`, the exact
+  `data`/`size` bytes and their `sha256` (`digest()` spells the hash as a
+  report does); `{}` accepts, an `error` (usually `status::refused` with
+  words) refuses and nothing of the file is mapped or run, and a check that
+  throws refuses. `verify_options` carries `placement`
+  (`verify_placement::held` maps the file itself, held; `copy` maps a copy
+  kept in `dir`) and `allow` (`weakening::unheld | ...`). A load's answer
+  holds `failed` and `digest` when refused and `loaded.verified` (`digest`,
+  `weakened`, `copy`) when accepted; a bad setting is `status::bad_value`, a
+  placement the platform lacks `status::unsupported`, and the
+  `std::function` is destroyed when the core releases the setting).
 - instances: `create(key, config)` checks the configuration against the
   provider's schema first (BAD_VALUE naming the field), then builds an
   `instance` (move-only; `close()` or its destructor destroys it through

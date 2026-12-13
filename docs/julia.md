@@ -239,3 +239,22 @@ first).
   calls every slot of the kind; its README has the commands.
 - `examples/julia_provider/JlGreeter/` is the library above.
 - `examples/greeter_kind/julia/GreeterKind/` declares the greeter kinds.
+
+## Checking what is loaded
+
+A host that must know what it runs sets a check on its registry. Every file
+the registry opens afterwards is read once, hashed, shown to the check and
+mapped from those same bytes, so a file replaced while the check runs
+changes nothing:
+
+```julia
+Guatiao.set_verify!(reg, placement = :copy, dir = "/var/lib/myapp/verified") do file
+    Guatiao.digest(file) in PINNED || error("$(file.path) is not pinned")  # nothing of it runs
+end
+report = Guatiao.load_file(reg, "/opt/myapp/plugins/libgreeters.so")
+report["loaded"]["verified"]   # digest, weakened, copy
+```
+
+The check is given a `Checked` (`role`, `path`, the exact `data`, `sha256`).
+Returning accepts; throwing, or answering `false`, refuses. A refusal's report
+is `Dict("failed", "digest")`; `set_verify!(reg, nothing)` stops checking.

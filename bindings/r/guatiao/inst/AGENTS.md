@@ -329,6 +329,20 @@ Windows finds what a file the registry opens imports: `"library"`, the
 default, looks beside the file, beside the host's executable and in the
 system directory, `"path"` also in the current directory and on `PATH`,
 as an R host adding a Python bridge needs; unix ignores it),
+`set_verify(check, placement = "held", allow = character(), dir = NULL)`
+(verified loading: every file the registry opens from now on is shown to
+`check(file)`, `file` a list of `role` (`"library"`, `"source"`, `"import"`,
+`"file"`), `path`, `data` (the exact bytes, raw), `sha256` (raw) and `digest`
+(`"sha256:"` and its hex); returning (`NULL` or `TRUE`) accepts, `stop()` or
+`FALSE` refuses and nothing of the file is mapped or run, a `guatiao_error`
+keeping its status and anything else `CheckRefused` with its words. The
+check runs on R's main thread inside a protected evaluation. `"held"` maps
+the file itself, held; `"copy"` maps a copy kept in `dir`; `allow` names
+`"unheld"`, `"shared_copy_dir"`, `"copy_by_path"`, `"changed_declaration"`. A
+load's answer is `list(failed, digest)` when refused and carries
+`loaded$verified` (`digest`, `weakened`, `copy`) when accepted;
+`set_verify(NULL)` stops checking; a bad setting raises `guatiao_error`
+(`BadValue`), and the preserved function is released with the setting),
 `provider_table(key, kind = NULL)` (`list(table, size,
 ctx)`, `table` NULL for none; no `kind` for a single table),
 `provider_config(key)` (a copy of the schema, a value, or NULL),

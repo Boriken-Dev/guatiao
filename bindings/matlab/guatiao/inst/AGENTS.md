@@ -338,7 +338,21 @@ it is mapped), `libraries()`, `providers(kind)`, `available(kind)`,
 a file the registry opens imports: `'library'`, the default, looks beside
 the file, beside the host's executable and in the system directory,
 `'path'` also in the current directory and on `PATH`, as a host adding a
-Python bridge needs; unix ignores it), `provider_table(key,
+Python bridge needs; unix ignores it),
+`set_verify(check, 'Placement', 'held', 'Allow', {}, 'Dir', '')` (verified
+loading: every file the registry opens from now on is shown to `check(file)`,
+`file` a struct of `role` (`'library'`, `'source'`, `'import'`, `'file'`),
+`path`, `data` (the exact bytes, a `uint8` row), `sha256` (a `uint8` row) and
+`digest` (`'sha256:'` and its hex); returning anything but `false` accepts,
+an error (`guatiao:<Status>` keeping its status) or `false` refuses and
+nothing of the file is mapped or run; an anonymous function must return a
+value. `'held'` maps the file itself, held; `'copy'` maps a copy kept in
+`Dir`; `Allow` is a cell of `'unheld'`, `'shared_copy_dir'`,
+`'copy_by_path'`, `'changed_declaration'`. A load's answer has `failed` and
+`digest` when refused and `loaded.verified` (`digest`, `weakened`, `copy`)
+when accepted; `set_verify([])` stops checking; a bad setting raises
+`guatiao:BadValue`, and the held handle is dropped when the core releases the
+setting), `provider_table(key,
 kind)` (struct(table, size, ctx), addresses as `uint64`, `table` `[]` for
 none; no `kind` for a single table), `provider_config(key)` (a copy of the
 schema, a `guatiao.Value`, or `[]`), `catalog()` (every provider of every loaded library, best first, for a
