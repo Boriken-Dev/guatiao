@@ -72,7 +72,7 @@ const char *gt_status_name(guatiao_status st) {
   case GUATIAO_ERR_GONE: return "Gone";
   case GUATIAO_ERR_UNSUPPORTED: return "Unsupported";
   case GUATIAO_ERR_BUSY: return "Busy";
-  case GUATIAO_ERR_REFUSED: return "Refused";
+  case GUATIAO_ERR_REFUSED: return "CheckRefused";
   case GUATIAO_ERR_INTERNAL: return "Internal";
   default: return "Unknown";
   }

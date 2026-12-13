@@ -582,7 +582,7 @@ A failing `guatiao_status` is a `GuatiaoError` (`status::Guatiao.Status`,
 `message`: the other side's own words, empty when it gave none; `code`,
 the raw number). `Guatiao.Status` is an enum: `OK`, `BadValue`,
 `AllocFailed`, `WrongKind`, `NotFound`, `NullArgument`, `Gone`,
-`Unsupported`, `Busy`, `Refused` (a host's check refused a file a library
+`Unsupported`, `Busy`, `CheckRefused` (a host's check refused a file a library
 asked it to read), `Internal`, reached as `Guatiao.BadValue` and so
 on. `GuatiaoError(status, message)` builds one. `Unparsed` has
 `Guatiao.status(e) == BadValue`, and `Wire.Refused` its own status; all three are `Guatiao.GuatiaoException`s. `LibraryNotFound`, `MissingSymbol` and

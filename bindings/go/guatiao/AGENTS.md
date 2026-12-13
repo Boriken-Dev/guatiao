@@ -620,10 +620,10 @@ A failing `guatiao_status` is a `*guatiao.Error` (`Status`, `Message`: the
 other side's own words, empty when it gave none), matched with
 `errors.Is` against `ErrBadValue`, `ErrAllocFailed`, `ErrWrongKind`,
 `ErrNotFound`, `ErrNullArgument`, `ErrGone`, `ErrUnsupported`,
-`ErrBusy`, `ErrRefused` (a host's check refused a file a library asked it
+`ErrBusy`, `ErrCheckRefused` (a host's check refused a file a library asked it
 to read), `ErrInternal`. The `Status` constants are `OK`, `BadValue`,
 `AllocFailed`, `WrongKind`, `NotFound`, `NullArgument`, `Gone`,
-`Unsupported`, `Busy`, `Refused`, `Internal`; `guatiao.Errorf(status, format,
+`Unsupported`, `Busy`, `CheckRefused`, `Internal`; `guatiao.Errorf(status, format,
 args...)` builds one. `ErrClosed`, `ErrReadOnly`, `*LibraryNotFound`,
 `*MissingSymbol` and `*FloorMismatch` are this binding's own;
 `*civil.Unparsed` (and `guatiao-serde`'s `*serde.ParseError`) unwrap to `ErrBadValue`; a

@@ -17,7 +17,7 @@ with \code{status} (the name), \code{code} (the number) and \code{message}
 \code{statuses} is the named integer vector of the codes a call answers:
 \code{OK} 0, \code{BadValue} 7, \code{AllocFailed} 8, \code{WrongKind} 9,
 \code{NotFound} 10, \code{NullArgument} 11, \code{Gone} 12, \code{Unsupported}
-13, \code{Busy} 14, \code{Refused} 15, \code{Internal} 100.
+13, \code{Busy} 14, \code{CheckRefused} 15, \code{Internal} 100.
 
 Every failing status signals a \code{guatiao_error}. A provider's method
 signals one to answer that status with its words:

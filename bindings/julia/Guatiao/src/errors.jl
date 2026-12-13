@@ -7,7 +7,7 @@
 
 `guatiao_status`: what an entry point reports. `OK`, `BadValue`,
 `AllocFailed`, `WrongKind`, `NotFound`, `NullArgument`, `Gone`,
-`Unsupported`, `Busy`, `Refused` (a host's check refused a file a library
+`Unsupported`, `Busy`, `CheckRefused` (a host's check refused a file a library
 asked it to read), `Internal`.
 """
 @enum Status::UInt32 begin
@@ -20,7 +20,7 @@ asked it to read), `Internal`.
     Gone = 12
     Unsupported = 13
     Busy = 14
-    Refused = 15
+    CheckRefused = 15
     Internal = 100
 end
 

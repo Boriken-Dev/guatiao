@@ -27,7 +27,7 @@ const (
 	Gone         Status = Status(native.ErrGone)
 	Unsupported  Status = Status(native.ErrUnsupport)
 	Busy         Status = Status(native.ErrBusy)
-	Refused      Status = Status(native.ErrRefused)
+	CheckRefused Status = Status(native.ErrRefused)
 	Internal     Status = Status(native.ErrInternal)
 )
 
@@ -41,7 +41,7 @@ var statusNames = map[Status]string{
 	Gone:         "gone",
 	Unsupported:  "unsupported",
 	Busy:         "busy",
-	Refused:      "refused by the host's check",
+	CheckRefused: "refused by the host's check",
 	Internal:     "internal error",
 }
 
@@ -83,7 +83,7 @@ var (
 	ErrGone         = &Error{Status: Gone}
 	ErrUnsupported  = &Error{Status: Unsupported}
 	ErrBusy         = &Error{Status: Busy}
-	ErrRefused      = &Error{Status: Refused}
+	ErrCheckRefused = &Error{Status: CheckRefused}
 	ErrInternal     = &Error{Status: Internal}
 )
 

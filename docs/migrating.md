@@ -1074,7 +1074,8 @@ carrier's allocator by reading its `alloc`.
 `guatiao_host_services` ends with `read_file`, and a library built with this
 release reads services no smaller than that: rebuild libraries and hosts
 together. `guatiao_status` gains `GUATIAO_ERR_REFUSED` (15); a `switch` over
-the statuses names it, and every binding has it as `Refused`.
+the statuses names it, and every binding has it as `CheckRefused` (C++
+`status::refused`).
 
 ### A library reading other libraries through its host
 

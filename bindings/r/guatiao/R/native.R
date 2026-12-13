@@ -113,14 +113,14 @@ has_export <- function(symbol, library = "guatiao") {
 # ---- conditions --------------------------------------------------------------
 
 .gt_statuses <- c(OK = 0L, BadValue = 7L, AllocFailed = 8L, WrongKind = 9L, NotFound = 10L,
-  NullArgument = 11L, Gone = 12L, Unsupported = 13L, Busy = 14L, Refused = 15L,
+  NullArgument = 11L, Gone = 12L, Unsupported = 13L, Busy = 14L, CheckRefused = 15L,
   Internal = 100L)
 
 # The status codes a guatiao call answers
 #
 # A named integer vector: `OK` 0, `BadValue` 7, `AllocFailed` 8,
 # `WrongKind` 9, `NotFound` 10, `NullArgument` 11, `Gone` 12,
-# `Unsupported` 13, `Busy` 14, `Refused` 15, `Internal` 100.
+# `Unsupported` 13, `Busy` 14, `CheckRefused` 15, `Internal` 100.
 #
 # @export
 statuses <- .gt_statuses

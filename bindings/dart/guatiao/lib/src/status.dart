@@ -78,8 +78,8 @@ class Busy extends GuatiaoException {
 }
 
 /// The host's check refused a file a library asked it to read.
-class Refused extends GuatiaoException {
-  Refused(super.code, [super.message]);
+class CheckRefused extends GuatiaoException {
+  CheckRefused(super.code, [super.message]);
 }
 
 /// What was asked is not something the other side offers.
@@ -116,7 +116,7 @@ GuatiaoException statusException(int code, String message) {
     case Status.busy:
       return Busy(code, message);
     case Status.refused:
-      return Refused(code, message);
+      return CheckRefused(code, message);
     case Status.internalError:
       return InternalError(code, message);
     case Status.ok:

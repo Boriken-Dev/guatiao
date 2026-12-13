@@ -46,12 +46,12 @@ export 'src/status.dart'
         AllocFailed,
         BadValue,
         Busy,
+        CheckRefused,
         Gone,
         GuatiaoException,
         InternalError,
         NotFound,
         NullArgument,
-        Refused,
         Status,
         Unsupported,
         WrongKind;

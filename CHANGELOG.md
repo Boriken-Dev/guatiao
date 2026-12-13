@@ -89,7 +89,7 @@ write now.
   and module file (`Manifest::read_file`), so the bytes checked are the
   bytes run; a refused file leaves its library unloaded, the refresh
   reporting the check's words (`BridgeError::Refused`). Every binding names
-  the new status (`Refused`).
+  the new status (`CheckRefused`; C++ `status::refused`).
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s

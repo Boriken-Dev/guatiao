@@ -47,7 +47,7 @@ func TestEveryStatusTheHeaderDeclaresHasAName(t *testing.T) {
 		}
 	}
 	for _, s := range []guatiao.Status{guatiao.OK, guatiao.BadValue, guatiao.AllocFailed, guatiao.WrongKind,
-		guatiao.NotFound, guatiao.NullArgument, guatiao.Gone, guatiao.Unsupported, guatiao.Busy, guatiao.Refused,
+		guatiao.NotFound, guatiao.NullArgument, guatiao.Gone, guatiao.Unsupported, guatiao.Busy, guatiao.CheckRefused,
 		guatiao.Internal} {
 		found := false
 		for _, code := range members {

@@ -59,7 +59,7 @@ export class Busy extends GuatiaoError {
   static override readonly STATUS: number = Status.ERR_BUSY;
 }
 /** The host's check refused a file a library asked it to read. */
-export class Refused extends GuatiaoError {
+export class CheckRefused extends GuatiaoError {
   static override readonly STATUS: number = Status.ERR_REFUSED;
 }
 export class Internal extends GuatiaoError {
@@ -129,7 +129,7 @@ const BY_STATUS: Readonly<Record<number, new (status: number, message?: string) 
   [Status.ERR_GONE]: Gone,
   [Status.ERR_UNSUPPORTED]: Unsupported,
   [Status.ERR_BUSY]: Busy,
-  [Status.ERR_REFUSED]: Refused,
+  [Status.ERR_REFUSED]: CheckRefused,
   [Status.ERR_INTERNAL]: Internal,
 };
 

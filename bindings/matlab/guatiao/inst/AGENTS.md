@@ -66,7 +66,7 @@ x64 MATLAB or Octave on Windows ARM64 loads x64 DLLs).
 Every failure is an `MException` whose identifier is
 `guatiao:<Status>[:<detail>]`: `OK` 0, `BadValue` 7, `AllocFailed` 8,
 `WrongKind` 9, `NotFound` 10, `NullArgument` 11, `Gone` 12, `Unsupported`
-13, `Busy` 14, `Refused` 15 (a host's check refused a file a library asked
+13, `Busy` 14, `CheckRefused` 15 (a host's check refused a file a library asked
 it to read), `Internal` 100 (`guatiao.statuses()` is the table). Details:
 `parse` (a document that does not parse), `unparsed` (text a time grammar
 refuses), `malformed`, `noSchema`, `notASchema`, `invalid` (the wire

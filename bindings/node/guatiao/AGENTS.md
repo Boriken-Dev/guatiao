@@ -697,7 +697,7 @@ The library that built it stays loaded while the tree lives.
 Every failing `guatiao_status` throws a `GuatiaoError` (`.status` the raw
 code, `.message` the other side's own words, empty when it gave none), as
 one of `BadValue`, `AllocFailed`, `WrongKind`, `NotFound`,
-`NullArgument`, `Gone`, `Unsupported`, `Busy`, `Refused` (a host's check
+`NullArgument`, `Gone`, `Unsupported`, `Busy`, `CheckRefused` (a host's check
 refused a file a library asked it to read), `Internal`.
 `new BadValue('why')` carries its class's status. `Unparsed` extends
 `BadValue`. `LibraryNotFound`, `MissingSymbol` and
