@@ -48,7 +48,9 @@ write now.
   loosens one with `Verify::allow(Weakening::Unheld)` (a file that cannot be
   held) or `Weakening::ChangedDeclaration` (a scanned file whose bytes
   declare otherwise than its probe showed), and what could not be verified
-  is `LoadError::Unverifiable` naming the weakening that would allow it.
+  is `LoadError::Unverifiable` naming the weakening that would allow it;
+  so is a Windows file whose path a module of another file already answers
+  for (one loaded from that path earlier and replaced since).
   Off by default: a registry without a `Verify` reads and hashes nothing.
   From C, `guatiao_registry_set_verify` with a `guatiao_verify` (placement,
   `allow` bits, `ctx`, `check`, `release`); a load report gains `"verified"`,

@@ -2379,7 +2379,11 @@ reg.set_verify(None)?;                                 // off again; never Err
   opened sharing reads only (no write, delete or rename, nor of a
   directory above it), read through that handle, mapped by the path the
   handle names (`\\?\C:\...`), and the handle kept until the library is
-  unloaded. Linux: the bytes are written into a `memfd` sealed against
+  unloaded. Windows' loader answers a module already loaded under that
+  name whatever file is there now, so such a module is taken only when it
+  is an image of the held file itself (a second registry loading the same
+  file); one mapped from that path earlier and replaced since makes the
+  load `Unverifiable`. Linux: the bytes are written into a `memfd` sealed against
   writes, growth, shrinking and further seals, mapped through
   `/proc/self/fd/N` at a number no loaded library is named after (glibc
   answers an earlier library whose name matches), the descriptor closed
