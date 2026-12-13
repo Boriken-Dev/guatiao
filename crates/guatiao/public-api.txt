@@ -536,6 +536,9 @@ pub guatiao::library::foreign::Error::Busy
 pub guatiao::library::foreign::Error::Busy::waited: core::time::Duration
 pub guatiao::library::foreign::Error::Close
 pub guatiao::library::foreign::Error::Close::message: alloc::string::String
+pub guatiao::library::foreign::Error::DeclarationPastImage
+pub guatiao::library::foreign::Error::DeclarationPastImage::room: usize
+pub guatiao::library::foreign::Error::DeclarationPastImage::size: u64
 pub guatiao::library::foreign::Error::DeclarationSizeUnknown
 pub guatiao::library::foreign::Error::DeclarationTooLarge
 pub guatiao::library::foreign::Error::DeclarationTooLarge::size: u64
@@ -656,6 +659,8 @@ pub guatiao::library::foreign::Settings::environment: guatiao::library::foreign:
 pub guatiao::library::foreign::Settings::error_capacity: usize
 pub guatiao::library::foreign::Settings::fence_program_break: bool
 pub guatiao::library::foreign::Settings::ld_so: core::option::Option<std::path::PathBuf>
+pub guatiao::library::foreign::Settings::mark_search: usize
+pub guatiao::library::foreign::Settings::max_table_copies: usize
 pub guatiao::library::foreign::Settings::max_workers: usize
 pub guatiao::library::foreign::Settings::needed: alloc::vec::Vec<alloc::string::String>
 pub guatiao::library::foreign::Settings::open_flags: guatiao::library::foreign::OpenFlags
@@ -932,6 +937,8 @@ pub guatiao::library::kind::KindMismatch::Misaligned
 pub guatiao::library::kind::KindMismatch::NoTable
 pub guatiao::library::kind::KindMismatch::NullRequiredSlot(&'static str)
 pub guatiao::library::kind::KindMismatch::ObjectKind
+pub guatiao::library::kind::KindMismatch::TableCopies
+pub guatiao::library::kind::KindMismatch::TableCopies::limit: usize
 pub guatiao::library::kind::KindMismatch::Unreadable(alloc::string::String)
 impl core::clone::Clone for guatiao::library::kind::KindMismatch
 pub fn guatiao::library::kind::KindMismatch::clone(&self) -> Self
@@ -2173,6 +2180,8 @@ pub guatiao::library::KindMismatch::Misaligned
 pub guatiao::library::KindMismatch::NoTable
 pub guatiao::library::KindMismatch::NullRequiredSlot(&'static str)
 pub guatiao::library::KindMismatch::ObjectKind
+pub guatiao::library::KindMismatch::TableCopies
+pub guatiao::library::KindMismatch::TableCopies::limit: usize
 pub guatiao::library::KindMismatch::Unreadable(alloc::string::String)
 impl core::clone::Clone for guatiao::library::kind::KindMismatch
 pub fn guatiao::library::kind::KindMismatch::clone(&self) -> Self

@@ -21,16 +21,22 @@
 
 extern crate alloc;
 
+use alloc::sync::Arc;
 use core::cell::Cell;
 use core::ffi::{c_int, c_long, c_void};
+use core::sync::atomic::{AtomicUsize, Ordering};
+use core::time::Duration;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use guatiao::library::foreign::{
     Error, Foreign, ImageError, Library, OpenFlags, Settings, SignalSet,
 };
-use guatiao::library::{Declared, Dlopen, Registry};
+use guatiao::library::{
+    Borrowed, Declared, Dlopen, Kind, KindMismatch, Object, ObjectRaw, Registry,
+};
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
 
@@ -99,26 +105,35 @@ fn absent() -> PathBuf {
     dir
 }
 
+/// `c_consumer/<name>.c` built as a shared library for this process.
+fn build_fixture(name: &str) -> PathBuf {
+    let out = scratch().join(format!("lib{name}-{}.so", std::process::id()));
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/c_consumer/{name}.c"));
+    let output = Command::new(compiler())
+        .args(["-shared", "-fPIC", "-O2", "-pthread", "-o"])
+        .arg(&out)
+        .arg(&source)
+        .output()
+        .expect("the C compiler runs");
+    assert!(
+        output.status.success(),
+        "{name} builds: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    out
+}
+
 /// `c_consumer/thread_state.c`, built once per test binary.
 fn fixture() -> &'static PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let out = scratch().join(format!("libthread_state-{}.so", std::process::id()));
-        let source =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/c_consumer/thread_state.c");
-        let output = Command::new(compiler())
-            .args(["-shared", "-fPIC", "-O2", "-o"])
-            .arg(&out)
-            .arg(&source)
-            .output()
-            .expect("the C compiler runs");
-        assert!(
-            output.status.success(),
-            "the fixture builds: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        out
-    })
+    BUILT.get_or_init(|| build_fixture("thread_state"))
+}
+
+/// `c_consumer/callback_storm.c`, built once per test binary.
+fn storm_fixture() -> &'static PathBuf {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| build_fixture("callback_storm"))
 }
 
 fn settings() -> Settings {
@@ -656,6 +671,161 @@ fn the_registry_loads_a_guatiao_library_built_for_glibc() {
         Ok(_) => {}
         Err(e) => eprintln!("unload: {e}"),
     }
+}
+
+/// An object kind with one `&self` slot, called from a library's own
+/// threads.
+#[guatiao::kind(object)]
+pub trait Nap: Send + Sync {
+    /// Sleeps a while on the host and answers 1.
+    fn nap(&self) -> i64;
+}
+
+/// How many calls were in a host slot at once, at most, and on how many
+/// host threads they ran.
+#[derive(Default)]
+struct Napping {
+    now: AtomicUsize,
+    most: AtomicUsize,
+    threads: Mutex<HashSet<std::thread::ThreadId>>,
+}
+
+struct Sleepy(Arc<Napping>);
+
+impl Nap for Sleepy {
+    fn nap(&self) -> i64 {
+        let now = self.0.now.fetch_add(1, Ordering::SeqCst) + 1;
+        self.0.most.fetch_max(now, Ordering::SeqCst);
+        self.0
+            .threads
+            .lock()
+            .unwrap()
+            .insert(std::thread::current().id());
+        std::thread::sleep(Duration::from_millis(40));
+        self.0.now.fetch_sub(1, Ordering::SeqCst);
+        1
+    }
+}
+
+/// `struct storm` of `c_consumer/callback_storm.c`.
+#[repr(C)]
+struct Storm {
+    table: *const c_void,
+    ctx: *mut c_void,
+    threads: i64,
+    answered: i64,
+    failed: i64,
+}
+
+#[test]
+fn calls_from_a_librarys_own_threads_share_a_bounded_set_of_host_threads() {
+    let foreign = shared();
+    let bound = settings().callback_threads.expect("bounded by default");
+    let library = foreign.open(storm_fixture()).expect("the fixture opens");
+    let job = library.symbol("fixture_storm").unwrap().expect("exported");
+    let napping = Arc::new(Napping::default());
+    let raw = Sleepy(napping.clone()).into_object().into_raw();
+    let mut storm = Storm {
+        table: raw.table,
+        ctx: raw.ctx,
+        threads: 200,
+        answered: 0,
+        failed: 0,
+    };
+    // SAFETY: `fixture_storm` takes a `struct storm *`, which `Storm`
+    // mirrors, alive across the call; the object outlives it.
+    unsafe {
+        foreign
+            .call(job.as_job(), (&mut storm as *mut Storm).cast::<c_void>())
+            .expect("the job runs");
+    }
+    // SAFETY: the raw form `into_raw` gave, handed back once.
+    drop(unsafe { Object::<dyn Nap>::from_raw(raw) }.expect("the same object"));
+    assert_eq!(
+        (storm.answered, storm.failed),
+        (200, 0),
+        "every call answered"
+    );
+    let most = napping.most.load(Ordering::SeqCst);
+    let threads = napping.threads.lock().unwrap().len();
+    eprintln!("200 library threads: at most {most} at once, on {threads} host threads");
+    assert!(most <= bound, "{most} calls at once, past {bound}");
+    assert!(threads <= bound, "{threads} host threads, past {bound}");
+}
+
+#[test]
+fn table_copies_stop_at_their_bound() {
+    if !in_a_fresh_process("table_copies_stop_at_their_bound") {
+        return;
+    }
+    let foreign = shared();
+    let bound = settings().max_table_copies;
+    let library = foreign.open(fixture()).expect("the fixture opens");
+    // Foreign code, which a table's slots must not be called at from here:
+    // each table below is copied with its slots made stubs.
+    let code = library
+        .symbol("fixture_probe")
+        .unwrap()
+        .expect("exported")
+        .address() as u64;
+    let floor = <dyn Nap as Kind>::FLOOR;
+    assert_eq!(floor, 24, "a header, destroy and nap");
+    let header = floor as u64 | (u64::from(<dyn Nap as Kind>::FLOOR_HASH) << 32);
+    // Each at its own address, so none is a copy already made.
+    let tables: Vec<Box<[u64; 3]>> = (0..10_000)
+        .map(|_| Box::new([header, code, code]))
+        .collect();
+    let mut accepted = 0;
+    let mut refused = None;
+    for table in &tables {
+        let raw = ObjectRaw {
+            table: table.as_ptr().cast(),
+            size: floor,
+            ctx: core::ptr::null_mut(),
+        };
+        // SAFETY: a table of the kind's layout; its slots are never called.
+        match unsafe { Borrowed::<dyn Nap>::from_raw(&raw) } {
+            Ok(_) if refused.is_none() => accepted += 1,
+            Ok(_) => panic!("a table accepted after the bound refused one"),
+            Err(e) => {
+                let e = refused.get_or_insert(e);
+                assert_eq!(*e, KindMismatch::TableCopies { limit: bound });
+            }
+        }
+    }
+    assert_eq!(accepted, bound, "copies up to the bound, then refused");
+    // A table already copied is answered from its copy past the bound.
+    let raw = ObjectRaw {
+        table: tables[0].as_ptr().cast(),
+        size: floor,
+        ctx: core::ptr::null_mut(),
+    };
+    // SAFETY: as above.
+    assert!(unsafe { Borrowed::<dyn Nap>::from_raw(&raw) }.is_ok());
+}
+
+#[test]
+fn a_declaration_sized_past_its_image_is_refused_not_read() {
+    if !in_a_fresh_process("a_declaration_sized_past_its_image_is_refused_not_read") {
+        return;
+    }
+    let mut s = settings();
+    // A window the declaration's 256 MiB fits, so only the image bounds it.
+    s.declaration_window = 1 << 30;
+    let foreign = Foreign::start(&s).expect("the loader starts");
+    let library = foreign
+        .open(build_fixture("declaration_past_image"))
+        .expect("the fixture opens");
+    match library.declaration() {
+        Err(Error::DeclarationPastImage { size, room }) => {
+            assert_eq!(size, 0x1000_0000);
+            assert!(room < 0x1000_0000, "{room}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A declaration inside its image reads as before.
+    let library = foreign.open(fixture()).expect("the fixture opens");
+    assert!(library.declaration().expect("read").is_some());
 }
 
 /// The fence's control: a child process with glibc held to one arena (so

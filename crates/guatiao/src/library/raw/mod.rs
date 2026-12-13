@@ -106,14 +106,29 @@ pub(crate) fn host_callable(function: *const ()) -> *const () {
 /// A kind's or an object's table, with every slot that is a foreign
 /// library's function made callable from this side (`static-dlopen`): a
 /// copy kept for the life of the process when there is one; the table
-/// itself otherwise.
+/// itself otherwise. `Err` with the foreign loader's `max_table_copies` when
+/// a new copy is needed and that many were made already.
 ///
 /// The caller vouches that `table` addresses `size` readable bytes.
 #[inline]
-pub(crate) fn host_table(table: *const c_void, size: usize) -> *const c_void {
+pub(crate) fn host_table(table: *const c_void, size: usize) -> Result<*const c_void, usize> {
     #[cfg(guatiao_foreign)]
     if let Some(world) = crate::library::foreign::world::world() {
-        return world.table(table, size);
+        return world.table(table, size, true);
+    }
+    let _ = size;
+    Ok(table)
+}
+
+/// [`host_table`] for a table of a library the registry loads, which the
+/// host chose to load: copied whatever the count.
+///
+/// The caller vouches that `table` addresses `size` readable bytes.
+#[inline]
+pub(crate) fn loaded_table(table: *const c_void, size: usize) -> *const c_void {
+    #[cfg(guatiao_foreign)]
+    if let Some(world) = crate::library::foreign::world::world() {
+        return world.table(table, size, false).unwrap_or(table);
     }
     let _ = size;
     table

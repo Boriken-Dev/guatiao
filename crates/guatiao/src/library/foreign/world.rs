@@ -37,7 +37,7 @@
 //! thread kept for such calls.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::c_void;
@@ -102,6 +102,24 @@ struct Runner {
     ready: Condvar,
 }
 
+/// The runners and the stray mailboxes waiting for one, under one lock, so
+/// a runner going idle and a mailbox queued for a busy one never miss each
+/// other.
+#[derive(Default)]
+struct Runners {
+    idle: Vec<Arc<Runner>>,
+    waiting: VecDeque<usize>,
+    started: usize,
+}
+
+/// Translated table copies, and how many were ever made: each is kept for
+/// the life of the process.
+#[derive(Default)]
+struct Tables {
+    by_original: Copies,
+    made: usize,
+}
+
 /// The loader's state. Leaked when started; never dropped.
 pub(crate) struct World {
     pub(crate) control: &'static Control,
@@ -129,17 +147,15 @@ pub(crate) struct World {
     /// `next` words, pushed from foreign threads.
     strays: AtomicUsize,
     stray_posts: AtomicU32,
-    idle: Mutex<Vec<Arc<Runner>>>,
-    runners: AtomicUsize,
+    runners: Mutex<Runners>,
     callback_threads: Option<usize>,
+    max_table_copies: usize,
     worker_wait: Option<Duration>,
-    waiting: Mutex<Vec<usize>>,
     /// Every executable segment the foreign linker holds, by start.
     code: RwLock<BTreeMap<usize, usize>>,
     stubs: Mutex<BTreeMap<usize, usize>>,
-    /// Tables copied with their foreign slots made callable, by the
-    /// original's address and size: the original's bytes, and the copy.
-    tables: Mutex<Copies>,
+    /// Tables copied with their foreign slots made callable.
+    tables: Mutex<Tables>,
     /// What it was started with, which a later start must equal.
     pub(crate) settings: Settings,
 }
@@ -171,6 +187,7 @@ pub(crate) struct Parts {
     pub(crate) mark: [u64; 2],
     pub(crate) tls_offset: isize,
     pub(crate) callback_threads: Option<usize>,
+    pub(crate) max_table_copies: usize,
     pub(crate) worker_wait: Option<Duration>,
     pub(crate) settings: Settings,
 }
@@ -199,14 +216,13 @@ impl World {
             serving_count: AtomicUsize::new(0),
             strays: AtomicUsize::new(0),
             stray_posts: AtomicU32::new(0),
-            idle: Mutex::new(Vec::new()),
-            runners: AtomicUsize::new(0),
+            runners: Mutex::new(Runners::default()),
             callback_threads: p.callback_threads,
+            max_table_copies: p.max_table_copies,
             worker_wait: p.worker_wait,
-            waiting: Mutex::new(Vec::new()),
             code: RwLock::new(BTreeMap::new()),
             stubs: Mutex::new(BTreeMap::new()),
-            tables: Mutex::new(BTreeMap::new()),
+            tables: Mutex::new(Tables::default()),
             settings: p.settings,
         }
     }
@@ -520,26 +536,27 @@ impl World {
         }
     }
 
+    /// Hands a stray mailbox to an idle runner, to a new one while there may
+    /// be more, or else to the queue a busy one takes it from.
     fn assign(&'static self, mailbox: usize) {
-        if let Some(runner) = self
-            .idle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop()
-        {
+        let lock = || self.runners.lock().unwrap_or_else(PoisonError::into_inner);
+        let give = |runner: Arc<Runner>| {
             *runner.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(mailbox);
             runner.ready.notify_one();
-            return;
+        };
+        {
+            let mut runners = lock();
+            if let Some(runner) = runners.idle.pop() {
+                drop(runners);
+                give(runner);
+                return;
+            }
+            if runners.started >= self.callback_threads.unwrap_or(usize::MAX) {
+                runners.waiting.push_back(mailbox);
+                return;
+            }
+            runners.started += 1;
         }
-        let limit = self.callback_threads.unwrap_or(usize::MAX);
-        if self.runners.load(Ordering::Acquire) >= limit {
-            self.waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(mailbox);
-            return;
-        }
-        self.runners.fetch_add(1, Ordering::AcqRel);
         let runner = Arc::new(Runner {
             job: Mutex::new(Some(mailbox)),
             ready: Condvar::new(),
@@ -547,7 +564,18 @@ impl World {
         let spawned = std::thread::Builder::new()
             .name("guatiao-foreign-callback".into())
             .spawn(move || self.run(runner));
-        if spawned.is_err() {
+        if spawned.is_ok() {
+            return;
+        }
+        // No thread to be had: a running runner takes the call when free.
+        let mut runners = lock();
+        runners.started -= 1;
+        if let Some(runner) = runners.idle.pop() {
+            drop(runners);
+            give(runner);
+        } else if runners.started > 0 {
+            runners.waiting.push_back(mailbox);
+        } else {
             std::eprintln!("guatiao: no host thread for a foreign thread's call; aborting");
             std::process::abort();
         }
@@ -570,18 +598,13 @@ impl World {
             let slot = unsafe { &*(mailbox as *const Slot) };
             self.serve(slot, slot.request());
             slot.answer();
-            let queued = self
-                .waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop();
-            match queued {
-                Some(next) => *me.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(next),
-                None => self
-                    .idle
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(Arc::clone(&me)),
+            let mut runners = self.runners.lock().unwrap_or_else(PoisonError::into_inner);
+            match runners.waiting.pop_front() {
+                Some(next) => {
+                    drop(runners);
+                    *me.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(next);
+                }
+                None => runners.idle.push(Arc::clone(&me)),
             }
         }
     }
@@ -638,9 +661,16 @@ impl World {
 
     /// `table`'s `size` bytes, or a copy of them with every word after the
     /// first eight bytes that addresses foreign code replaced by its stub.
-    pub(crate) fn table(&self, table: *const c_void, size: usize) -> *const c_void {
+    /// `Err` with the bound when a new copy is needed, `bounded` holds and
+    /// `max_table_copies` were made already.
+    pub(crate) fn table(
+        &self,
+        table: *const c_void,
+        size: usize,
+        bounded: bool,
+    ) -> Result<*const c_void, usize> {
         if table.is_null() || size <= 8 {
-            return table;
+            return Ok(table);
         }
         // SAFETY: an object's or a kind's table: `size` readable bytes by
         // the producer's contract, which the caller relies on as well.
@@ -657,15 +687,18 @@ impl World {
             .filter(|&(_, v)| v != 0 && self.is_foreign_code(v))
             .collect();
         if words.is_empty() {
-            return table;
+            return Ok(table);
         }
         let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
         let key = (table.addr(), size);
-        if let Some((seen, copy)) = tables.get(&key)
+        if let Some((seen, copy)) = tables.by_original.get(&key)
             && seen.as_slice() == bytes
         {
             // Exposed when the copy was made, below.
-            return core::ptr::with_exposed_provenance(*copy);
+            return Ok(core::ptr::with_exposed_provenance(*copy));
+        }
+        if bounded && tables.made >= self.max_table_copies {
+            return Err(self.max_table_copies);
         }
         let stubs = self.stubs(&words.iter().map(|&(_, v)| v).collect::<Vec<_>>());
         let mut copy = vec![0u128; size.div_ceil(16)];
@@ -682,8 +715,11 @@ impl World {
         // Kept for the life of the process: an object holding it may
         // outlive any cache.
         let copy = Box::leak(copy.into_boxed_slice()).as_ptr().cast::<c_void>();
-        tables.insert(key, (bytes.to_vec(), copy.expose_provenance()));
-        copy
+        tables
+            .by_original
+            .insert(key, (bytes.to_vec(), copy.expose_provenance()));
+        tables.made += 1;
+        Ok(copy)
     }
 }
 

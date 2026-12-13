@@ -391,17 +391,35 @@ impl Library {
         };
         let world = self.foreign.world;
         let window = world.declaration_window;
+        // What the loaded segment holding the symbol has left from it: the
+        // symbol table's size is the library's word, the mapping is not.
+        let room = self
+            .foreign
+            .segments()?
+            .iter()
+            .find(|s| s[1] <= symbol.address && symbol.address < s[2])
+            .map_or(0, |s| s[2] - symbol.address);
         let len = match symbol.size() {
             Some(size) if size > window as u64 => {
                 return Err(Error::DeclarationTooLarge { size, window });
             }
+            Some(size) if size > room as u64 => {
+                return Err(Error::DeclarationPastImage { size, room });
+            }
             Some(size) => size as usize,
-            None if world.read_unsized_declaration => window,
-            None => return Err(Error::DeclarationSizeUnknown),
+            None if !world.read_unsized_declaration => return Err(Error::DeclarationSizeUnknown),
+            None if room == 0 => {
+                return Err(Error::DeclarationPastImage {
+                    size: window as u64,
+                    room,
+                });
+            }
+            None => window.min(room),
         };
         // SAFETY: the library's own symbol table says the object spans
         // `len` bytes at this address (or the host chose to read the window
-        // without that), and the library stays open while `self` lives.
+        // without that), within the loaded segment holding it, and the
+        // library stays open while `self` lives.
         let bytes =
             unsafe { core::slice::from_raw_parts(symbol.address as *const u8, len) }.to_vec();
         let mut at = 0;
@@ -498,17 +516,7 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
-    let mut block = Control::new(
-        slots,
-        settings.workers,
-        settings.spin,
-        settings.blocked_signals.bits(),
-        settings.worker_stack.unwrap_or(0) as u64,
-        settings
-            .worker_idle
-            .map_or(0, |t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)),
-        mark,
-    );
+    let mut block = Control::new(slots, settings, mark);
     for (i, slot) in written.slots.iter().enumerate() {
         block.import_at[i] = program_at.bias.wrapping_add(*slot as usize);
     }
@@ -624,6 +632,7 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
         mark,
         tls_offset: control.tls_offset.load(Ordering::Acquire),
         callback_threads: settings.callback_threads,
+        max_table_copies: settings.max_table_copies,
         worker_wait: settings.worker_wait,
         settings: settings.clone(),
     })));

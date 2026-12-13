@@ -174,7 +174,8 @@ impl<K: ?Sized + Kind> Remote<K> {
         }
         Ok(Remote {
             // A foreign library's table, with its slots made callable here.
-            table: crate::library::raw::host_table(table, size),
+            table: crate::library::raw::host_table(table, size)
+                .map_err(|limit| KindMismatch::TableCopies { limit })?,
             size,
             ctx,
             hold: Hold::None,

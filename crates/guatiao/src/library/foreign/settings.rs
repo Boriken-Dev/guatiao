@@ -67,9 +67,31 @@ pub struct Settings {
     /// 16. Default 256, room for 32 words of arguments on the stack.
     pub stack_arguments: usize,
     /// How many host threads may run calls the library makes into the host
-    /// from threads of its own, at once. `None`: as many as there are such
-    /// calls waiting. Default `None`.
+    /// from threads of its own, at once; a call past them waits for one to
+    /// finish, as does one when no more threads can be started (with none
+    /// running at all, the process aborts). `None`: as many as there are
+    /// such calls waiting. Default 64. Libraries whose threads wait on each
+    /// other through the host (one thread's call blocks until another's is
+    /// answered) deadlock once every host thread holds such a call: raise
+    /// the bound for them, or choose `None`.
     pub callback_threads: Option<usize>,
+    /// How many copies of tables the loader makes and keeps for the life of
+    /// the process: a kind's or an object's table that addresses foreign
+    /// code is copied with each such slot made callable from host code, once
+    /// per address and contents. Past the bound, a table handed over at run
+    /// time (an object a library returns or passes, a table given to
+    /// [`Remote::from_raw`](crate::library::Remote::from_raw)) is refused as
+    /// [`KindMismatch::TableCopies`](crate::library::KindMismatch::TableCopies),
+    /// which a kind's slot answers as `GUATIAO_ERR_WRONG_KIND`; the tables
+    /// of a library the registry loads are copied whatever the count.
+    /// Default 4096.
+    pub max_table_copies: usize,
+    /// How many bytes either side of a foreign thread's thread pointer the
+    /// program looks through for the thread-local mark that tells the
+    /// foreign C library's threads from the host's; past it the start is
+    /// [`Error::NoMark`]. Default 512, which holds glibc's block on both
+    /// architectures; zero is refused.
+    pub mark_search: usize,
     /// How long a call waits for a free worker once every one of the
     /// `max_workers` is busy: past it the call is [`Error::Busy`] and runs
     /// nothing. `None` waits for ever. Default 30 s. A job already running is
@@ -133,7 +155,9 @@ impl Default for Settings {
             worker_stack: None,
             spin: 2000,
             stack_arguments: 256,
-            callback_threads: None,
+            callback_threads: Some(64),
+            max_table_copies: 4096,
+            mark_search: 512,
             worker_wait: Some(Duration::from_secs(30)),
             worker_idle: Some(Duration::from_secs(60)),
             blocked_signals: SignalSet::asynchronous(),
@@ -185,6 +209,12 @@ impl Settings {
                 "a call from a library's own thread needs a host thread: at least one",
             );
         }
+        if self.mark_search == 0 {
+            return refuse(
+                "mark_search",
+                "the program would look nowhere for the mark: at least one byte",
+            );
+        }
         if self.worker_idle == Some(Duration::ZERO) {
             return refuse(
                 "worker_idle",
@@ -223,6 +253,8 @@ impl Settings {
             spin,
             stack_arguments,
             callback_threads,
+            max_table_copies,
+            mark_search,
             worker_wait,
             worker_idle,
             blocked_signals,
@@ -254,6 +286,8 @@ impl Settings {
             spin,
             stack_arguments,
             callback_threads,
+            max_table_copies,
+            mark_search,
             worker_wait,
             worker_idle,
             blocked_signals,
@@ -538,6 +572,17 @@ mod tests {
         s.max_workers = 1;
         assert!(s.check().is_err());
         s.max_workers = 2;
+        s.mark_search = 0;
+        assert!(matches!(
+            s.check(),
+            Err(Error::Setting {
+                name: "mark_search",
+                ..
+            })
+        ));
+        s.mark_search = 8;
+        s.callback_threads = None;
+        s.max_table_copies = 0;
         s.spin = 0;
         s.error_capacity = 0;
         s.declaration_window = 0;

@@ -118,6 +118,15 @@ pub enum Error {
         /// The window.
         window: usize,
     },
+    /// A library's declaration, by the size its symbol table gives (or the
+    /// window, when it gives none), runs past the loaded segment holding
+    /// it: reading it would leave the library's image.
+    DeclarationPastImage {
+        /// The size that would be read.
+        size: u64,
+        /// What the segment holds from the declaration's start.
+        room: usize,
+    },
     /// The library's symbol table gives no size for its declaration, and
     /// the settings do not read one without.
     DeclarationSizeUnknown,
@@ -192,6 +201,10 @@ impl fmt::Display for Error {
             Error::DeclarationTooLarge { size, window } => write!(
                 f,
                 "the declaration is {size} bytes, more than the window of {window}"
+            ),
+            Error::DeclarationPastImage { size, room } => write!(
+                f,
+                "the declaration is {size} bytes, past the {room} its library's image holds from it"
             ),
             Error::DeclarationSizeUnknown => f.write_str(
                 "the library's symbol table gives no size for its declaration",

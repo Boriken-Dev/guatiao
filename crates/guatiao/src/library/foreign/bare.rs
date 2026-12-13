@@ -619,7 +619,7 @@ unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char, _env: *mut *mut c
     // the static area, a few words from the thread pointer on either
     // architecture.
     let mut step: isize = 0;
-    while step <= 512 {
+    while step <= control.mark_search {
         for offset in [-step, step] {
             let at = tp.wrapping_add_signed(offset) as *const u64;
             // SAFETY: between the thread pointer and the program's block,
