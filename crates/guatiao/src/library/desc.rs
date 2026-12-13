@@ -211,6 +211,26 @@ pub struct HostServices {
     /// Gives back one hold on a pinned descriptor; the caller does not
     /// read it again unless it holds another.
     pub unpin: Option<unsafe extern "C" fn(ctx: *mut c_void, desc: *const ProviderInfo)>,
+    /// Reads one of a library's own files (a script, a module, a manifest)
+    /// whole and writes its bytes through `out` as a buffer built in
+    /// `alloc`; a source interprets those bytes and never opens the path
+    /// itself. Under the registry's verified loading the bytes are first
+    /// shown to the host's check as a file (`GUATIAO_ROLE_FILE`), and a
+    /// refusal is `GUATIAO_ERR_REFUSED` with the check's words in `err`.
+    /// `GUATIAO_ERR_NOT_FOUND` when the file cannot be read (the system's
+    /// words in `err`), `GUATIAO_ERR_BAD_VALUE` for a path that is not
+    /// UTF-8, `GUATIAO_ERR_ALLOC` for a null or incomplete `alloc`,
+    /// `GUATIAO_ERR_NULL` for a null `out`, `GUATIAO_ERR_GONE` once the
+    /// host's registry is gone. `out` is written ABSENT first.
+    pub read_file: Option<
+        unsafe extern "C" fn(
+            ctx: *mut c_void,
+            path: Str,
+            alloc: *const Allocator,
+            out: *mut Value,
+            err: *mut ProviderError,
+        ) -> Status,
+    >,
 }
 
 impl HostServices {

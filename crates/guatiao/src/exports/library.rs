@@ -1897,6 +1897,10 @@ pub const GUATIAO_ROLE_SOURCE: u32 = 1;
 /// `GUATIAO_IMPORT_SEARCH_PATH`, the wider search; held in place, never
 /// copied. What the loader finds itself is not shown to the check.
 pub const GUATIAO_ROLE_IMPORT: u32 = 2;
+/// `guatiao_checked`'s `role`: one of a library's own files a source reads
+/// through its host's `read_file` (a script, a module, wasm bytes, a
+/// manifest); the bytes shown are the bytes the source interprets.
+pub const GUATIAO_ROLE_FILE: u32 = 3;
 /// A bit of `guatiao_verify`'s `allow`: a copy directory
 /// another account can write (`shared-copy-dir`).
 pub const GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR: u32 = 1;
@@ -1919,7 +1923,8 @@ pub const GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION: u32 = 8;
 pub struct VerifyChecked<'a> {
     /// `sizeof(guatiao_checked)` as this build wrote it.
     pub struct_size: u32,
-    /// `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE` or `GUATIAO_ROLE_IMPORT`.
+    /// `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE`, `GUATIAO_ROLE_IMPORT`
+    /// or `GUATIAO_ROLE_FILE`.
     pub role: u32,
     /// The file, as the host named it (UTF-8; lossy where the name is not).
     pub path: Str<'a>,
@@ -1993,6 +1998,7 @@ impl CCheck {
                 Role::Library => GUATIAO_ROLE_LIBRARY,
                 Role::Source => GUATIAO_ROLE_SOURCE,
                 Role::Import => GUATIAO_ROLE_IMPORT,
+                Role::File => GUATIAO_ROLE_FILE,
             },
             path: Str::new(&path),
             bytes: checked.bytes.as_ptr(),

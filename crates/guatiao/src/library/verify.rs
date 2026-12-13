@@ -77,6 +77,11 @@ pub enum Role {
     /// What the loader finds for itself (beside the file, the system
     /// directory, a library already loaded) is not shown to the check.
     Import,
+    /// One of a library's own files a source reads through its host
+    /// (`Host::read_file`): a script, a module it imports, wasm bytes, a
+    /// manifest, a kind description. The bytes shown are the bytes the
+    /// source interprets; nothing is mapped.
+    File,
 }
 
 /// A strict check a host may loosen on its [`Verify`].

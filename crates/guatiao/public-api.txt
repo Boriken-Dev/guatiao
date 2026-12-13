@@ -66,6 +66,7 @@ pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_LIBRARY: u32
 pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
 pub const guatiao::exports::library::GUATIAO_PLACEMENT_COPY: u32
 pub const guatiao::exports::library::GUATIAO_PLACEMENT_HELD: u32
+pub const guatiao::exports::library::GUATIAO_ROLE_FILE: u32
 pub const guatiao::exports::library::GUATIAO_ROLE_IMPORT: u32
 pub const guatiao::exports::library::GUATIAO_ROLE_LIBRARY: u32
 pub const guatiao::exports::library::GUATIAO_ROLE_SOURCE: u32
@@ -391,6 +392,7 @@ pub guatiao::library::desc::HostServices::get_pinned: core::option::Option<fn(*m
 pub guatiao::library::desc::HostServices::list: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::ProviderInfo<'_>, usize, *mut usize) -> guatiao::value::status::Status>
 pub guatiao::library::desc::HostServices::list_pinned: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::ProviderInfo<'_>, usize, *mut usize) -> guatiao::value::status::Status>
 pub guatiao::library::desc::HostServices::pin: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::ProviderInfo<'_>)>
+pub guatiao::library::desc::HostServices::read_file: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::desc::HostServices::struct_size: u32
 pub guatiao::library::desc::HostServices::unpin: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::ProviderInfo<'_>)>
 impl guatiao::library::desc::HostServices
@@ -1438,6 +1440,7 @@ pub fn guatiao::library::raw::Host::get(&self, &str) -> core::result::Result<cor
 pub fn guatiao::library::raw::Host::id(&self) -> &'static str
 pub fn guatiao::library::raw::Host::list(&self, &str) -> core::result::Result<alloc::vec::Vec<guatiao::library::raw::ProviderView>, guatiao::value::status::Status>
 pub fn guatiao::library::raw::Host::meta(&self) -> core::option::Option<&'static guatiao::value::types::map::Map>
+pub fn guatiao::library::raw::Host::read_file(&self, &std::path::Path) -> core::result::Result<guatiao::value::types::buffer::Buffer, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::raw::Host::snapshot(&self) -> guatiao::library::desc::HostInfo<'static>
 pub fn guatiao::library::raw::Host::version(&self) -> &'static str
 impl guatiao::library::raw::Host
@@ -1997,6 +2000,7 @@ impl core::fmt::Debug for guatiao::library::verify::Placement
 pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
 #[non_exhaustive] pub enum guatiao::library::verify::Role
+pub guatiao::library::verify::Role::File
 pub guatiao::library::verify::Role::Import
 pub guatiao::library::verify::Role::Library
 pub guatiao::library::verify::Role::Source
@@ -2245,6 +2249,7 @@ impl core::fmt::Debug for guatiao::library::verify::Placement
 pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
 #[non_exhaustive] pub enum guatiao::library::Role
+pub guatiao::library::Role::File
 pub guatiao::library::Role::Import
 pub guatiao::library::Role::Library
 pub guatiao::library::Role::Source
@@ -2463,6 +2468,7 @@ pub fn guatiao::library::raw::Host::get(&self, &str) -> core::result::Result<cor
 pub fn guatiao::library::raw::Host::id(&self) -> &'static str
 pub fn guatiao::library::raw::Host::list(&self, &str) -> core::result::Result<alloc::vec::Vec<guatiao::library::raw::ProviderView>, guatiao::value::status::Status>
 pub fn guatiao::library::raw::Host::meta(&self) -> core::option::Option<&'static guatiao::value::types::map::Map>
+pub fn guatiao::library::raw::Host::read_file(&self, &std::path::Path) -> core::result::Result<guatiao::value::types::buffer::Buffer, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::raw::Host::snapshot(&self) -> guatiao::library::desc::HostInfo<'static>
 pub fn guatiao::library::raw::Host::version(&self) -> &'static str
 impl guatiao::library::raw::Host
@@ -2499,6 +2505,7 @@ pub guatiao::library::HostServices::get_pinned: core::option::Option<fn(*mut cor
 pub guatiao::library::HostServices::list: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::ProviderInfo<'_>, usize, *mut usize) -> guatiao::value::status::Status>
 pub guatiao::library::HostServices::list_pinned: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::ProviderInfo<'_>, usize, *mut usize) -> guatiao::value::status::Status>
 pub guatiao::library::HostServices::pin: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::ProviderInfo<'_>)>
+pub guatiao::library::HostServices::read_file: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::HostServices::struct_size: u32
 pub guatiao::library::HostServices::unpin: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::ProviderInfo<'_>)>
 impl guatiao::library::desc::HostServices
@@ -5615,6 +5622,7 @@ pub const guatiao::value::status::Status::GUATIAO_ERR_GONE: guatiao::value::stat
 pub const guatiao::value::status::Status::GUATIAO_ERR_INTERNAL: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NOT_FOUND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NULL: guatiao::value::status::Status
+pub const guatiao::value::status::Status::GUATIAO_ERR_REFUSED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_UNSUPPORTED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_WRONG_KIND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_OK: guatiao::value::status::Status
@@ -9064,6 +9072,7 @@ pub const guatiao::value::status::Status::GUATIAO_ERR_GONE: guatiao::value::stat
 pub const guatiao::value::status::Status::GUATIAO_ERR_INTERNAL: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NOT_FOUND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NULL: guatiao::value::status::Status
+pub const guatiao::value::status::Status::GUATIAO_ERR_REFUSED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_UNSUPPORTED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_WRONG_KIND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_OK: guatiao::value::status::Status
@@ -11049,6 +11058,7 @@ pub const guatiao::value::status::Status::GUATIAO_ERR_GONE: guatiao::value::stat
 pub const guatiao::value::status::Status::GUATIAO_ERR_INTERNAL: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NOT_FOUND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_NULL: guatiao::value::status::Status
+pub const guatiao::value::status::Status::GUATIAO_ERR_REFUSED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_UNSUPPORTED: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_ERR_WRONG_KIND: guatiao::value::status::Status
 pub const guatiao::value::status::Status::GUATIAO_OK: guatiao::value::status::Status

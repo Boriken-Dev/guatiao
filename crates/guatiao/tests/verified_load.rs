@@ -1506,3 +1506,155 @@ fn the_c_copies_are_listed_and_removed_as_keep_says_and_a_copy_load_reports_one(
     // SAFETY: live and used nowhere else.
     unsafe { guatiao_registry_free(reg) };
 }
+
+/// A source reads a library's own files through its host: plainly with no
+/// `Verify`; with one, the check is shown each file as `Role::File` and the
+/// bytes answered are the ones it was shown, even when the file is replaced
+/// from inside the check; a refusal is `GUATIAO_ERR_REFUSED` in the check's
+/// words, and nothing is answered once the registry is gone.
+#[test]
+fn a_library_reads_its_own_files_through_the_host_and_its_check() {
+    let dir = scratch("read-file");
+    let script = dir.join("lib.script");
+    std::fs::write(&script, b"checked").unwrap();
+    let mut registry = Registry::new("verified-host", "1.0");
+    let host = registry.host();
+
+    assert_eq!(
+        &host.read_file(&script).expect("read plainly")[..],
+        b"checked"
+    );
+    let missing = host
+        .read_file(&dir.join("absent.script"))
+        .expect_err("no such file");
+    assert_eq!(missing.status, Status::GUATIAO_ERR_NOT_FOUND);
+    assert!(!missing.message().is_empty(), "the system's words");
+
+    type Shown = (Role, PathBuf, Vec<u8>, [u8; 32]);
+    let seen: Arc<Mutex<Vec<Shown>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let check = move |c: &guatiao::library::Checked<'_>| {
+        shown
+            .lock()
+            .unwrap()
+            .push((c.role, c.path.to_path_buf(), c.bytes.to_vec(), *c.sha256));
+        // Replaced from inside the check: the bytes read are answered.
+        std::fs::write(c.path, b"swapped").unwrap();
+        if c.path.ends_with("refused.script") {
+            Err("refused.script is not pinned".to_string())
+        } else {
+            Ok(())
+        }
+    };
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            check,
+        )))
+        .expect("a copy is offered everywhere");
+    assert_eq!(&host.read_file(&script).expect("checked")[..], b"checked");
+    {
+        let seen = seen.lock().unwrap();
+        let (role, path, bytes, digest) = &seen[0];
+        assert_eq!(*role, Role::File);
+        assert_eq!(path, &script);
+        assert_eq!(bytes, b"checked");
+        assert_eq!(
+            hex_of(b"checked"),
+            digest
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
+    }
+    assert_eq!(
+        std::fs::read(&script).unwrap(),
+        b"swapped",
+        "the swap happened"
+    );
+
+    let refused_file = dir.join("refused.script");
+    std::fs::write(&refused_file, b"anything").unwrap();
+    let refused = host.read_file(&refused_file).expect_err("refused");
+    assert_eq!(refused.status, Status::GUATIAO_ERR_REFUSED);
+    assert_eq!(refused.message(), "refused.script is not pinned");
+
+    // A host scoped to some kinds reads through the same setting.
+    let scoped = registry.host_scoped(&["greeter"]);
+    assert_eq!(
+        scoped.read_file(&refused_file).expect_err("refused").status,
+        Status::GUATIAO_ERR_REFUSED
+    );
+
+    registry.set_verify(None).expect("off again");
+    assert_eq!(
+        &host.read_file(&refused_file).expect("plain again")[..],
+        b"swapped"
+    );
+    drop(registry);
+    assert_eq!(
+        host.read_file(&script).expect_err("gone").status,
+        Status::GUATIAO_ERR_GONE
+    );
+}
+
+/// The raw `read_file` slot: a null `out`, a null allocator and a path that
+/// is not UTF-8 are refused, and `out` is written ABSENT first.
+#[test]
+fn the_read_file_slot_refuses_what_it_cannot_take() {
+    let dir = scratch("read-file-slot");
+    let file = dir.join("f.bin");
+    std::fs::write(&file, [1u8, 2, 3]).unwrap();
+    let mut registry = Registry::new("verified-host", "1.0");
+    let host = registry.host();
+    // SAFETY: a live block's descriptor, whose `services` is the table.
+    let services = unsafe { *(*host.as_raw()).services };
+    let read = services.read_file.expect("the slot is filled");
+    let path = file.to_string_lossy().into_owned();
+    let alloc = guatiao::value::alloc::Alloc::rust().as_raw();
+    let mut err = guatiao::library::ProviderError::none();
+    // SAFETY: the host's own slot; a null `out` is the case under test.
+    let status = unsafe {
+        read(
+            services.ctx,
+            Str::new(&path),
+            alloc,
+            core::ptr::null_mut(),
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_NULL);
+    let mut out = Value::from(true);
+    // SAFETY: as above, with a null allocator.
+    let status = unsafe {
+        read(
+            services.ctx,
+            Str::new(&path),
+            core::ptr::null(),
+            &mut out,
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_ALLOC);
+    assert_eq!(
+        out.tag(),
+        Ok(guatiao::Tag::GUATIAO_ABSENT),
+        "out is written absent first"
+    );
+    let bad = [0xffu8, 0xfe];
+    // SAFETY: as above; the path's bytes are not UTF-8.
+    let status = unsafe {
+        read(
+            services.ctx,
+            Str::from_raw_parts(bad.as_ptr(), bad.len()),
+            alloc,
+            &mut out,
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+    // SAFETY: as above, every argument valid.
+    let status = unsafe { read(services.ctx, Str::new(&path), alloc, &mut out, &mut err) };
+    assert_eq!(status, Status::GUATIAO_OK);
+    assert_eq!(TryAsRef::<[u8]>::try_as_ref(&out), Some(&[1u8, 2, 3][..]));
+}

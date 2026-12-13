@@ -115,6 +115,7 @@ static const layout_entry ENTRIES[] = {
     AT(guatiao_host_services, list_pinned),
     AT(guatiao_host_services, pin),
     AT(guatiao_host_services, unpin),
+    AT(guatiao_host_services, read_file),
     SIZE(guatiao_host_info),
     AT(guatiao_host_info, struct_size),
     AT(guatiao_host_info, abi_version),

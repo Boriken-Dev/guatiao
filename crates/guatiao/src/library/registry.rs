@@ -1368,6 +1368,11 @@ impl Registry {
         if let Some(verify) = &verify {
             verify.offered()?;
         }
+        *self
+            .shared
+            .verify
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = verify.clone();
         self.verify = verify;
         Ok(())
     }

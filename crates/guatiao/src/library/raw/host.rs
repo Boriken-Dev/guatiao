@@ -190,6 +190,63 @@ impl Host {
             .filter_map(|p| unsafe { answer(p, &services, pinned) })
             .collect())
     }
+
+    /// Reads one of a library's own files (a script, a module, a manifest)
+    /// through the host, whole: the bytes answered are the ones to
+    /// interpret, and nothing opens the path again. Under the host
+    /// registry's verified loading they were shown to its check first, as
+    /// a file (`Role::File`).
+    ///
+    /// # Errors
+    ///
+    /// The host's status and words: `GUATIAO_ERR_REFUSED` with the check's
+    /// words, `GUATIAO_ERR_NOT_FOUND` with the system's when the file
+    /// cannot be read, `GUATIAO_ERR_BAD_VALUE` for a path that is not
+    /// UTF-8, `GUATIAO_ERR_NULL` when the host offers no services,
+    /// `GUATIAO_ERR_GONE` once its registry is gone.
+    pub fn read_file(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<crate::value::types::Buffer, crate::library::kind::ProviderError> {
+        use crate::library::kind::{ProviderError, take_err};
+        let services = self.services().ok_or_else(|| {
+            ProviderError::new(Status::GUATIAO_ERR_NULL, "the host offers no services")
+        })?;
+        let read = services.read_file().ok_or_else(|| {
+            ProviderError::new(Status::GUATIAO_ERR_NULL, "the host reads no files")
+        })?;
+        let named = path.to_str().ok_or_else(|| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                &format!("{} is not a UTF-8 path", path.display()),
+            )
+        })?;
+        let alloc = Alloc::rust();
+        let mut out = Value::absent();
+        let mut err = ProviderError::none();
+        // SAFETY: the host's own slot, read under its guard; the path is
+        // readable for the call, `alloc` outlives the process, and `out`
+        // and `err` are writable locals holding nothing.
+        let status = unsafe {
+            read(
+                services.ctx(),
+                Str::new(named),
+                alloc.as_raw(),
+                &mut out,
+                &mut err,
+            )
+        };
+        if status != Status::GUATIAO_OK {
+            return Err(take_err(err, status));
+        }
+        drop(err);
+        crate::value::types::Buffer::try_from(out).map_err(|_| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_WRONG_KIND,
+                "the host answered something other than bytes",
+            )
+        })
+    }
 }
 
 /// A host's services table, its `struct_size` checked against this
@@ -211,6 +268,14 @@ type ListFn = unsafe extern "C" fn(
 ) -> Status;
 /// The services' `pin` and `unpin` slots.
 type PinFn = unsafe extern "C" fn(ctx: *mut c_void, desc: *const ProviderInfo);
+/// The services' `read_file` slot.
+type ReadFileFn = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    path: Str,
+    alloc: *const crate::value::alloc::Allocator,
+    out: *mut Value,
+    err: *mut crate::library::kind::ProviderError,
+) -> Status;
 
 /// The four pinning slots, filled together or not at all.
 #[derive(Clone, Copy)]
@@ -235,6 +300,11 @@ impl Services {
     fn list(&self) -> Option<ListFn> {
         // SAFETY: within the floor.
         unsafe { core::ptr::addr_of!((*self.table).list).read() }
+    }
+
+    fn read_file(&self) -> Option<ReadFileFn> {
+        // SAFETY: within the floor.
+        unsafe { core::ptr::addr_of!((*self.table).read_file).read() }
     }
 
     /// The pinning slots, when the table fills all four.
@@ -402,6 +472,9 @@ pub(crate) struct Shared {
     /// answers, after this registry's own. Weak: a peer that is dropped
     /// stops answering, and no peer keeps another alive.
     peers: std::sync::RwLock<Vec<alloc::sync::Weak<Shared>>>,
+    /// The registry's verified loading, which a library's `read_file`
+    /// goes through: set with the registry's own.
+    pub(crate) verify: std::sync::RwLock<Option<crate::library::Verify>>,
 }
 
 #[cfg(feature = "loader")]
@@ -494,6 +567,7 @@ pub(crate) fn leak_host_block(
             list_pinned: Some(services_list_pinned),
             pin: Some(services_pin),
             unpin: Some(services_unpin),
+            read_file: Some(services_read_file),
         },
         id,
         version,
@@ -774,6 +848,93 @@ unsafe extern "C" fn services_alloc(ctx: *mut c_void) -> *const crate::value::al
         match unsafe { block_of(ctx) } {
             Some(block) => block.info.alloc,
             None => core::ptr::null(),
+        }
+    })
+}
+
+/// The `read_file` slot: one of a library's own files, read whole, and
+/// shown to the registry's check first when it has one.
+///
+/// # Safety
+///
+/// `ctx` is a leaked block's, `path` is readable for the call, `alloc` is
+/// null or an allocator that outlives what is built through it, `out` and
+/// `err` are null or writable storage holding nothing the caller owns.
+#[cfg(feature = "loader")]
+unsafe extern "C" fn services_read_file(
+    ctx: *mut c_void,
+    path: Str,
+    alloc: *const crate::value::alloc::Allocator,
+    out: *mut Value,
+    err: *mut crate::library::kind::ProviderError,
+) -> Status {
+    use crate::library::kind::{ProviderError, write_err};
+    if !out.is_null() {
+        // SAFETY: non-null and writable by the caller's contract.
+        unsafe { out.write(Value::absent()) };
+    }
+    if !err.is_null() {
+        // SAFETY: as above; the placeholder owns nothing.
+        unsafe { err.write(ProviderError::none()) };
+    }
+    crate::exports::guard(|| {
+        // SAFETY: the caller's contract.
+        let Some(block) = (unsafe { block_of(ctx) }) else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        if out.is_null() {
+            return Status::GUATIAO_ERR_NULL;
+        }
+        let Some(shared) = block.state.upgrade() else {
+            return Status::GUATIAO_ERR_GONE;
+        };
+        // SAFETY: the caller's contract.
+        let Ok(path) = core::str::from_utf8(path.into()) else {
+            return Status::GUATIAO_ERR_BAD_VALUE;
+        };
+        // SAFETY: null or valid by the caller's contract.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        let verify = shared
+            .verify
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        drop(shared);
+        let path = std::path::Path::new(path);
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                // SAFETY: `err` is null or writable, as above.
+                return unsafe {
+                    write_err(
+                        err,
+                        ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, &e.to_string()),
+                    )
+                };
+            }
+        };
+        if let Some(verify) = verify {
+            let digest = crate::library::verify::sha256(&bytes);
+            let checked = crate::library::Checked {
+                path,
+                bytes: &bytes,
+                sha256: &digest,
+                role: crate::library::Role::File,
+            };
+            if let Err(words) = verify.check(&checked) {
+                // SAFETY: as above.
+                return unsafe {
+                    write_err(err, ProviderError::new(Status::GUATIAO_ERR_REFUSED, &words))
+                };
+            }
+        }
+        match crate::value::types::Buffer::new_in(alloc, &bytes) {
+            // SAFETY: `out` is writable and holds ABSENT, written above;
+            // the buffer is built in `alloc` already.
+            Ok(buffer) => unsafe { Value::from(buffer).write_to(out, alloc.as_raw()) },
+            Err(e) => e.into(),
         }
     })
 }

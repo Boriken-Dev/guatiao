@@ -182,6 +182,13 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_ROLE_IMPORT 2
 
 /*
+ `guatiao_checked`'s `role`: one of a library's own files a source reads
+ through its host's `read_file` (a script, a module, wasm bytes, a
+ manifest); the bytes shown are the bytes the source interprets.
+ */
+#define GUATIAO_ROLE_FILE 3
+
+/*
  A bit of `guatiao_verify`'s `allow`: a copy directory
  another account can write (`shared-copy-dir`).
  */
@@ -339,6 +346,11 @@ enum guatiao_status_code
    its `unload` slot while anything it handed out is alive.
    */
   GUATIAO_ERR_BUSY = 14,
+  /*
+   The host's check refused a file a library asked it to read: the
+   check's words are in the error written beside the status.
+   */
+  GUATIAO_ERR_REFUSED = 15,
   /*
    A callback unwound, or a panic was caught here. The operation did
    not happen; the process is still usable.
@@ -1061,6 +1073,24 @@ typedef struct guatiao_host_services {
    read it again unless it holds another.
    */
   void (*unpin)(void *ctx, const struct guatiao_provider_info *desc);
+  /*
+   Reads one of a library's own files (a script, a module, a manifest)
+   whole and writes its bytes through `out` as a buffer built in
+   `alloc`; a source interprets those bytes and never opens the path
+   itself. Under the registry's verified loading the bytes are first
+   shown to the host's check as a file (`GUATIAO_ROLE_FILE`), and a
+   refusal is `GUATIAO_ERR_REFUSED` with the check's words in `err`.
+   `GUATIAO_ERR_NOT_FOUND` when the file cannot be read (the system's
+   words in `err`), `GUATIAO_ERR_BAD_VALUE` for a path that is not
+   UTF-8, `GUATIAO_ERR_ALLOC` for a null or incomplete `alloc`,
+   `GUATIAO_ERR_NULL` for a null `out`, `GUATIAO_ERR_GONE` once the
+   host's registry is gone. `out` is written ABSENT first.
+   */
+  guatiao_status (*read_file)(void *ctx,
+                              struct guatiao_str path,
+                              const struct guatiao_alloc *alloc,
+                              struct guatiao_value *out,
+                              struct guatiao_provider_error *err);
 } guatiao_host_services;
 
 /*
@@ -1353,7 +1383,8 @@ typedef struct guatiao_checked {
    */
   uint32_t struct_size;
   /*
-   `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE` or `GUATIAO_ROLE_IMPORT`.
+   `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE`, `GUATIAO_ROLE_IMPORT`
+   or `GUATIAO_ROLE_FILE`.
    */
   uint32_t role;
   /*

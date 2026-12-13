@@ -55,6 +55,9 @@ enum StatusCode {
     /// Not now: something is still in use. A library answers this from
     /// its `unload` slot while anything it handed out is alive.
     GUATIAO_ERR_BUSY = 14,
+    /// The host's check refused a file a library asked it to read: the
+    /// check's words are in the error written beside the status.
+    GUATIAO_ERR_REFUSED = 15,
     /// A callback unwound, or a panic was caught here. The operation did
     /// not happen; the process is still usable.
     GUATIAO_ERR_INTERNAL = 100,
@@ -85,6 +88,9 @@ impl Status {
     /// Not now: something is still in use. A library answers this from
     /// its `unload` slot while anything it handed out is alive.
     pub const GUATIAO_ERR_BUSY: Status = Status(StatusCode::GUATIAO_ERR_BUSY as u32);
+    /// The host's check refused a file a library asked it to read: the
+    /// check's words are in the error written beside the status.
+    pub const GUATIAO_ERR_REFUSED: Status = Status(StatusCode::GUATIAO_ERR_REFUSED as u32);
     /// A callback unwound, or a panic was caught here. The operation did
     /// not happen; the process is still usable.
     pub const GUATIAO_ERR_INTERNAL: Status = Status(StatusCode::GUATIAO_ERR_INTERNAL as u32);
@@ -107,6 +113,7 @@ impl Status {
             Status::GUATIAO_ERR_GONE => "GUATIAO_ERR_GONE",
             Status::GUATIAO_ERR_UNSUPPORTED => "GUATIAO_ERR_UNSUPPORTED",
             Status::GUATIAO_ERR_BUSY => "GUATIAO_ERR_BUSY",
+            Status::GUATIAO_ERR_REFUSED => "GUATIAO_ERR_REFUSED",
             Status::GUATIAO_ERR_INTERNAL => "GUATIAO_ERR_INTERNAL",
             _ => return None,
         })
@@ -150,6 +157,7 @@ impl fmt::Display for Status {
             Status::GUATIAO_ERR_GONE => "gone",
             Status::GUATIAO_ERR_UNSUPPORTED => "unsupported",
             Status::GUATIAO_ERR_BUSY => "busy",
+            Status::GUATIAO_ERR_REFUSED => "refused by the host's check",
             Status::GUATIAO_ERR_INTERNAL => "internal error",
             Status(code) => return write!(f, "status {code}"),
         })
