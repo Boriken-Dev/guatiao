@@ -11,7 +11,9 @@ use std::path::Path;
 
 use guatiao::Map;
 use guatiao::library::kind::{DescribedRemote, InstantiateError};
-use guatiao::library::{ImportSearch, Refreshed, Registry};
+use guatiao::library::{
+    Checked, ImportSearch, Placement, Refreshed, Registry, Role, Verify, Weakening,
+};
 use guatiao_bridge::Held;
 use mlua::prelude::*;
 use mlua::{UserData, UserDataMethods};
@@ -141,8 +143,8 @@ fn all_kinds(lua: &Lua) -> LuaResult<LuaTable> {
 /// `load_file(path)`, `add_source_file(path, config)`, `refresh()`,
 /// `providers([kind])`, `bind(key, kind)`, `create(key, kind, config)`,
 /// `available(key)`, `retire(key)`, `collect()`,
-/// `set_import_search("library" | "path")`, `import_search()` and
-/// `close()`.
+/// `set_import_search("library" | "path")`, `import_search()`,
+/// `set_verify(check, options)` and `close()`.
 pub fn module(lua: &Lua) -> LuaResult<LuaTable> {
     let t = helpers(lua)?;
     t.set(
@@ -156,6 +158,93 @@ pub fn module(lua: &Lua) -> LuaResult<LuaTable> {
 
 /// A registry, held by Lua code: closed by `close()` or when collected.
 pub struct RegistryView(Option<Registry>);
+
+thread_local! {
+    /// The checks set on this thread: a Lua function and the state it
+    /// belongs to, by number. The core wants a check it can send to another
+    /// thread and runs it on the thread that loads, which is this one;
+    /// what Lua owns stays here, and the check the core holds is a number.
+    static CHECKS: core::cell::RefCell<std::collections::HashMap<u64, (Lua, LuaFunction)>> =
+        core::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A registry's check, as the core holds it: the number of a function in
+/// [`CHECKS`], dropped (and so released to Lua) with the setting.
+struct HeldCheck {
+    id: u64,
+}
+
+impl Drop for HeldCheck {
+    fn drop(&mut self) {
+        // Gone with the thread when the setting outlives it.
+        let _ = CHECKS.try_with(|checks| checks.borrow_mut().remove(&self.id));
+    }
+}
+
+impl HeldCheck {
+    /// Holds `function` on this thread.
+    fn new(lua: &Lua, function: LuaFunction) -> HeldCheck {
+        static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        CHECKS.with(|checks| checks.borrow_mut().insert(id, (lua.clone(), function)));
+        HeldCheck { id }
+    }
+
+    /// What the check does with `file`: a table of the role, the path, the
+    /// bytes, their SHA-256 and the digest a report names.
+    fn check(&self, file: &Checked<'_>) -> Result<(), String> {
+        let held = CHECKS.with(|checks| checks.borrow().get(&self.id).cloned());
+        let Some((lua, function)) = held else {
+            return Err("the check runs only on the thread that set it".to_string());
+        };
+        let shown = (|| -> LuaResult<LuaMultiValue> {
+            let t = lua.create_table()?;
+            t.set(
+                "role",
+                match file.role {
+                    Role::Library => "library",
+                    Role::Source => "source",
+                    Role::Import => "import",
+                    _ => "file",
+                },
+            )?;
+            t.set("path", file.path.display().to_string())?;
+            t.set("data", lua.create_string(file.bytes)?)?;
+            t.set("sha256", lua.create_string(file.sha256)?)?;
+            let mut digest = String::from("sha256:");
+            for byte in file.sha256 {
+                digest.push_str(&format!("{byte:02x}"));
+            }
+            t.set("digest", digest)?;
+            function.call::<LuaMultiValue>(t)
+        })();
+        match shown {
+            Ok(answers) => {
+                let mut answers = answers.into_iter();
+                match answers.next() {
+                    Some(LuaValue::Boolean(false)) => Err(match answers.next() {
+                        Some(LuaValue::String(words)) => words.to_string_lossy().to_string(),
+                        _ => "the host's check refused it".to_string(),
+                    }),
+                    _ => Ok(()),
+                }
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+/// The weakening named `name`, as `Weakening`'s `Display` spells it.
+fn weakening(name: &str) -> Option<Weakening> {
+    [
+        Weakening::SharedCopyDir,
+        Weakening::Unheld,
+        Weakening::CopyByPath,
+        Weakening::ChangedDeclaration,
+    ]
+    .into_iter()
+    .find(|w| w.to_string() == name)
+}
 
 impl RegistryView {
     fn get(&mut self) -> LuaResult<&mut Registry> {
@@ -229,6 +318,20 @@ impl UserData for RegistryView {
                     t.set("version", loaded.version.as_str())?;
                     t.set("key", &*loaded.key)?;
                     t.set("providers", loaded.providers)?;
+                    if let Some(v) = loaded.verified() {
+                        let verified = lua.create_table()?;
+                        verified.set("digest", v.sha256.as_str())?;
+                        verified.set("reused", v.reused)?;
+                        if let Some(copy) = &v.copy {
+                            verified.set("copy", copy.display().to_string())?;
+                        }
+                        let weakened = lua.create_table()?;
+                        for w in &v.weakened {
+                            weakened.raw_push(w.to_string())?;
+                        }
+                        verified.set("weakened", weakened)?;
+                        t.set("verified", verified)?;
+                    }
                     out.push_back(LuaValue::Table(t));
                 }
                 Ok(guatiao::library::Loading::Skipped(why)) => {
@@ -380,6 +483,64 @@ impl UserData for RegistryView {
                 ImportSearch::Path => "path",
             })
         });
+        // set_verify(check, options): every file the registry opens from now
+        // on is shown to check(file) before any of it is mapped or run. `file`
+        // is {role, path, data, sha256, digest}; the check accepts by
+        // returning (nothing, nil or true) and refuses by raising or
+        // returning false (and, second, its words). `options` is
+        // {placement = "held" | "copy", dir = ..., allow = {"unheld", ...}}.
+        // set_verify(nil) stops checking.
+        methods.add_method_mut(
+            "set_verify",
+            |lua, this, (check, options): (Option<LuaFunction>, Option<LuaTable>)| {
+                let registry = this.get()?;
+                let Some(function) = check else {
+                    return registry
+                        .set_verify(None)
+                        .map_err(|e| LuaError::runtime(e.to_string()));
+                };
+                let mut placement = "held".to_string();
+                let mut dir: Option<String> = None;
+                let mut allow: Vec<Weakening> = Vec::new();
+                if let Some(options) = options {
+                    if let Some(p) = options.get::<Option<String>>("placement")? {
+                        placement = p;
+                    }
+                    dir = options.get::<Option<String>>("dir")?;
+                    if let Some(list) = options.get::<Option<LuaTable>>("allow")? {
+                        for name in list.sequence_values::<String>() {
+                            let name = name?;
+                            allow.push(weakening(&name).ok_or_else(|| {
+                                LuaError::runtime(format!("no weakening {name:?}"))
+                            })?);
+                        }
+                    }
+                }
+                let placement = match placement.as_str() {
+                    "held" => Placement::Held,
+                    "copy" => Placement::Copy(
+                        dir.filter(|d| !d.is_empty())
+                            .ok_or_else(|| {
+                                LuaError::runtime("a copy needs `dir`, where the copies are kept")
+                            })?
+                            .into(),
+                    ),
+                    other => {
+                        return Err(LuaError::runtime(format!(
+                            "no placement {other:?}: \"held\" or \"copy\""
+                        )));
+                    }
+                };
+                let held = HeldCheck::new(lua, function);
+                let mut verify = Verify::new(placement, move |file| held.check(file));
+                for w in allow {
+                    verify = verify.allow(w);
+                }
+                registry
+                    .set_verify(Some(verify))
+                    .map_err(|e| LuaError::runtime(e.to_string()))
+            },
+        );
         methods.add_method_mut("close", |_, this, ()| {
             this.0 = None;
             Ok(())
