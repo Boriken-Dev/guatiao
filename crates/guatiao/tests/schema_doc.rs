@@ -257,7 +257,7 @@ fn any_of_is_set_replaced_and_removed_in_its_place() {
     let keys: Vec<&str> = doc
         .extras()
         .map(|(k, _)| k)
-        .chain(std::iter::once("|"))
+        .chain(core::iter::once("|"))
         .collect();
     assert_eq!(keys, ["type", "x-after", "|"]);
     let v = doc.to_value().unwrap();

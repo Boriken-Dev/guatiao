@@ -57,14 +57,14 @@ fn an_iterator_borrows_the_schema_and_not_the_handle() {
     let extras =
         schema(r#"{"type":"object","x-a":1,"properties":{"p":{"x-b":2,"examples":["q"]}}}"#);
     let root = SchemaRef::new(&extras).unwrap();
-    let got: Vec<&str> = std::iter::once(root)
+    let got: Vec<&str> = core::iter::once(root)
         .flat_map(|s| s.extras())
         .map(|(k, _)| k)
         .collect();
     assert_eq!(got, ["x-a"]);
     let p = root.find("p").unwrap();
-    assert_eq!(std::iter::once(p).flat_map(|f| f.extras()).count(), 1);
-    assert_eq!(std::iter::once(p).flat_map(|f| f.suggestions()).count(), 1);
+    assert_eq!(core::iter::once(p).flat_map(|f| f.extras()).count(), 1);
+    assert_eq!(core::iter::once(p).flat_map(|f| f.suggestions()).count(), 1);
 }
 
 #[test]
