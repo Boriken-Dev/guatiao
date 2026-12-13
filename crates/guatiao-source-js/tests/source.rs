@@ -52,14 +52,6 @@ fn kinds_module() -> String {
         .replace('\\', "/")
 }
 
-fn library_name(base: &str) -> String {
-    format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 
@@ -1447,6 +1439,31 @@ fn a_call_made_from_inside_a_call_reaches_the_runtime_again() {
     let mut listener = Calls(inner, Arc::clone(&said));
     outer.greet_into("a", &mut listener).expect("told");
     assert_eq!(*said.lock().unwrap(), ["inner a"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_thrown_error_names_the_file_and_line_of_the_throw() {
+    let dir = scratch("where");
+    // The preamble is three lines, so the throw is on line 7.
+    put(
+        &dir,
+        "js_where",
+        "version = \"1.0.0\"\n",
+        &format!(
+            "{}export class Boom extends Provider {{\n  static kinds = [Greeter];\n  greet(name) {{\n    throw new Error('boom');\n  }}\n}}\n",
+            preamble()
+        ),
+    );
+    let mut registry = serving(&config(&dir, None));
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let g = greeter(&registry, "js_where_boom");
+    let e = g.greet("x").unwrap_err();
+    assert_eq!(e.status, Status::GUATIAO_ERR_INTERNAL);
+    let message = e.message();
+    assert!(message.starts_with("Error: boom\n"), "{message}");
+    assert!(message.contains("js_where.js:7:"), "{message}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

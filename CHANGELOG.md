@@ -2246,6 +2246,11 @@ write now.
 
 ### Fixed
 
+- **A JavaScript provider's failure carries where it was thrown.** The error
+  guatiao-source-js answers for an exception that is not a `GuatiaoError` now
+  continues past its `Name: message` line with the throw's frames, one
+  `at fn (file:line:col)` per line, so a caller can map them back to the
+  source a script was built from.
 - **`TextDecoder` in guatiao-source-js decodes in the engine, not a byte at a
   time in script.** 4 MiB of UTF-8 took about 8 s of the one thread every call
   of the source shares (debug build) and now takes under 0.1 s; the replacement

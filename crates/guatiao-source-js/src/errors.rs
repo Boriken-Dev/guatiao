@@ -86,7 +86,18 @@ pub(crate) fn thrown<'js>(
     } else {
         format!("{name}: {message}")
     };
-    ProviderError::new(Status::GUATIAO_ERR_INTERNAL, first_line(&said))
+    // The throw's frames follow the first line, as `at fn (file:line:col)`,
+    // so a caller can map them back to the source a script was built from.
+    let mut words = first_line(&said).to_string();
+    for frame in text("stack")
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("at "))
+    {
+        words.push_str("\n    ");
+        words.push_str(frame);
+    }
+    ProviderError::new(Status::GUATIAO_ERR_INTERNAL, &words)
 }
 
 /// What a failed QuickJS call came to; the exception, when there is one,
