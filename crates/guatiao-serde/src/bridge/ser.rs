@@ -128,7 +128,7 @@ impl<S: Serializer> Visitor for Writer<S> {
         if !Number::is_number(text) {
             return Err(ValueError::NotANumber.into());
         }
-        write_number(self.s, text, self.how.numbers_as()).map_err(Failed)
+        write_number(self.s, text, self.how.numbers_as(), self.how.wipes()).map_err(Failed)
     }
 
     // An integer is written native whatever the policy, as its text is.
@@ -268,6 +268,7 @@ pub(crate) fn write_number<S: Serializer>(
     s: S,
     text: &str,
     how: Numbers,
+    secret: bool,
 ) -> Result<S::Ok, S::Error> {
     if let Ok(n) = text.parse::<i64>() {
         return s.serialize_i64(n);
@@ -291,6 +292,11 @@ pub(crate) fn write_number<S: Serializer>(
 
     match text.parse::<f64>() {
         Ok(n) if n.is_finite() => s.serialize_f64(n),
+        // A number can be a secret: its text is not quoted then.
+        _ if secret => Err(S::Error::custom(
+            "a number this format cannot hold; \
+             `Numbers::RawText` carries one through serde_json",
+        )),
         _ => Err(S::Error::custom(format!(
             "{text} is a number this format cannot hold; \
              `Numbers::RawText` carries one through serde_json"

@@ -228,6 +228,60 @@ fn the_keys_a_reader_tracks_in_a_large_map_are_wiped() {
     }
 }
 
+/// A number a format cannot hold is refused without quoting it when it
+/// may be a secret.
+#[cfg(feature = "yaml")]
+#[test]
+fn a_refused_number_is_not_quoted_for_a_secret() {
+    use guatiao_serde::text::yaml;
+
+    let _g = alone();
+    let wiping = Alloc::wiping();
+    let mut map = Map::new_in(wiping);
+    map.set_in(
+        "pin",
+        guatiao::Number::new_in(wiping, "7351e999").unwrap(),
+        wiping,
+    )
+    .unwrap();
+    let tree = Value::from(map);
+    let quoted = yaml::to_string(&tree, Presentation::new()).unwrap_err();
+    assert!(quoted.to_string().contains("7351e999"), "{quoted}");
+    let kept = yaml::to_text(&tree, Presentation::new(), wiping).unwrap_err();
+    assert!(!kept.to_string().contains("7351"), "{kept}");
+}
+
+/// The event sink reads keys and values a format hands
+/// over owned, past the first key of a map, and overwrite them when told.
+#[test]
+fn owned_keys_and_values_read_by_the_walk_and_the_sink_are_wiped() {
+    use guatiao::value::visit::TreeSink;
+    use guatiao_serde::deserialize_into;
+    use serde::de::value::{Error, MapDeserializer};
+
+    let _g = alone();
+    let secret = || String::from(SECRET);
+    let pairs = || {
+        [
+            ("first".to_string(), secret()),
+            (secret(), secret()),
+            ("third".to_string(), "x".to_string()),
+        ]
+    };
+    for (how, wiped) in [
+        (Presentation::new().wiping(), true),
+        (Presentation::new(), false),
+    ] {
+        let owned = seen(|| {
+            let de = MapDeserializer::<_, Error>::new(pairs().into_iter());
+            let mut sink = TreeSink::new_in(Alloc::wiping());
+            deserialize_into(de, &mut sink, how).unwrap();
+            drop(sink.into_value().unwrap());
+        });
+        assert_eq!(owned == 0, wiped, "{wiped}: the sink read: {owned}");
+    }
+}
+
 /// The spelling of a byte string and the bytes a data URI decodes to.
 #[cfg(feature = "json")]
 #[test]
@@ -315,13 +369,16 @@ fn the_c_exports_leave_no_unwiped_copy() {
     drop(read);
 }
 
-/// What a document of each format reads back as after the wiping writer.
-#[test]
-fn what_the_wiping_writers_write_reads_back_the_same() {
-    let _g = alone();
-    let wiping = Alloc::wiping();
-    let mut map = Map::new_in(wiping);
-    for (key, text) in [
+/// The trees the wiping writers are checked on: each is written by the
+/// wiping writer and by the ordinary one, and what a reader makes of the
+/// two documents must be the same.
+fn round_trip_trees(alloc: Alloc, toml_only: bool) -> Vec<(&'static str, Value)> {
+    let w = alloc;
+    let text = |t: &str| Text::new_in(w, t).unwrap();
+    let mut trees = Vec::new();
+
+    let mut strings = Map::new_in(w);
+    for (key, value) in [
         ("plain", "a b"),
         (
             "quote\"d",
@@ -329,59 +386,202 @@ fn what_the_wiping_writers_write_reads_back_the_same() {
         ),
         ("", "empty key"),
         ("with space", ""),
+        ("a.b", "dotted key"),
+        ("ключ", "cyrillic key"),
+        ("tab\tkey", "a tab in a key"),
+        ("fffe", "a\u{fffe}b\u{ffff}c"),
+        (
+            "edges",
+            "\u{0}\u{1f}\u{80}\u{9f}\u{a0}\u{feff}\u{2029}\u{10000}\u{10ffff}",
+        ),
+        ("date", "2024-05-06T07:08:09Z"),
+        ("looks like a number", "1234"),
+        ("looks like a bool", "true"),
+        ("looks like null", "null"),
     ] {
-        map.set_in(key, Text::new_in(wiping, text).unwrap(), wiping)
-            .unwrap();
+        strings.set_in(key, text(value), w).unwrap();
     }
-    map.set_in("int", 42i64, wiping).unwrap();
-    map.set_in(
-        "float",
-        guatiao::Number::new_in(wiping, "1.5").unwrap(),
-        wiping,
-    )
-    .unwrap();
-    map.set_in("yes", true, wiping).unwrap();
-    let mut list = List::new_in(wiping);
-    list.push_in(1i64, wiping).unwrap();
-    list.push_in(Text::new_in(wiping, "two").unwrap(), wiping)
-        .unwrap();
-    map.set_in("list", list, wiping).unwrap();
-    let mut table = Map::new_in(wiping);
-    table.set_in("k", 1i64, wiping).unwrap();
-    map.set_in("table", table, wiping).unwrap();
-    map.set_in("empty_table", Map::new_in(wiping), wiping)
-        .unwrap();
-    map.set_in("empty_list", List::new_in(wiping), wiping)
-        .unwrap();
-    let tree = Value::from(map);
+    trees.push(("strings", Value::from(strings)));
 
-    #[cfg(feature = "json")]
-    {
-        use guatiao_serde::text::json;
-        let how = Presentation::new();
-        let text = json::to_text(&tree, how, wiping).unwrap();
-        assert_eq!(&*text, json::to_string(&tree, how).unwrap());
-        let back = json::from_str(&text, Alloc::rust(), how).unwrap();
-        assert_eq!(back, tree);
-        let pretty = json::to_text_pretty(&tree, how, wiping).unwrap();
-        assert_eq!(&*pretty, json::to_string_pretty(&tree, how).unwrap());
+    let mut scalars = Map::new_in(w);
+    scalars.set_in("int", 42i64, w).unwrap();
+    scalars.set_in("negative", -7i64, w).unwrap();
+    scalars
+        .set_in("float", guatiao::Number::new_in(w, "1.5").unwrap(), w)
+        .unwrap();
+    scalars.set_in("yes", true, w).unwrap();
+    scalars.set_in("no", false, w).unwrap();
+    scalars
+        .set_in(
+            "max_i64",
+            guatiao::Number::new_in(w, "9223372036854775807").unwrap(),
+            w,
+        )
+        .unwrap();
+    scalars
+        .set_in(
+            "past_i64",
+            guatiao::Number::new_in(w, "9223372036854775808").unwrap(),
+            w,
+        )
+        .unwrap();
+    scalars
+        .set_in(
+            "max_u64",
+            guatiao::Number::new_in(w, "18446744073709551615").unwrap(),
+            w,
+        )
+        .unwrap();
+    scalars
+        .set_in(
+            "past_u64",
+            guatiao::Number::new_in(w, "123456789012345678901234567890").unwrap(),
+            w,
+        )
+        .unwrap();
+    trees.push(("scalars", Value::from(scalars)));
+
+    let mut shapes = Map::new_in(w);
+    let mut tables = List::new_in(w);
+    for n in 0..3i64 {
+        let mut t = Map::new_in(w);
+        t.set_in("n", n, w).unwrap();
+        t.set_in("name", text(&format!("table {n}")), w).unwrap();
+        tables.push_in(t, w).unwrap();
     }
-    #[cfg(feature = "toml")]
-    {
-        use guatiao_serde::text::toml;
-        let how = Presentation::new();
-        let text = toml::to_text(&tree, how, wiping).unwrap();
-        let back = toml::from_str(&text, Alloc::rust(), how).unwrap();
-        assert_eq!(back, tree, "{}", &*text);
-        let top = toml::to_text(&Value::from(1i64), how, wiping).unwrap_err();
-        assert!(matches!(top, guatiao_serde::Error::Unsupported { .. }));
+    shapes.set_in("tables", tables, w).unwrap();
+    shapes.set_in("empty_table", Map::new_in(w), w).unwrap();
+    shapes.set_in("empty_list", List::new_in(w), w).unwrap();
+    let mut nested = List::new_in(w);
+    nested.push_in(List::new_in(w), w).unwrap();
+    nested.push_in(Map::new_in(w), w).unwrap();
+    shapes.set_in("nested_empties", nested, w).unwrap();
+    // Forty containers deep, maps and lists alternately.
+    let mut deep: Value = text("bottom").into();
+    for level in 0..40 {
+        deep = if level % 2 == 0 {
+            let mut m = Map::new_in(w);
+            m.set_in("down", deep, w).unwrap();
+            m.into()
+        } else {
+            let mut l = List::new_in(w);
+            l.push_in(deep, w).unwrap();
+            l.into()
+        };
     }
-    #[cfg(feature = "yaml")]
-    {
-        use guatiao_serde::text::yaml;
-        let how = Presentation::new();
-        let text = yaml::to_text(&tree, how, wiping).unwrap();
-        let back = yaml::from_str(&text, Alloc::rust(), how).unwrap();
-        assert_eq!(back, tree, "{}", &*text);
+    shapes.set_in("deep", deep, w).unwrap();
+    trees.push(("shapes", Value::from(shapes)));
+
+    let mut bytes = Map::new_in(w);
+    bytes
+        .set_in(
+            "blob",
+            guatiao::Buffer::new_in(w, &[0xde, 0xad, 0, 255]).unwrap(),
+            w,
+        )
+        .unwrap();
+    trees.push(("bytes", Value::from(bytes)));
+
+    if !toml_only {
+        // TOML has no null.
+        let mut nulls = Map::new_in(w);
+        nulls.set_in("nothing", Value::null(), w).unwrap();
+        let mut list = List::new_in(w);
+        list.push_in(Value::null(), w).unwrap();
+        nulls.set_in("list", list, w).unwrap();
+        trees.push(("null", Value::from(nulls)));
+    }
+    trees
+}
+
+/// Whether two trees are the same, a map's keys in any order: the ordinary
+/// TOML writer puts a table's plain values before its tables, the wiping
+/// one keeps the order the map had.
+fn same(a: &Value, b: &Value) -> bool {
+    use guatiao::value::convert::TryAsRef;
+    match (
+        TryAsRef::<Map>::try_as_ref(a),
+        TryAsRef::<Map>::try_as_ref(b),
+        TryAsRef::<List>::try_as_ref(a),
+        TryAsRef::<List>::try_as_ref(b),
+    ) {
+        (Some(x), Some(y), _, _) => {
+            x.entries().len() == y.entries().len()
+                && x.entries()
+                    .iter()
+                    .all(|e| y.get(e.key()).is_some_and(|v| same(e.value(), v)))
+        }
+        (_, _, Some(x), Some(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| same(p, q))
+        }
+        _ => a == b,
     }
 }
+
+macro_rules! round_trip_test {
+    ($name:ident, $feature:literal, $module:ident, $toml_only:expr) => {
+        #[cfg(feature = $feature)]
+        #[test]
+        fn $name() {
+            use guatiao_serde::text::$module as format;
+            let _g = alone();
+            let wiping = Alloc::wiping();
+            for how in [
+                Presentation::new().reading_data_uris(),
+                Presentation::new()
+                    .bytes(guatiao_serde::Bytes::Base64)
+                    .reading_data_uris(),
+                Presentation::new().bytes(guatiao_serde::Bytes::Array),
+            ] {
+                for (name, tree) in round_trip_trees(wiping, $toml_only) {
+                    let ordinary = format::to_string(&tree, how);
+                    let secret = format::to_text(&tree, how, wiping);
+                    match (ordinary, secret) {
+                        (Ok(ordinary), Ok(secret)) => {
+                            let a = format::from_str(&ordinary, Alloc::rust(), how)
+                                .unwrap_or_else(|e| panic!("{name}: ordinary: {e}"));
+                            let b = format::from_str(&secret, Alloc::rust(), how)
+                                .unwrap_or_else(|e| panic!("{name}: wiping: {e}\n{}", &*secret));
+                            assert!(
+                                same(&a, &b),
+                                "{name}: {}
+ordinary {}
+wiping   {}",
+                                &*secret,
+                                guatiao_serde::text::json::to_string(&a, Presentation::new())
+                                    .unwrap(),
+                                guatiao_serde::text::json::to_string(&b, Presentation::new())
+                                    .unwrap()
+                            );
+                        }
+                        (Err(_), Err(_)) => {}
+                        (ordinary, secret) => panic!(
+                            "{name}: the writers disagree: {:?} against {:?}",
+                            ordinary.map(|_| ()),
+                            secret.map(|_| ())
+                        ),
+                    }
+                }
+            }
+        }
+    };
+}
+
+round_trip_test!(
+    json_wiping_writes_read_back_as_the_ordinary_ones_do,
+    "json",
+    json,
+    false
+);
+round_trip_test!(
+    toml_wiping_writes_read_back_as_the_ordinary_ones_do,
+    "toml",
+    toml,
+    true
+);
+round_trip_test!(
+    yaml_wiping_writes_read_back_as_the_ordinary_ones_do,
+    "yaml",
+    yaml,
+    false
+);

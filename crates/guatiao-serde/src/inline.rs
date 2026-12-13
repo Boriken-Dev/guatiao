@@ -131,7 +131,16 @@ fn quoted(out: &mut dyn io::Write, text: &str) -> Done {
         };
         let unicode = matches!(
             c,
-            '\0'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{feff}'
+            // What YAML's printable set leaves out (controls, DEL, the C1
+            // controls and the two non-characters at the end of the plane),
+            // and the line separators and byte order mark it would fold.
+            '\0'..='\u{1f}'
+                | '\u{7f}'..='\u{9f}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{feff}'
+                | '\u{fffe}'
+                | '\u{ffff}'
         );
         if escape.is_none() && !unicode {
             continue;

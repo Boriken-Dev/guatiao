@@ -255,6 +255,7 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for ToSink<'_, S> {
                     sink: &mut *self.sink,
                     seen: &mut seen,
                     failed,
+                    wipe: self.how.wipes(),
                 })?;
                 if keyed.is_none() {
                     break;
@@ -271,6 +272,8 @@ struct KeyInto<'a, S: Sink + ?Sized> {
     sink: &'a mut S,
     seen: &'a mut Seen,
     failed: &'a Cell<Option<S::Error>>,
+    /// The key an owned string holds is overwritten once read.
+    wipe: bool,
 }
 
 impl<'de, S: Sink + ?Sized> DeserializeSeed<'de> for KeyInto<'_, S> {
@@ -293,5 +296,14 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for KeyInto<'_, S> {
             return Err(E::custom(REPEATED_KEY));
         }
         fed(self.failed, self.sink.key(v))
+    }
+
+    fn visit_string<E: de::Error>(self, mut v: String) -> Result<(), E> {
+        let wipe = self.wipe;
+        let read = self.visit_str(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        read
     }
 }

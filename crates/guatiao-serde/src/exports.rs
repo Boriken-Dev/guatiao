@@ -387,9 +387,13 @@ unsafe fn emit_with(
         };
         // A tree holding a secret is written leaving no stray copy, though
         // the caller's allocator is not the wiping one.
-        let how = match value.is_sensitive() {
-            true => presentation(how).wiping(),
-            false => presentation_in(how, alloc),
+        let how = presentation_in(how, alloc);
+        // A wiping allocator already says so; a tree is only looked through
+        // when it does not.
+        let how = if how.wipes() || value.is_sensitive() {
+            how.wiping()
+        } else {
+            how
         };
         // The document crosses as a STRING value built through `alloc`.
         match write(value, how, alloc) {
