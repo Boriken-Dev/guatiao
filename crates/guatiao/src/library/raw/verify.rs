@@ -366,8 +366,7 @@ impl super::imports::Preloader for Imports<'_> {
             })
         })?;
         self.unheld |= hold.is_none();
-        self.read
-            .push((file.to_path_buf(), hold.map(|_| opened)));
+        self.read.push((file.to_path_buf(), hold.map(|_| opened)));
         Ok(bytes)
     }
 
@@ -377,12 +376,16 @@ impl super::imports::Preloader for Imports<'_> {
     ) -> Result<libloading::os::windows::Library, super::imports::Preload> {
         use super::imports::{NARROW, Preload};
         use libloading::os::windows::Library;
-        let at = self.read.iter().position(|(f, _)| f == file).ok_or_else(|| {
-            Preload::Verify(MapError::Unverifiable(format!(
-                "{} was not read before it was mapped",
-                file.display()
-            )))
-        })?;
+        let at = self
+            .read
+            .iter()
+            .position(|(f, _)| f == file)
+            .ok_or_else(|| {
+                Preload::Verify(MapError::Unverifiable(format!(
+                    "{} was not read before it was mapped",
+                    file.display()
+                )))
+            })?;
         let (_, handle) = self.read.swap_remove(at);
         let load = |named: &Path| {
             // SAFETY: forwarded; the file the check accepted.

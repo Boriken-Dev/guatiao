@@ -514,7 +514,8 @@ impl Case<'_> {
     /// Places the files and runs the child: `Ok(None)` when it mapped,
     /// `Ok(Some(reason))` when it was refused.
     fn run(&self, root: &Path, search: &str, action: &str) -> Result<Option<String>, String> {
-        self.run_showing(root, search, action).map(|(answer, _)| answer)
+        self.run_showing(root, search, action)
+            .map(|(answer, _)| answer)
     }
 
     /// [`run`](Case::run), with what a verified child printed besides.
@@ -873,7 +874,10 @@ fn windows_cases(f: &Fixtures) -> Vec<String> {
 /// Under a verified load, each import mapped first is held, shown to the
 /// check as an import where it was found, and mapped from there; a refused
 /// one maps nothing, the file included.
-fn windows_verified_cases<'a>(f: &'a Fixtures, case: impl Fn(&'static str) -> Case<'a>) -> Vec<String> {
+fn windows_verified_cases<'a>(
+    f: &'a Fixtures,
+    case: impl Fn(&'static str) -> Case<'a>,
+) -> Vec<String> {
     let mut failures = Vec::new();
     let dep: &Path = &f.dep;
     let second: &Path = f.second_dep.as_deref().expect("built on Windows");
@@ -927,7 +931,10 @@ fn windows_verified_cases<'a>(f: &'a Fixtures, case: impl Fn(&'static str) -> Ca
         &["source"],
         true,
         "",
-        &shown(&["import_dep", "import_plugin"], &["import:dirs/import_dep.dll"]),
+        &shown(
+            &["import_dep", "import_plugin"],
+            &["import:dirs/import_dep.dll"],
+        ),
         &mut failures,
     );
 
@@ -976,7 +983,10 @@ fn windows_verified_cases<'a>(f: &'a Fixtures, case: impl Fn(&'static str) -> Ca
             &["source"],
             true,
             "",
-            &shown(&["import_dep", "import_fwd", "import_plugin"], &both_checked),
+            &shown(
+                &["import_dep", "import_fwd", "import_plugin"],
+                &both_checked,
+            ),
             &mut failures,
         );
         let target_refused = Case {

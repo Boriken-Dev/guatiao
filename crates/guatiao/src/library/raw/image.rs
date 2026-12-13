@@ -1015,10 +1015,12 @@ pub(crate) unsafe fn map(
 ) -> Result<libloading::Library, String> {
     use super::verify::MapError;
     // SAFETY: forwarded.
-    unsafe { map_with(path, search, import_dirs, &mut super::imports::Plain) }.map_err(|e| match e {
-        MapError::Open(reason) | MapError::Unverifiable(reason) => reason,
-        MapError::Refused { reason, .. } => reason,
-    })
+    unsafe { map_with(path, search, import_dirs, &mut super::imports::Plain) }.map_err(
+        |e| match e {
+            MapError::Open(reason) | MapError::Unverifiable(reason) => reason,
+            MapError::Refused { reason, .. } => reason,
+        },
+    )
 }
 
 /// [`map`], each import mapped first read and mapped through `preloader`:
