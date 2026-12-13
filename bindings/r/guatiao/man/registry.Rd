@@ -32,6 +32,20 @@ finds what a file the registry opens imports: \code{"library"}, the default,
 looks beside the file, beside the host's executable and in the system
 directory; \code{"path"} also in the current directory and on \code{PATH}, as
 an R host adding a Python bridge needs. Unix ignores it.}
+\item{\code{set_verify(check, placement = "held", allow = character(), dir = NULL)}}{Shows
+every file the registry opens from now on to \code{check(file)} before any of it
+is mapped or run. \code{file} is a list: \code{role} (\code{"library"},
+\code{"source"}, \code{"import"} or \code{"file"}), \code{path}, \code{data}
+(the exact bytes, raw), \code{sha256} (raw) and \code{digest}
+(\code{"sha256:"} and the hex). \code{check} accepts by returning (\code{NULL}
+or \code{TRUE}) and refuses by \code{stop()} (a \code{guatiao_error} keeps its
+status) or returning \code{FALSE}; a refused file maps nothing and its load's
+report is \code{list(failed, digest)}, an accepted library's carries
+\code{verified = list(digest, weakened, copy)}. \code{placement} is
+\code{"held"} or \code{"copy"} (kept in \code{dir}); \code{allow} names the
+weakenings a load may use rather than refuse (\code{"shared_copy_dir"},
+\code{"unheld"}, \code{"copy_by_path"}, \code{"changed_declaration"}).
+\code{NULL} stops checking; a bad setting raises and changes nothing.}
 \item{\code{provider_table(key, kind = NULL)}, \code{provider_config(key)},
 \code{host()}}{A provider's table (\code{list(table, size, ctx)}), a copy of its
 configuration schema (or \code{NULL}), and the registry's host block.}

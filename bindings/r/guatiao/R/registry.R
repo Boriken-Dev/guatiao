@@ -102,6 +102,17 @@
       "\"library\" or \"path\": where a file this registry opens has its imports found."
       .Call(C_registry_import_search, .gt_reg(.self))
     },
+    set_verify = function(check, placement = "held", allow = character(), dir = NULL) {
+      "Shows every file opened from now on to check(file) before any of it is mapped or run. file is list(role, path, data, sha256, digest): role is \"library\", \"source\", \"import\" or \"file\", data the exact bytes (raw), sha256 their hash (raw), digest \"sha256:\" and its hex. check accepts by returning (NULL or TRUE) and refuses by stop() or returning FALSE; a refused file maps nothing, and its load's report is list(failed, digest). placement is \"held\" or \"copy\" (kept in dir); allow names the weakenings a load may use rather than refuse (\"shared_copy_dir\", \"unheld\", \"copy_by_path\", \"changed_declaration\"). NULL stops checking. A bad setting raises, and changes nothing."
+      if (is.null(check)) return(invisible(.Call(C_registry_set_verify, .gt_reg(.self), NULL, 0L, 0L, NULL)))
+      if (!is.function(check)) stop("check is a function or NULL", call. = FALSE)
+      code <- match(placement, c("held", "copy")) - 1L
+      if (length(code) != 1L || is.na(code)) .gt_raise(7, "placement is \"held\" or \"copy\"")
+      bits <- c(shared_copy_dir = 1L, unheld = 2L, copy_by_path = 4L, changed_declaration = 8L)
+      bit <- bits[as.character(allow)]
+      if (anyNA(bit)) .gt_raise(7, paste0("no such weakening: ", paste(setdiff(allow, names(bits)), collapse = ", ")))
+      invisible(.Call(C_registry_set_verify, .gt_reg(.self), .gt_verify_wrap(check), code, as.integer(sum(bit)), if (is.null(dir)) NULL else path.expand(dir)))
+    },
     provider_table = function(key, kind = NULL) {
       "list(table, size, ctx) of the table a provider speaks kind through; table NULL for none."
       .Call(C_registry_provider_table, .gt_reg(.self), key, if (is.null(kind)) NULL else kind)
@@ -232,4 +243,18 @@ registry <- function(id, version, alloc = NULL) {
 .gt_destroy_instance <- function(reg, key, ctx) {
   if (reg$is_open()) .Call(C_registry_destroy, reg$handle, key, ctx)
   invisible(NULL)
+}
+
+# The check as the C glue calls it: its answer is list(status, words), so no R
+# condition crosses into the loader. A guatiao_error keeps its status; any
+# other error, or an answer of FALSE, is the status of a refusal.
+.gt_verify_wrap <- function(check) {
+  force(check)
+  function(file) {
+    tryCatch({
+      answer <- check(file)
+      if (identical(answer, FALSE)) list(15L, "the host's check refused it") else list(0L, "")
+    }, guatiao_error = function(e) list(as.integer(e$code), e$message),
+    error = function(e) list(15L, conditionMessage(e)))
+  }
 }

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "glue.h"
+#include "kinds.h"
 
 static void set_absent(guatiao_value *v) { memset(v, 0, sizeof *v); }
 
@@ -177,6 +178,127 @@ SEXP C_registry_import_search(SEXP x) {
                          ? "path"
                          : "library");
 }
+
+/* ---- verified loading ------------------------------------------------------------ */
+
+/* What one set_verify leaves in the core: the R function (wrapped to answer
+ * list(status, words)), preserved until the core releases the setting. */
+typedef struct gt_verify {
+  SEXP fn;
+} gt_verify;
+
+static long verify_live = 0;
+
+typedef struct verify_job {
+  gt_verify *v;
+  const guatiao_checked *c;
+  guatiao_status status;
+  char msg[1024];
+} verify_job;
+
+static SEXP raw_of(const uint8_t *p, size_t n) {
+  SEXP r = PROTECT(Rf_allocVector(RAWSXP, (R_xlen_t)n));
+  if (n) memcpy(RAW(r), p, n);
+  UNPROTECT(1);
+  return r;
+}
+
+/* Evaluates fn(list(role, path, data, sha256, digest)) in R's main thread. */
+static void verify_body(void *p) {
+  verify_job *j = (verify_job *)p;
+  static const char *const roles[] = {"library", "source", "import", "file"};
+  static const char *const hex = "0123456789abcdef";
+  const guatiao_checked *c = j->c;
+  SEXP arg = PROTECT(Rf_allocVector(VECSXP, 5));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 5));
+  const char *labels[] = {"role", "path", "data", "sha256", "digest"};
+  for (int i = 0; i < 5; i++) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
+  Rf_setAttrib(arg, R_NamesSymbol, names);
+  SET_VECTOR_ELT(arg, 0, Rf_mkString(c->role < 4 ? roles[c->role] : "library"));
+  SEXP path = PROTECT(Rf_mkCharLenCE((const char *)c->path.ptr, (int)c->path.len, CE_UTF8));
+  SET_VECTOR_ELT(arg, 1, Rf_ScalarString(path));
+  UNPROTECT(1);
+  SET_VECTOR_ELT(arg, 2, raw_of(c->bytes, c->len));
+  SET_VECTOR_ELT(arg, 3, raw_of(c->sha256, 32));
+  char digest[7 + 64 + 1];
+  memcpy(digest, "sha256:", 7);
+  for (int i = 0; i < 32; i++) {
+    digest[7 + 2 * i] = hex[c->sha256[i] >> 4];
+    digest[7 + 2 * i + 1] = hex[c->sha256[i] & 15];
+  }
+  digest[7 + 64] = 0;
+  SET_VECTOR_ELT(arg, 4, Rf_mkString(digest));
+  SEXP call = PROTECT(Rf_lang2(j->v->fn, arg));
+  SEXP answer = PROTECT(Rf_eval(call, gt_namespace()));
+  /* list(status, words) */
+  if (TYPEOF(answer) == VECSXP && XLENGTH(answer) == 2) {
+    j->status = (guatiao_status)Rf_asInteger(VECTOR_ELT(answer, 0));
+    SEXP words = VECTOR_ELT(answer, 1);
+    if (TYPEOF(words) == STRSXP && XLENGTH(words) == 1)
+      snprintf(j->msg, sizeof j->msg, "%s", Rf_translateCharUTF8(STRING_ELT(words, 0)));
+  }
+  UNPROTECT(4);
+}
+
+static guatiao_status verify_check(void *ctx, const guatiao_checked *c, guatiao_provider_error *err) {
+  if (!gt_on_main_thread()) {
+    gt_write_err(err, GUATIAO_ERR_UNSUPPORTED, "R code runs only on R's main thread");
+    return GUATIAO_ERR_UNSUPPORTED;
+  }
+  verify_job j;
+  memset(&j, 0, sizeof j);
+  j.v = (gt_verify *)ctx;
+  j.c = c;
+  j.status = GUATIAO_ERR_REFUSED;
+  snprintf(j.msg, sizeof j.msg, "an R error ended the check");
+  if (!R_ToplevelExec(verify_body, &j)) j.status = GUATIAO_ERR_REFUSED;
+  if (j.status != GUATIAO_OK) gt_write_err(err, j.status, j.msg);
+  return j.status;
+}
+
+static void verify_release(void *ctx) {
+  gt_verify *v = (gt_verify *)ctx;
+  verify_live--;
+  if (gt_on_main_thread()) R_ReleaseObject(v->fn);
+  free(v);
+}
+
+/* The settings: fn is the wrapped check (or NULL to stop checking). */
+SEXP C_registry_set_verify(SEXP x, SEXP fn, SEXP placement, SEXP allow, SEXP dir) {
+  guatiao_registry *reg = reg_of(x);
+  if (fn == R_NilValue) {
+    guatiao_status st = GT_CORE_FN(guatiao_registry_set_verify)(reg, NULL);
+    if (st) gt_raise(st, "verified loading was not cleared");
+    return R_NilValue;
+  }
+  if (TYPEOF(fn) != CLOSXP) gt_raise(GUATIAO_ERR_BAD_VALUE, "the check is a function");
+  guatiao_verify s;
+  memset(&s, 0, sizeof s);
+  s.struct_size = (uint32_t)sizeof s;
+  s.placement = (uint32_t)Rf_asInteger(placement);
+  s.allow = (uint32_t)Rf_asInteger(allow);
+  s.dir = dir == R_NilValue ? guatiao_str_from(NULL, 0) : gt_str_arg(dir, "the copy directory");
+  gt_verify *v = (gt_verify *)calloc(1, sizeof *v);
+  if (!v) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
+  v->fn = fn;
+  R_PreserveObject(fn);
+  s.ctx = v;
+  s.check = verify_check;
+  s.release = verify_release;
+  verify_live++;
+  guatiao_status st = GT_CORE_FN(guatiao_registry_set_verify)(reg, &s);
+  if (st) {
+    /* The core kept nothing and released nothing. */
+    verify_live--;
+    R_ReleaseObject(fn);
+    free(v);
+    gt_raise(st, "the verified loading setting was refused");
+  }
+  return R_NilValue;
+}
+
+/* How many settings still hold their callback state. */
+SEXP C_verify_live(void) { return Rf_ScalarInteger((int)verify_live); }
 
 SEXP C_registry_provider_table(SEXP x, SEXP key, SEXP kind) {
   guatiao_registry *reg = reg_of(x);
