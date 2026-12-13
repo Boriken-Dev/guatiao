@@ -407,6 +407,44 @@ own_container!(
 
 // --- a value built from events -------------------------------------------------
 
+/// The key a map's next value goes under, held until the value arrives.
+///
+/// Building into the wiping allocator, the key may name a secret, so each
+/// one is held in a block sized for it and overwritten when replaced or
+/// dropped; otherwise one buffer is reused.
+#[derive(Debug)]
+struct PendingKey {
+    text: String,
+    wipe: bool,
+}
+
+impl PendingKey {
+    fn new(wipe: bool) -> PendingKey {
+        PendingKey {
+            text: String::new(),
+            wipe,
+        }
+    }
+
+    fn set(&mut self, text: &str) {
+        if self.wipe {
+            crate::value::wipe::Wipe::wipe(&mut self.text);
+            self.text = String::with_capacity(text.len());
+        } else {
+            self.text.clear();
+        }
+        self.text.push_str(text);
+    }
+}
+
+impl Drop for PendingKey {
+    fn drop(&mut self) {
+        if self.wipe {
+            crate::value::wipe::Wipe::wipe(&mut self.text);
+        }
+    }
+}
+
 /// A container being built, and for a map the key its next value goes
 /// under.
 #[derive(Debug)]
@@ -414,7 +452,7 @@ enum Open {
     List(List),
     Map {
         map: Filling<Map>,
-        key: String,
+        key: PendingKey,
         keyed: bool,
     },
 }
@@ -499,7 +537,7 @@ impl TreeSink {
                     return Err(ValueError::WrongKind);
                 }
                 *keyed = false;
-                map.set_in_seeded(key, value, alloc, &mut self.seeds)
+                map.set_in_seeded(&key.text, value, alloc, &mut self.seeds)
             }
         }
     }
@@ -573,7 +611,7 @@ impl Sink for TreeSink {
         let map = Map::with_capacity_in(self.alloc, len.min(RESERVE))?;
         self.open.push(Open::Map {
             map: Filling::with_room(map, len),
-            key: String::new(),
+            key: PendingKey::new(self.alloc.is_wiping()),
             keyed: false,
         });
         Ok(())
@@ -582,8 +620,7 @@ impl Sink for TreeSink {
     fn key(&mut self, text: &str) -> Result<(), ValueError> {
         match self.open.last_mut() {
             Some(Open::Map { key, keyed, .. }) if !*keyed => {
-                key.clear();
-                key.push_str(text);
+                key.set(text);
                 *keyed = true;
                 Ok(())
             }

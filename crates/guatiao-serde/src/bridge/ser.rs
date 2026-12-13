@@ -157,6 +157,23 @@ impl<S: Serializer> Visitor for Writer<S> {
             return self.s.serialize_bytes(bytes).map_err(Failed);
         }
         match self.how.bytes_as() {
+            spelling @ (Bytes::DataUri | Bytes::Base64) if self.how.wipes() => {
+                // Each string is sized exactly and overwritten, since the
+                // bytes are a secret.
+                let prefix = if spelling == Bytes::DataUri {
+                    "data:;base64,"
+                } else {
+                    ""
+                };
+                let mut b64 = crate::base64(bytes);
+                let mut text = String::with_capacity(prefix.len() + b64.len());
+                text.push_str(prefix);
+                text.push_str(&b64);
+                let written = self.s.serialize_str(&text);
+                guatiao::Wipe::wipe(&mut b64);
+                guatiao::Wipe::wipe(&mut text);
+                written
+            }
             Bytes::DataUri => self.s.serialize_str(&data_uri(bytes)),
             Bytes::Base64 => self.s.serialize_str(&crate::base64(bytes)),
             Bytes::Array => bytes_as_array(self.s, bytes),

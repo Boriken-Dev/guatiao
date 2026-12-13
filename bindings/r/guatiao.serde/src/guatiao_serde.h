@@ -202,6 +202,17 @@ guatiao_status guatiao_json_parse_ex(guatiao_str text,
  `GUATIAO_PRETTY` in `how` indents the output, which is the same thing
  `guatiao_json_emit_pretty` does.
 
+ **A secret leaves no copy of its own.** When `alloc` is the wiping
+ allocator (`guatiao_alloc_wiping`) or the tree holds anything that lives
+ there (`guatiao_value_is_sensitive`), the document is written into a
+ block of exactly its length that is overwritten once the answer holds it.
+ The same holds for every emit, wire and walker writer of this library;
+ for TOML and YAML the document is then written by this library rather than
+ by the format's own crate (TOML as `key = value` lines holding inline
+ tables, YAML in flow style), and reads back as the same value. Readers
+ building into the wiping allocator overwrite the strings, keys and
+ decoded bytes they hold.
+
  # Safety
 
  `value` addresses a well-formed value, `alloc` addresses a complete

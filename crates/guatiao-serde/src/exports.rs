@@ -124,6 +124,7 @@ impl ParseError {
             | Error::Syntax { detail, .. }
             | Error::Unsupported { detail, .. } => alloc::borrow::Cow::Borrowed(detail.as_str()),
             Error::Refused { error, .. } => alloc::borrow::Cow::Owned(error.to_string()),
+            Error::Alloc { error, .. } => alloc::borrow::Cow::Owned(error.to_string()),
         };
         ParseError::at(format, error.position(), &detail, alloc)
     }
@@ -198,11 +199,18 @@ fn presentation(how: u32) -> Presentation {
     out
 }
 
+/// [`presentation`], told to wipe its temporaries when `alloc` is the
+/// wiping allocator.
+fn presentation_in(how: u32, alloc: Alloc) -> Presentation {
+    let out = presentation(how);
+    if alloc.is_wiping() { out.wiping() } else { out }
+}
+
 /// A format's reader: text, an allocator and a policy in, a value out.
 type Read = fn(&str, Alloc, Presentation) -> Result<Value, Error>;
 
 /// A format's writer: a value and a policy in, a document out.
-type Write = fn(&Value, Presentation) -> Result<String, Error>;
+type Write = fn(&Value, Presentation, Alloc) -> Result<Text, Error>;
 
 /// A status for a format's own refusal.
 ///
@@ -214,6 +222,7 @@ fn status_of(e: &Error) -> Status {
             Status::GUATIAO_ERR_BAD_VALUE
         }
         Error::Unsupported { .. } => Status::GUATIAO_ERR_WRONG_KIND,
+        Error::Alloc { error, .. } => Status::from(*error),
         // No wildcard arm. `Error` is `#[non_exhaustive]` for a CONSUMER;
         // in here every variant is known, so appending one is a compile
         // error at this match rather than a refusal nobody chose.
@@ -376,12 +385,17 @@ unsafe fn emit_with(
             Some(indented) if pretty(how) => indented,
             _ => write,
         };
+        // A tree holding a secret is written leaving no stray copy, though
+        // the caller's allocator is not the wiping one.
+        let how = match value.is_sensitive() {
+            true => presentation(how).wiping(),
+            false => presentation_in(how, alloc),
+        };
         // The document crosses as a STRING value built through `alloc`.
-        match write(value, presentation(how)).map(|text| Text::new_in(alloc, &text)) {
+        match write(value, how, alloc) {
             // SAFETY: `out` is writable by contract and was written ABSENT
             // on entry.
-            Ok(Ok(text)) => unsafe { Value::from(text).write_to(out, alloc.as_raw()) },
-            Ok(Err(e)) => Status::from(e),
+            Ok(text) => unsafe { Value::from(text).write_to(out, alloc.as_raw()) },
             Err(e) => status_of(&e),
         }
     })
@@ -467,6 +481,17 @@ pub unsafe extern "C" fn guatiao_json_parse_ex(
 /// `GUATIAO_PRETTY` in `how` indents the output, which is the same thing
 /// `guatiao_json_emit_pretty` does.
 ///
+/// **A secret leaves no copy of its own.** When `alloc` is the wiping
+/// allocator (`guatiao_alloc_wiping`) or the tree holds anything that lives
+/// there (`guatiao_value_is_sensitive`), the document is written into a
+/// block of exactly its length that is overwritten once the answer holds it.
+/// The same holds for every emit, wire and walker writer of this library;
+/// for TOML and YAML the document is then written by this library rather than
+/// by the format's own crate (TOML as `key = value` lines holding inline
+/// tables, YAML in flow style), and reads back as the same value. Readers
+/// building into the wiping allocator overwrite the strings, keys and
+/// decoded bytes they hold.
+///
 /// # Safety
 ///
 /// `value` addresses a well-formed value, `alloc` addresses a complete
@@ -487,8 +512,8 @@ pub unsafe extern "C" fn guatiao_json_emit(
             how,
             alloc,
             out,
-            crate::text::json::to_string,
-            Some(crate::text::json::to_string_pretty),
+            crate::text::json::to_text,
+            Some(crate::text::json::to_text_pretty),
         )
     }
 }
@@ -517,7 +542,7 @@ pub unsafe extern "C" fn guatiao_json_emit_pretty(
             how,
             alloc,
             out,
-            crate::text::json::to_string_pretty,
+            crate::text::json::to_text_pretty,
             None,
         )
     }
@@ -597,7 +622,7 @@ pub unsafe extern "C" fn guatiao_toml_emit(
     out: *mut Value,
 ) -> Status {
     // SAFETY: forwarded.
-    unsafe { emit_with(value, how, alloc, out, crate::text::toml::to_string, None) }
+    unsafe { emit_with(value, how, alloc, out, crate::text::toml::to_text, None) }
 }
 
 /// Reads a YAML document into a value, built through `alloc`.
@@ -670,7 +695,7 @@ pub unsafe extern "C" fn guatiao_yaml_emit(
     out: *mut Value,
 ) -> Status {
     // SAFETY: forwarded.
-    unsafe { emit_with(value, how, alloc, out, crate::text::yaml::to_string, None) }
+    unsafe { emit_with(value, how, alloc, out, crate::text::yaml::to_text, None) }
 }
 
 // --- documents as events, with no tree ----------------------------------
@@ -687,7 +712,7 @@ type Visit = fn(&str, &mut TableSink, Presentation) -> Result<(), BridgeError<Er
 type ToWire = fn(&str, Presentation) -> Result<Vec<u8>, BridgeError<Error, ValueError>>;
 
 /// A format's writer of the value wire bytes hold.
-type FromWire = fn(&[u8], Presentation) -> Result<String, Error>;
+type FromWire = fn(&[u8], Presentation, Alloc) -> Result<Text, Error>;
 
 /// The document `text` reads as, or the refusal, written through
 /// `out_error`, of text that is not UTF-8.
@@ -759,7 +784,7 @@ unsafe fn visit_with(
             Ok(text) => text,
             Err(status) => return status,
         };
-        match visit(text, &mut sink, presentation(how)) {
+        match visit(text, &mut sink, presentation_in(how, alloc)) {
             Ok(()) => Status::GUATIAO_OK,
             Err(BridgeError::Refused(Stopped(status))) => status,
             Err(BridgeError::Format(e)) => {
@@ -800,13 +825,19 @@ unsafe fn to_wire_with(
             Ok(text) => text,
             Err(status) => return status,
         };
-        match to_wire(text, presentation(how)) {
-            Ok(bytes) => match guatiao::Buffer::new_in(alloc, &bytes) {
-                // SAFETY: `out` is writable by contract and was written
-                // ABSENT on entry.
-                Ok(buffer) => unsafe { Value::from(buffer).write_to(out, alloc.as_raw()) },
-                Err(e) => Status::from(e),
-            },
+        match to_wire(text, presentation_in(how, alloc)) {
+            Ok(mut bytes) => {
+                let buffer = guatiao::Buffer::new_in(alloc, &bytes);
+                if alloc.is_wiping() {
+                    guatiao::Wipe::wipe(&mut bytes);
+                }
+                match buffer {
+                    // SAFETY: `out` is writable by contract and was
+                    // written ABSENT on entry.
+                    Ok(buffer) => unsafe { Value::from(buffer).write_to(out, alloc.as_raw()) },
+                    Err(e) => Status::from(e),
+                }
+            }
             Err(BridgeError::Refused(e)) => Status::from(e),
             Err(BridgeError::Format(e)) => {
                 reported(out_error, ParseError::of(&e, format, alloc), status_of(&e))
@@ -828,11 +859,10 @@ fn write_wire(
         Some(indented) if pretty(how) => indented,
         _ => write,
     };
-    match write(bytes, presentation(how)).map(|text| Text::new_in(alloc, &text)) {
+    match write(bytes, presentation_in(how, alloc), alloc) {
         // SAFETY: `out` is writable by the callers' contract and was
         // written ABSENT on entry.
-        Ok(Ok(text)) => unsafe { Value::from(text).write_to(out, alloc.as_raw()) },
-        Ok(Err(e)) => Status::from(e),
+        Ok(text) => unsafe { Value::from(text).write_to(out, alloc.as_raw()) },
         Err(e) => status_of(&e),
     }
 }
@@ -897,7 +927,11 @@ unsafe fn emit_walker_with(
         if !encoder.is_complete() {
             return Status::GUATIAO_ERR_WRONG_KIND;
         }
-        write_wire(&bytes, how, alloc, out, write, indented)
+        let status = write_wire(&bytes, how, alloc, out, write, indented);
+        if alloc.is_wiping() {
+            guatiao::Wipe::wipe(&mut bytes);
+        }
+        status
     })
 }
 
@@ -926,8 +960,12 @@ macro_rules! over_events {
             Ok(bytes)
         }
 
-        pub(super) fn from_wire(bytes: &[u8], how: Presentation) -> Result<String, Error> {
-            crate::text::$module::to_string_of(&Encoded(bytes), how)
+        pub(super) fn from_wire(
+            bytes: &[u8],
+            how: Presentation,
+            alloc: Alloc,
+        ) -> Result<Text, Error> {
+            crate::text::$module::to_text_of(&Encoded(bytes), how, alloc)
         }
     };
 }
@@ -938,8 +976,12 @@ mod json_events {
 
     over_events!(json);
 
-    pub(super) fn from_wire_pretty(bytes: &[u8], how: Presentation) -> Result<String, Error> {
-        crate::text::json::to_string_pretty_of(&Encoded(bytes), how)
+    pub(super) fn from_wire_pretty(
+        bytes: &[u8],
+        how: Presentation,
+        alloc: Alloc,
+    ) -> Result<Text, Error> {
+        crate::text::json::to_text_pretty_of(&Encoded(bytes), how, alloc)
     }
 }
 

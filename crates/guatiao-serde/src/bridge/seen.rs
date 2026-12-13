@@ -10,6 +10,8 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::hash::BuildHasher;
+
+use guatiao::Wipe;
 use std::hash::RandomState;
 
 /// What a map holding one key twice is refused with. The key is not quoted:
@@ -25,6 +27,8 @@ const SMALL_BYTES: usize = 128;
 /// allocates nothing; a large one copies them into a single buffer under
 /// an index.
 pub(crate) struct Seen {
+    /// Overwrite the keys when this goes: they can name a secret.
+    wipe: bool,
     bytes: [u8; SMALL_BYTES],
     /// Where each key ends in `bytes`.
     ends: [u8; SMALL_KEYS],
@@ -33,8 +37,9 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    pub(crate) fn new() -> Seen {
+    pub(crate) fn new(wipe: bool) -> Seen {
         Seen {
+            wipe,
             bytes: [0; SMALL_BYTES],
             ends: [0; SMALL_KEYS],
             count: 0,
@@ -65,6 +70,7 @@ impl Seen {
             return true;
         }
         let mut big = Box::new(Big::default());
+        big.wipe = self.wipe;
         let mut start = 0;
         for &end in &self.ends[..count] {
             let end = usize::from(end);
@@ -78,10 +84,32 @@ impl Seen {
     }
 }
 
+impl Drop for Seen {
+    fn drop(&mut self) {
+        if !self.wipe {
+            return;
+        }
+        for byte in &mut self.bytes {
+            Wipe::wipe(byte);
+        }
+        self.ends.fill(0);
+        // `Big` wipes its own keys.
+    }
+}
+
+impl Drop for Big {
+    fn drop(&mut self) {
+        if self.wipe {
+            Wipe::wipe(&mut self.text);
+        }
+    }
+}
+
 /// The keys of a map past a handful, all in one buffer so a map costs a
 /// few allocations however many keys it has, not one per key.
 #[derive(Default)]
 struct Big {
+    wipe: bool,
     text: String,
     /// Where each key ends in `text`.
     ends: Vec<usize>,
@@ -113,6 +141,15 @@ impl Big {
     }
 
     fn push(&mut self, key: &str, hash: u64) {
+        if self.wipe && self.text.capacity() - self.text.len() < key.len() {
+            // Grown by hand, so the block left behind is overwritten
+            // rather than freed with the keys in it.
+            let room = (self.text.len() + key.len()).max(self.text.capacity() * 2);
+            let mut grown = String::with_capacity(room);
+            grown.push_str(&self.text);
+            let mut old = core::mem::replace(&mut self.text, grown);
+            Wipe::wipe(&mut old);
+        }
         self.text.push_str(key);
         self.ends.push(self.text.len());
         self.hashes.push(hash);
@@ -176,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_repeat_is_found_in_a_small_map_and_in_a_large_one() {
-        let mut seen = Seen::new();
+        let mut seen = Seen::new(false);
         for i in 0..1000 {
             assert!(seen.insert(&alloc::format!("k{i}")), "k{i}");
         }
@@ -190,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_map_of_long_keys_leaves_the_small_form_by_bytes() {
-        let mut seen = Seen::new();
+        let mut seen = Seen::new(false);
         let long = "x".repeat(100);
         assert!(seen.insert(&long));
         assert!(seen.insert(&alloc::format!("{long}y")));
@@ -200,7 +237,7 @@ mod tests {
 
     #[test]
     fn keys_that_share_a_prefix_are_different_keys() {
-        let mut seen = Seen::new();
+        let mut seen = Seen::new(false);
         for key in ["a", "ab", "abc", "b", "ba"] {
             assert!(seen.insert(key), "{key}");
         }

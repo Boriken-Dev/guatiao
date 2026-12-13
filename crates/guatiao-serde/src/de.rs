@@ -80,11 +80,17 @@ impl ValueSeed {
     ) -> Result<Value, E> {
         let mut sink = TreeSink::new_in(self.alloc);
         let failed = Cell::new(None);
+        // Building a secret: whatever this crate holds on the way is wiped.
+        let how = if self.alloc.is_wiping() {
+            self.how.wiping()
+        } else {
+            self.how
+        };
         let fed = feed(ToSink {
             sink: &mut sink,
             failed: &failed,
             depth: 0,
-            how: self.how,
+            how,
         });
         match (fed, failed.take()) {
             (Ok(()), _) => sink.into_value().map_err(E::custom),
@@ -136,6 +142,26 @@ impl<'de> Visitor<'de> for ValueSeed {
         visit_f64(v: f64);
         visit_str(v: &str);
         visit_bytes(v: &[u8]);
+    }
+
+    // An owned text or byte string the format built is overwritten once it
+    // is copied, when what is being built is a secret.
+    fn visit_string<E: serde::de::Error>(self, mut v: alloc::string::String) -> Result<Value, E> {
+        let wipe = self.alloc.is_wiping() || self.how.wipes();
+        let read = self.visit_str(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        read
+    }
+
+    fn visit_byte_buf<E: serde::de::Error>(self, mut v: alloc::vec::Vec<u8>) -> Result<Value, E> {
+        let wipe = self.alloc.is_wiping() || self.how.wipes();
+        let read = self.visit_bytes(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        read
     }
 
     fn visit_some<D: Deserializer<'de>>(self, de: D) -> Result<Value, D::Error> {

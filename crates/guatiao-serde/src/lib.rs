@@ -97,6 +97,8 @@ pub mod adapt;
 mod bridge;
 mod carried;
 mod de;
+#[cfg(any(feature = "toml", feature = "yaml"))]
+mod inline;
 // The `extern "C"` surface. Always compiled, like the core's: this is
 // an FFI library, and a surface that appears only when somebody
 // remembers a flag is one a C caller cannot rely on.
@@ -281,6 +283,7 @@ pub struct Presentation {
     bytes: Bytes,
     numbers: Numbers,
     read_data_uris: bool,
+    wiping: bool,
 }
 
 impl Presentation {
@@ -291,7 +294,28 @@ impl Presentation {
             bytes: Bytes::DataUri,
             numbers: Numbers::Native,
             read_data_uris: false,
+            wiping: false,
         }
+    }
+
+    /// Overwrite every temporary copy of the text the document carries
+    /// before it is freed, for a document that holds a secret.
+    ///
+    /// The temporaries this crate makes are wiped (a key or string a
+    /// parser handed over owned, the spelling of a byte string, the keys a
+    /// reader tracked to refuse a repeat). The text writers
+    /// ([`text`]'s `to_text` functions) do it whenever the allocator they
+    /// build the document in is the wiping one, and the readers do when
+    /// they build through it. What a format's own crate keeps inside
+    /// itself is that crate's.
+    pub const fn wiping(mut self) -> Presentation {
+        self.wiping = true;
+        self
+    }
+
+    /// Whether temporaries are overwritten before they are freed.
+    pub const fn wipes(self) -> bool {
+        self.wiping
     }
 
     /// How a byte string is written where the format has none.

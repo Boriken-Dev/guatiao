@@ -180,15 +180,37 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for ToSink<'_, S> {
         // a byte string survives a JSON round trip; also on, a string
         // somebody wrote that looks like one silently becomes bytes.
         if self.how.reads_data_uris()
-            && let Some(bytes) = from_data_uri(v)
+            && let Some(mut bytes) = from_data_uri(v)
         {
-            return fed(self.failed, self.sink.bytes(&bytes));
+            let fed = fed(self.failed, self.sink.bytes(&bytes));
+            if self.how.wipes() {
+                guatiao::Wipe::wipe(&mut bytes);
+            }
+            return fed;
         }
         fed(self.failed, self.sink.string(v))
     }
 
+    fn visit_string<E: de::Error>(self, mut v: String) -> Result<(), E> {
+        let wipe = self.how.wipes();
+        let fed = self.visit_str(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        fed
+    }
+
     fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<(), E> {
         fed(self.failed, self.sink.bytes(v))
+    }
+
+    fn visit_byte_buf<E: de::Error>(self, mut v: Vec<u8>) -> Result<(), E> {
+        let wipe = self.how.wipes();
+        let fed = self.visit_bytes(&v);
+        if wipe {
+            guatiao::Wipe::wipe(&mut v);
+        }
+        fed
     }
 
     fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
@@ -216,10 +238,16 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for ToSink<'_, S> {
             None => None,
         };
         fed(self.failed, self.sink.map_begin(None))?;
-        if let Some(key) = first {
-            let mut seen = Seen::new();
+        if let Some(mut key) = first {
+            let mut seen = Seen::new(self.how.wipes());
             seen.insert(&key);
-            fed(self.failed, self.sink.key(&key))?;
+            let keyed = fed(self.failed, self.sink.key(&key));
+            if self.how.wipes()
+                && let alloc::borrow::Cow::Owned(owned) = &mut key
+            {
+                guatiao::Wipe::wipe(owned);
+            }
+            keyed?;
             map.next_value_seed(self.inside())?;
             loop {
                 let failed = self.failed;

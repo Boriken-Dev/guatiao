@@ -19,6 +19,76 @@
 
 use alloc::fmt;
 
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+use {
+    alloc::string::String, alloc::vec::Vec, guatiao::Wipe, guatiao::value::alloc::Alloc,
+    guatiao::value::types::Text, std::io,
+};
+
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+use crate::Presentation;
+
+/// Whether a document is written leaving no stray copy: when the caller
+/// said so, or builds it in the wiping allocator.
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+fn wiping(how: Presentation, alloc: Alloc) -> bool {
+    how.wipes() || alloc.is_wiping()
+}
+
+/// The document an ordinary writer made, as a `Text` through `alloc`.
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+fn plain(
+    format: &'static str,
+    alloc: Alloc,
+    written: Result<String, Error>,
+) -> Result<Text, Error> {
+    let written = written?;
+    Text::new_in(alloc, &written).map_err(|error| Error::Alloc { format, error })
+}
+
+/// Counts what is written to it.
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+struct Count(usize);
+
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+impl io::Write for Count {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A document written in two passes of `pass`, the first counting and the
+/// second into a block of exactly that length, so no earlier, smaller block
+/// is left behind; copied into a `Text` through `alloc`, and the block
+/// wiped.
+#[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
+fn sized(
+    format: &'static str,
+    alloc: Alloc,
+    pass: impl Fn(&mut dyn io::Write) -> Result<(), Error>,
+) -> Result<Text, Error> {
+    let mut count = Count(0);
+    pass(&mut count)?;
+    let mut block: Vec<u8> = Vec::with_capacity(count.0);
+    let written = pass(&mut block);
+    debug_assert_eq!(
+        block.len(),
+        count.0,
+        "the two passes write the same document"
+    );
+    let text = written.and_then(|()| {
+        let text = core::str::from_utf8(&block).map_err(|e| Error::writing(format, e))?;
+        Text::new_in(alloc, text).map_err(|error| Error::Alloc { format, error })
+    });
+    block.wipe();
+    text
+}
+
 /// Where in a document a parser stopped: 1-based, a column counted in
 /// characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +142,14 @@ pub enum Error {
         /// The type's refusal.
         error: guatiao::MapError,
     },
+    /// The document was written and the allocator it was to be built in
+    /// refused it.
+    Alloc {
+        /// Which format.
+        format: &'static str,
+        /// What the allocator or the value model said.
+        error: guatiao::ValueError,
+    },
 }
 
 impl Error {
@@ -81,6 +159,7 @@ impl Error {
             Error::Format { format, .. }
             | Error::Syntax { format, .. }
             | Error::Unsupported { format, .. }
+            | Error::Alloc { format, .. }
             | Error::Refused { format, .. } => format,
         }
     }
@@ -137,6 +216,7 @@ impl fmt::Display for Error {
                 write!(f, "{format} cannot carry this: {detail}")
             }
             Error::Refused { format, error } => write!(f, "{format}: {error}"),
+            Error::Alloc { format, error } => write!(f, "{format}: {error}"),
         }
     }
 }
@@ -174,7 +254,7 @@ pub mod json {
     use serde::de::DeserializeSeed;
 
     use guatiao::value::alloc::Alloc;
-    use guatiao::value::types::Value;
+    use guatiao::value::types::{Text, Value};
 
     use guatiao::value::visit::{FromWalk, Sink, Walk};
 
@@ -261,6 +341,52 @@ pub mod json {
             .map_err(|e| Error::writing(NAME, e))
     }
 
+    /// A value as compact JSON, in a `Text` built through `alloc`.
+    ///
+    /// Into the wiping allocator (or under [`Presentation::wiping`]) the
+    /// document is written into a block of exactly its length and that
+    /// block is wiped, so the only copy is the `Text`.
+    pub fn to_text(value: &Value, how: Presentation, alloc: Alloc) -> Result<Text, Error> {
+        to_text_of(value, how, alloc)
+    }
+
+    /// The same, indented for a person to read.
+    pub fn to_text_pretty(value: &Value, how: Presentation, alloc: Alloc) -> Result<Text, Error> {
+        to_text_pretty_of(value, how, alloc)
+    }
+
+    /// Anything that walks, as compact JSON in a `Text`, as [`to_text`].
+    pub fn to_text_of<T: Walk + ?Sized>(
+        value: &T,
+        how: Presentation,
+        alloc: Alloc,
+    ) -> Result<Text, Error> {
+        if !super::wiping(how, alloc) {
+            return super::plain(NAME, alloc, to_string_of(value, how));
+        }
+        let how = how.wiping();
+        super::sized(NAME, alloc, |out| {
+            serde_json::to_writer(out, &Walked::new(value, exact(how)))
+                .map_err(|e| Error::writing(NAME, e))
+        })
+    }
+
+    /// The same, indented for a person to read.
+    pub fn to_text_pretty_of<T: Walk + ?Sized>(
+        value: &T,
+        how: Presentation,
+        alloc: Alloc,
+    ) -> Result<Text, Error> {
+        if !super::wiping(how, alloc) {
+            return super::plain(NAME, alloc, to_string_pretty_of(value, how));
+        }
+        let how = how.wiping();
+        super::sized(NAME, alloc, |out| {
+            serde_json::to_writer_pretty(out, &Walked::new(value, exact(how)))
+                .map_err(|e| Error::writing(NAME, e))
+        })
+    }
+
     /// A `T` read from a JSON document, with no tree built. A document the
     /// type refuses is [`Error::Refused`], naming the key.
     pub fn from_str_as<T: FromWalk>(text: &str, how: Presentation) -> Result<T, Error> {
@@ -305,11 +431,12 @@ pub mod toml {
     use serde::de::DeserializeSeed;
 
     use guatiao::value::alloc::Alloc;
-    use guatiao::value::types::{Tag, Value};
+    use guatiao::value::types::{Tag, Text, Value};
 
     use guatiao::value::visit::{FromWalk, Sink, Visitor, Walk};
 
     use super::{Error, position_at};
+    use crate::inline::Dialect;
     use crate::{
         BridgeError, Presentation, Serializable, ValueSeed, Walked, deserialize_into,
         from_deserializer,
@@ -363,6 +490,53 @@ pub mod toml {
             } else {
                 Error::writing(NAME, e)
             }
+        })
+    }
+
+    /// A value as TOML in a `Text` built through `alloc`. The value must
+    /// be a map.
+    ///
+    /// Into the wiping allocator (or under [`Presentation::wiping`]) the
+    /// document is written by this crate rather than by the `toml` crate,
+    /// whose intermediate strings it cannot reach: one `key = value` line
+    /// per top-level key, with every nested table written inline
+    /// (`a = { b = 1 }`), into a block of exactly its length that is then
+    /// wiped. It reads back as the same value.
+    pub fn to_text(value: &Value, how: Presentation, alloc: Alloc) -> Result<Text, Error> {
+        if value.tag() != Ok(Tag::GUATIAO_MAP) {
+            return Err(Error::Unsupported {
+                format: NAME,
+                detail: "a TOML document is a table, so only a map can be one".to_string(),
+            });
+        }
+        to_text_of(value, how, alloc)
+    }
+
+    /// Anything that walks, as TOML in a `Text`, as [`to_text`].
+    pub fn to_text_of<T: Walk + ?Sized>(
+        value: &T,
+        how: Presentation,
+        alloc: Alloc,
+    ) -> Result<Text, Error> {
+        if !super::wiping(how, alloc) {
+            return super::plain(NAME, alloc, to_string_of(value, how));
+        }
+        let table = TableOnly {
+            value,
+            refused: core::cell::Cell::new(false),
+        };
+        let how = how.wiping();
+        super::sized(NAME, alloc, |out| {
+            crate::inline::write(out, Dialect::Toml, &Walked::new(&table, how)).map_err(|e| {
+                if table.refused.get() {
+                    Error::Unsupported {
+                        format: NAME,
+                        detail: "a TOML document is a table, so only a map can be one".to_string(),
+                    }
+                } else {
+                    Error::writing(NAME, e)
+                }
+            })
         })
     }
 
@@ -475,7 +649,7 @@ pub mod yaml {
     use serde::de::DeserializeSeed;
 
     use guatiao::value::alloc::Alloc;
-    use guatiao::value::types::Value;
+    use guatiao::value::types::{Text, Value};
 
     use alloc::borrow::Cow;
 
@@ -484,6 +658,7 @@ pub mod yaml {
     use guatiao::value::visit::{FromWalk, Sink, Walk};
 
     use super::{Error, Position};
+    use crate::inline::Dialect;
     use crate::{
         BridgeError, Presentation, Serializable, ValueSeed, Walked, deserialize_into,
         from_deserializer,
@@ -580,6 +755,34 @@ pub mod yaml {
     /// Anything that walks, as YAML, with no tree built.
     pub fn to_string_of<T: Walk + ?Sized>(value: &T, how: Presentation) -> Result<String, Error> {
         serde_saphyr::to_string(&Walked::new(value, how)).map_err(|e| Error::writing(NAME, e))
+    }
+
+    /// A value as YAML in a `Text` built through `alloc`.
+    ///
+    /// Into the wiping allocator (or under [`Presentation::wiping`]) the
+    /// document is written by this crate rather than by `serde-saphyr`,
+    /// whose intermediate strings it cannot reach: in flow style
+    /// (`{"a": [1, 2]}`, which is YAML as well as JSON), into a block of
+    /// exactly its length that is then wiped. It reads back as the same
+    /// value.
+    pub fn to_text(value: &Value, how: Presentation, alloc: Alloc) -> Result<Text, Error> {
+        to_text_of(value, how, alloc)
+    }
+
+    /// Anything that walks, as YAML in a `Text`, as [`to_text`].
+    pub fn to_text_of<T: Walk + ?Sized>(
+        value: &T,
+        how: Presentation,
+        alloc: Alloc,
+    ) -> Result<Text, Error> {
+        if !super::wiping(how, alloc) {
+            return super::plain(NAME, alloc, to_string_of(value, how));
+        }
+        let how = how.wiping();
+        super::sized(NAME, alloc, |out| {
+            crate::inline::write(out, Dialect::Yaml, &Walked::new(value, how))
+                .map_err(|e| Error::writing(NAME, e))
+        })
     }
 
     /// A `T` read from a YAML document, with no tree built.

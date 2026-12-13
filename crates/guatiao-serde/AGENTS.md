@@ -49,8 +49,8 @@ from_serde<D: Deserializer>(D) -> Result<Value, D::Error>   // crate allocator
 
 // policy
 Presentation::new() -> Presentation                  // const, as is every method
-  .bytes(Bytes) / .numbers(Numbers) / .reading_data_uris() -> Presentation
-  .bytes_as() -> Bytes  /  .numbers_as() -> Numbers  /  .reads_data_uris() -> bool
+  .bytes(Bytes) / .numbers(Numbers) / .reading_data_uris() / .wiping() -> Presentation
+  .bytes_as() -> Bytes  /  .numbers_as() -> Numbers  /  .reads_data_uris() / .wipes() -> bool
 enum Bytes { DataUri (default), Base64, Array, Refuse }     // #[non_exhaustive]
   Bytes::read_data_uris(self) -> bool                // const; see the gotchas
 enum Numbers { Native (default), RawText }                  // #[non_exhaustive]
@@ -90,7 +90,8 @@ enum BridgeError<F, R> { Format(F), Refused(R) }    // the format's refusal, or 
 enum Error { Format { format, detail },              // a writer refused a value
              Syntax { format, position: Option<Position>, detail },  // not a document
              Unsupported { format, detail },         // #[non_exhaustive]
-             Refused { format, error: MapError } }   // the type read into refused it
+             Refused { format, error: MapError },    // the type read into refused it
+             Alloc { format, error: ValueError } }   // the allocator refused the document
 struct Position { line: usize, column: usize }       // both from 1; a column counts chars
   Error::format() -> &'static str                    // which format refused
   Error::position() -> Option<Position>              // where a parser stopped, if it said
@@ -98,9 +99,11 @@ text::json::{NAME, to_string, to_string_pretty, from_str}   // feature `json`
 text::toml::{NAME, to_string, from_str}                     // feature `toml`
 text::yaml::{NAME, to_string, from_str}                     // feature `yaml`
 // each: to_string(&Value, Presentation) -> Result<String, Error>
+//       to_text(&Value, Presentation, Alloc) -> Result<Text, Error>   // json: to_text_pretty too
 //       from_str(&str, Alloc, Presentation) -> Result<Value, Error>
 // and, with no tree:
 //       to_string_of(&impl Walk, Presentation) -> Result<String, Error>   // json: _pretty_of too
+//       to_text_of(&impl Walk, Presentation, Alloc) -> Result<Text, Error>   // json: _pretty_of too
 //       from_str_as::<T: FromWalk>(&str, Presentation) -> Result<T, Error>
 //       visit_str<S: Sink>(&str, &mut S, Presentation) -> Result<(), BridgeError<Error, S::Error>>
 ```
@@ -115,6 +118,21 @@ its fields one call at a time; a visitor takes a map entry whole).
 
 `text::json` is the one thing that sets `Numbers::RawText`; `text::toml`
 refuses a value that is not a map, because a TOML document is a table.
+
+**A secret.** `to_text*` build the document as a `Text` through `alloc`.
+Into `Alloc::wiping()` (or under `Presentation::wiping()`, which the C
+emitters set for a tree `is_sensitive()`) the document is written into a
+block of exactly its length and that block overwritten, so the `Text` is the
+one copy: JSON through `serde_json`, TOML and YAML by this crate (their
+format crates keep intermediate strings it cannot reach), so a TOML document
+is `key = value` lines holding inline tables (`a = { b = 1 }`) and a YAML one
+is flow style (`{"a": 1}`); each reads back as the same value. Readers
+building through the wiping allocator (or told `wiping()`) overwrite the
+owned strings, keys and decoded bytes they hold, and the keys they track to
+refuse a repeat. What a format crate keeps while parsing is its own: a
+string with an escape in it is unescaped in a buffer `serde_json`, `toml` and
+`serde-saphyr` free unwiped; a string with none is read from the document in
+place.
 
 ## From C (`include/guatiao_serde.h`)
 

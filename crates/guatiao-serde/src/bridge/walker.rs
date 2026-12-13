@@ -257,7 +257,7 @@ impl<'de, B: Build> de::Visitor<'de> for Builder<'_, B> {
         let built = self.build.map(Entries {
             map,
             first,
-            seen: Seen::new(),
+            seen: Seen::new(self.how.wipes()),
             done: false,
             refused: self.refused,
             failed: &failed,
@@ -365,9 +365,15 @@ impl<'de, A: MapAccess<'de>> MapWalker for Entries<'_, 'de, A> {
     }
 
     fn next_key<R>(&mut self, read: impl FnOnce(&str) -> R) -> Result<Option<R>, MapError> {
-        if let Some(first) = self.first.take() {
+        if let Some(mut first) = self.first.take() {
             self.seen.insert(&first);
-            return Ok(Some(read(&first)));
+            let read = read(&first);
+            if self.how.wipes()
+                && let Cow::Owned(owned) = &mut first
+            {
+                guatiao::Wipe::wipe(owned);
+            }
+            return Ok(Some(read));
         }
         if self.done {
             return Ok(None);
