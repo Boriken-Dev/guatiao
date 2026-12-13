@@ -285,12 +285,12 @@ fn registry(dir: &Path, limits: Option<Map>) -> Registry {
     if let Some(limits) = limits {
         config.set("limits", limits);
     }
+    let mut registry = Registry::new("js-handles", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(&config, "js-handles")
+        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-handles")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("js-handles", "1.0");
     registry.add_source("js", Held(source)).expect("added");
     let changed = registry.refresh();
     assert!(changed.refused.is_empty(), "{changed:?}");

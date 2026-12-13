@@ -192,7 +192,7 @@ fn kinds() -> Vec<Arc<KindDescription>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/greeter_kind/include/greeter_kind.kinds.json");
     let mut d = guatiao_source_remote::Kinds::new();
-    d.load(&path).unwrap();
+    d.load(&path, None).unwrap();
     ["greeter", "conversation", "wide", "listener", "counter"]
         .iter()
         .map(|k| Arc::clone(d.get(k).unwrap()))

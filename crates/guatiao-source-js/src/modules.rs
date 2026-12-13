@@ -11,6 +11,7 @@ use alloc::rc::Rc;
 use core::cell::{Cell, RefCell};
 use std::path::{Component, Path, PathBuf};
 
+use guatiao_bridge::Manifest;
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::module::Declared;
 use rquickjs::{Ctx, Error, Module, Result};
@@ -23,9 +24,10 @@ const BUILTIN: [(&str, &str); 4] = [
     ("guatiao/host", include_str!("prelude/host.js")),
 ];
 
-/// The paths each open context may import files from, by context.
+/// The paths each open context may import files from, by context, and the
+/// manifest its library's files are read through.
 #[derive(Clone, Default)]
-pub(crate) struct Roots(Rc<RefCell<BTreeMap<usize, Vec<PathBuf>>>>);
+pub(crate) struct Roots(Rc<RefCell<BTreeMap<usize, (Vec<PathBuf>, Manifest)>>>);
 
 impl Roots {
     fn key(ctx: &Ctx<'_>) -> usize {
@@ -33,13 +35,35 @@ impl Roots {
     }
 
     /// Lets `ctx` import files under `paths`, as the files themselves are
-    /// found: a link out of them does not lead out.
-    pub(crate) fn allow(&self, ctx: &Ctx<'_>, paths: Vec<PathBuf>) {
+    /// found (a link out of them does not lead out), each read through
+    /// `manifest`'s host.
+    pub(crate) fn allow(&self, ctx: &Ctx<'_>, paths: Vec<PathBuf>, manifest: Manifest) {
         let real = paths
             .into_iter()
             .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
             .collect();
-        self.0.borrow_mut().insert(Self::key(ctx), real);
+        self.0.borrow_mut().insert(Self::key(ctx), (real, manifest));
+    }
+
+    /// A module file `ctx`'s library imports, read through its manifest's
+    /// host: the bytes the host's check was shown are the module run.
+    fn read(&self, ctx: &Ctx<'_>, file: &Path) -> core::result::Result<Vec<u8>, String> {
+        let manifest = self
+            .0
+            .borrow()
+            .get(&Self::key(ctx))
+            .map(|(_, manifest)| manifest.clone())
+            .ok_or_else(|| "no library is open in this context".to_string())?;
+        // The loader's own words name the module already.
+        manifest
+            .read_file(file)
+            .map(|bytes| bytes.to_vec())
+            .map_err(|e| match e {
+                guatiao_bridge::BridgeError::Refused { why, .. } => {
+                    format!("refused by the host's check: {why}")
+                }
+                other => other.to_string(),
+            })
     }
 
     /// Takes the permission back.
@@ -56,7 +80,7 @@ impl Roots {
         self.0
             .borrow()
             .get(&Self::key(ctx))
-            .is_some_and(|paths| paths.iter().any(|p| real.starts_with(p)))
+            .is_some_and(|(paths, _)| paths.iter().any(|p| real.starts_with(p)))
             .then_some(real)
     }
 }
@@ -136,6 +160,8 @@ impl Resolver for Resolve {
 
 /// Loads a built-in's source or a module file's.
 pub(crate) struct Load {
+    /// What each context may import, and what its files are read through.
+    pub(crate) roots: Roots,
     /// As [`Resolve::stopped`].
     pub(crate) stopped: Rc<Cell<bool>>,
 }
@@ -159,8 +185,10 @@ impl Loader for Load {
                 "import attributes (JSON modules) are not served",
             ));
         }
-        let source =
-            std::fs::read(name).map_err(|e| Error::new_loading_message(name, e.to_string()))?;
+        let source = self
+            .roots
+            .read(ctx, Path::new(name))
+            .map_err(|why| Error::new_loading_message(name, why))?;
         Module::declare(ctx.clone(), name, source)
     }
 }

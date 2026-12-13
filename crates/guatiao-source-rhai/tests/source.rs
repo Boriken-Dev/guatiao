@@ -90,12 +90,12 @@ impl Source for Held {
 }
 
 fn serving(config: &Map) -> Registry {
+    let mut registry = Registry::new("rhai-test-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<RhaiEngine>::pinned(config, "rhai-test")
+        BridgeSource::<RhaiEngine>::pinned(registry.host(), config, "rhai-test")
             .expect("Rhai starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("rhai-test-host", "1.0");
     registry.add_source("rhai", Held(source)).expect("added");
     registry
 }

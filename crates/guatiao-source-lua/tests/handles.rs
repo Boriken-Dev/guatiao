@@ -173,12 +173,12 @@ fn registry(dir: &Path) -> Registry {
     let mut config = Map::new();
     config.set("dirs", texts(&[dir]));
     config.set("kinds", texts(&[&kinds]));
+    let mut registry = Registry::new("lua-handles-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(&config, "lua-handles")
+        BridgeSource::<LuaEngine>::pinned(registry.host(), &config, "lua-handles")
             .expect("Lua starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("lua-handles-host", "1.0");
     registry.add_source("lua", Held(source)).expect("added");
     let changed = registry.refresh();
     assert!(changed.refused.is_empty(), "{changed:?}");

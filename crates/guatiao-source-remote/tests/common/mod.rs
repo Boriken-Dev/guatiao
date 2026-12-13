@@ -190,7 +190,9 @@ pub fn described() -> Kinds {
         .find(|path| path.is_file())
         .expect("greeter_kind's descriptions, in the checkout");
     let mut described = Kinds::new();
-    described.load(&kinds).expect("greeter_kind's descriptions");
+    described
+        .load(&kinds, None)
+        .expect("greeter_kind's descriptions");
     described
 }
 

@@ -241,17 +241,27 @@ fn module_file(manifest: &Manifest) -> Result<PathBuf, BridgeError> {
         })
 }
 
-/// A module's bytes, refused unread past [`MOST_MODULE_BYTES`].
-fn read(file: &PathBuf) -> Result<Vec<u8>, BridgeError> {
-    let failed = |e: std::io::Error| BridgeError::engine(format!("{}: {e}", file.display()));
-    let size = std::fs::metadata(file).map_err(failed)?.len();
-    if size > MOST_MODULE_BYTES {
-        return Err(BridgeError::engine(format!(
+/// A module's bytes, read through the host the manifest came from, and
+/// refused unread past [`MOST_MODULE_BYTES`] (and refused again when the
+/// bytes read are larger: the file can change between the two).
+fn read(manifest: &Manifest, file: &PathBuf) -> Result<Vec<u8>, BridgeError> {
+    let too_large = |size: u64| {
+        BridgeError::engine(format!(
             "{} is {size} bytes, larger than a module may be ({MOST_MODULE_BYTES})",
             file.display()
-        )));
+        ))
+    };
+    let size = std::fs::metadata(file)
+        .map_err(|e| BridgeError::engine(format!("{}: {e}", file.display())))?
+        .len();
+    if size > MOST_MODULE_BYTES {
+        return Err(too_large(size));
     }
-    std::fs::read(file).map_err(failed)
+    let bytes = manifest.read_file(file)?;
+    if bytes.len() as u64 > MOST_MODULE_BYTES {
+        return Err(too_large(bytes.len() as u64));
+    }
+    Ok(bytes.to_vec())
 }
 
 /// The version a module states in its custom section, if it states one.
@@ -528,7 +538,7 @@ impl Engine for WasmEngine {
             .map_err(|e| BridgeError::Unavailable(format!("the host's imports: {e}")))?;
         let mut kinds = Kinds::new();
         for path in config.kinds() {
-            kinds.load(path)?;
+            kinds.load(path, config.host())?;
         }
         let ticker = match limits.time {
             Some(_) => Some(Ticker::start(engine.clone())?),
@@ -547,7 +557,7 @@ impl Engine for WasmEngine {
     /// compiling it.
     fn version_of(&self, manifest: &Manifest) -> Result<String, BridgeError> {
         let file = module_file(manifest)?;
-        stated_version(&read(&file)?, &file)?.ok_or_else(|| {
+        stated_version(&read(manifest, &file)?, &file)?.ok_or_else(|| {
             BridgeError::engine(format!(
                 "{} states no version (a `{}` section): give the manifest a `version`",
                 file.display(),
@@ -616,7 +626,7 @@ impl WasmEngine {
     ) -> Result<Opened<Arc<WasmLibrary>>, BridgeError> {
         let id = manifest.id();
         let file = module_file(manifest)?;
-        let bytes = read(&file)?;
+        let bytes = read(manifest, &file)?;
         if let Some(stated) = stated_version(&bytes, &file)?
             && stated != version
         {

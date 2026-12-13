@@ -14,8 +14,8 @@ use guatiao_libffi::Libffi;
 use crate::engine::JsEngine;
 
 /// Starts the QuickJS runtime on a thread of its own for the source's life.
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<JsEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "guatiao-source-js")?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, config: &Map) -> Result<BridgeSource<JsEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "guatiao-source-js")?.with_mechanism(Arc::new(Libffi)))
 }
 
 guatiao::source!(serves = "js", make = start);

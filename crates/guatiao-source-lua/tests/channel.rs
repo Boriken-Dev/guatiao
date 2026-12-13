@@ -60,12 +60,12 @@ fn the_lua_echo_keeps_every_inline_rule() {
             .to_string(),
     );
     config.set("kinds", kinds);
+    let mut registry = Registry::new("lua-channel-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(&config, "lua-channel-test")
+        BridgeSource::<LuaEngine>::pinned(registry.host(), &config, "lua-channel-test")
             .expect("Lua starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("lua-channel-host", "1.0");
     registry.add_source("lua", Held(source)).expect("added");
     let changed = registry.refresh();
     assert!(changed.refused.is_empty(), "{changed:?}");

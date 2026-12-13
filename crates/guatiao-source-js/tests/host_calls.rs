@@ -240,12 +240,12 @@ fn registry(dir: &Path) -> Registry {
     let mut kinds = List::new();
     kinds.push(dir.join("kinds.json").display().to_string().as_str());
     config.set("kinds", kinds);
+    let mut registry = Registry::new("js-host-calls", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(&config, "js-host-calls")
+        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-host-calls")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("js-host-calls", "1.0");
     registry.add_source("js", Held(source)).expect("added");
     let changed = registry.refresh();
     assert!(changed.refused.is_empty(), "{changed:?}");

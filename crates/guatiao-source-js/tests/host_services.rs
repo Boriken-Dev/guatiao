@@ -159,12 +159,12 @@ fn host_with_source(name: &str) -> (Registry, PathBuf) {
     let mut files = List::new();
     files.push(dir.join("kinds.json").display().to_string().as_str());
     config.set("kinds", files);
+    let mut registry = Registry::new(name, "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(&config, "js-host-services")
+        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-host-services")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new(name, "1.0");
     registry.add_source("js", Held(source)).expect("added");
     (registry, dir)
 }
@@ -362,12 +362,12 @@ fn a_library_keeps_the_host_it_opened_with_whatever_opens_after_it() {
     let mut files = List::new();
     files.push(dir.join("kinds.json").display().to_string().as_str());
     config.set("kinds", files);
+    let mut registry = Registry::new("mixed", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(&config, "js-host-services-mixed")
+        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-host-services-mixed")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("mixed", "1.0");
     let narrow = registry.host_scoped(&["relay"]);
     registry
         .add_source("js", Mixed { source, narrow })

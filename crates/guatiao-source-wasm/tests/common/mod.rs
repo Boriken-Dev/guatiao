@@ -77,14 +77,54 @@ impl Source for Held {
 }
 
 pub fn serving(config: &Map) -> Registry {
+    serving_in(Registry::new("wasm-test-host", "1.0"), config)
+}
+
+/// [`serving`] in a registry the test set up.
+pub fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<WasmEngine>::shared(config)
+        BridgeSource::<WasmEngine>::shared(registry.host(), config)
             .expect("wasmtime starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("wasm-test-host", "1.0");
     registry.add_source("wasm", Held(source)).expect("added");
     registry
+}
+
+/// A registry checking every file it opens or a source reads: the check
+/// records `role:file` for each, replaces a file named `swap` from inside
+/// itself with bytes that are not a library, and refuses one named
+/// `refuse`.
+pub fn checking(
+    dir: &Path,
+    swap: &'static str,
+    refuse: Option<&'static str>,
+) -> (Registry, Arc<Mutex<Vec<String>>>) {
+    use guatiao::library::{Checked, Placement, Verify};
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let check = move |c: &Checked<'_>| {
+        let name = c.path.file_name().unwrap().to_string_lossy().into_owned();
+        shown
+            .lock()
+            .unwrap()
+            .push(format!("{:?}:{name}", c.role).to_lowercase());
+        if name == swap {
+            std::fs::write(c.path, b"not a library").unwrap();
+        }
+        match refuse {
+            Some(refused) if refused == name => Err(format!("{name} is not pinned")),
+            _ => Ok(()),
+        }
+    };
+    let mut registry = Registry::new("wasm-test-host", "1.0");
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            check,
+        )))
+        .expect("a copy is offered everywhere");
+    (registry, seen)
 }
 
 /// The role this process plays when a test runs itself again as a child.

@@ -14,8 +14,8 @@ use guatiao_libffi::Libffi;
 use crate::engine::RhaiEngine;
 
 /// Starts the Rhai engine on a thread of its own for the source's life.
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<RhaiEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "guatiao-source-rhai")?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, config: &Map) -> Result<BridgeSource<RhaiEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "guatiao-source-rhai")?.with_mechanism(Arc::new(Libffi)))
 }
 
 guatiao::source!(serves = "rhai", make = start);

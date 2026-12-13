@@ -76,9 +76,10 @@ fn lines(text: &str) -> Result<BTreeMap<String, String>, String> {
 
 fn code_of(manifest: &Manifest) -> Result<BTreeMap<String, String>, BridgeError> {
     let file = Path::new(&manifest.paths()[0]).join(format!("{}.toy", manifest.id()));
-    let text = std::fs::read_to_string(&file)
+    let bytes = manifest.read_file(&file)?;
+    let text = core::str::from_utf8(&bytes)
         .map_err(|e| BridgeError::engine(format!("{}: {e}", file.display())))?;
-    lines(&text).map_err(|why| BridgeError::engine(format!("{}: {why}", manifest.id())))
+    lines(text).map_err(|why| BridgeError::engine(format!("{}: {why}", manifest.id())))
 }
 
 fn refused(why: &str) -> ProviderError {
@@ -108,7 +109,7 @@ impl Engine for Toy {
     fn start(config: &Config) -> Result<Toy, BridgeError> {
         let mut kinds = Kinds::new();
         for path in config.kinds() {
-            kinds.load(path)?;
+            kinds.load(path, config.host())?;
         }
         let listener = kinds
             .get("listener")
@@ -423,13 +424,21 @@ fn config(dir: &Path, limits: Option<u64>) -> Map {
 }
 
 fn serving(dir: &Path, limits: Option<u64>) -> (Registry, Arc<BridgeSource<Toy>>) {
+    serving_in(Registry::new("toy-host", "1.0"), dir, limits)
+}
+
+/// [`serving`] in a registry the test set up.
+fn serving_in(
+    mut registry: Registry,
+    dir: &Path,
+    limits: Option<u64>,
+) -> (Registry, Arc<BridgeSource<Toy>>) {
     let source = Arc::new(
-        BridgeSource::<Toy>::pinned(&config(dir, limits), "toy-engine")
+        BridgeSource::<Toy>::pinned(registry.host(), &config(dir, limits), "toy-engine")
             .expect("the engine starts")
             .with_mechanism(Arc::new(Libffi)),
     );
     assert_eq!(source.threads(), ThreadModel::Pinned);
-    let mut registry = Registry::new("toy-host", "1.0");
     registry
         .add_source("toy", Held(Arc::clone(&source)))
         .expect("added");
@@ -458,10 +467,10 @@ fn what_the_engine_tells_reaches_the_host_once() {
     put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
     let mut said = config(&dir, None);
     said.set("note", "the toy is loud");
-    let source = BridgeSource::<Toy>::pinned(&said, "toy-engine")
+    let mut registry = Registry::new("toy-host", "1.0");
+    let source = BridgeSource::<Toy>::pinned(registry.host(), &said, "toy-engine")
         .expect("the engine starts")
         .with_mechanism(Arc::new(Libffi));
-    let mut registry = Registry::new("toy-host", "1.0");
     registry.add_source("toy", source).expect("added");
     let first = registry.refresh();
     assert_eq!(first.notes.len(), 1, "{first:?}");
@@ -579,9 +588,9 @@ fn an_edit_serves_new_code_while_the_old_instance_keeps_working() {
 fn a_described_library_is_refused_by_a_source_with_no_mechanism() {
     let dir = scratch("no-mechanism");
     put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
-    let source =
-        BridgeSource::<Toy>::pinned(&config(&dir, None), "toy-engine").expect("the engine starts");
     let mut registry = Registry::new("toy-host", "1.0");
+    let source = BridgeSource::<Toy>::pinned(registry.host(), &config(&dir, None), "toy-engine")
+        .expect("the engine starts");
     registry.add_source("toy", source).expect("added");
     let changed = registry.refresh();
     assert!(changed.loaded.is_empty(), "{changed:?}");
@@ -901,4 +910,116 @@ fn a_configured_provider_stays_callable_as_itself_and_its_refusals_cross() {
         Ok(())
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A registry checking every file it reads: the check records what it was
+/// shown, replaces each `.toy` file from inside itself, and refuses the
+/// file named `refuse`.
+fn checking(dir: &Path, refuse: Option<&'static str>) -> (Registry, Arc<Mutex<Vec<String>>>) {
+    use guatiao::library::{Placement, Role, Verify};
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let mut registry = Registry::new("toy-host", "1.0");
+    let check = move |c: &guatiao::library::Checked<'_>| {
+        let name = c.path.file_name().unwrap().to_string_lossy().into_owned();
+        shown
+            .lock()
+            .unwrap()
+            .push(format!("{:?}:{name}", c.role).to_lowercase());
+        if c.role == Role::File && name.ends_with(".toy") {
+            std::fs::write(c.path, "word = swapped\n").unwrap();
+        }
+        match refuse {
+            Some(refused) if refused == name => Err(format!("{name} is not pinned")),
+            _ => Ok(()),
+        }
+    };
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            check,
+        )))
+        .expect("a copy is offered everywhere");
+    (registry, seen)
+}
+
+/// Under verified loading the toy reads its code through the host: the
+/// check is shown the manifest, the kind document and the code as files,
+/// and the code it was shown is what runs, though the check replaced the
+/// file on disk.
+#[test]
+fn a_toy_runs_the_code_its_check_was_shown() {
+    let dir = scratch("verified-swap");
+    put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
+    let (registry, seen) = checking(&dir, None);
+    let (mut registry, _source) = serving_in(registry, &dir, None);
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let hello = greeter(&registry, "toy_hello_greeter");
+    assert_eq!(
+        greeting(&hello.greet("ana").expect("greeted")),
+        "hello, ana"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("toy_hello.toy")).unwrap(),
+        "word = swapped\n",
+        "the file was replaced inside the check"
+    );
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.contains(&"file:toy_hello.guatiao".to_string()),
+        "{seen:?}"
+    );
+    assert!(seen.contains(&"file:toy_hello.toy".to_string()), "{seen:?}");
+    assert!(
+        seen.iter().any(|s| s.ends_with(".kinds.json")),
+        "the kind document is read through the host too: {seen:?}"
+    );
+}
+
+/// A refused code file or manifest leaves the library unloaded, the
+/// refresh reporting the check's words; a refused kind document stops the
+/// source from starting.
+#[test]
+fn a_file_the_check_refuses_leaves_the_toy_unloaded_in_its_words() {
+    for refused in ["toy_hello.toy", "toy_hello.guatiao"] {
+        let dir = scratch(&format!("verified-refused-{refused}"));
+        put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
+        let (registry, _) = checking(&dir, Some(refused));
+        let (mut registry, _source) = serving_in(registry, &dir, None);
+        let changed = registry.refresh();
+        assert!(changed.loaded.is_empty(), "{refused}: {changed:?}");
+        let words = format!("{refused} is not pinned");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains(&words) && r.reason.contains("the host's check")),
+            "{refused}: {changed:?}"
+        );
+    }
+
+    let dir = scratch("verified-refused-kinds");
+    put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
+    let settings = config(&dir, None);
+    let document = settings
+        .get("kinds")
+        .and_then(TryAsRef::<List>::try_as_ref)
+        .and_then(|l| l.iter().next())
+        .and_then(TryAsRef::<str>::try_as_ref)
+        .map(|p| {
+            Path::new(p)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .expect("a kind document");
+    let refuse: &'static str = Box::leak(document.into_boxed_str());
+    let (mut registry, _) = checking(&dir, Some(refuse));
+    let Err(e) = BridgeSource::<Toy>::pinned(registry.host(), &settings, "toy-engine") else {
+        panic!("a refused kind document starts no source");
+    };
+    assert_eq!(e.status(), Status::GUATIAO_ERR_REFUSED, "{e}");
+    assert!(e.to_string().contains("is not pinned"), "{e}");
 }

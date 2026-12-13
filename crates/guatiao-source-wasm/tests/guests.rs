@@ -554,7 +554,8 @@ fn a_call_refused_before_it_runs_leaves_the_guests_objects_alive() {
 fn a_limit_wasm_cannot_keep_is_refused_at_start() {
     let mut config = Map::new();
     config.set("limits", limits(&[("depth", 100)]));
-    let Err(refused) = BridgeSource::<WasmEngine>::shared(&config) else {
+    let mut registry = guatiao::library::Registry::new("wasm-test-host", "1.0");
+    let Err(refused) = BridgeSource::<WasmEngine>::shared(registry.host(), &config) else {
         panic!("a source with a `depth` limit started");
     };
     assert!(refused.to_string().contains("`depth`"), "{refused}");
@@ -791,4 +792,57 @@ fn a_configuration_declared_without_create_refuses_the_library() {
         "{words}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Under verified loading the module is read through the host: the check
+/// is shown the manifest, the kind document and the module as files, and
+/// the bytes it was shown are what is compiled, though it replaced the file
+/// on disk with bytes that are no module.
+#[test]
+fn a_module_is_compiled_from_the_bytes_its_check_was_shown() {
+    let dir = scratch("verified-swap");
+    put_wat(&dir, "checked", &guest(&["greeter"]), VERSION);
+    let (registry, seen) = checking(&dir, "checked.wasm", None);
+    let mut registry = serving_in(registry, &config(&[&dir], None));
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    assert_eq!(greeted(&registry, "checked_count").as_deref(), Ok("1"));
+    assert_eq!(
+        std::fs::read(dir.join("checked.wasm")).unwrap(),
+        b"not a library",
+        "the module was replaced inside the check"
+    );
+    let seen = seen.lock().unwrap();
+    for file in [
+        "file:checked.guatiao",
+        "file:checked.wasm",
+        "file:greeter_kind.kinds.json",
+    ] {
+        assert!(seen.iter().any(|s| s == file), "{file}: {seen:?}");
+    }
+    drop(seen);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A module or manifest the check refuses leaves the library unloaded, the
+/// refresh reporting the check's words.
+#[test]
+fn a_module_the_check_refuses_is_never_compiled() {
+    for refused in ["refused.wasm", "refused.guatiao"] {
+        let dir = scratch(&format!("verified-{refused}"));
+        put_wat(&dir, "refused", &guest(&["greeter"]), VERSION);
+        let (registry, _) = checking(&dir, "", Some(refused));
+        let mut registry = serving_in(registry, &config(&[&dir], None));
+        let changed = registry.refresh();
+        assert!(changed.loaded.is_empty(), "{refused}: {changed:?}");
+        let words = format!("{refused} is not pinned");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains(&words) && r.reason.contains("the host's check")),
+            "{refused}: {changed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

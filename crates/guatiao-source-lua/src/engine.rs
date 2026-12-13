@@ -110,9 +110,12 @@ impl LuaEngine {
     }
 
     /// A `require` for one library: `guatiao` is the helpers; anything
-    /// else is found on the library's paths, run in its environment, and
-    /// kept in its own loaded table.
-    fn require(&self, env: &LuaTable, paths: Vec<PathBuf>) -> LuaResult<LuaFunction> {
+    /// else is found on the library's paths, read through the host its
+    /// manifest came from, run in its environment, and kept in its own
+    /// loaded table.
+    fn require(&self, env: &LuaTable, manifest: &Manifest) -> LuaResult<LuaFunction> {
+        let paths = paths_of(manifest);
+        let manifest = manifest.clone();
         let loaded = self.lua.create_table()?;
         let helpers = self.helpers.clone();
         let env = env.clone();
@@ -128,8 +131,9 @@ impl LuaEngine {
                 let file = module_file(&name, &paths).ok_or_else(|| {
                     LuaError::runtime(format!("module '{name}' not found on the library's paths"))
                 })?;
-                let text = std::fs::read(&file)
-                    .map_err(|e| LuaError::runtime(format!("{}: {e}", file.display())))?;
+                let text = manifest
+                    .read_file(&file)
+                    .map_err(|e| LuaError::runtime(e.to_string()))?;
                 let result: LuaValue = lua
                     .load(&text[..])
                     .set_name(format!("@{}", file.display()))
@@ -251,7 +255,7 @@ impl Engine for LuaEngine {
         {
             let mut known = calls::known(&lua).map_err(unavailable)?;
             for path in config.kinds() {
-                known.kinds.load(path)?;
+                known.kinds.load(path, config.host())?;
             }
         }
         let helpers = host::helpers(&lua).map_err(unavailable)?;
@@ -273,8 +277,8 @@ impl Engine for LuaEngine {
         let file = module_file(manifest.id(), &paths_of(manifest)).ok_or_else(|| {
             BridgeError::engine(format!("{} is not on the manifest's paths", manifest.id()))
         })?;
-        let text = std::fs::read_to_string(&file)
-            .map_err(|e| BridgeError::engine(format!("{}: {e}", file.display())))?;
+        let bytes = manifest.read_file(&file)?;
+        let text = String::from_utf8_lossy(&bytes);
         literal_version(&text).ok_or_else(|| {
             BridgeError::engine(format!(
                 "{} states no `_VERSION = \"...\"`: give the manifest a `version`",
@@ -294,9 +298,7 @@ impl Engine for LuaEngine {
             .raw_set("__index", lua.globals())
             .map_err(engine_error)?;
         env.set_metatable(Some(inherit)).map_err(engine_error)?;
-        let require = self
-            .require(&env, paths_of(manifest))
-            .map_err(engine_error)?;
+        let require = self.require(&env, manifest).map_err(engine_error)?;
         env.raw_set("require", require.clone())
             .map_err(engine_error)?;
 

@@ -394,7 +394,7 @@ fn registry(a: &Args) -> Result<(Registry, Kinds), String> {
     let mut kinds = Kinds::new();
     for path in &a.kinds {
         // The refusal names the file.
-        kinds.load(path).map_err(|e| e.to_string())?;
+        kinds.load(path, None).map_err(|e| e.to_string())?;
     }
     let mut registry = Registry::new("guatiao-remote-server", env!("CARGO_PKG_VERSION"));
     registry.set_import_search(a.import_search);

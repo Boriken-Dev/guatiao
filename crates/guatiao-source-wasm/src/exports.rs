@@ -14,8 +14,8 @@ use guatiao_libffi::Libffi;
 use crate::engine::WasmEngine;
 
 /// Starts wasmtime for the source's life; every caller's thread calls it.
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<WasmEngine>, ProviderError> {
-    Ok(BridgeSource::shared(config)?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, config: &Map) -> Result<BridgeSource<WasmEngine>, ProviderError> {
+    Ok(BridgeSource::shared(host, config)?.with_mechanism(Arc::new(Libffi)))
 }
 
 guatiao::source!(serves = "wasm", make = start);

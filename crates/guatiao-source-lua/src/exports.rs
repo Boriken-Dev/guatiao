@@ -14,8 +14,8 @@ use guatiao_libffi::Libffi;
 use crate::engine::LuaEngine;
 
 /// Starts the Lua state on a thread of its own for the source's life.
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<LuaEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "guatiao-source-lua")?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, config: &Map) -> Result<BridgeSource<LuaEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "guatiao-source-lua")?.with_mechanism(Arc::new(Libffi)))
 }
 
 guatiao::source!(serves = "lua", make = start);

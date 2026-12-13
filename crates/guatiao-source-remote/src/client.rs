@@ -537,7 +537,7 @@ impl Described {
     /// describes none, and a peer that cannot be listed, as a candidate
     /// whose open reports it.
     fn list(&self) -> Vec<Candidate> {
-        let found = manifest::find(&config::PEER_MANIFESTS, &self.dirs, &self.files);
+        let found = manifest::find(&config::PEER_MANIFESTS, &self.dirs, &self.files, None);
         let (mut old, leaving) = {
             let state = lock(&self.state);
             (state.named.clone(), state.leaving.clone())

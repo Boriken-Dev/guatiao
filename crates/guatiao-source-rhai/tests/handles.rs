@@ -156,12 +156,12 @@ fn registry(dir: &Path) -> Registry {
     let mut config = Map::new();
     config.set("dirs", texts(&[dir]));
     config.set("kinds", texts(&[&kinds]));
+    let mut registry = Registry::new("rhai-handles-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<RhaiEngine>::pinned(&config, "rhai-handles")
+        BridgeSource::<RhaiEngine>::pinned(registry.host(), &config, "rhai-handles")
             .expect("Rhai starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("rhai-handles-host", "1.0");
     registry.add_source("rhai", Held(source)).expect("added");
     let changed = registry.refresh();
     assert!(changed.refused.is_empty(), "{changed:?}");

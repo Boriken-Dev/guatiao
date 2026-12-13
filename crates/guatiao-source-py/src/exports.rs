@@ -15,9 +15,9 @@ use crate::engine::Python;
 
 /// Reads `{"dirs": [..], "manifests": [..], "paths": [..]}` and starts or
 /// joins the interpreter.
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<Python>, ProviderError> {
+fn start(host: Host, config: &Map) -> Result<BridgeSource<Python>, ProviderError> {
     os::share_python_symbols();
-    Ok(BridgeSource::shared(config)?)
+    Ok(BridgeSource::shared(host, config)?)
 }
 
 guatiao::source!(serves = "python", make = start);

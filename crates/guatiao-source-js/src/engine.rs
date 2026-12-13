@@ -119,16 +119,18 @@ fn text_field<'a>(map: &'a Map, key: &str) -> Option<&'a str> {
     map.get(key).and_then(TryAsRef::<str>::try_as_ref)
 }
 
-/// `package.json` in `dir`, when there is one and it is a JSON map.
-fn package_in(dir: &Path) -> Result<Option<Map>, BridgeError> {
+/// `package.json` in `dir`, when there is one and it is a JSON map, read
+/// through the host the manifest came from.
+fn package_in(manifest: &Manifest, dir: &Path) -> Result<Option<Map>, BridgeError> {
     let file = dir.join("package.json");
-    let text = match std::fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(_) if !file.exists() => return Ok(None),
-        Err(e) => return Err(BridgeError::engine(format!("{}: {e}", file.display()))),
-    };
+    if !file.exists() {
+        return Ok(None);
+    }
+    let bytes = manifest.read_file(&file)?;
+    let text = core::str::from_utf8(&bytes)
+        .map_err(|e| BridgeError::engine(format!("{}: {e}", file.display())))?;
     let value = guatiao_serde::text::json::from_str(
-        &text,
+        text,
         Alloc::rust(),
         guatiao_serde::Presentation::new(),
     )
@@ -180,7 +182,7 @@ fn entry_file(manifest: &Manifest) -> Result<PathBuf, BridgeError> {
     let dir = manifest.path().parent().unwrap_or(Path::new("."));
     let named = match text_field(manifest.table(), "main") {
         Some(main) => main.to_string(),
-        None => match package_in(dir)? {
+        None => match package_in(manifest, dir)? {
             Some(package) => entry_of(&package).ok_or_else(|| {
                 BridgeError::engine(format!(
                     "{}: the package's `exports` name no entry for `.`: give the manifest a `main`",
@@ -696,12 +698,13 @@ impl Engine for JsEngine {
                 stopped: meter.stopped_flag(),
             },
             Load {
+                roots: roots.clone(),
                 stopped: meter.stopped_flag(),
             },
         );
         let mut kinds = guatiao_bridge::Kinds::default();
         for path in config.kinds() {
-            kinds.load(path)?;
+            kinds.load(path, config.host())?;
         }
         Ok(JsEngine {
             shared: Shared::new(
@@ -732,7 +735,7 @@ impl Engine for JsEngine {
     /// The version of the package beside the manifest, which is not run.
     fn version_of(&self, manifest: &Manifest) -> Result<String, BridgeError> {
         let dir = manifest.path().parent().unwrap_or(Path::new("."));
-        package_in(dir)?
+        package_in(manifest, dir)?
             .and_then(|package| text_field(&package, "version").map(str::to_string))
             .ok_or_else(|| {
                 BridgeError::engine(format!(
@@ -941,7 +944,7 @@ impl JsEngine {
         let entry_point = Entry::new(context, raw);
         let loaded = self.meter.run(|| {
             self.enter(&entry_point, |ctx| {
-                self.roots.allow(&ctx, paths);
+                self.roots.allow(&ctx, paths, manifest.clone());
                 let loaded = self.load(&ctx, manifest, &entry);
                 if loaded.is_err() {
                     self.roots.forget(&ctx);

@@ -125,12 +125,14 @@ fn paths_of(manifest: &Manifest) -> Vec<PathBuf> {
     manifest.paths().iter().map(PathBuf::from).collect()
 }
 
-/// The text of the script a manifest names.
+/// The text of the script a manifest names, read through the host the
+/// manifest came from.
 fn script_of(manifest: &Manifest) -> Result<(PathBuf, String), BridgeError> {
     let file = script_file(manifest.id(), &paths_of(manifest)).ok_or_else(|| {
         BridgeError::engine(format!("{} is not on the manifest's paths", manifest.id()))
     })?;
-    let text = std::fs::read_to_string(&file)
+    let bytes = manifest.read_file(&file)?;
+    let text = String::from_utf8(bytes.to_vec())
         .map_err(|e| BridgeError::engine(format!("{}: {e}", file.display())))?;
     Ok((file, text))
 }
@@ -510,7 +512,7 @@ impl Engine for RhaiEngine {
     fn start(config: &Config) -> Result<RhaiEngine, BridgeError> {
         let mut kinds = guatiao_bridge::Kinds::new();
         for path in config.kinds() {
-            kinds.load(path)?;
+            kinds.load(path, config.host())?;
         }
         let known = Rc::new(Known::new(kinds));
         let mut engine = rhai::Engine::new();
@@ -756,7 +758,7 @@ mod tests {
         .expect("written");
         let engine = RhaiEngine::start(config).expect("starts");
         let Some(guatiao_bridge::Found::Library(manifest)) =
-            guatiao_bridge::manifest::read(&RhaiEngine::MANIFESTS, &dir.join("inst.guatiao"))
+            guatiao_bridge::manifest::read(&RhaiEngine::MANIFESTS, &dir.join("inst.guatiao"), None)
         else {
             panic!("a manifest")
         };

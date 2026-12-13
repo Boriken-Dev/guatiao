@@ -77,6 +77,14 @@ pub enum BridgeError {
     Table(String),
     /// The engine's thread is gone, or a call into it panicked.
     EngineGone,
+    /// The host's check refused one of the library's own files, read
+    /// through the host (`Host::read_file`): nothing of it was run.
+    Refused {
+        /// The file.
+        path: PathBuf,
+        /// The check's own words.
+        why: String,
+    },
 }
 
 impl BridgeError {
@@ -98,7 +106,8 @@ impl BridgeError {
     /// A memory limit is `GUATIAO_ERR_ALLOC`; any other limit, an engine
     /// gone or a panic is `GUATIAO_ERR_INTERNAL` (the call did not happen,
     /// the process carries on); a library that cannot be read or loaded is
-    /// `GUATIAO_ERR_BAD_VALUE`, as any refusal of its content.
+    /// `GUATIAO_ERR_BAD_VALUE`, as any refusal of its content; a file the
+    /// host's check refused is `GUATIAO_ERR_REFUSED`.
     pub fn status(&self) -> Status {
         match self {
             BridgeError::Config { .. }
@@ -114,6 +123,7 @@ impl BridgeError {
                 ..
             } => Status::GUATIAO_ERR_ALLOC,
             BridgeError::Limit { .. } | BridgeError::EngineGone => Status::GUATIAO_ERR_INTERNAL,
+            BridgeError::Refused { .. } => Status::GUATIAO_ERR_REFUSED,
         }
     }
 }
@@ -134,6 +144,9 @@ impl core::fmt::Display for BridgeError {
                 write!(f, "no description of the kind `{kind}` was given")
             }
             BridgeError::EngineGone => f.write_str("the engine is gone"),
+            BridgeError::Refused { path, why } => {
+                write!(f, "{}: refused by the host's check: {why}", path.display())
+            }
         }
     }
 }

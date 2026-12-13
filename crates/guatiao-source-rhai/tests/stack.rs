@@ -452,7 +452,9 @@ fn a_limit_past_its_cap_is_refused_before_any_stack_is_reserved() {
         ("operations", 16_777_217, "`operations` is at most 16777216"),
         ("depth", 8193, "`depth` is at most 8192"),
     ] {
+        let mut registry = guatiao::library::Registry::new("rhai-caps-host", "1.0");
         let refused = guatiao_bridge::BridgeSource::<guatiao_source_rhai::RhaiEngine>::pinned(
+            registry.host(),
             &config(&dir, Some(limits(&[(key, past)]))),
             "rhai-caps",
         )

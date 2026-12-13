@@ -28,6 +28,7 @@ pub fn guatiao_bridge::manifest::Manifest::id(&self) -> &str
 pub fn guatiao_bridge::manifest::Manifest::kinds(&self) -> &[alloc::string::String]
 pub fn guatiao_bridge::manifest::Manifest::path(&self) -> &std::path::Path
 pub fn guatiao_bridge::manifest::Manifest::paths(&self) -> &[alloc::string::String]
+pub fn guatiao_bridge::manifest::Manifest::read_file(&self, &std::path::Path) -> core::result::Result<guatiao::value::types::buffer::Buffer, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::manifest::Manifest::stamp(&self) -> &str
 pub fn guatiao_bridge::manifest::Manifest::table(&self) -> &guatiao::value::types::map::Map
 pub fn guatiao_bridge::manifest::Manifest::version(&self) -> core::option::Option<&str>
@@ -51,8 +52,8 @@ impl core::marker::Copy for guatiao_bridge::manifest::ManifestFormat
 impl core::marker::StructuralPartialEq for guatiao_bridge::manifest::ManifestFormat
 pub const guatiao_bridge::manifest::TYPES: &[&str]
 pub fn guatiao_bridge::manifest::content_stamp(&[u8]) -> alloc::string::String
-pub fn guatiao_bridge::manifest::find(&guatiao_bridge::manifest::ManifestFormat, &[std::path::PathBuf], &[std::path::PathBuf]) -> alloc::vec::Vec<guatiao_bridge::manifest::Found>
-pub fn guatiao_bridge::manifest::read(&guatiao_bridge::manifest::ManifestFormat, &std::path::Path) -> core::option::Option<guatiao_bridge::manifest::Found>
+pub fn guatiao_bridge::manifest::find(&guatiao_bridge::manifest::ManifestFormat, &[std::path::PathBuf], &[std::path::PathBuf], core::option::Option<guatiao::library::raw::host::Host>) -> alloc::vec::Vec<guatiao_bridge::manifest::Found>
+pub fn guatiao_bridge::manifest::read(&guatiao_bridge::manifest::ManifestFormat, &std::path::Path, core::option::Option<guatiao::library::raw::host::Host>) -> core::option::Option<guatiao_bridge::manifest::Found>
 #[non_exhaustive] pub enum guatiao_bridge::BridgeError
 pub guatiao_bridge::BridgeError::Config
 pub guatiao_bridge::BridgeError::Config::key: alloc::string::String
@@ -67,6 +68,9 @@ pub guatiao_bridge::BridgeError::Manifest::path: std::path::PathBuf
 pub guatiao_bridge::BridgeError::Manifest::why: alloc::string::String
 pub guatiao_bridge::BridgeError::NotListed
 pub guatiao_bridge::BridgeError::NotListed::id: alloc::string::String
+pub guatiao_bridge::BridgeError::Refused
+pub guatiao_bridge::BridgeError::Refused::path: std::path::PathBuf
+pub guatiao_bridge::BridgeError::Refused::why: alloc::string::String
 pub guatiao_bridge::BridgeError::Table(alloc::string::String)
 pub guatiao_bridge::BridgeError::Unavailable(alloc::string::String)
 pub guatiao_bridge::BridgeError::UnknownKind(alloc::string::String)
@@ -223,9 +227,9 @@ pub struct guatiao_bridge::BridgeSource<E: guatiao_bridge::Engine>
 impl<E: guatiao_bridge::Engine> guatiao_bridge::BridgeSource<E>
 pub fn guatiao_bridge::BridgeSource<E>::config(&self) -> &guatiao_bridge::Config
 pub fn guatiao_bridge::BridgeSource<E>::kinds(&self) -> &guatiao_bridge::Kinds
-pub fn guatiao_bridge::BridgeSource<E>::pinned(&guatiao::value::types::map::Map, &str) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError>
+pub fn guatiao_bridge::BridgeSource<E>::pinned(guatiao::library::raw::host::Host, &guatiao::value::types::map::Map, &str) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::BridgeSource<E>::run<T: core::marker::Send + 'static>(&self, impl core::ops::function::FnOnce(&E) -> T + core::marker::Send + 'static) -> core::result::Result<T, guatiao_bridge::BridgeError>
-pub fn guatiao_bridge::BridgeSource<E>::shared(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError> where E: core::marker::Send + core::marker::Sync
+pub fn guatiao_bridge::BridgeSource<E>::shared(guatiao::library::raw::host::Host, &guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError> where E: core::marker::Send + core::marker::Sync
 pub fn guatiao_bridge::BridgeSource<E>::threads(&self) -> guatiao_bridge::ThreadModel
 pub fn guatiao_bridge::BridgeSource<E>::with_mechanism(self, alloc::sync::Arc<dyn guatiao::library::kind::runtime::Mechanism>) -> guatiao_bridge::BridgeSource<E>
 impl<E: guatiao_bridge::Engine> core::fmt::Debug for guatiao_bridge::BridgeSource<E>
@@ -258,10 +262,12 @@ pub struct guatiao_bridge::Config
 impl guatiao_bridge::Config
 pub fn guatiao_bridge::Config::dirs(&self) -> &[std::path::PathBuf]
 pub fn guatiao_bridge::Config::from_map(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::Config, guatiao_bridge::BridgeError>
+pub fn guatiao_bridge::Config::host(&self) -> core::option::Option<guatiao::library::raw::host::Host>
 pub fn guatiao_bridge::Config::kinds(&self) -> &[std::path::PathBuf]
 pub fn guatiao_bridge::Config::limits(&self) -> &guatiao_bridge::Limits
 pub fn guatiao_bridge::Config::manifests(&self) -> &[std::path::PathBuf]
 pub fn guatiao_bridge::Config::map(&self) -> &guatiao::value::types::map::Map
+pub fn guatiao_bridge::Config::reading_through(self, guatiao::library::raw::host::Host) -> guatiao_bridge::Config
 impl core::clone::Clone for guatiao_bridge::Config
 pub fn guatiao_bridge::Config::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_bridge::Config
@@ -273,7 +279,7 @@ pub fn guatiao_bridge::Kinds::add_json(&mut self, &str) -> core::result::Result<
 pub fn guatiao_bridge::Kinds::add_value(&mut self, &guatiao::value::value::Value) -> core::result::Result<usize, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::Kinds::document<'a>(&self, impl core::iter::traits::collect::IntoIterator<Item = &'a str>) -> core::result::Result<alloc::string::String, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::Kinds::get(&self, &str) -> core::option::Option<&alloc::sync::Arc<guatiao::library::kind::description::KindDescription>>
-pub fn guatiao_bridge::Kinds::load(&mut self, &std::path::Path) -> core::result::Result<usize, guatiao_bridge::BridgeError>
+pub fn guatiao_bridge::Kinds::load(&mut self, &std::path::Path, core::option::Option<guatiao::library::raw::host::Host>) -> core::result::Result<usize, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::Kinds::names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn guatiao_bridge::Kinds::new() -> guatiao_bridge::Kinds
 impl core::clone::Clone for guatiao_bridge::Kinds
@@ -308,6 +314,7 @@ pub fn guatiao_bridge::manifest::Manifest::id(&self) -> &str
 pub fn guatiao_bridge::manifest::Manifest::kinds(&self) -> &[alloc::string::String]
 pub fn guatiao_bridge::manifest::Manifest::path(&self) -> &std::path::Path
 pub fn guatiao_bridge::manifest::Manifest::paths(&self) -> &[alloc::string::String]
+pub fn guatiao_bridge::manifest::Manifest::read_file(&self, &std::path::Path) -> core::result::Result<guatiao::value::types::buffer::Buffer, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::manifest::Manifest::stamp(&self) -> &str
 pub fn guatiao_bridge::manifest::Manifest::table(&self) -> &guatiao::value::types::map::Map
 pub fn guatiao_bridge::manifest::Manifest::version(&self) -> core::option::Option<&str>
@@ -376,6 +383,7 @@ pub fn guatiao_bridge::Engine::call(&self, &Self::Library, &mut guatiao_bridge::
 pub fn guatiao_bridge::Engine::close(&self, Self::Library)
 pub fn guatiao_bridge::Engine::create(&self, &Self::Library, &str, &guatiao::value::value::Value) -> core::result::Result<u64, guatiao::library::kind::ProviderError>
 pub fn guatiao_bridge::Engine::destroy(&self, &Self::Library, u64)
+pub fn guatiao_bridge::Engine::host(&self, guatiao::library::raw::host::Host)
 pub fn guatiao_bridge::Engine::notes(&self) -> alloc::vec::Vec<guatiao::library::serving::Note>
 pub fn guatiao_bridge::Engine::open(&self, &guatiao_bridge::manifest::Manifest, &str) -> core::result::Result<guatiao_bridge::Opened<Self::Library>, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::Engine::release(&self, &Self::Library, u64)

@@ -108,7 +108,7 @@ pub fn helpers(lua: &Lua) -> LuaResult<LuaTable> {
                 let loaded = if source.trim_start().starts_with('{') {
                     known.kinds.add_json(&source)
                 } else {
-                    known.kinds.load(Path::new(&source))
+                    known.kinds.load(Path::new(&source), None)
                 };
                 loaded.map_err(|e| LuaError::runtime(e.to_string()))?;
             }

@@ -91,14 +91,54 @@ impl Source for Held {
 }
 
 fn serving(config: &Map) -> Registry {
+    serving_in(Registry::new("lua-test-host", "1.0"), config)
+}
+
+/// [`serving`] in a registry the test set up.
+fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(config, "lua-test")
+        BridgeSource::<LuaEngine>::pinned(registry.host(), config, "lua-test")
             .expect("Lua starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("lua-test-host", "1.0");
     registry.add_source("lua", Held(source)).expect("added");
     registry
+}
+
+/// A registry checking every file it opens or a source reads: the check
+/// records `role:file` for each, replaces a file named `swap` from inside
+/// itself with text that is not a library, and refuses one named
+/// `refuse`.
+fn checking(
+    dir: &Path,
+    swap: &'static str,
+    refuse: Option<&'static str>,
+) -> (Registry, Arc<std::sync::Mutex<Vec<String>>>) {
+    use guatiao::library::{Checked, Placement, Verify};
+    let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let check = move |c: &Checked<'_>| {
+        let name = c.path.file_name().unwrap().to_string_lossy().into_owned();
+        shown
+            .lock()
+            .unwrap()
+            .push(format!("{:?}:{name}", c.role).to_lowercase());
+        if name == swap {
+            std::fs::write(c.path, b"not a library").unwrap();
+        }
+        match refuse {
+            Some(refused) if refused == name => Err(format!("{name} is not pinned")),
+            _ => Ok(()),
+        }
+    };
+    let mut registry = Registry::new("lua-test-host", "1.0");
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            check,
+        )))
+        .expect("a copy is offered everywhere");
+    (registry, seen)
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -816,4 +856,76 @@ fn a_malformed_configuration_declaration_is_refused_in_words() {
         reason("lua_badavail")
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A library whose module requires `words` for its word.
+fn put_requiring(dir: &Path, id: &str) {
+    std::fs::write(dir.join("words.lua"), "return { word = \"checked\" }\n").expect("written");
+    put(
+        dir,
+        id,
+        "version = \"1.0.0\"\n",
+        "local words = require(\"words\")\nlocal Says = { kinds = { \"greeter\" } }\nfunction Says:greet(name) return { greeting = words.word .. \", \" .. name } end\nreturn { _VERSION = \"1.0.0\", providers = { says = Says } }\n",
+    );
+}
+
+/// Under verified loading every module is read through the host: the check
+/// is shown the manifest, the library's module and the module it requires
+/// as files, and the required module it was shown runs, though it replaced
+/// the file on disk with text that does not parse.
+#[test]
+fn a_library_runs_the_modules_its_check_was_shown() {
+    let dir = scratch("verified-swap");
+    put_requiring(&dir, "lua_checked");
+    let (registry, seen) = checking(&dir, "words.lua", None);
+    let mut registry = serving_in(registry, &config(&dir, None));
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    assert_eq!(
+        greeting(
+            &greeter(&registry, "lua_checked_says")
+                .greet("ana")
+                .expect("greeted")
+        ),
+        "checked, ana"
+    );
+    assert_eq!(
+        std::fs::read(dir.join("words.lua")).unwrap(),
+        b"not a library",
+        "the module was replaced inside the check"
+    );
+    let seen = seen.lock().unwrap();
+    for file in [
+        "file:lua_checked.guatiao",
+        "file:lua_checked.lua",
+        "file:words.lua",
+        "file:greeter_kind.kinds.json",
+    ] {
+        assert!(seen.iter().any(|s| s == file), "{file}: {seen:?}");
+    }
+    drop(seen);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A module, a module it requires or a manifest the check refuses leaves
+/// the library unloaded, the refresh reporting the check's words.
+#[test]
+fn a_module_the_check_refuses_never_runs() {
+    for refused in ["lua_refused.lua", "words.lua", "lua_refused.guatiao"] {
+        let dir = scratch(&format!("verified-{refused}"));
+        put_requiring(&dir, "lua_refused");
+        let (registry, _) = checking(&dir, "", Some(refused));
+        let mut registry = serving_in(registry, &config(&dir, None));
+        let changed = registry.refresh();
+        assert!(changed.loaded.is_empty(), "{refused}: {changed:?}");
+        let words = format!("{refused} is not pinned");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains(&words) && r.reason.contains("the host's check")),
+            "{refused}: {changed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

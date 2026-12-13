@@ -98,14 +98,54 @@ impl Source for Held {
 }
 
 fn serving(config: &Map) -> Registry {
+    serving_in(Registry::new("js-test-host", "1.0"), config)
+}
+
+/// [`serving`] in a registry the test set up.
+fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(config, "js-test")
+        BridgeSource::<JsEngine>::pinned(registry.host(), config, "js-test")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("js-test-host", "1.0");
     registry.add_source("js", Held(source)).expect("added");
     registry
+}
+
+/// A registry checking every file it opens or a source reads: the check
+/// records `role:file` for each, replaces a file named `swap` from inside
+/// itself with text that is not a library, and refuses one named
+/// `refuse`.
+fn checking(
+    dir: &Path,
+    swap: &'static str,
+    refuse: Option<&'static str>,
+) -> (Registry, Arc<std::sync::Mutex<Vec<String>>>) {
+    use guatiao::library::{Checked, Placement, Verify};
+    let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let shown = Arc::clone(&seen);
+    let check = move |c: &Checked<'_>| {
+        let name = c.path.file_name().unwrap().to_string_lossy().into_owned();
+        shown
+            .lock()
+            .unwrap()
+            .push(format!("{:?}:{name}", c.role).to_lowercase());
+        if name == swap {
+            std::fs::write(c.path, b"not a library").unwrap();
+        }
+        match refuse {
+            Some(refused) if refused == name => Err(format!("{name} is not pinned")),
+            _ => Ok(()),
+        }
+    };
+    let mut registry = Registry::new("js-test-host", "1.0");
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            check,
+        )))
+        .expect("a copy is offered everywhere");
+    (registry, seen)
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -376,12 +416,12 @@ fn an_edit_serves_new_code_and_a_deleted_library_retires() {
 fn many_edits_leave_no_memory_behind() {
     let dir = scratch("leak");
     let file = copy_greeter(&dir, "js_leaky");
+    let mut registry = Registry::new("js-leak-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(&config(&dir, None), "js-leak-test")
+        BridgeSource::<JsEngine>::pinned(registry.host(), &config(&dir, None), "js-leak-test")
             .expect("QuickJS starts")
             .with_mechanism(Arc::new(Libffi)),
     );
-    let mut registry = Registry::new("js-leak-host", "1.0");
     registry
         .add_source("js", Held(Arc::clone(&source)))
         .expect("added");
@@ -1809,4 +1849,79 @@ fn text_decoder_reads_megabytes_at_once() {
     assert_eq!(length, 419_430 * 5 + 4);
     assert_eq!(parts.next(), Some("ñ日😀a"));
     assert!(ms < 500, "decoding 4 MiB took {ms} ms");
+}
+
+/// A library whose entry module imports `./words.js` for its word.
+fn put_importing(dir: &Path, id: &str) {
+    std::fs::write(dir.join("words.js"), "export const WORD = 'checked';\n").expect("written");
+    put(
+        dir,
+        id,
+        "version = \"1.0.0\"\n",
+        &format!(
+            "{}import {{ WORD }} from './words.js';\nexport class Says extends Provider {{\n  static kinds = [Greeter];\n  greet(name) {{ return {{ greeting: `${{WORD}}, ${{name}}` }}; }}\n}}\n",
+            preamble()
+        ),
+    );
+}
+
+/// Under verified loading every module is read through the host: the check
+/// is shown the manifest, the entry module and the module it imports as
+/// files, and the imported module it was shown runs, though it replaced the
+/// file on disk with text that does not parse.
+#[test]
+fn a_library_runs_the_modules_its_check_was_shown() {
+    let dir = scratch("verified-swap");
+    put_importing(&dir, "js_checked");
+    let (registry, seen) = checking(&dir, "words.js", None);
+    let mut registry = serving_in(registry, &config(&dir, None));
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    assert_eq!(
+        greeting(
+            &greeter(&registry, "js_checked_says")
+                .greet("ana")
+                .expect("greeted")
+        ),
+        "checked, ana"
+    );
+    assert_eq!(
+        std::fs::read(dir.join("words.js")).unwrap(),
+        b"not a library",
+        "the module was replaced inside the check"
+    );
+    let seen = seen.lock().unwrap();
+    for file in [
+        "file:js_checked.guatiao",
+        "file:js_checked.js",
+        "file:words.js",
+        "file:greeter_kind.kinds.json",
+    ] {
+        assert!(seen.iter().any(|s| s == file), "{file}: {seen:?}");
+    }
+    drop(seen);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An entry module, a module it imports or a manifest the check refuses
+/// leaves the library unloaded, the refresh reporting the check's words.
+#[test]
+fn a_module_the_check_refuses_never_runs() {
+    for refused in ["js_refused.js", "words.js", "js_refused.guatiao"] {
+        let dir = scratch(&format!("verified-{refused}"));
+        put_importing(&dir, "js_refused");
+        let (registry, _) = checking(&dir, "", Some(refused));
+        let mut registry = serving_in(registry, &config(&dir, None));
+        let changed = registry.refresh();
+        assert!(changed.loaded.is_empty(), "{refused}: {changed:?}");
+        let words = format!("{refused} is not pinned");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains(&words) && r.reason.contains("the host's check")),
+            "{refused}: {changed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

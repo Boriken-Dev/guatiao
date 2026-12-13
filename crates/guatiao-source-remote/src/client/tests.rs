@@ -72,6 +72,7 @@ fn device() -> (u16, Server) {
         .load(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../examples/greeter_kind/include/greeter_kind.kinds.json"),
+            None,
         )
         .unwrap();
     let server = Server::new(

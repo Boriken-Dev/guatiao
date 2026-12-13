@@ -76,13 +76,26 @@ impl Kinds {
         self.add_value(&value)
     }
 
-    /// Adds every kind a description document on disk holds.
-    pub fn load(&mut self, path: &Path) -> Result<usize, BridgeError> {
-        let text = std::fs::read_to_string(path).map_err(|e| BridgeError::Manifest {
+    /// Adds every kind a description document on disk holds, read through
+    /// `host`'s `read_file` when there is one (so the host's check sees it
+    /// under verified loading), else from the file.
+    pub fn load(
+        &mut self,
+        path: &Path,
+        host: Option<guatiao::library::Host>,
+    ) -> Result<usize, BridgeError> {
+        let bytes = crate::manifest::read_through(host, path).map_err(|e| match e {
+            crate::manifest::Unread::Refused(_) => e.at(path),
+            crate::manifest::Unread::Failed(why) => BridgeError::Manifest {
+                path: path.to_path_buf(),
+                why: format!("{}: {why}", path.display()),
+            },
+        })?;
+        let text = core::str::from_utf8(&bytes).map_err(|e| BridgeError::Manifest {
             path: path.to_path_buf(),
             why: format!("{}: {e}", path.display()),
         })?;
-        self.add_json(&text).map_err(|e| BridgeError::Manifest {
+        self.add_json(text).map_err(|e| BridgeError::Manifest {
             path: path.to_path_buf(),
             why: format!("{}: {e}", path.display()),
         })
@@ -181,7 +194,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/greeter_kind/include/greeter_kind.kinds.json");
         let mut kinds = Kinds::new();
-        kinds.load(&path).expect("read");
+        kinds.load(&path, None).expect("read");
 
         let document = kinds
             .document(["greeter", "counter", "nobody"])
@@ -202,7 +215,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/greeter_kind/include/greeter_kind.kinds.json");
         let mut kinds = Kinds::new();
-        assert_eq!(kinds.load(&path).expect("read"), 5);
+        assert_eq!(kinds.load(&path, None).expect("read"), 5);
         assert!(kinds.get("listener").expect("described").object());
     }
 }
