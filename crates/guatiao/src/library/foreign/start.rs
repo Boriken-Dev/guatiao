@@ -37,6 +37,10 @@ const RESERVED: [u32; 2] = [32, 33];
 /// One start at a time: the loader is one per process.
 static STARTING_ONE: Mutex<()> = Mutex::new(());
 
+/// What the first start answered when it failed after the dynamic linker was
+/// entered: that linker's thread is still alive, so no other can be entered.
+static FAILED_ENTERED: Mutex<Option<String>> = Mutex::new(None);
+
 /// A job: a function of the foreign C library's world taking one pointer.
 pub type Job = unsafe extern "C" fn(*mut c_void);
 
@@ -70,9 +74,13 @@ impl Foreign {
     ///
     /// Nothing runs before the dynamic linker has been read and checked,
     /// so a missing or unusable `ld.so` is an error with the host
-    /// untouched. Once the linker is entered it is the system's: should it
-    /// fail to find the C library, it prints why and ends the process, as
-    /// it would for any program.
+    /// untouched, and a start may be tried again. Once the linker is
+    /// entered it is the system's: should it fail to find the C library, it
+    /// prints why and ends the process, as it would for any program. A
+    /// start that fails after that (it timed out, the program refused its
+    /// control block, a worker could not be made) is final: the linker's
+    /// thread is alive, so every later call answers [`Error::StartFailed`],
+    /// whatever its settings.
     pub fn start(settings: &Settings) -> Result<Foreign, Error> {
         if let Some(world) = world::world() {
             return Ok(Foreign { world });
@@ -81,10 +89,27 @@ impl Foreign {
         if let Some(world) = world::world() {
             return Ok(Foreign { world });
         }
-        let world = start(settings)?;
-        Ok(Foreign {
-            world: world::publish(world),
-        })
+        if let Some(first) = FAILED_ENTERED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            return Err(Error::StartFailed { first });
+        }
+        let mut entered = false;
+        match start(settings, &mut entered) {
+            Ok(world) => Ok(Foreign {
+                world: world::publish(world),
+            }),
+            Err(e) => {
+                if entered {
+                    *FAILED_ENTERED
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) = Some(e.to_string());
+                }
+                Err(e)
+            }
+        }
     }
 
     /// The process's foreign C library, if it was started.
@@ -396,8 +421,9 @@ impl Library {
 
 /// Maps the dynamic linker and the program written for it, enters the
 /// linker on a thread of its own, and waits for the program to report its
-/// workers ready.
-fn start(settings: &Settings) -> Result<&'static World, Error> {
+/// workers ready. `entered` is set once the linker's thread exists, from
+/// which a failure is final.
+fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Error> {
     settings.check()?;
     let page = sys::page_size();
 
@@ -520,6 +546,7 @@ fn start(settings: &Settings) -> Result<&'static World, Error> {
             -tid as i32,
         )));
     }
+    *entered = true;
 
     let deadline = settings.start_timeout.map(|t| (t, Instant::now() + t));
     let state = loop {

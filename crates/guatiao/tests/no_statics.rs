@@ -95,6 +95,10 @@ const EXEMPT: &[&str] = &[
     "static WORLD: AtomicPtr<World> = AtomicPtr::new(core::ptr::null_mut());",
     // One start of it at a time, for the same reason.
     "static STARTING_ONE: Mutex<()> = Mutex::new(());",
+    // What the first start answered when it failed after the dynamic
+    // linker was entered: that linker's thread lives on, so no later start
+    // may enter another.
+    "static FAILED_ENTERED: Mutex<Option<String>> = Mutex::new(None);",
     // What a `pthread_atfork` child handler counts, which takes no
     // argument: a call in a forked child must find the workers gone.
     "static FORKS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);",

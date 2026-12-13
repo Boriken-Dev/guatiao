@@ -519,6 +519,8 @@ pub guatiao::library::foreign::Error::Setting::reason: alloc::string::String
 pub guatiao::library::foreign::Error::SignalInUse
 pub guatiao::library::foreign::Error::SignalInUse::signal: u32
 pub guatiao::library::foreign::Error::Spawn(i32)
+pub guatiao::library::foreign::Error::StartFailed
+pub guatiao::library::foreign::Error::StartFailed::first: alloc::string::String
 pub guatiao::library::foreign::Error::StartTimedOut(core::time::Duration)
 pub guatiao::library::foreign::Error::Thread(core::io::error::Error)
 impl core::error::Error for guatiao::library::foreign::Error

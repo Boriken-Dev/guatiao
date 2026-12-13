@@ -78,7 +78,10 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   `max_workers` than `workers`, a stack alignment not a power of two of at
   least 16, `stack_arguments` not a multiple of 16, no callback threads.
 - **Gotchas**: one foreign C library per process (the first start's
-  settings hold); a call after `fork` is `Error::Forked` and one through a
+  settings hold); a start that fails after `ld.so` was entered
+  (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later
+  `Foreign::start` answers `Error::StartFailed { first }` (a failure before
+  that, such as an unreadable `ld.so`, may be retried); a call after `fork` is `Error::Forked` and one through a
   stub ends the child; glibc takes signal 33 when it starts, and the start
   refuses a host already handling 32 or 33; a host `setuid` does not reach
   the workers; the foreign C library's `atexit` handlers and destructors do

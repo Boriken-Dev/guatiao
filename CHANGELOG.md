@@ -2252,6 +2252,15 @@ write now.
 
 ### Fixed
 
+- **A foreign start that failed after the dynamic linker was entered is
+  final.** The start timing out, the program refusing its control block or a
+  worker not being made left a dynamic linker's thread alive, and the next
+  `Registry::load_file` entered a second one in the same process, which
+  corrupts it without an error. Every later `Foreign::start` now answers the
+  new `foreign::Error::StartFailed { first }`, whatever its settings; a
+  failure before the linker was entered (an unreadable `ld.so`) can still be
+  retried.
+
 - **A JavaScript provider's failure carries where it was thrown.** The error
   guatiao-source-js answers for an exception that is not a `GuatiaoError` now
   continues past its `Name: message` line with the throw's frames, one
