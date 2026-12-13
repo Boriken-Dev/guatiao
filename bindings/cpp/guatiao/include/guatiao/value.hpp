@@ -83,6 +83,7 @@ enum class status : std::uint32_t {
   gone = GUATIAO_ERR_GONE,
   unsupported = GUATIAO_ERR_UNSUPPORTED,
   busy = GUATIAO_ERR_BUSY,
+  refused = GUATIAO_ERR_REFUSED,
   internal = GUATIAO_ERR_INTERNAL,
 };
 
@@ -99,6 +100,7 @@ constexpr const char* status_name(status s) noexcept {
     case status::gone: return "gone";
     case status::unsupported: return "unsupported";
     case status::busy: return "busy";
+    case status::refused: return "refused by the host's check";
     case status::internal: return "internal";
   }
   return "status";

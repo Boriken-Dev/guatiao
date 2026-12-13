@@ -51,6 +51,7 @@ export 'src/status.dart'
         InternalError,
         NotFound,
         NullArgument,
+        Refused,
         Status,
         Unsupported,
         WrongKind;

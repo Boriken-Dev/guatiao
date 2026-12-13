@@ -24,6 +24,7 @@ export {
   MissingSymbol,
   NotFound,
   NullArgument,
+  Refused,
   Unparsed,
   Unsupported,
   WrongKind,

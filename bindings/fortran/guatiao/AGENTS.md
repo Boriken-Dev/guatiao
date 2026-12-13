@@ -68,7 +68,8 @@ the message. In a provider, always pass `stat`.
 Statuses are the C surface's: `GUATIAO_OK`, `GUATIAO_ERR_BAD_VALUE`,
 `GUATIAO_ERR_ALLOC`, `GUATIAO_ERR_WRONG_KIND`, `GUATIAO_ERR_NOT_FOUND`,
 `GUATIAO_ERR_NULL`, `GUATIAO_ERR_GONE`, `GUATIAO_ERR_UNSUPPORTED`,
-`GUATIAO_ERR_BUSY`, `GUATIAO_ERR_INTERNAL`; this binding's own are
+`GUATIAO_ERR_BUSY`, `GUATIAO_ERR_REFUSED` (a host's check refused a file a
+library asked it to read), `GUATIAO_ERR_INTERNAL`; this binding's own are
 `GUATIAO_STAT_CLOSED` (1001), `GUATIAO_STAT_READ_ONLY`,
 `GUATIAO_STAT_LIBRARY_NOT_FOUND`, `GUATIAO_STAT_MISSING_SYMBOL`,
 `GUATIAO_STAT_FLOOR_MISMATCH` (1005). `guatiao_status_name(stat)` names

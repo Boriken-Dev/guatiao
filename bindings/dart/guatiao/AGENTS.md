@@ -884,7 +884,8 @@ Every failing `guatiao_status` throws `GuatiaoException` (`code` the raw
 number, `status` the `Status` it names or `null` for one this binding
 does not know, `message` a provider's own words when there were any), as
 one of `BadValue`, `AllocFailed`, `WrongKind`, `NotFound`,
-`NullArgument`, `Gone`, `Unsupported`, `Busy`, `InternalError`.
+`NullArgument`, `Gone`, `Unsupported`, `Busy`, `Refused` (a host's check
+refused a file a library asked it to read), `InternalError`.
 
 `LibraryNotFound`, `MissingSymbol` and `FloorMismatch` are this
 binding's own, and are not status failures. A refusal the library words

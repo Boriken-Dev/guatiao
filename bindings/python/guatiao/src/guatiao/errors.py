@@ -94,6 +94,12 @@ class Busy(GuatiaoError):
     STATUS = int(_abi.Status.ERR_BUSY)
 
 
+class Refused(GuatiaoError):
+    """The host's check refused a file a library asked it to read."""
+
+    STATUS = int(_abi.Status.ERR_REFUSED)
+
+
 class Gone(GuatiaoError):
     STATUS = int(_abi.Status.ERR_GONE)
 
@@ -111,6 +117,7 @@ _BY_STATUS: "dict[int, type[GuatiaoError]]" = {
     _abi.Status.ERR_GONE: Gone,
     _abi.Status.ERR_UNSUPPORTED: Unsupported,
     _abi.Status.ERR_BUSY: Busy,
+    _abi.Status.ERR_REFUSED: Refused,
     _abi.Status.ERR_INTERNAL: Internal,
 }
 

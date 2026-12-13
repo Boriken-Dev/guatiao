@@ -569,7 +569,8 @@ A failing status signals a `guatiao_error` condition (`status`, the name;
 `code`, the number; `message`, the other side's own words, empty when it
 gave none). `statuses` is the named table: `OK` 0, `BadValue` 7,
 `AllocFailed` 8, `WrongKind` 9, `NotFound` 10, `NullArgument` 11, `Gone`
-12, `Unsupported` 13, `Busy` 14, `Internal` 100. `guatiao_error(status,
+12, `Unsupported` 13, `Busy` 14, `Refused` 15 (a host's check refused a
+file a library asked it to read), `Internal` 100. `guatiao_error(status,
 message)` builds one. `guatiao_parse_error` and `guatiao_unparsed` are
 `guatiao_error`s with status `BadValue` (the first is signalled by
 `guatiao.serde`). The `guatiao_wire_*` refusals are `guatiao_error`s with

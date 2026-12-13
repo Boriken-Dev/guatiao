@@ -59,6 +59,7 @@ const (
 	ErrGone       = uint32(C.GUATIAO_ERR_GONE)
 	ErrUnsupport  = uint32(C.GUATIAO_ERR_UNSUPPORTED)
 	ErrBusy       = uint32(C.GUATIAO_ERR_BUSY)
+	ErrRefused    = uint32(C.GUATIAO_ERR_REFUSED)
 	ErrInternal   = uint32(C.GUATIAO_ERR_INTERNAL)
 	TagAbsent     = uint32(C.GUATIAO_ABSENT)
 	TagNull       = uint32(C.GUATIAO_NULL)

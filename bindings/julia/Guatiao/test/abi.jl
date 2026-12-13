@@ -120,7 +120,7 @@ end
     end
     statuses = Dict("OK" => Guatiao.OK, "ERR_BAD_VALUE" => Guatiao.BadValue, "ERR_ALLOC" => Guatiao.AllocFailed,
         "ERR_WRONG_KIND" => Guatiao.WrongKind, "ERR_NOT_FOUND" => Guatiao.NotFound, "ERR_NULL" => Guatiao.NullArgument,
-        "ERR_GONE" => Guatiao.Gone, "ERR_UNSUPPORTED" => Guatiao.Unsupported, "ERR_BUSY" => Guatiao.Busy,
+        "ERR_GONE" => Guatiao.Gone, "ERR_UNSUPPORTED" => Guatiao.Unsupported, "ERR_BUSY" => Guatiao.Busy, "ERR_REFUSED" => Guatiao.Refused,
         "ERR_INTERNAL" => Guatiao.Internal)
     for (name, s) in statuses
         @test constants[name] == Int(s)

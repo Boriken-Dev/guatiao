@@ -26,7 +26,7 @@ module guatiao_c
                                    GUATIAO_ERR_WRONG_KIND = 9, GUATIAO_ERR_NOT_FOUND = 10, &
                                    GUATIAO_ERR_NULL = 11, GUATIAO_ERR_GONE = 12, &
                                    GUATIAO_ERR_UNSUPPORTED = 13, GUATIAO_ERR_BUSY = 14, &
-                                   GUATIAO_ERR_INTERNAL = 100
+                                   GUATIAO_ERR_REFUSED = 15, GUATIAO_ERR_INTERNAL = 100
 
   integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 1
 

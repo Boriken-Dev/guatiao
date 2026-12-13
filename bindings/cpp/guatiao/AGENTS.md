@@ -48,6 +48,7 @@ or `GUATIAO_NO_EXCEPTIONS` defined), only the `try_` forms exist and
 `detail()`, a `view` of a map some calls attach (each says which), absent
 otherwise. `enum class status : uint32_t` is `ok`, `bad_value`, `alloc`,
 `wrong_kind`, `not_found`, `null`, `gone`, `unsupported`, `busy`,
+`refused` (a host's check refused a file a library asked it to read),
 `internal`, or any other code a library answers; `status_name(s)`.
 
 ## Values

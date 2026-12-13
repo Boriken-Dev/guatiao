@@ -40,6 +40,7 @@ const _statusNames = <Status, String>{
   Status.gone: 'GUATIAO_ERR_GONE',
   Status.unsupported: 'GUATIAO_ERR_UNSUPPORTED',
   Status.busy: 'GUATIAO_ERR_BUSY',
+  Status.refused: 'GUATIAO_ERR_REFUSED',
   Status.internalError: 'GUATIAO_ERR_INTERNAL',
 };
 

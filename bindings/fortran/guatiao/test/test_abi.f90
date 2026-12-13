@@ -243,6 +243,7 @@ contains
     call named(text, 'GUATIAO_ERR_GONE', GUATIAO_ERR_GONE)
     call named(text, 'GUATIAO_ERR_UNSUPPORTED', GUATIAO_ERR_UNSUPPORTED)
     call named(text, 'GUATIAO_ERR_BUSY', GUATIAO_ERR_BUSY)
+    call named(text, 'GUATIAO_ERR_REFUSED', GUATIAO_ERR_REFUSED)
     call named(text, 'GUATIAO_ERR_INTERNAL', GUATIAO_ERR_INTERNAL)
     call named(text, 'GUATIAO_ABSENT', GUATIAO_TAG_ABSENT)
     call named(text, 'GUATIAO_NULL', GUATIAO_TAG_NULL)
@@ -276,7 +277,7 @@ contains
     character(:), allocatable :: name
     character(*), parameter :: known = ' GUATIAO_OK GUATIAO_ERR_BAD_VALUE GUATIAO_ERR_ALLOC ' // &
       'GUATIAO_ERR_WRONG_KIND GUATIAO_ERR_NOT_FOUND GUATIAO_ERR_NULL GUATIAO_ERR_GONE ' // &
-      'GUATIAO_ERR_UNSUPPORTED GUATIAO_ERR_BUSY GUATIAO_ERR_INTERNAL '
+      'GUATIAO_ERR_UNSUPPORTED GUATIAO_ERR_BUSY GUATIAO_ERR_REFUSED GUATIAO_ERR_INTERNAL '
     at = index(text, 'enum guatiao_status_code')
     e = at + index(text(at:), '};')
     at = at + index(text(at:), '{')

@@ -7,5 +7,6 @@ function s = statuses()
 % is guatiao:<name>[:<detail>]; a provider's method raises one with
 % error('guatiao:BadValue', 'nobody to greet').
   s = struct('OK', 0, 'BadValue', 7, 'AllocFailed', 8, 'WrongKind', 9, 'NotFound', 10, ...
-             'NullArgument', 11, 'Gone', 12, 'Unsupported', 13, 'Busy', 14, 'Internal', 100);
+             'NullArgument', 11, 'Gone', 12, 'Unsupported', 13, 'Busy', 14, 'Refused', 15, ...
+             'Internal', 100);
 end

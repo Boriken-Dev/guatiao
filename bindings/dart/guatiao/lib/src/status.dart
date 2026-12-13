@@ -13,6 +13,7 @@ enum Status {
   gone(12),
   unsupported(13),
   busy(14),
+  refused(15),
   internalError(100);
 
   const Status(this.code);
@@ -76,6 +77,11 @@ class Busy extends GuatiaoException {
   Busy(super.code, [super.message]);
 }
 
+/// The host's check refused a file a library asked it to read.
+class Refused extends GuatiaoException {
+  Refused(super.code, [super.message]);
+}
+
 /// What was asked is not something the other side offers.
 class Unsupported extends GuatiaoException {
   Unsupported(super.code, [super.message]);
@@ -109,6 +115,8 @@ GuatiaoException statusException(int code, String message) {
       return Unsupported(code, message);
     case Status.busy:
       return Busy(code, message);
+    case Status.refused:
+      return Refused(code, message);
     case Status.internalError:
       return InternalError(code, message);
     case Status.ok:

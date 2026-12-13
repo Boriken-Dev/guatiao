@@ -54,6 +54,7 @@ class Status(enum.IntEnum):
     ERR_GONE = 12
     ERR_UNSUPPORTED = 13
     ERR_BUSY = 14
+    ERR_REFUSED = 15
     ERR_INTERNAL = 100
 
 

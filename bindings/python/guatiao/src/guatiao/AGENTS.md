@@ -715,7 +715,8 @@ unloads one).
 Every failing `guatiao_status` raises `guatiao.GuatiaoError` (`.status`
 the raw code, `.message` a provider's own words when there were any), as
 one of its subclasses: `BadValue`, `AllocFailed`, `WrongKind`,
-`NotFound`, `NullArgument`, `Gone`, `Unsupported`, `Busy`, `Internal`.
+`NotFound`, `NullArgument`, `Gone`, `Unsupported`, `Busy`, `Refused` (a
+host's check refused a file a library asked it to read), `Internal`.
 Each takes `(status, message)`, or a message alone and its own status
 (`BadValue("why")`).
 They pickle, `Unparsed` included. A refusal the library words itself
