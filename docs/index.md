@@ -281,6 +281,10 @@ $ORIGIN`) does not find them there.
 - [C++, host and provider](cpp.md): calling libraries from C++, and
   writing providers as C++ classes, linked into a host or built as a
   library file any host loads.
+- [Many providers from one source](language-bridges.md#many-providers-from-one-source):
+  serving any number of libraries written in Python, JavaScript, Lua,
+  Rhai or WebAssembly from one source file: manifest names and versions,
+  what a refresh refuses, and the kinds a source is given.
 - [One library for your application](app-library.md): guatiao's C
   surfaces in a library of the application's own, and every binding
   using it.

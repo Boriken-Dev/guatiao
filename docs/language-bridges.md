@@ -139,6 +139,189 @@ refresh while an instance taken from the old build still answers. A
 manifest that does not parse, or a version that cannot be read, is
 listed and refused when opened, in words naming the file.
 
+## Many providers from one source
+
+One source file serves any number of script libraries. Each library is
+its own manifest, opened, versioned, retired and closed on its own, and
+each offers its own providers under ids of their own, so a host adds the
+source once and drops a manifest in a directory for every library it
+wants. Nothing in the source names the libraries ahead of time.
+
+A host adds a source file, or a bridge its program carries, and refreshes:
+
+```rust,ignore
+let mut config = Map::new();
+config.set("dirs", List::from_iter(["/opt/myapp/scripts"]));
+config.set("kinds", List::from_iter(["/opt/myapp/greeter_kind.kinds.json"]));
+registry.add_source_file(Path::new("guatiao_source_js.so"), &config)?;
+// or, for an engine the program links, a source of its own:
+//   let source = BridgeSource::<JsEngine>::pinned(&config, "guatiao-source-js")?
+//       .with_mechanism(Arc::new(Libffi));
+//   registry.add_source("scripts", source)?;
+for refused in registry.refresh().refused {
+    eprintln!("{}: {:?}: {}", refused.source, refused.id, refused.reason);
+}
+```
+
+The provider ids a library offers come from its engine: `<library
+id>_<name>` in [JavaScript](js.md) and [Rhai](rhai.md), where the script
+names each provider. The library id is the manifest's id key (`module`,
+and `name` for JavaScript), so two manifests with the same id are one
+library, as below.
+
+### Manifest names and versions
+
+A manifest is named `<name>.guatiao`, `<name>.guatiao.<major>` or
+`<name>.guatiao.<major>.<minor>`. `<name>` is not empty and may hold dots
+(`a.b.guatiao.3`); a number is ASCII digits (`.02` is allowed, `.x`, `.2.1.3`
+and `.bak` are not manifests). Case matters: `.GUATIAO` is not one. A
+directory scan reads only names of this form, and a file named in
+`manifests` is read whatever it is called.
+
+The first line of the file may name the format: `#!toml`, `#!json` or
+`#!yaml` (one byte order mark before it is skipped), else it is TOML. The
+file's name never chooses the format. JSON and YAML are read when
+guatiao-bridge is built with its `json` and `yaml` features, which every
+guatiao source is. A repeated key in one table is refused in every
+format. `type` is required and names the source that serves the library
+(`python`, `js`, `lua`, `wasm`, `rhai`).
+
+The numbers in the name are checked, and chosen from nothing:
+
+- When the manifest states a `version`, its major must be the name's major,
+  and its minor the name's minor when the name has one. `1.0.0` in
+  `a.guatiao.1` and `2.7.1` in `a.guatiao.2.7` agree; `3.0.0` in
+  `a.guatiao.2` does not, and the manifest is refused naming both. With no
+  `version`, or no numbers in the name, nothing is compared.
+- A source does **not** pick among versions. Manifests are read in path
+  order, as text (`a.guatiao.10` comes before `a.guatiao.2`), and the
+  library id is what makes them one library: the first manifest with an
+  id is served, and each later one with the same id is refused on every
+  refresh with `the source listed it twice`. To serve two versions of a
+  script side by side, give them different ids.
+- A library with no `version` in its manifest has its engine read it from
+  the code without running it (Python reads the module's literal
+  `__version__`; JavaScript the `package.json` beside the manifest). One it
+  cannot read is refused when opened, and listed meanwhile with no kinds.
+
+The registry keeps what changed: a manifest whose content, or whose newest
+code file under `paths`, changed is a new build, opened before the old
+one retires.
+
+### What `refresh()` refuses
+
+`refresh()` returns what it loaded, retired, skipped and refused. A
+refused entry names the source (the file's path, or the name given to
+`add_source`), the library id when there is one, and the reason: `source`,
+`id` and `reason` in Rust, `{source, id?, why}` in Python. A refusal is
+never fatal: the other libraries load. A library refused at its open is
+not tried again until its stamp changes, so a refusal is reported once,
+and an edit to the manifest or to its code under `paths` is tried at the
+next refresh. The reasons, as the code words them:
+
+Reasons that name a manifest, listed under its path as the `id`:
+
+- A manifest that does not parse, or is not a table: the path, the
+  parser's words and `at line N, column M`, never the file's text. A format
+  that is not built in says so: ``this format is not built in
+  (guatiao-bridge's `yaml` feature)``.
+- A manifest named in `manifests` that cannot be read: the path and the
+  system's words.
+- `type` missing or not text: ``<path>: `type` is missing or not text: it
+  names the source that serves the library (python, js, lua, wasm, rhai,
+  remote)``.
+- `type` that no source serves: ``<path>: `type` names none of the sources:
+  python, js, lua, wasm, rhai, remote``. A source adds its own type to
+  that list when it is not in it.
+- The id key, `version`, `kinds` or `paths` of the wrong kind: ``<path>:
+  `module` is missing or not text``, ``<path>: `version` is not text``,
+  ``<path>: `kinds` is not a list of text``.
+- A `version` the name's numbers contradict: ``<path>: `version` 3.0.0 does
+  not agree with the 2 in the file name a.guatiao.2``.
+
+Reasons that name a library, listed under its id:
+
+- A version the engine cannot read: `<id>: ` and the engine's words.
+- The library does not load: the engine's words, which name the library.
+  An import that throws, or a provider serving a kind the manifest does not
+  list: ``quickjs_greeter: the provider `hello` serves `counter`, which the
+  manifest does not list``.
+- A required slot the library leaves out: ``hello does not implement greet,
+  which the greeter kind requires`` (each engine words it with its own
+  names for the provider).
+- A kind with no description in the source's `kinds`: ``no description of
+  the kind `counter` was given``.
+- Two manifests with one id, the later one: `the source listed it twice`.
+- A library that opens as another id than its manifest's: ``the source
+  listed `a` and opened a library that calls itself `b```.
+- Described providers on a source that was given no mechanism: ``serving
+  described providers needs a mechanism: give the source one with
+  `with_mechanism```.
+- A manifest that left the directory between the listing and the open: ``no
+  manifest describes `a` now``.
+- A library the registry cannot take: no providers (``<source:a> loaded
+  but lists no providers, so nothing was registered``), a descriptor it
+  refuses, or two providers rendering one key.
+
+Reasons with no `id`: the source could not list, or could not tell its
+notes (`the source could not list its libraries`, in its own words or
+the status it answered).
+
+A manifest of another source's type is not in the list: a source passes
+over a manifest whose `type` another of guatiao's sources serves, without
+a word. A directory named in `dirs` that does not exist lists nothing and
+refuses nothing.
+
+A provider id that is already registered, by another library or another
+source, is not refused: its library goes on loading without it and the
+refresh reports it under `skipped`, as ``its provider `a_hello` is already
+registered by <the first library's path>``.
+
+An example, one refresh over a directory with a manifest of the wrong
+version, a typo in `type` and a library that does not implement a slot:
+
+```text
+<…>/guatiao_source_js.so  <…>/old.guatiao.2  <…>/old.guatiao.2: `version` 3.0.0 does not agree with the 2 in the file name old.guatiao.2
+<…>/guatiao_source_js.so  <…>/typo.guatiao   <…>/typo.guatiao: `type` names none of the sources: python, js, lua, wasm, rhai, remote
+<…>/guatiao_source_js.so  hello_lib          hello_lib: Hello does not implement greet, which the greeter kind requires
+```
+
+### The `kinds` of a source configuration
+
+The source configuration's `kinds` and a manifest's `kinds` are different
+things.
+
+- A manifest's `kinds` lists the kinds its library's providers serve, by
+  name. The engine checks it against what the library declares and refuses
+  a provider serving a kind it does not list. The registry does not read it.
+- The configuration's `kinds` is a list of **paths** of kind description
+  documents (`<crate>.kinds.json`, `{"kinds": [...]}` or one kind),
+  read once when the source starts. These are the descriptions the source
+  builds its tables from, for a kind a script serves. Two documents with
+  the same description of a kind are one; two that differ under one name
+  fail the start (`two descriptions of the kind `greeter` differ (floor
+  hashes …)`), and a path that cannot be read, or is not a description,
+  fails it with the path and the reason, so `add_source_file` answers an
+  error rather than a refresh.
+
+A source gets its descriptions from the host alone. A kind a library
+serves that has no description in `kinds` is refused when the library
+opens (`no description of the kind `counter` was given`, `NOT_FOUND`); a
+host adds every description of the kinds its script libraries may serve to
+`kinds` before it adds the source, in Rust or through the configuration
+map any binding passes. A module written with `guatiao-kind` carries the
+floor hash of the description it was generated from, and the JavaScript
+source refuses a library whose hash is not the host's (`the kind `greeter`
+its module describes (floor hash …) is not the one the host gave (…)`):
+a script does not bring a description of its own. Lua and Rhai name their
+kinds in a provider's `kinds` and are served from the host's descriptions;
+Python builds its tables itself and does not need the configuration's
+`kinds`, though it reads them the same at start.
+
+What a script library may reach through the host is a separate list,
+named by the application with `Registry::scope_source`, and never read from
+a manifest or the configuration.
+
 ## Kind tables
 
 A runtime with an FFI of its own builds its tables itself, as CPython

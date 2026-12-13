@@ -177,6 +177,15 @@ one such a library is refused, `Unavailable`), `config()`, `kinds()`,
 | `limits` | `{"operations", "memory", "time_ms", "depth"}`, whole numbers; any other key is refused |
 | anything else | the engine's (`config.map()`) |
 
+`kinds` here is a list of **paths** of description documents, read when the
+source starts (an unreadable one refuses the source); a manifest's `kinds`
+is a different key, the kind names its providers serve. Manifest naming and
+versions (the later of two manifests with one id is refused, `the source
+listed it twice`; no version is chosen among them), every reason a refresh
+can refuse a library, and what the configuration's `kinds` does are written
+up in `docs/language-bridges.md`, "Many providers from one source"
+(<https://github.com/Boriken-Dev/guatiao/blob/main/docs/language-bridges.md>).
+
 A key holding anything but a list of text is `` `dirs` is not a list of
 text `` (`GUATIAO_ERR_BAD_VALUE`). `text_list(&map, key)` is that reader:
 the list under `key`, empty when absent, `BridgeError::Config` otherwise.
