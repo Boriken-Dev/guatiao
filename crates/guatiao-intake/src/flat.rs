@@ -49,7 +49,7 @@ pub const SEPARATOR: char = '.';
 /// command line selects (`?auth=userpass&auth.username=alice`).
 ///
 /// A leaf is the text its field spells it as
-/// ([`text_for`](guatiao::schema::validate::text_for)): a number as it was
+/// (`guatiao::schema::validate::text_for`): a number as it was
 /// written, bytes as padded standard base64, an open value as compact JSON.
 /// [`unflatten`] reads each back by the same field's kind.
 ///
@@ -343,7 +343,7 @@ fn indexed(path: &str, at: usize) -> String {
 /// holds `[]` or `{}`, which is the empty list or object.
 ///
 /// **A leaf is typed by its field's kind**
-/// ([`read_text`](guatiao::schema::validate::read_text)): an integer is a
+/// (`guatiao::schema::validate::read_text`): an integer is a
 /// number, a boolean a boolean, bytes are decoded from base64, an open
 /// value is read as JSON. A text that does not read as its kind is left
 /// out, as an undeclared entry is; [`validate_texts`](crate::validate_texts)
