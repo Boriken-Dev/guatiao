@@ -52,6 +52,7 @@ pub fn guatiao_intake::flat::resolve<'a>(guatiao::schema::read::SchemaRef<'a>, &
 pub fn guatiao_intake::flat::resolve_in<'a>(guatiao::schema::read::SchemaRef<'a>, &str, impl core::ops::function::Fn(&str) -> core::option::Option<alloc::string::String>) -> core::result::Result<guatiao::schema::read::FieldRef<'a>, guatiao::schema::ValidationError>
 pub fn guatiao_intake::flat::split(&str) -> core::option::Option<(&str, alloc::borrow::Cow<'_, str>)>
 pub fn guatiao_intake::flat::unflatten(guatiao::value::alloc::Alloc, guatiao::schema::read::FieldRef<'_>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> core::option::Option<guatiao::value::value::Value>
+pub fn guatiao_intake::flat::wipe(&mut alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>)
 pub type guatiao_intake::flat::Error = guatiao::value::error::ValueError
 pub mod guatiao_intake::path
 #[non_exhaustive] pub enum guatiao_intake::path::PathError
@@ -455,3 +456,4 @@ pub fn guatiao_intake::resolve_in<'a>(guatiao::schema::read::SchemaRef<'a>, &str
 pub fn guatiao_intake::split(&str) -> core::option::Option<(&str, alloc::borrow::Cow<'_, str>)>
 pub fn guatiao_intake::unflatten(guatiao::value::alloc::Alloc, guatiao::schema::read::FieldRef<'_>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao_intake::validate_texts(guatiao::schema::read::SchemaRef<'_>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>) -> core::result::Result<(), guatiao::schema::ValidationError>
+pub fn guatiao_intake::validate_texts_in(guatiao::schema::read::SchemaRef<'_>, &alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::schema::ValidationError>

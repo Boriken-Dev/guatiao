@@ -3819,6 +3819,7 @@ pub fn guatiao::schema::validate::text_for(guatiao::schema::read::FieldRef<'_>, 
 pub fn guatiao::schema::validate::text_of(&guatiao::value::value::Value) -> alloc::string::String
 pub fn guatiao::schema::validate::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate::validate_text(guatiao::schema::read::FieldRef<'_>, &str) -> core::result::Result<(), guatiao::schema::ValidationError>
+pub fn guatiao::schema::validate::validate_text_in(guatiao::schema::read::FieldRef<'_>, &str, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate::validate_value(guatiao::schema::read::FieldRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub mod guatiao::schema::vocab
 pub const guatiao::schema::vocab::ADDITIONAL_PROPERTIES: &str

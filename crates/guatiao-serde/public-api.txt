@@ -86,6 +86,10 @@ pub fn guatiao_serde::text::json::to_string(&guatiao::value::value::Value, guati
 pub fn guatiao_serde::text::json::to_string_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::json::to_string_pretty(&guatiao::value::value::Value, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::json::to_string_pretty_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::json::to_text(&guatiao::value::value::Value, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::json::to_text_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::json::to_text_pretty(&guatiao::value::value::Value, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::json::to_text_pretty_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::json::visit_str<S: guatiao::value::visit::Sink + ?core::marker::Sized>(&str, &mut S, guatiao_serde::Presentation) -> core::result::Result<(), guatiao_serde::BridgeError<guatiao_serde::text::Error, <S as guatiao::value::visit::Sink>::Error>>
 pub mod guatiao_serde::text::toml
 pub const guatiao_serde::text::toml::NAME: &str
@@ -93,6 +97,8 @@ pub fn guatiao_serde::text::toml::from_str(&str, guatiao::value::alloc::Alloc, g
 pub fn guatiao_serde::text::toml::from_str_as<T: guatiao::value::visit::FromWalk>(&str, guatiao_serde::Presentation) -> core::result::Result<T, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::toml::to_string(&guatiao::value::value::Value, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::toml::to_string_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::toml::to_text(&guatiao::value::value::Value, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::toml::to_text_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::toml::visit_str<S: guatiao::value::visit::Sink + ?core::marker::Sized>(&str, &mut S, guatiao_serde::Presentation) -> core::result::Result<(), guatiao_serde::BridgeError<guatiao_serde::text::Error, <S as guatiao::value::visit::Sink>::Error>>
 pub mod guatiao_serde::text::yaml
 pub const guatiao_serde::text::yaml::NAME: &str
@@ -100,8 +106,13 @@ pub fn guatiao_serde::text::yaml::from_str(&str, guatiao::value::alloc::Alloc, g
 pub fn guatiao_serde::text::yaml::from_str_as<T: guatiao::value::visit::FromWalk>(&str, guatiao_serde::Presentation) -> core::result::Result<T, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::yaml::to_string(&guatiao::value::value::Value, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::yaml::to_string_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation) -> core::result::Result<alloc::string::String, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::yaml::to_text(&guatiao::value::value::Value, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
+pub fn guatiao_serde::text::yaml::to_text_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, guatiao_serde::Presentation, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::types::text::Text, guatiao_serde::text::Error>
 pub fn guatiao_serde::text::yaml::visit_str<S: guatiao::value::visit::Sink + ?core::marker::Sized>(&str, &mut S, guatiao_serde::Presentation) -> core::result::Result<(), guatiao_serde::BridgeError<guatiao_serde::text::Error, <S as guatiao::value::visit::Sink>::Error>>
 #[non_exhaustive] pub enum guatiao_serde::text::Error
+pub guatiao_serde::text::Error::Alloc
+pub guatiao_serde::text::Error::Alloc::error: guatiao::value::error::ValueError
+pub guatiao_serde::text::Error::Alloc::format: &'static str
 pub guatiao_serde::text::Error::Format
 pub guatiao_serde::text::Error::Format::detail: alloc::string::String
 pub guatiao_serde::text::Error::Format::format: &'static str
@@ -174,6 +185,9 @@ pub fn guatiao_serde::Bytes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::
 impl core::marker::Copy for guatiao_serde::Bytes
 impl core::marker::StructuralPartialEq for guatiao_serde::Bytes
 #[non_exhaustive] pub enum guatiao_serde::Error
+pub guatiao_serde::Error::Alloc
+pub guatiao_serde::Error::Alloc::error: guatiao::value::error::ValueError
+pub guatiao_serde::Error::Alloc::format: &'static str
 pub guatiao_serde::Error::Format
 pub guatiao_serde::Error::Format::detail: alloc::string::String
 pub guatiao_serde::Error::Format::format: &'static str
@@ -236,6 +250,8 @@ pub const fn guatiao_serde::Presentation::numbers(self, guatiao_serde::Numbers) 
 pub const fn guatiao_serde::Presentation::numbers_as(self) -> guatiao_serde::Numbers
 pub const fn guatiao_serde::Presentation::reading_data_uris(self) -> guatiao_serde::Presentation
 pub const fn guatiao_serde::Presentation::reads_data_uris(self) -> bool
+pub const fn guatiao_serde::Presentation::wipes(self) -> bool
+pub const fn guatiao_serde::Presentation::wiping(self) -> guatiao_serde::Presentation
 impl core::clone::Clone for guatiao_serde::Presentation
 pub fn guatiao_serde::Presentation::clone(&self) -> Self
 impl core::cmp::Eq for guatiao_serde::Presentation
@@ -337,6 +353,7 @@ impl<'de> serde_core::de::Visitor<'de> for guatiao_serde::ValueSeed
 pub type guatiao_serde::ValueSeed::Value = guatiao::value::value::Value
 pub fn guatiao_serde::ValueSeed::expecting(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn guatiao_serde::ValueSeed::visit_bool<E: serde_core::de::Error>(self, bool) -> core::result::Result<guatiao::value::value::Value, E>
+pub fn guatiao_serde::ValueSeed::visit_byte_buf<E: serde_core::de::Error>(self, alloc::vec::Vec<u8>) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_bytes<E: serde_core::de::Error>(self, &[u8]) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_f64<E: serde_core::de::Error>(self, f64) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_i128<E: serde_core::de::Error>(self, i128) -> core::result::Result<guatiao::value::value::Value, E>
@@ -346,6 +363,7 @@ pub fn guatiao_serde::ValueSeed::visit_none<E: serde_core::de::Error>(self) -> c
 pub fn guatiao_serde::ValueSeed::visit_seq<A: serde_core::de::SeqAccess<'de>>(self, A) -> core::result::Result<guatiao::value::value::Value, <A as serde_core::de::SeqAccess>::Error>
 pub fn guatiao_serde::ValueSeed::visit_some<D: serde_core::de::Deserializer<'de>>(self, D) -> core::result::Result<guatiao::value::value::Value, <D as serde_core::de::Deserializer>::Error>
 pub fn guatiao_serde::ValueSeed::visit_str<E: serde_core::de::Error>(self, &str) -> core::result::Result<guatiao::value::value::Value, E>
+pub fn guatiao_serde::ValueSeed::visit_string<E: serde_core::de::Error>(self, alloc::string::String) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_u128<E: serde_core::de::Error>(self, u128) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_u64<E: serde_core::de::Error>(self, u64) -> core::result::Result<guatiao::value::value::Value, E>
 pub fn guatiao_serde::ValueSeed::visit_unit<E: serde_core::de::Error>(self) -> core::result::Result<guatiao::value::value::Value, E>
