@@ -1013,7 +1013,29 @@ pub(crate) unsafe fn map(
     search: crate::library::registry::ImportSearch,
     import_dirs: &[std::path::PathBuf],
 ) -> Result<libloading::Library, String> {
+    use super::verify::MapError;
+    // SAFETY: forwarded.
+    unsafe { map_with(path, search, import_dirs, &mut super::imports::Plain) }.map_err(|e| match e {
+        MapError::Open(reason) | MapError::Unverifiable(reason) => reason,
+        MapError::Refused { reason, .. } => reason,
+    })
+}
+
+/// [`map`], each import mapped first read and mapped through `preloader`:
+/// held and checked under a registry's verified loading.
+///
+/// # Safety
+///
+/// As [`open`].
+#[cfg(all(feature = "loader", windows))]
+pub(super) unsafe fn map_with(
+    path: &std::path::Path,
+    search: crate::library::registry::ImportSearch,
+    import_dirs: &[std::path::PathBuf],
+    preloader: &mut dyn super::imports::Preloader,
+) -> Result<libloading::Library, super::verify::MapError> {
     use super::imports::{self, NARROW, Preload};
+    use super::verify::MapError;
     use crate::library::registry::ImportSearch;
     use libloading::os::windows::Library;
     /// What Windows answers for a module it did not find: the file, or
@@ -1033,7 +1055,7 @@ pub(crate) unsafe fn map(
         == Some(ERROR_MOD_NOT_FOUND);
     let mut reason = loader_words(&error);
     if !not_found || !absolute.is_file() {
-        return Err(reason);
+        return Err(MapError::Open(reason));
     }
     let wide = search == ImportSearch::Path;
     let elsewhere = match (import_dirs.is_empty(), wide) {
@@ -1051,7 +1073,7 @@ pub(crate) unsafe fn map(
     let places = imports::places(import_dirs, wide);
     // SAFETY: what the file the caller named imports; nothing is mapped
     // unless every missing import was found.
-    let preloaded = match unsafe { imports::preload(&absolute, &missing, &places, loader_words) } {
+    let preloaded = match unsafe { imports::preload(&absolute, &missing, &places, preloader) } {
         Ok(preloaded) => preloaded,
         Err(Preload::Unfound(names)) => {
             reason.push_str(&format!(
@@ -1059,12 +1081,13 @@ pub(crate) unsafe fn map(
                  process added, in the system directory{elsewhere}",
                 names.join(", ")
             ));
-            return Err(reason);
+            return Err(MapError::Open(reason));
         }
         Err(Preload::Refused(why)) => {
             reason.push_str(&format!("; an import it was missing did not load: {why}"));
-            return Err(reason);
+            return Err(MapError::Open(reason));
         }
+        Err(Preload::Verify(e)) => return Err(e),
     };
     // SAFETY: forwarded; what it was missing is mapped (or was, by another
     // thread, since the first try), so the load binds to it and finds
@@ -1076,16 +1099,16 @@ pub(crate) unsafe fn map(
             drop(preloaded);
             Ok(library.into())
         }
-        Err(e) if missing.is_empty() => Err(format!(
+        Err(e) if missing.is_empty() => Err(MapError::Open(format!(
             "{}; every library it imports is found, so one of theirs is missing (only what \
              the file itself imports is looked for elsewhere)",
             loader_words(&e)
-        )),
-        Err(e) => Err(format!(
+        ))),
+        Err(e) => Err(MapError::Open(format!(
             "{}; after mapping {} first",
             loader_words(&e),
             missing.join(", ")
-        )),
+        ))),
     }
 }
 

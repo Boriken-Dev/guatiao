@@ -12,9 +12,25 @@
  * IMPORT_PLUGIN_LIBRARY its entry point answers a library with one
  * provider (a library listing none is refused) whose `unload` slot agrees,
  * so a host can unload it.
+ *
+ * When the variable GUATIAO_IMPORT_MARKER names a file, its initialiser
+ * appends `import_plugin` and a newline to it, as `import_dep.c`'s does.
  */
 
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "guatiao.h"
+
+__attribute__((constructor)) static void mark(void) {
+  const char *marker = getenv("GUATIAO_IMPORT_MARKER");
+  FILE *f = marker ? fopen(marker, "a") : NULL;
+  if (f) {
+    fputs("import_plugin\n", f);
+    fclose(f);
+  }
+}
 
 #if defined(_WIN32)
 #define EXPORT __declspec(dllexport)

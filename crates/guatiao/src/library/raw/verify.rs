@@ -72,6 +72,10 @@ pub(crate) fn effective_uid() -> u32 {
 pub(crate) struct Hold {
     #[cfg(windows)]
     file: Option<std::fs::File>,
+    /// The imports mapped first from `import_dirs` or the wider search,
+    /// each held as the file is.
+    #[cfg(windows)]
+    imports: Vec<std::fs::File>,
 }
 
 /// Why a file could not be read for a check.
@@ -89,10 +93,20 @@ pub(crate) enum ReadError {
 #[derive(Debug)]
 pub(crate) enum MapError {
     /// The placement cannot work here: no sealed anonymous file, no
-    /// `/proc`.
+    /// `/proc`; or a strict check on an import failed.
     Unverifiable(String),
     /// The loader refused the bytes, in its own words.
     Open(String),
+    /// The check refused a library the file imports, mapped first from
+    /// `import_dirs` or the wider search; nothing was mapped.
+    Refused {
+        /// The import, where it was found.
+        path: PathBuf,
+        /// `sha256:` and the hex digest of the bytes the check was shown.
+        sha256: String,
+        /// The check's own words.
+        reason: String,
+    },
 }
 
 /// Reads the file at `path` in full, as `verify` places it: held for
@@ -214,33 +228,186 @@ pub(crate) unsafe fn map_read(
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
 ) -> Result<(libloading::Library, Hold, Placed), MapError> {
-    if let Placement::Copy(dir) = verify.placement() {
+    let mut imports = Imports::new(verify);
+    let (library, mut hold, mut placed) = if let Placement::Copy(dir) = verify.placement() {
+        let copying = Copying {
+            dir,
+            digest,
+            allow_shared: verify.allows(Weakening::SharedCopyDir),
+            allow_by_path: verify.allows(Weakening::CopyByPath),
+            proc_root: Path::new("/proc"),
+        };
         // SAFETY: forwarded.
-        return unsafe {
+        unsafe {
             map_copy(
                 path,
                 &read.bytes,
-                &Copying {
-                    dir,
-                    digest,
-                    allow_shared: verify.allows(Weakening::SharedCopyDir),
-                    allow_by_path: verify.allows(Weakening::CopyByPath),
-                    proc_root: Path::new("/proc"),
-                },
+                &copying,
                 search,
                 import_dirs,
-            )
-        };
-    }
-    let Some(hold) = read.hold.take() else {
+                &mut imports,
+            )?
+        }
+    } else if let Some(hold) = read.hold.take() {
         // SAFETY: forwarded.
         let library =
-            unsafe { super::image::map(path, search, import_dirs) }.map_err(MapError::Open)?;
-        return Ok((library, Hold::default(), Placed::default()));
+            unsafe { map_held(path, &read.bytes, &hold, search, import_dirs, &mut imports)? };
+        (library, hold, Placed::default())
+    } else {
+        // SAFETY: forwarded.
+        let library = unsafe { map_path(path, search, import_dirs, &mut imports)? };
+        (library, Hold::default(), Placed::default())
     };
+    imports.settle(&mut hold, &mut placed);
+    Ok((library, hold, placed))
+}
+
+/// Maps `path` by itself, its imports found as [`super::image::map`] finds
+/// them; on Windows each import mapped first is read, checked and mapped
+/// through `imports`.
+///
+/// # Safety
+///
+/// As [`map_read`].
+unsafe fn map_path(
+    path: &Path,
+    search: crate::library::registry::ImportSearch,
+    import_dirs: &[PathBuf],
+    imports: &mut Imports<'_>,
+) -> Result<libloading::Library, MapError> {
+    #[cfg(windows)]
     // SAFETY: forwarded.
-    let library = unsafe { map_held(path, &read.bytes, &hold, search, import_dirs)? };
-    Ok((library, hold, Placed::default()))
+    return unsafe { super::image::map_with(path, search, import_dirs, imports) };
+    #[cfg(not(windows))]
+    {
+        let _ = imports;
+        // SAFETY: forwarded.
+        unsafe { super::image::map(path, search, import_dirs) }.map_err(MapError::Open)
+    }
+}
+
+/// What verified loading does with each library a file imports that the
+/// registry maps first, from `import_dirs` or the wider search (Windows
+/// only; elsewhere the platform's loader finds every import itself): held
+/// as a held file is, read, shown to the check as [`Role::Import`], and
+/// mapped by the path its handle names, in place, under either placement.
+/// Each is read and checked before the first is mapped.
+///
+/// [`Role::Import`]: crate::library::Role::Import
+pub(crate) struct Imports<'a> {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    verify: &'a Verify,
+    /// Each import read and not mapped yet, and its handle unless it was
+    /// read unheld.
+    #[cfg(windows)]
+    read: Vec<(PathBuf, Option<std::fs::File>)>,
+    /// The handles of the imports mapped, kept with the library's hold.
+    #[cfg(windows)]
+    held: Vec<std::fs::File>,
+    /// Whether an import was read with no hold, `unheld` allowing it.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    unheld: bool,
+}
+
+impl<'a> Imports<'a> {
+    pub(crate) fn new(verify: &'a Verify) -> Imports<'a> {
+        Imports {
+            verify,
+            #[cfg(windows)]
+            read: Vec::new(),
+            #[cfg(windows)]
+            held: Vec::new(),
+            unheld: false,
+        }
+    }
+
+    /// Keeps the imports' handles with the library's `hold`, and reports an
+    /// import read unheld.
+    fn settle(self, hold: &mut Hold, placed: &mut Placed) {
+        #[cfg(windows)]
+        hold.imports.extend(self.held);
+        #[cfg(not(windows))]
+        let _ = hold;
+        if self.unheld && !placed.weakened.contains(&Weakening::Unheld) {
+            placed.weakened.push(Weakening::Unheld);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl super::imports::Preloader for Imports<'_> {
+    fn read(&mut self, file: &Path) -> Result<Vec<u8>, super::imports::Preload> {
+        use super::imports::Preload;
+        let (mut opened, hold) =
+            open_held(file, self.verify.allows(Weakening::Unheld)).map_err(|e| match e {
+                ReadError::Io(e) => Preload::Refused(format!("{}: {e}", file.display())),
+                ReadError::Unheld(why) => Preload::Verify(MapError::Unverifiable(format!(
+                    "{}, which it imports: {why}",
+                    file.display()
+                ))),
+            })?;
+        let mut bytes = Vec::new();
+        opened
+            .read_to_end(&mut bytes)
+            .map_err(|e| Preload::Refused(format!("{}: {e}", file.display())))?;
+        let digest = crate::library::verify::sha256(&bytes);
+        let checked = crate::library::Checked {
+            path: file,
+            bytes: &bytes,
+            sha256: &digest,
+            role: crate::library::Role::Import,
+        };
+        self.verify.check(&checked).map_err(|reason| {
+            Preload::Verify(MapError::Refused {
+                path: file.to_path_buf(),
+                sha256: crate::library::verify::digest_text(&digest),
+                reason,
+            })
+        })?;
+        self.unheld |= hold.is_none();
+        self.read
+            .push((file.to_path_buf(), hold.map(|_| opened)));
+        Ok(bytes)
+    }
+
+    unsafe fn map(
+        &mut self,
+        file: &Path,
+    ) -> Result<libloading::os::windows::Library, super::imports::Preload> {
+        use super::imports::{NARROW, Preload};
+        use libloading::os::windows::Library;
+        let at = self.read.iter().position(|(f, _)| f == file).ok_or_else(|| {
+            Preload::Verify(MapError::Unverifiable(format!(
+                "{} was not read before it was mapped",
+                file.display()
+            )))
+        })?;
+        let (_, handle) = self.read.swap_remove(at);
+        let load = |named: &Path| {
+            // SAFETY: forwarded; the file the check accepted.
+            unsafe { Library::load_with_flags(named, NARROW) }
+                .map(libloading::Library::from)
+                .map_err(|e| {
+                    MapError::Open(format!(
+                        "{}: {}",
+                        file.display(),
+                        super::image::loader_words(&e)
+                    ))
+                })
+        };
+        let mapped = match &handle {
+            // SAFETY: forwarded.
+            Some(held) => unsafe { map_guarded(file, held, load) },
+            // Read unheld, as allowed: by its path.
+            None => load(file),
+        };
+        let library = mapped.map_err(|e| match e {
+            MapError::Open(why) => Preload::Refused(why),
+            other => Preload::Verify(other),
+        })?;
+        self.held.extend(handle);
+        Ok(Library::from(library))
+    }
 }
 
 /// How a copy is placed.
@@ -273,6 +440,7 @@ unsafe fn map_copy(
     copying: &Copying<'_>,
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
+    imports: &mut Imports<'_>,
 ) -> Result<(libloading::Library, Hold, Placed), MapError> {
     let name = path
         .file_name()
@@ -294,14 +462,17 @@ unsafe fn map_copy(
     {
         let hold = Hold {
             file: Some(copied.file),
+            ..Hold::default()
         };
         // SAFETY: forwarded; the copy is held and holds exactly `bytes`.
-        let library = unsafe { map_held(&copied.path, bytes, &hold, search, import_dirs)? };
+        let library =
+            unsafe { map_held(&copied.path, bytes, &hold, search, import_dirs, imports)? };
         Ok((library, hold, placed))
     }
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::OwnedFd;
+        let _ = imports;
         let mut placed = placed;
         let library = if copying.proc_root.join("self/fd").is_dir() {
             // SAFETY: forwarded; the descriptor was read through and hashed
@@ -326,6 +497,7 @@ unsafe fn map_copy(
     {
         // No load by descriptor: by its path, which the host allowed by
         // choosing a copy here.
+        let _ = imports;
         let mut placed = placed;
         placed.weakened.push(Weakening::CopyByPath);
         // SAFETY: forwarded; the copy was hashed to the bytes checked just
@@ -359,21 +531,41 @@ unsafe fn map_held(
     hold: &Hold,
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
+    imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
     let file = hold.file.as_ref().ok_or_else(|| {
         MapError::Unverifiable(format!("{} was read with no handle kept", path.display()))
     })?;
+    // SAFETY: forwarded; `named` is the file `hold` holds, which no one can
+    // write, rename or delete while it is held.
+    unsafe {
+        map_guarded(path, file, |named| {
+            super::image::map_with(named, search, import_dirs, imports)
+        })
+    }
+}
+
+/// Windows: `map` over the path the held `file` names, refused when the
+/// module the loader answers for that path, before or after, is not an
+/// image of `file`.
+///
+/// # Safety
+///
+/// As [`map_read`]; `map` maps the path it is given.
+#[cfg(windows)]
+unsafe fn map_guarded(
+    path: &Path,
+    file: &std::fs::File,
+    map: impl FnOnce(&Path) -> Result<libloading::Library, MapError>,
+) -> Result<libloading::Library, MapError> {
     let named = final_path(file).map_err(|e| {
         MapError::Unverifiable(format!("the held file's path could not be read: {e}"))
     })?;
     if let Some(module) = module::loaded(&named) {
         module::of_file(module, file).map_err(|why| MapError::Unverifiable(stale(path, &why)))?;
     }
-    // SAFETY: forwarded; `named` is the file `hold` holds, which no one can
-    // write, rename or delete while it is held, and no module of another
-    // file answered that name just now.
-    let library =
-        unsafe { super::image::map(&named, search, import_dirs) }.map_err(MapError::Open)?;
+    // No module of another file answered that name just now.
+    let library = map(&named)?;
     // Another thread may have loaded something under that name since the
     // look above; what the map answered is checked the same way.
     let raw = libloading::os::windows::Library::from(library).into_raw();
@@ -560,6 +752,7 @@ unsafe fn map_held(
     _hold: &Hold,
     _search: crate::library::registry::ImportSearch,
     _import_dirs: &[PathBuf],
+    _imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
     let name = path
         .file_name()
@@ -583,6 +776,7 @@ unsafe fn map_held(
     _hold: &Hold,
     _search: crate::library::registry::ImportSearch,
     _import_dirs: &[PathBuf],
+    _imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
     Err(MapError::Unverifiable(
         "a held file is offered on Windows and Linux only".to_string(),
@@ -901,6 +1095,7 @@ mod tests {
             allow_by_path,
             proc_root: &missing,
         };
+        let verify = Verify::new(Placement::Held, |_| Ok(()));
 
         // SAFETY: a fixture of this repository; nothing is mapped.
         match unsafe {
@@ -910,6 +1105,7 @@ mod tests {
                 &copying(false),
                 ImportSearch::Library,
                 &[],
+                &mut Imports::new(&verify),
             )
         } {
             Err(MapError::Unverifiable(reason)) => {
@@ -918,9 +1114,17 @@ mod tests {
             other => panic!("expected unverifiable, got {other:?}"),
         }
         // SAFETY: a fixture of this repository, mapped and never unmapped.
-        let (mapped, _hold, placed) =
-            unsafe { map_copy(&library, &bytes, &copying(true), ImportSearch::Library, &[]) }
-                .expect("allowed, it maps by its path");
+        let (mapped, _hold, placed) = unsafe {
+            map_copy(
+                &library,
+                &bytes,
+                &copying(true),
+                ImportSearch::Library,
+                &[],
+                &mut Imports::new(&verify),
+            )
+        }
+        .expect("allowed, it maps by its path");
         assert_eq!(placed.weakened, [Weakening::CopyByPath]);
         assert!(placed.reused, "the strict try wrote the copy first");
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();

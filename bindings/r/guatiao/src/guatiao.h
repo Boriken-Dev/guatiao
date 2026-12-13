@@ -174,6 +174,14 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_ROLE_SOURCE 1
 
 /*
+ `guatiao_checked`'s `role`: a library a file imports that the registry
+ maps first on Windows, from a source file's `import_dirs` or, under
+ `GUATIAO_IMPORT_SEARCH_PATH`, the wider search; held in place, never
+ copied. What the loader finds itself is not shown to the check.
+ */
+#define GUATIAO_ROLE_IMPORT 2
+
+/*
  A bit of `guatiao_verify`'s `allow`: a copy directory
  another account can write (`shared-copy-dir`).
  */
@@ -1345,7 +1353,7 @@ typedef struct guatiao_checked {
    */
   uint32_t struct_size;
   /*
-   `GUATIAO_ROLE_LIBRARY` or `GUATIAO_ROLE_SOURCE`.
+   `GUATIAO_ROLE_LIBRARY`, `GUATIAO_ROLE_SOURCE` or `GUATIAO_ROLE_IMPORT`.
    */
   uint32_t role;
   /*

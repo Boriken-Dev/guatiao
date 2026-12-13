@@ -449,6 +449,9 @@ pub(crate) enum SourceFileError {
     /// It was read and checked, and its bytes cannot be placed as the
     /// registry's verified loading says.
     Unverifiable(String),
+    /// The registry's check refused a library it imports, mapped first:
+    /// that file, the digest of its bytes, the check's words.
+    ImportRefused(std::path::PathBuf, String, String),
 }
 
 /// Maps a source file, asks its entry point for the table configured by
@@ -495,6 +498,11 @@ pub(crate) fn open_source_read(
             .map_err(|e| match e {
                 MapError::Open(reason) => SourceFileError::Open(reason),
                 MapError::Unverifiable(reason) => SourceFileError::Unverifiable(reason),
+                MapError::Refused {
+                    path,
+                    sha256,
+                    reason,
+                } => SourceFileError::ImportRefused(path, sha256, reason),
             })?;
     // SAFETY: forwarded; `library` was just mapped.
     unsafe { enter_source(path, library, hold, host, config) }

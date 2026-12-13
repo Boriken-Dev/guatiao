@@ -139,10 +139,14 @@ pub enum LoadError {
         /// The file.
         path: PathBuf,
     },
-    /// The registry's [`Verify`] check refused the file; nothing of it was
-    /// mapped and none of its initialisers ran.
+    /// The registry's [`Verify`] check refused the file, or a library it
+    /// imports that the registry maps first ([`Role::Import`]); nothing of
+    /// either was mapped and none of their initialisers ran.
+    ///
+    /// [`Role::Import`]: super::Role::Import
     Refused {
-        /// The file.
+        /// The file the check refused: the one loaded, or the import, where
+        /// it was found.
         path: PathBuf,
         /// `sha256:` and the hex digest of the bytes the check was shown.
         sha256: String,
@@ -1674,10 +1678,23 @@ impl Registry {
                         path: path.to_path_buf(),
                         reason,
                     },
+                    MapError::Refused {
+                        path,
+                        sha256,
+                        reason,
+                    } => LoadError::Refused {
+                        path,
+                        sha256,
+                        reason,
+                    },
                 })?;
         verified.copy = placed.copy;
         verified.reused = placed.reused;
-        verified.weakened.extend(placed.weakened);
+        for weakening in placed.weakened {
+            if !verified.weakened.contains(&weakening) {
+                verified.weakened.push(weakening);
+            }
+        }
         self.absorb_file(path, source, opened, None, Some(verified))
     }
 

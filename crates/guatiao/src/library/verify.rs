@@ -68,6 +68,15 @@ pub enum Role {
     Library,
     /// A source file: [`add_source_file`](super::Registry::add_source_file).
     Source,
+    /// A library a file imports that the registry maps first on Windows:
+    /// one the loader's narrow search leaves missing, found in a source
+    /// file's `import_dirs` or, under
+    /// [`ImportSearch::Path`](super::ImportSearch::Path), the wider search,
+    /// with what it forwards to beside it. Held in place, never copied, and
+    /// mapped from there; every one is checked before the first is mapped.
+    /// What the loader finds for itself (beside the file, the system
+    /// directory, a library already loaded) is not shown to the check.
+    Import,
 }
 
 /// A strict check a host may loosen on its [`Verify`].

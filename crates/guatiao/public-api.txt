@@ -66,6 +66,7 @@ pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_LIBRARY: u32
 pub const guatiao::exports::library::GUATIAO_IMPORT_SEARCH_PATH: u32
 pub const guatiao::exports::library::GUATIAO_PLACEMENT_COPY: u32
 pub const guatiao::exports::library::GUATIAO_PLACEMENT_HELD: u32
+pub const guatiao::exports::library::GUATIAO_ROLE_IMPORT: u32
 pub const guatiao::exports::library::GUATIAO_ROLE_LIBRARY: u32
 pub const guatiao::exports::library::GUATIAO_ROLE_SOURCE: u32
 pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION: u32
@@ -1996,6 +1997,7 @@ impl core::fmt::Debug for guatiao::library::verify::Placement
 pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
 #[non_exhaustive] pub enum guatiao::library::verify::Role
+pub guatiao::library::verify::Role::Import
 pub guatiao::library::verify::Role::Library
 pub guatiao::library::verify::Role::Source
 impl core::clone::Clone for guatiao::library::verify::Role
@@ -2243,6 +2245,7 @@ impl core::fmt::Debug for guatiao::library::verify::Placement
 pub fn guatiao::library::verify::Placement::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao::library::verify::Placement
 #[non_exhaustive] pub enum guatiao::library::Role
+pub guatiao::library::Role::Import
 pub guatiao::library::Role::Library
 pub guatiao::library::Role::Source
 impl core::clone::Clone for guatiao::library::verify::Role

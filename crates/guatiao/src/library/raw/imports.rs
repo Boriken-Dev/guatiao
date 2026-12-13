@@ -67,8 +67,9 @@ fn direct_imports(file: &Path) -> Vec<String> {
     names
 }
 
-/// The libraries `file`'s exports forward to, by file name, each once.
-fn forwarded(file: &Path) -> Vec<String> {
+/// The libraries the exports of a file holding `data` forward to, by file
+/// name, each once.
+fn forwarded(data: &[u8]) -> Vec<String> {
     use object::read::pe::{ExportTarget, ImageNtHeaders, PeFile};
     fn targets<Pe: ImageNtHeaders>(data: &[u8]) -> Vec<Vec<u8>> {
         let Ok(pe) = PeFile::<Pe>::parse(data) else {
@@ -89,12 +90,9 @@ fn forwarded(file: &Path) -> Vec<String> {
             })
             .collect()
     }
-    let Ok(data) = std::fs::read(file) else {
-        return Vec::new();
-    };
-    let found = match object::FileKind::parse(&*data) {
-        Ok(object::FileKind::Pe32) => targets::<object::pe::ImageNtHeaders32>(&data),
-        Ok(object::FileKind::Pe64) => targets::<object::pe::ImageNtHeaders64>(&data),
+    let found = match object::FileKind::parse(data) {
+        Ok(object::FileKind::Pe32) => targets::<object::pe::ImageNtHeaders32>(data),
+        Ok(object::FileKind::Pe64) => targets::<object::pe::ImageNtHeaders64>(data),
         _ => Vec::new(),
     };
     let mut names: Vec<String> = Vec::new();
@@ -208,14 +206,54 @@ pub(super) enum Preload {
     Unfound(Vec<String>),
     /// The loader refused one, in its words.
     Refused(String),
+    /// Verified loading refused one, or could not verify it.
+    Verify(super::verify::MapError),
+}
+
+/// How each file mapped first is read and mapped: plainly, or held and
+/// shown to the registry's check.
+pub(super) trait Preloader {
+    /// The bytes of `file`, which is mapped once every file is read; an
+    /// error stops the load before anything is mapped.
+    fn read(&mut self, file: &Path) -> Result<Vec<u8>, Preload>;
+
+    /// Maps `file`, read before.
+    ///
+    /// # Safety
+    ///
+    /// As [`preload`].
+    unsafe fn map(&mut self, file: &Path) -> Result<Library, Preload>;
+}
+
+/// Each file read by its path and mapped by it, under the narrow search.
+pub(super) struct Plain;
+
+impl Preloader for Plain {
+    fn read(&mut self, file: &Path) -> Result<Vec<u8>, Preload> {
+        // Unreadable, it forwards to nothing; the map says why it fails.
+        Ok(std::fs::read(file).unwrap_or_default())
+    }
+
+    unsafe fn map(&mut self, file: &Path) -> Result<Library, Preload> {
+        // SAFETY: the caller's contract.
+        unsafe { Library::load_with_flags(file, NARROW) }.map_err(|e| {
+            Preload::Refused(format!(
+                "{}: {}",
+                file.display(),
+                super::image::loader_words(&e)
+            ))
+        })
+    }
 }
 
 /// Maps each of `missing` from the first of `places` holding it, by its
 /// full path and under the narrow search, and what each forwards to from
-/// beside it; nothing is mapped unless every one is found. What a library
-/// `file` imports that is already loaded forwards to is mapped from beside
-/// it too, as another thread may be mapping it now. The handles answered
-/// keep them mapped; dropped, they are let go.
+/// beside it; nothing is mapped unless every one is found and read. What a
+/// library `file` imports that is already loaded forwards to is mapped
+/// from beside it too, as another thread may be mapping it now. Every file
+/// is read through `preloader` before the first is mapped, so a refusal
+/// maps none of them. The handles answered keep them mapped; dropped, they
+/// are let go.
 ///
 /// # Safety
 ///
@@ -225,7 +263,7 @@ pub(super) unsafe fn preload(
     file: &Path,
     missing: &[String],
     places: &[PathBuf],
-    words: impl Fn(&libloading::Error) -> String,
+    preloader: &mut dyn Preloader,
 ) -> Result<Vec<Library>, Preload> {
     let mut files = Vec::new();
     for name in direct_imports(file) {
@@ -235,7 +273,8 @@ pub(super) unsafe fn preload(
         let Some(dir) = loaded.parent() else {
             continue;
         };
-        for target in forwarded(&loaded) {
+        let bytes = std::fs::read(&loaded).unwrap_or_default();
+        for target in forwarded(&bytes) {
             let beside = dir.join(&target);
             if !answered(&target) && beside.is_file() {
                 files.push(beside);
@@ -256,32 +295,28 @@ pub(super) unsafe fn preload(
     if !unfound.is_empty() {
         return Err(Preload::Unfound(unfound));
     }
-    let mut mapped = Vec::new();
-    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut order: Vec<PathBuf> = Vec::new();
     while let Some(file) = files.pop() {
-        if seen.contains(&file) {
+        if order.contains(&file) {
             continue;
         }
-        seen.push(file.clone());
-        // SAFETY: the caller's contract.
-        match unsafe { Library::load_with_flags(&file, NARROW) } {
-            Ok(library) => mapped.push(library),
-            Err(e) => {
-                return Err(Preload::Refused(format!(
-                    "{}: {}",
-                    file.display(),
-                    words(&e)
-                )));
-            }
-        }
+        let bytes = preloader.read(&file)?;
         if let Some(dir) = file.parent() {
-            for name in forwarded(&file) {
+            for name in forwarded(&bytes) {
                 let beside = dir.join(&name);
                 if !answered(&name) && beside.is_file() {
                     files.push(beside);
                 }
             }
         }
+        order.push(file);
+    }
+    // What a file forwards to first, so a library beside it that it also
+    // imports is the one read here when the loader looks for it.
+    let mut mapped = Vec::new();
+    for file in order.iter().rev() {
+        // SAFETY: the caller's contract.
+        mapped.push(unsafe { preloader.map(file)? });
     }
     Ok(mapped)
 }

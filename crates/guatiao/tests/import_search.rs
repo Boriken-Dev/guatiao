@@ -15,17 +15,29 @@
 //!
 //! Its own `main` (`harness = false`): `child <library|path>
 //! <load|source|unload> <file> [preload=<file>] [dir=<dir>] [added=<dir>]
-//! [released=<name>]` is the child, `dir` a source file's `import_dirs`,
-//! `added` a directory the host adds with `AddDllDirectory`, `released` a
-//! library `unload` must have let go; anything else runs every case.
+//! [released=<name>] [verify=held|copy:<dir>] [refuse=<name>]
+//! [allow=unheld] [writer=<file>]` is the child, `dir` a source file's
+//! `import_dirs`, `added` a directory the host adds with `AddDllDirectory`,
+//! `released` a library `unload` must have let go; `verify` sets a
+//! verified load whose check refuses the file named `refuse` and lets the
+//! writer it opened on `writer` go when it is shown that file. Anything
+//! else runs every case.
+//!
+//! The fixtures append their names to the file `GUATIAO_IMPORT_MARKER`
+//! names when their initialisers run; a child with `verify` prints what
+//! ran (`marks=`) and what its check was shown (`checked=`) before its
+//! answer.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 #[path = "support/c_compiler.rs"]
 mod c_compiler;
 
-use guatiao::library::{ImportSearch, LoadError, Loading, Registry, Skipped, SourceError};
+use guatiao::library::{
+    ImportSearch, LoadError, Loading, Placement, Registry, Skipped, SourceError, Verify, Weakening,
+};
 use guatiao::{List, Map};
 
 fn main() {
@@ -106,8 +118,29 @@ fn child(args: &[String]) {
     let file = Path::new(&args[2]);
     let mut config = Map::new();
     let mut released = None;
+    let mut placement = None;
+    let mut refuse = None;
+    let mut unheld = false;
+    let writer: Arc<Mutex<Option<(String, std::fs::File)>>> = Arc::default();
     for extra in &args[3..] {
-        if let Some(preload) = extra.strip_prefix("preload=") {
+        if let Some(how) = extra.strip_prefix("verify=") {
+            placement = Some(match how.strip_prefix("copy:") {
+                Some(dir) => Placement::Copy(PathBuf::from(dir)),
+                None if how == "held" => Placement::Held,
+                None => panic!("no placement {how}"),
+            });
+        } else if let Some(name) = extra.strip_prefix("refuse=") {
+            refuse = Some(name.to_string());
+        } else if extra == "allow=unheld" {
+            unheld = true;
+        } else if let Some(path) = extra.strip_prefix("writer=") {
+            let opened = std::fs::OpenOptions::new()
+                .append(true)
+                .open(path)
+                .expect("the writer opens");
+            let name = Path::new(path).file_name().unwrap().to_string_lossy();
+            *writer.lock().unwrap() = Some((name.into_owned(), opened));
+        } else if let Some(preload) = extra.strip_prefix("preload=") {
             // SAFETY: the test's own fixture, whose initialisers do nothing.
             let library = unsafe { libloading::Library::new(preload) }.expect("the preload maps");
             core::mem::forget(library);
@@ -126,15 +159,54 @@ fn child(args: &[String]) {
     let mut registry = Registry::new("import_search", "1.0");
     registry.set_import_search(search);
     assert_eq!(registry.import_search(), search);
+    let checked: Arc<Mutex<Vec<String>>> = Arc::default();
+    if let Some(placement) = placement {
+        let (seen, writer) = (Arc::clone(&checked), Arc::clone(&writer));
+        let mut verify = Verify::new(placement, move |c| {
+            let name = c.path.file_name().unwrap().to_string_lossy().into_owned();
+            let dir = c.path.parent().and_then(Path::file_name).unwrap();
+            let role = format!("{:?}", c.role).to_lowercase();
+            seen.lock()
+                .unwrap()
+                .push(format!("{role}:{}/{name}", dir.to_string_lossy()));
+            let mut writing = writer.lock().unwrap();
+            if writing.as_ref().is_some_and(|(n, _)| *n == name) {
+                *writing = None;
+            }
+            match &refuse {
+                Some(refused) if *refused == name => Err(format!("{name} is not pinned")),
+                _ => Ok(()),
+            }
+        });
+        if unheld {
+            verify = verify.allow(Weakening::Unheld);
+        }
+        registry.set_verify(Some(verify)).expect("offered here");
+    }
+    let verifying = registry.verifies();
     let answer = match args[1].as_str() {
         "load" => match registry.load_file(file) {
             Ok(Loading::Skipped(Skipped::DeclinedThisHost)) => "mapped".to_string(),
+            Ok(Loading::Loaded(loaded)) if verifying => {
+                let weakened = loaded
+                    .verified()
+                    .map(|v| v.weakened.iter().map(ToString::to_string).collect())
+                    .unwrap_or_else(Vec::<String>::new);
+                println!("weakened={}", weakened.join(","));
+                "mapped".to_string()
+            }
             Err(LoadError::Open { reason, .. }) => format!("refused: {}", one_line(&reason)),
+            Err(e @ (LoadError::Refused { .. } | LoadError::Unverifiable { .. })) => {
+                format!("refused: {}", one_line(&e.to_string()))
+            }
             other => format!("unexpected: {other:?}"),
         },
         "source" => match registry.add_source_file(file, &config) {
             Err(SourceError::Refused { .. }) => "mapped".to_string(),
             Err(SourceError::Open { reason, .. }) => format!("refused: {}", one_line(&reason)),
+            Err(e @ (SourceError::CheckRefused { .. } | SourceError::Unverifiable { .. })) => {
+                format!("refused: {}", one_line(&e.to_string()))
+            }
             other => format!("unexpected: {other:?}"),
         },
         "unload" => match registry
@@ -155,6 +227,13 @@ fn child(args: &[String]) {
         },
         other => panic!("no action {other}"),
     };
+    if verifying {
+        let marks = std::env::var_os("GUATIAO_IMPORT_MARKER")
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .unwrap_or_default();
+        println!("marks={}", marks.lines().collect::<Vec<_>>().join(","));
+        println!("checked={}", checked.lock().unwrap().join(","));
+    }
     println!("{answer}");
 }
 
@@ -390,12 +469,58 @@ struct Case<'a> {
     released: Option<&'a str>,
     /// A copy the host loads itself before the plugin, from elsewhere.
     preload: Option<&'a Path>,
+    /// More arguments for the child, `{case}` standing for the case's
+    /// directory: a verified load's.
+    verify: &'a [&'a str],
+}
+
+/// What a child's verified load printed besides its answer.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Shown {
+    /// The initialisers that ran, in order.
+    marks: Vec<String>,
+    /// `role:directory/file` for each file the check was shown, in order.
+    checked: Vec<String>,
+    /// The weakenings a library that loaded reports, if one did.
+    weakened: Option<Vec<String>>,
+}
+
+impl Shown {
+    fn read(stdout: &str) -> Shown {
+        let list = |line: &str| -> Vec<String> {
+            line.split(',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let mut shown = Shown::default();
+        for line in stdout.lines() {
+            if let Some(rest) = line.strip_prefix("marks=") {
+                shown.marks = list(rest);
+            } else if let Some(rest) = line.strip_prefix("checked=") {
+                shown.checked = list(rest);
+            } else if let Some(rest) = line.strip_prefix("weakened=") {
+                shown.weakened = Some(list(rest));
+            }
+        }
+        shown
+    }
 }
 
 impl Case<'_> {
     /// Places the files and runs the child: `Ok(None)` when it mapped,
     /// `Ok(Some(reason))` when it was refused.
     fn run(&self, root: &Path, search: &str, action: &str) -> Result<Option<String>, String> {
+        self.run_showing(root, search, action).map(|(answer, _)| answer)
+    }
+
+    /// [`run`](Case::run), with what a verified child printed besides.
+    fn run_showing(
+        &self,
+        root: &Path,
+        search: &str,
+        action: &str,
+    ) -> Result<(Option<String>, Shown), String> {
         let dir = root.join(format!("{}-{search}-{action}", self.name));
         assert!(!dir.exists(), "two cases are named {}", self.name);
         let place = |sub: &str, files: &[&Path]| -> PathBuf {
@@ -442,7 +567,11 @@ impl Case<'_> {
             .args(["child", search, action])
             .arg(&plugin)
             .current_dir(&cwd)
-            .env(variable, std::env::join_paths(paths).unwrap());
+            .env(variable, std::env::join_paths(paths).unwrap())
+            .env("GUATIAO_IMPORT_MARKER", dir.join("marks.txt"));
+        for extra in self.verify {
+            command.arg(extra.replace("{case}", &dir.display().to_string()));
+        }
         if let Some(preload) = self.preload {
             command.arg(format!("preload={}", preload.display()));
         }
@@ -466,13 +595,60 @@ impl Case<'_> {
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
+        let shown = Shown::read(&stdout);
         if line == "mapped" {
-            Ok(None)
+            Ok((None, shown))
         } else if let Some(reason) = line.strip_prefix("refused: ") {
             println!("  {}-{search}-{action}: {line}", self.name);
-            Ok(Some(reason.to_string()))
+            Ok((Some(reason.to_string()), shown))
         } else {
             Err(line)
+        }
+    }
+
+    /// Checks a verified child's answer under `search`, for each action:
+    /// mapped or refused saying `says`, the initialisers that ran, and the
+    /// files the check was shown after the file itself (`library:` or
+    /// `source:` `plugin/<plugin>`, by action).
+    #[allow(clippy::too_many_arguments)]
+    fn expect_verified(
+        &self,
+        root: &Path,
+        search: &str,
+        actions: &[&str],
+        mapped: bool,
+        says: &str,
+        expected: &Shown,
+        failures: &mut Vec<String>,
+    ) {
+        for action in actions {
+            let what = format!("{} under {search} ({action})", self.name);
+            let role = if *action == "source" {
+                "source"
+            } else {
+                "library"
+            };
+            let mut want = Shown {
+                marks: expected.marks.clone(),
+                checked: vec![format!("{role}:plugin/{}", dll("import_plugin"))],
+                weakened: expected.weakened.clone(),
+            };
+            want.checked.extend(expected.checked.iter().cloned());
+            match self.run_showing(root, search, action) {
+                Ok((answer, shown)) => {
+                    match (&answer, mapped) {
+                        (None, true) => {}
+                        (Some(reason), false) if reason.contains(says) => {}
+                        _ => failures.push(format!(
+                            "{what}: {answer:?}, expected mapped {mapped} saying {says:?}"
+                        )),
+                    }
+                    if shown != want {
+                        failures.push(format!("{what}: showed {shown:?}, expected {want:?}"));
+                    }
+                }
+                Err(why) => failures.push(format!("{what}: {why}")),
+            }
         }
     }
 
@@ -539,6 +715,7 @@ fn windows_cases(f: &Fixtures) -> Vec<String> {
         added: &[],
         released: None,
         preload: None,
+        verify: &[],
     };
 
     // A plugin shipped in a directory of its own beside what it imports.
@@ -685,6 +862,177 @@ fn windows_cases(f: &Fixtures) -> Vec<String> {
     let nowhere_named = case("nowhere_named");
     nowhere_named.expect_saying(&f.root, "library", false, "import_dep.dll", &mut failures);
     nowhere_named.expect_saying(&f.root, "path", false, "import_dep.dll", &mut failures);
+
+    failures.extend(windows_verified_cases(f, case));
+    failures
+}
+
+/// Under a verified load, each import mapped first is held, shown to the
+/// check as an import where it was found, and mapped from there; a refused
+/// one maps nothing, the file included.
+fn windows_verified_cases<'a>(f: &'a Fixtures, case: impl Fn(&'static str) -> Case<'a>) -> Vec<String> {
+    let mut failures = Vec::new();
+    let dep: &Path = &f.dep;
+    let second: &Path = f.second_dep.as_deref().expect("built on Windows");
+    let strings = |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+    let shown = |marks: &[&str], checked: &[&str]| Shown {
+        marks: strings(marks),
+        checked: strings(checked),
+        weakened: None,
+    };
+    let held = ["verify=held"];
+    let both = ["load", "source"];
+
+    // Found on PATH under `path`: checked as an import, then mapped, its
+    // initialiser before the plugin's.
+    let on_path = Case {
+        on_path: &[dep],
+        verify: &held,
+        ..case("verified_on_path")
+    };
+    let accepted = shown(
+        &["import_dep", "import_plugin"],
+        &["import:path/import_dep.dll"],
+    );
+    on_path.expect_verified(&f.root, "path", &both, true, "", &accepted, &mut failures);
+
+    // Refused: nothing of it or of the plugin ran.
+    let refused = Case {
+        on_path: &[dep],
+        verify: &["verify=held", "refuse=import_dep.dll"],
+        ..case("verified_refused")
+    };
+    refused.expect_verified(
+        &f.root,
+        "path",
+        &both,
+        false,
+        "import_dep.dll is not pinned",
+        &shown(&[], &["import:path/import_dep.dll"]),
+        &mut failures,
+    );
+
+    // From a source file's `import_dirs`.
+    let in_dirs = Case {
+        dirs: &[dep],
+        verify: &held,
+        ..case("verified_in_dirs")
+    };
+    in_dirs.expect_verified(
+        &f.root,
+        "library",
+        &["source"],
+        true,
+        "",
+        &shown(&["import_dep", "import_plugin"], &["import:dirs/import_dep.dll"]),
+        &mut failures,
+    );
+
+    // Under a copy the file is copied and its import still held in place.
+    let copied = Case {
+        on_path: &[dep],
+        verify: &["verify=copy:{case}/copies"],
+        ..case("verified_copy")
+    };
+    copied.expect_verified(&f.root, "path", &both, true, "", &accepted, &mut failures);
+
+    // Only what the narrow search leaves missing is shown: the import a
+    // directory the host added holds is the loader's own. Refusing the
+    // other leaves both unrun, though the loader found the first.
+    let two = Case {
+        plugin: f.plugin_two.as_deref().expect("built on Windows"),
+        added: &[dep],
+        on_path: &[second],
+        verify: &["verify=held", "refuse=import_dep2.dll"],
+        ..case("verified_only_the_missing")
+    };
+    two.expect_verified(
+        &f.root,
+        "path",
+        &both,
+        false,
+        "import_dep2.dll is not pinned",
+        &shown(&[], &["import:path/import_dep2.dll"]),
+        &mut failures,
+    );
+
+    // What an import forwards to is shown too, and every file is checked
+    // before the first is mapped: the forwarder accepted, its target
+    // refused, neither runs.
+    if let Some((forwarding, plugin)) = &f.forwarding {
+        let forwarded = Case {
+            plugin,
+            dirs: &[forwarding, dep],
+            verify: &held,
+            ..case("verified_forwarded")
+        };
+        let both_checked = ["import:dirs/import_fwd.dll", "import:dirs/import_dep.dll"];
+        forwarded.expect_verified(
+            &f.root,
+            "library",
+            &["source"],
+            true,
+            "",
+            &shown(&["import_dep", "import_fwd", "import_plugin"], &both_checked),
+            &mut failures,
+        );
+        let target_refused = Case {
+            verify: &["verify=held", "refuse=import_dep.dll"],
+            ..forwarded
+        };
+        let target_refused = Case {
+            name: "verified_forward_refused",
+            ..target_refused
+        };
+        target_refused.expect_verified(
+            &f.root,
+            "library",
+            &["source"],
+            false,
+            "import_dep.dll is not pinned",
+            &shown(&[], &both_checked),
+            &mut failures,
+        );
+    }
+
+    // An import another handle writes cannot be held: strictly the load is
+    // unverifiable before the import is shown; with `unheld` it is read,
+    // checked (the check lets the writer go), mapped by its path, and the
+    // library reports the weakening.
+    let unloads = f.plugin_unloads.as_deref().expect("built on Windows");
+    let writer = "writer={case}/path/import_dep.dll";
+    let strict = Case {
+        plugin: unloads,
+        on_path: &[dep],
+        verify: &["verify=held", writer],
+        ..case("verified_unheld_strict")
+    };
+    strict.expect_verified(
+        &f.root,
+        "path",
+        &["load"],
+        false,
+        "`unheld`",
+        &shown(&[], &[]),
+        &mut failures,
+    );
+    let allowed = Case {
+        verify: &["verify=held", "allow=unheld", writer],
+        name: "verified_unheld_allowed",
+        ..strict
+    };
+    allowed.expect_verified(
+        &f.root,
+        "path",
+        &["load"],
+        true,
+        "",
+        &Shown {
+            weakened: Some(strings(&["unheld"])),
+            ..accepted
+        },
+        &mut failures,
+    );
     failures
 }
 
@@ -706,6 +1054,7 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
         added: &[],
         released: None,
         preload: None,
+        verify: &[],
     };
     with_origin.expect(&f.root, "library", true, &mut failures);
     with_origin.expect(&f.root, "path", true, &mut failures);
@@ -743,5 +1092,31 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
         ..on_library_path
     };
     in_dirs.expect_saying_for(&f.root, "library", &["source"], false, "", &mut failures);
+
+    // A verified load shows the check the file alone: the loader finds
+    // what it imports by itself.
+    let placement = if cfg!(target_os = "linux") {
+        "verify=held"
+    } else {
+        "verify=copy:{case}/copies"
+    };
+    let verified = Case {
+        name: "verified_loader_variable",
+        verify: &[placement],
+        ..on_library_path
+    };
+    verified.expect_verified(
+        &f.root,
+        "library",
+        &["load", "source"],
+        true,
+        "",
+        &Shown {
+            marks: vec!["import_dep".to_string(), "import_plugin".to_string()],
+            checked: Vec::new(),
+            weakened: None,
+        },
+        &mut failures,
+    );
     failures
 }
