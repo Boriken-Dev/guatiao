@@ -563,9 +563,11 @@ exclude = [
   "munmap",
   "getauxval",
   "pthread_atfork",
-  # Verified loading's sealed anonymous file (Linux).
+  # Verified loading on Linux: the sealed anonymous file and the check of what
+  # the loader answered.
   "memfd_create",
   "fcntl",
+  "dlinfo",
 ]
 
 # A public C header shares one flat namespace with everything a consumer

@@ -701,6 +701,29 @@ fn a_module_of_the_held_file_itself_is_answered() {
     assert_eq!(ran(&p.marker), vec!["verified_checked"; times]);
 }
 
+/// Every library held on Linux keeps the name `/proc/self/fd/N` it was
+/// mapped under, and those names pile up over a process's life: a load
+/// still finds a number no loaded library is named after, however many
+/// there are.
+#[cfg(target_os = "linux")]
+#[test]
+fn many_held_libraries_each_find_a_descriptor_name_of_their_own() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "many-held");
+    let mut registries = Vec::new();
+    for n in 0..100 {
+        let mut registry = verifying(|_| Ok(()));
+        let loaded = registry
+            .load_file(&p.library)
+            .unwrap_or_else(|e| panic!("load {n}: {e}"))
+            .loaded()
+            .expect("one provider");
+        assert_eq!(loaded.id, "verified_checked");
+        registries.push(registry);
+    }
+    assert_eq!(ran(&p.marker).len(), 100, "a sealed copy per load");
+}
+
 #[test]
 fn a_source_file_is_checked_as_a_source() {
     let path = artifacts::library("source_library").expect("built as a dev-dependency");

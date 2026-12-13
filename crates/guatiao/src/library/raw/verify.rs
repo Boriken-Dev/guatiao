@@ -406,7 +406,7 @@ unsafe fn map_held(
     let sealed = memfd::sealed(&name, bytes).map_err(MapError::Unverifiable)?;
     // SAFETY: forwarded; the copy holds exactly `bytes` and no one can
     // change it.
-    unsafe { memfd::map(sealed) }
+    unsafe { memfd::map(sealed, Path::new("/proc")) }
 }
 
 /// Elsewhere a held file is not offered; `set_verify` refuses it first.
@@ -429,7 +429,8 @@ unsafe fn map_held(
 
 #[cfg(target_os = "linux")]
 mod memfd {
-    use core::ffi::{c_char, c_int, c_uint};
+    use alloc::collections::BTreeSet;
+    use core::ffi::{c_char, c_int, c_uint, c_void};
     use std::io::Write as _;
     use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 
@@ -453,9 +454,6 @@ mod memfd {
     const RTLD_LAZY: c_int = 0x0001;
     const RTLD_LOCAL: c_int = 0;
     const RTLD_NOLOAD: c_int = 0x0004;
-    /// How many descriptor numbers are tried before giving up on finding
-    /// one no loaded library is named after.
-    const TRIES: usize = 64;
 
     /// A new anonymous file holding `bytes`, sealed against writing,
     /// growing, shrinking and further sealing; or why one cannot be made.
@@ -497,62 +495,220 @@ mod memfd {
         Ok(OwnedFd::from(file))
     }
 
-    /// `/proc/self/fd/N` for a descriptor.
-    fn named(fd: c_int) -> std::path::PathBuf {
-        std::path::PathBuf::from(format!("/proc/self/fd/{fd}"))
+    /// `<proc_root>/self/fd/N` for a descriptor.
+    fn named(proc_root: &std::path::Path, fd: c_int) -> std::path::PathBuf {
+        proc_root.join(format!("self/fd/{fd}"))
     }
 
-    /// Maps the sealed file through `/proc/self/fd/N`, at a number no
-    /// library loaded already is named after, and closes the descriptor.
+    /// The leading fields of `struct link_map`, public in glibc and musl.
+    ///
+    /// cbindgen:ignore
+    #[repr(C)]
+    #[allow(dead_code)]
+    struct LinkMap {
+        addr: usize,
+        name: *const c_char,
+        ld: usize,
+    }
+
+    unsafe extern "C" {
+        fn dlinfo(handle: *mut c_void, request: c_int, info: *mut c_void) -> c_int;
+    }
+
+    /// `dlinfo`'s request for the object's `struct link_map`.
+    const RTLD_DI_LINKMAP: c_int = 2;
+
+    /// The descriptor numbers a loaded object is named after, as
+    /// `<proc_root>/self/fd/N`.
+    fn taken(proc_root: &std::path::Path) -> BTreeSet<c_int> {
+        use std::os::unix::ffi::OsStrExt as _;
+        let mut prefix = proc_root.join("self/fd").as_os_str().as_bytes().to_vec();
+        prefix.push(b'/');
+        super::super::mapped::loaded_names()
+            .iter()
+            .filter_map(|name| name.strip_prefix(prefix.as_slice()))
+            .filter_map(|rest| core::str::from_utf8(rest).ok()?.parse().ok())
+            .collect()
+    }
+
+    /// Maps a file through `<proc_root>/self/fd/N`, at a number no library
+    /// loaded already answers to, and closes the descriptor: a sealed
+    /// anonymous file, or a copy read through and hashed.
     ///
     /// glibc answers a `dlopen` with a library already loaded under the
     /// same name, so a number a closed descriptor had would map that older
-    /// library instead. Such a number is passed over for a higher one.
+    /// library instead. glibc also answers a library already loaded from
+    /// the same file under any name (for a copy, the same bytes), and adds
+    /// that name to it, where `dl_iterate_phdr` does not show it. So the
+    /// descriptor starts at a number no loaded object is listed under, and
+    /// each number is asked with `RTLD_NOLOAD` first: an image of this same
+    /// file is the answer, anything else passes the number over. The
+    /// object the map answers is checked the same way, which covers a
+    /// library loaded under the chosen name by another thread meanwhile.
     ///
     /// # Safety
     ///
     /// As [`super::map_read`].
-    pub(super) unsafe fn map(sealed: OwnedFd) -> Result<libloading::Library, super::MapError> {
+    pub(super) unsafe fn map(
+        opened: OwnedFd,
+        proc_root: &std::path::Path,
+    ) -> Result<libloading::Library, super::MapError> {
         use libloading::os::unix::Library;
+        let taken = taken(proc_root);
+        // Names glibc keeps beside a library's first one are not listed;
+        // this many more numbers are asked before giving up.
+        let limit = taken.len() + 1024;
+        // Kept open until the end, so a number passed over is not handed
+        // out again meanwhile.
         let mut passed: Vec<OwnedFd> = Vec::new();
-        let mut fd = sealed;
-        for _ in 0..TRIES {
-            let path = named(fd.as_raw_fd());
-            // SAFETY: `RTLD_NOLOAD` maps nothing and runs nothing: it
-            // answers a library already loaded under this name, or fails.
-            match unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD) } {
-                Err(_) => {
-                    // SAFETY: the caller's contract; the descriptor holds
-                    // exactly the checked bytes and is sealed.
-                    let mapped = unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL) }
-                        .map_err(|e| super::MapError::Open(super::super::image::loader_words(&e)));
-                    return mapped.map(Into::into);
-                }
-                Ok(taken) => {
-                    // The count `RTLD_NOLOAD` took on that library, given
-                    // back.
-                    drop(taken);
-                    // SAFETY: an open descriptor and a command taking one
-                    // int; the answer is a new descriptor or -1.
-                    let next =
-                        unsafe { fcntl(fd.as_raw_fd(), F_DUPFD_CLOEXEC, fd.as_raw_fd() + 1) };
-                    if next < 0 {
-                        return Err(super::MapError::Unverifiable(format!(
-                            "the sealed file could not be given another descriptor: {}",
-                            std::io::Error::last_os_error()
-                        )));
+        let mut fd = opened;
+        loop {
+            if !taken.contains(&fd.as_raw_fd()) {
+                let path = named(proc_root, fd.as_raw_fd());
+                // SAFETY: `RTLD_NOLOAD` maps nothing and runs nothing: it
+                // answers a library already loaded under this name, or from
+                // this file, or fails.
+                match unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD) } {
+                    Err(_) => break,
+                    Ok(found) => {
+                        let raw = found.into_raw();
+                        // SAFETY: the handle just given up, taken back once.
+                        let found = unsafe { Library::from_raw(raw) };
+                        if of_file(raw, &fd, proc_root).is_ok() {
+                            // Mapped already from this very file: its
+                            // bytes, and nothing of it runs again.
+                            return Ok(found.into());
+                        }
+                        // The count `RTLD_NOLOAD` took on that library,
+                        // given back.
+                        drop(found);
                     }
-                    // Kept open until the end, so the number is not handed
-                    // out again meanwhile.
-                    passed.push(fd);
-                    // SAFETY: a descriptor just made and owned by nothing
-                    // else.
-                    fd = unsafe { OwnedFd::from_raw_fd(next) };
                 }
             }
+            if passed.len() > limit {
+                return Err(super::MapError::Unverifiable(
+                    "no descriptor number free of a library loaded under its name was found"
+                        .to_string(),
+                ));
+            }
+            let mut want = fd.as_raw_fd().saturating_add(1);
+            while taken.contains(&want) {
+                want = want.saturating_add(1);
+            }
+            // SAFETY: an open descriptor and a command taking one int; the
+            // answer is a new descriptor, the lowest free one from `want`,
+            // or -1.
+            let next = unsafe { fcntl(fd.as_raw_fd(), F_DUPFD_CLOEXEC, want) };
+            if next < 0 {
+                return Err(super::MapError::Unverifiable(format!(
+                    "the file could not be given another descriptor: {}",
+                    std::io::Error::last_os_error()
+                )));
+            }
+            passed.push(fd);
+            // SAFETY: a descriptor just made and owned by nothing else.
+            fd = unsafe { OwnedFd::from_raw_fd(next) };
         }
-        Err(super::MapError::Unverifiable(format!(
-            "no descriptor number in {TRIES} tries was free of a library loaded under its name"
-        )))
+        let path = named(proc_root, fd.as_raw_fd());
+        // SAFETY: the caller's contract; the descriptor holds exactly the
+        // checked bytes.
+        let library = unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL) }
+            .map_err(|e| super::MapError::Open(super::super::image::loader_words(&e)))?;
+        let raw = library.into_raw();
+        // SAFETY: the handle just given up, taken back once.
+        let library = unsafe { Library::from_raw(raw) };
+        match of_file(raw, &fd, proc_root) {
+            Ok(()) => Ok(library.into()),
+            Err(why) => {
+                // The count this open added to a library loaded before it,
+                // given back.
+                let _ = library.close();
+                Err(super::MapError::Unverifiable(format!(
+                    "the loader answered a library already loaded that is not an image of the \
+                     file read ({why})"
+                )))
+            }
+        }
+    }
+
+    /// `Ok` when the object `handle` names is mapped from the file `fd` is
+    /// open on: the device and inode `<proc_root>/self/maps` shows at its
+    /// dynamic section are the file's.
+    fn of_file(
+        handle: *mut c_void,
+        fd: &OwnedFd,
+        proc_root: &std::path::Path,
+    ) -> Result<(), String> {
+        use std::os::unix::fs::MetadataExt as _;
+        let mut map: *const LinkMap = core::ptr::null();
+        // SAFETY: a handle `dlopen` answered, and a writable pointer.
+        let asked = unsafe {
+            dlinfo(
+                handle,
+                RTLD_DI_LINKMAP,
+                (&mut map as *mut *const LinkMap).cast(),
+            )
+        };
+        if asked != 0 || map.is_null() {
+            return Err("the loader keeps no record of it".to_string());
+        }
+        // SAFETY: the loader's record of an object this handle holds open.
+        let (ld, known) = unsafe { ((*map).ld, (*map).name) };
+        let known = if known.is_null() {
+            String::new()
+        } else {
+            // SAFETY: the name the loader keeps, NUL-terminated, while the
+            // handle holds the object open.
+            unsafe { core::ffi::CStr::from_ptr(known) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        let file = std::fs::File::from(fd.try_clone().map_err(|e| e.to_string())?);
+        let meta = file.metadata().map_err(|e| e.to_string())?;
+        let maps = std::fs::read_to_string(proc_root.join("self/maps"))
+            .map_err(|e| format!("its mappings cannot be read: {e}"))?;
+        let (major, minor) = split_dev(meta.dev());
+        for line in maps.lines() {
+            let mut fields = line.split_ascii_whitespace();
+            let (Some(range), _, _, Some(dev), Some(inode)) = (
+                fields.next(),
+                fields.next(),
+                fields.next(),
+                fields.next(),
+                fields.next(),
+            ) else {
+                continue;
+            };
+            let Some((start, end)) = range.split_once('-') else {
+                continue;
+            };
+            let (Ok(start), Ok(end)) = (
+                usize::from_str_radix(start, 16),
+                usize::from_str_radix(end, 16),
+            ) else {
+                continue;
+            };
+            if !(start..end).contains(&ld) {
+                continue;
+            }
+            let same_dev = dev.split_once(':').is_some_and(|(a, b)| {
+                u64::from_str_radix(a, 16) == Ok(major) && u64::from_str_radix(b, 16) == Ok(minor)
+            });
+            return if same_dev && inode.parse::<u64>() == Ok(meta.ino()) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "it is {known}, mapped from device {dev}, inode {inode}"
+                ))
+            };
+        }
+        Err("no mapping holds it".to_string())
+    }
+
+    /// A `st_dev` as the major and minor numbers `/proc/self/maps` shows.
+    fn split_dev(dev: u64) -> (u64, u64) {
+        let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
+        let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
+        (major, minor)
     }
 }

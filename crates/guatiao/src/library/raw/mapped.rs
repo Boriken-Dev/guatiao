@@ -16,6 +16,10 @@ use std::path::Path;
 use super::check::Image;
 use crate::library::scan::Layout;
 
+/// The name every loaded object is known to the loader by.
+#[cfg(target_os = "linux")]
+pub(super) use self::os::loaded_names;
+
 /// The image holding `entry_at`, placed by the platform's record of the
 /// mapping, or by `file`'s parse of the library at `path` when there is
 /// none. `None` when neither places an image the entry lies in.
@@ -333,6 +337,36 @@ mod os {
         // `search` outlives the iteration, which calls back synchronously.
         unsafe { dl_iterate_phdr(visit, (&mut search as *mut Search).cast()) };
         search.found
+    }
+
+    /// One loaded object's name, kept.
+    unsafe extern "C" fn name_of(info: *mut PhdrInfo, size: usize, data: *mut c_void) -> c_int {
+        if info.is_null() || data.is_null() || size < core::mem::size_of::<PhdrInfo>() {
+            return 0;
+        }
+        // SAFETY: the loader hands a record at least `size` bytes long,
+        // and `data` is the list `loaded_names` passed in.
+        let (info, names) = unsafe { (&*info, &mut *data.cast::<Vec<Vec<u8>>>()) };
+        if !info.name.is_null() {
+            // SAFETY: a NUL-terminated name the loader keeps while the
+            // object is loaded, which the iteration holds.
+            names.push(
+                unsafe { core::ffi::CStr::from_ptr(info.name) }
+                    .to_bytes()
+                    .to_vec(),
+            );
+        }
+        0
+    }
+
+    /// The name every loaded object is known to the loader by.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn loaded_names() -> Vec<Vec<u8>> {
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        // SAFETY: `name_of` reads each record as the loader defines it and
+        // `names` outlives the iteration, which calls back synchronously.
+        unsafe { dl_iterate_phdr(name_of, (&mut names as *mut Vec<Vec<u8>>).cast()) };
+        names
     }
 }
 
