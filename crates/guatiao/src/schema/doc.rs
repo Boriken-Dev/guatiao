@@ -41,19 +41,20 @@
 //!
 //! The parts an editor works on are typed: `title`, `description`, the
 //! flags (`writeOnly`, `readOnly`, `deprecated`, `x-sensitive`), the
-//! `properties` and the `required` names that go with them, and a list's
-//! `items`. **Every other keyword is carried, in the order it was read,
-//! as a named extra** ([`SchemaDoc::extra`], [`SchemaDoc::extras`]): the
-//! type, the bounds, `enum`, `anyOf`, `$ref`, `$defs`, a vendor's `x-`
-//! keys. Reading and writing again changes none of them. A keyword that
-//! holds subschemas but is not one of the typed ones (`anyOf`,
-//! `prefixItems`, `$defs`) is an extra: its subschemas are not edited
-//! through this type, and [`inline_refs`](super::inline_refs) opens a
-//! `$ref` before editing what it points at.
+//! `properties` and the `required` names that go with them, a list's
+//! `items` and a union's `anyOf` arms. **Every other keyword is carried,
+//! in the order it was read, as a named extra** ([`SchemaDoc::extra`],
+//! [`SchemaDoc::extras`]): the type, the bounds, `enum`, `$ref`, `$defs`,
+//! a vendor's `x-` keys. Reading and writing again changes none of them. A
+//! keyword that holds subschemas but is not one of the typed ones
+//! (`oneOf`, `prefixItems`, `$defs`) is an extra: its subschemas are not
+//! edited through this type, and [`inline_refs`](super::inline_refs) opens
+//! a `$ref` before editing what it points at.
 //!
 //! A part that does not have the typed shape (a `properties` that is not
 //! a map of schemas, a `required` that is not a list of names, an
-//! `items` list) stays an extra as it was.
+//! `items` list, an `anyOf` holding something that is not a schema) is
+//! carried as it was.
 //!
 //! **Keys keep the order they were read in**, a newly added one going last,
 //! so an unedited document writes back equal to the one read.
@@ -80,7 +81,8 @@ pub enum DocError {
     NotASchema,
     /// The key belongs to a typed part of the document and is set through
     /// its own method: `title`, `description`, `writeOnly`, `readOnly`,
-    /// `deprecated`, `x-sensitive`, `properties`, `required` or `items`.
+    /// `deprecated`, `x-sensitive`, `properties`, `required`, `items` or
+    /// `anyOf`.
     Reserved {
         /// The key that was refused.
         key: String,
@@ -128,6 +130,7 @@ const TYPED: &[&str] = &[
     vocab::PROPERTIES,
     vocab::REQUIRED,
     vocab::ITEMS,
+    vocab::ANY_OF,
 ];
 
 /// One schema: a node of a document, owning everything below it.
@@ -157,6 +160,7 @@ enum Part {
     Properties(Vec<(String, SchemaDoc)>),
     Required(Vec<String>),
     Items(Box<SchemaDoc>),
+    AnyOf(Vec<SchemaDoc>),
 }
 
 fn is_schema(v: &Value) -> bool {
@@ -206,6 +210,7 @@ impl SchemaDoc {
                     Ok(items) => Part::Items(Box::new(items)),
                     Err(_) => Part::Raw(v.clone()),
                 },
+                vocab::ANY_OF => typed_any_of(v).unwrap_or_else(|| Part::Raw(v.clone())),
                 _ => Part::Raw(v.clone()),
             };
             slots.push(Slot { key, part });
@@ -250,6 +255,13 @@ impl SchemaDoc {
                     list.into()
                 }
                 Part::Items(items) => items.to_value_in(alloc)?,
+                Part::AnyOf(arms) => {
+                    let mut list = List::new_in(alloc);
+                    for arm in arms {
+                        list.try_push(arm.to_value_in(alloc)?)?;
+                    }
+                    list.into()
+                }
             };
             out.try_set(&slot.key, value)?;
         }
@@ -414,6 +426,15 @@ impl SchemaDoc {
             })
     }
 
+    /// Whether the document has a `properties` keyword of the typed shape,
+    /// so `{"type": "object", "properties": {}}` (a table that declares no
+    /// field) is told from `{"type": "object"}` (one that says nothing).
+    pub fn declares_properties(&self) -> bool {
+        self.slots()
+            .iter()
+            .any(|s| matches!(s.part, Part::Properties(_)))
+    }
+
     /// The declared properties with their schemas, in declaration order.
     pub fn properties(&self) -> impl Iterator<Item = (&str, &SchemaDoc)> {
         self.properties_list().iter().map(|(k, d)| (k.as_str(), d))
@@ -553,6 +574,52 @@ impl SchemaDoc {
         }
     }
 
+    // --- anyOf ---------------------------------------------------------
+
+    /// A union's arms, the schemas `anyOf` lists, when it is a list of
+    /// schemas.
+    pub fn any_of(&self) -> Option<&[SchemaDoc]> {
+        self.slots().iter().find_map(|s| match &s.part {
+            Part::AnyOf(arms) => Some(arms.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// A union's arms, to edit in place.
+    pub fn any_of_mut(&mut self) -> Option<&mut Vec<SchemaDoc>> {
+        self.slots_mut()?
+            .iter_mut()
+            .find_map(|s| match &mut s.part {
+                Part::AnyOf(arms) => Some(arms),
+                _ => None,
+            })
+    }
+
+    /// Sets a union's arms, in place when `anyOf` is there and last when it
+    /// is not.
+    pub fn set_any_of(&mut self, arms: Vec<SchemaDoc>) {
+        if let Body::Boolean(_) = self.body {
+            self.body = Body::Object(Vec::new());
+        }
+        let slots = self.slots_mut().expect("an object by now");
+        match slots.iter_mut().find(|s| s.key == vocab::ANY_OF) {
+            Some(slot) => slot.part = Part::AnyOf(arms),
+            None => slots.push(Slot {
+                key: vocab::ANY_OF.to_string(),
+                part: Part::AnyOf(arms),
+            }),
+        }
+    }
+
+    /// Removes `anyOf`, handing back its arms when it was a list of
+    /// schemas.
+    pub fn remove_any_of(&mut self) -> Option<Vec<SchemaDoc>> {
+        match self.drop_key(vocab::ANY_OF)? {
+            Part::AnyOf(arms) => Some(arms),
+            _ => None,
+        }
+    }
+
     // --- extras --------------------------------------------------------
 
     /// A keyword this type has no typed view of, as it was read.
@@ -641,6 +708,15 @@ fn typed_properties(v: &Value) -> Option<Part> {
         ));
     }
     Some(Part::Properties(out))
+}
+
+/// An `anyOf` list whose every member is a schema, or `None`.
+fn typed_any_of(v: &Value) -> Option<Part> {
+    let list = TryAsRef::<List>::try_as_ref(v)?;
+    list.iter()
+        .map(|arm| SchemaDoc::from_value(arm).ok())
+        .collect::<Option<Vec<_>>>()
+        .map(Part::AnyOf)
 }
 
 /// A `required` list of names, or `None`.

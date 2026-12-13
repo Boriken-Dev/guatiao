@@ -3599,7 +3599,10 @@ impl core::marker::StructuralPartialEq for guatiao::schema::doc::DocError
 pub struct guatiao::schema::doc::SchemaDoc
 impl guatiao::schema::doc::SchemaDoc
 pub fn guatiao::schema::doc::SchemaDoc::annotate(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::schema::doc::DocError>
+pub fn guatiao::schema::doc::SchemaDoc::any_of(&self) -> core::option::Option<&[guatiao::schema::doc::SchemaDoc]>
+pub fn guatiao::schema::doc::SchemaDoc::any_of_mut(&mut self) -> core::option::Option<&mut alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>>
 pub fn guatiao::schema::doc::SchemaDoc::boolean(bool) -> guatiao::schema::doc::SchemaDoc
+pub fn guatiao::schema::doc::SchemaDoc::declares_properties(&self) -> bool
 pub fn guatiao::schema::doc::SchemaDoc::deprecated(&self) -> bool
 pub fn guatiao::schema::doc::SchemaDoc::description(&self) -> core::option::Option<&str>
 pub fn guatiao::schema::doc::SchemaDoc::extra(&self, &str) -> core::option::Option<&guatiao::value::value::Value>
@@ -3617,10 +3620,12 @@ pub fn guatiao::schema::doc::SchemaDoc::properties(&self) -> impl core::iter::tr
 pub fn guatiao::schema::doc::SchemaDoc::property(&self, &str) -> core::option::Option<&guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::property_mut(&mut self, &str) -> core::option::Option<&mut guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::read_only(&self) -> bool
+pub fn guatiao::schema::doc::SchemaDoc::remove_any_of(&mut self) -> core::option::Option<alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>>
 pub fn guatiao::schema::doc::SchemaDoc::remove_extra(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::schema::doc::SchemaDoc::remove_property(&mut self, &str) -> core::option::Option<guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::required(&self) -> &[alloc::string::String]
 pub fn guatiao::schema::doc::SchemaDoc::sensitive(&self) -> bool
+pub fn guatiao::schema::doc::SchemaDoc::set_any_of(&mut self, alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>)
 pub fn guatiao::schema::doc::SchemaDoc::set_deprecated(&mut self, bool)
 pub fn guatiao::schema::doc::SchemaDoc::set_description(&mut self, core::option::Option<&str>)
 pub fn guatiao::schema::doc::SchemaDoc::set_extra(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::schema::doc::DocError>
@@ -4091,7 +4096,10 @@ pub fn guatiao::schema::build::SchemaBuilder::extra_alloc(&self) -> guatiao::val
 pub struct guatiao::schema::SchemaDoc
 impl guatiao::schema::doc::SchemaDoc
 pub fn guatiao::schema::doc::SchemaDoc::annotate(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::schema::doc::DocError>
+pub fn guatiao::schema::doc::SchemaDoc::any_of(&self) -> core::option::Option<&[guatiao::schema::doc::SchemaDoc]>
+pub fn guatiao::schema::doc::SchemaDoc::any_of_mut(&mut self) -> core::option::Option<&mut alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>>
 pub fn guatiao::schema::doc::SchemaDoc::boolean(bool) -> guatiao::schema::doc::SchemaDoc
+pub fn guatiao::schema::doc::SchemaDoc::declares_properties(&self) -> bool
 pub fn guatiao::schema::doc::SchemaDoc::deprecated(&self) -> bool
 pub fn guatiao::schema::doc::SchemaDoc::description(&self) -> core::option::Option<&str>
 pub fn guatiao::schema::doc::SchemaDoc::extra(&self, &str) -> core::option::Option<&guatiao::value::value::Value>
@@ -4109,10 +4117,12 @@ pub fn guatiao::schema::doc::SchemaDoc::properties(&self) -> impl core::iter::tr
 pub fn guatiao::schema::doc::SchemaDoc::property(&self, &str) -> core::option::Option<&guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::property_mut(&mut self, &str) -> core::option::Option<&mut guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::read_only(&self) -> bool
+pub fn guatiao::schema::doc::SchemaDoc::remove_any_of(&mut self) -> core::option::Option<alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>>
 pub fn guatiao::schema::doc::SchemaDoc::remove_extra(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::schema::doc::SchemaDoc::remove_property(&mut self, &str) -> core::option::Option<guatiao::schema::doc::SchemaDoc>
 pub fn guatiao::schema::doc::SchemaDoc::required(&self) -> &[alloc::string::String]
 pub fn guatiao::schema::doc::SchemaDoc::sensitive(&self) -> bool
+pub fn guatiao::schema::doc::SchemaDoc::set_any_of(&mut self, alloc::vec::Vec<guatiao::schema::doc::SchemaDoc>)
 pub fn guatiao::schema::doc::SchemaDoc::set_deprecated(&mut self, bool)
 pub fn guatiao::schema::doc::SchemaDoc::set_description(&mut self, core::option::Option<&str>)
 pub fn guatiao::schema::doc::SchemaDoc::set_extra(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::schema::doc::DocError>

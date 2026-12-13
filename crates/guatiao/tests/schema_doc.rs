@@ -173,3 +173,133 @@ fn an_edited_derived_schema_validates_what_it_accepts() {
         })
     );
 }
+
+#[derive(Schema)]
+#[map(untagged)]
+#[allow(dead_code)]
+enum Port {
+    Number(u16),
+    Service(String),
+}
+
+#[derive(Schema)]
+#[allow(dead_code)]
+struct Listener {
+    port: Port,
+}
+
+#[test]
+fn a_derived_unions_arms_are_edited_as_schemas() {
+    let derived = Listener::schema().unwrap();
+    let mut doc = SchemaDoc::from_value(&derived).unwrap();
+    let port = doc.property_mut("port").unwrap();
+    assert!(port.extra("anyOf").is_none());
+    assert_eq!(port.any_of().unwrap().len(), 2);
+    for (i, arm) in port.any_of_mut().unwrap().iter_mut().enumerate() {
+        arm.set_title(Some(["number", "service"][i]));
+    }
+    let out = doc.to_value().unwrap();
+    let s = SchemaRef::new(&out).unwrap();
+    let arms: Vec<_> = s.find("port").unwrap().kind().alternatives().collect();
+    assert_eq!(arms.len(), 2);
+    let back = SchemaDoc::from_value(&out).unwrap();
+    let titles: Vec<_> = back
+        .property("port")
+        .unwrap()
+        .any_of()
+        .unwrap()
+        .iter()
+        .map(|a| a.title().unwrap().to_string())
+        .collect();
+    assert_eq!(titles, ["number", "service"]);
+}
+
+#[test]
+fn an_unedited_document_with_any_of_writes_back_equal() {
+    let derived = Listener::schema().unwrap();
+    assert_eq!(
+        SchemaDoc::from_value(&derived).unwrap().to_value().unwrap(),
+        derived
+    );
+}
+
+fn raw_doc(any_of: Value) -> Value {
+    let mut m = guatiao::Map::new();
+    m.set("anyOf", any_of);
+    m.set("type", "string");
+    m.into()
+}
+
+#[test]
+fn an_any_of_holding_a_non_schema_is_carried_as_it_was() {
+    let mut list = guatiao::List::new();
+    list.push(Value::from(true));
+    list.push(Value::from(5));
+    let v = raw_doc(list.into());
+    let doc = SchemaDoc::from_value(&v).unwrap();
+    assert!(doc.any_of().is_none());
+    assert_eq!(doc.to_value().unwrap(), v);
+    // Not a list at all.
+    let v = raw_doc(Value::from("x"));
+    let doc = SchemaDoc::from_value(&v).unwrap();
+    assert!(doc.any_of().is_none());
+    assert_eq!(doc.to_value().unwrap(), v);
+}
+
+#[test]
+fn any_of_is_set_replaced_and_removed_in_its_place() {
+    let mut doc = SchemaDoc::new();
+    doc.set_extra("type", "string").unwrap();
+    assert!(doc.any_of().is_none() && doc.remove_any_of().is_none());
+    doc.set_any_of(vec![SchemaDoc::boolean(true)]);
+    doc.set_extra("x-after", 1).unwrap();
+    doc.set_any_of(vec![SchemaDoc::boolean(true), SchemaDoc::new()]);
+    let keys: Vec<&str> = doc
+        .extras()
+        .map(|(k, _)| k)
+        .chain(std::iter::once("|"))
+        .collect();
+    assert_eq!(keys, ["type", "x-after", "|"]);
+    let v = doc.to_value().unwrap();
+    let map: &guatiao::Map = (&v).try_into().unwrap();
+    let order: Vec<&str> = map.entries().iter().map(|e| e.key()).collect();
+    assert_eq!(order, ["type", "anyOf", "x-after"]);
+    assert_eq!(doc.remove_any_of().unwrap().len(), 2);
+    assert!(doc.any_of().is_none());
+}
+
+#[test]
+fn any_of_is_reserved_as_an_extra() {
+    let mut doc = SchemaDoc::new();
+    assert_eq!(
+        doc.set_extra("anyOf", 1),
+        Err(DocError::Reserved {
+            key: "anyOf".into()
+        })
+    );
+    assert!(doc.extra("anyOf").is_none());
+}
+
+#[test]
+fn an_empty_properties_is_told_from_an_absent_one() {
+    let mut empty = guatiao::Map::new();
+    empty.set("type", "object");
+    empty.set("properties", guatiao::Map::new());
+    let declared = SchemaDoc::from_value(&empty.into()).unwrap();
+    assert!(declared.declares_properties());
+    assert_eq!(declared.properties().count(), 0);
+
+    let mut bare = guatiao::Map::new();
+    bare.set("type", "object");
+    let absent = SchemaDoc::from_value(&bare.into()).unwrap();
+    assert!(!absent.declares_properties());
+    assert_eq!(absent.properties().count(), 0);
+
+    // Removing the last property leaves the table declared.
+    let mut doc = SchemaDoc::new();
+    doc.insert_property("a", SchemaDoc::new(), false);
+    assert!(doc.declares_properties());
+    doc.remove_property("a");
+    assert!(doc.declares_properties());
+    assert!(!SchemaDoc::boolean(true).declares_properties());
+}

@@ -1107,9 +1107,13 @@ SchemaDoc::to_value() / .to_value_in(Alloc) -> Result<Value, ValueError>   // Tr
 .read_only() / .set_read_only(bool)      .deprecated() / .set_deprecated(bool)
 // properties and required
 .properties() -> iter (&str, &SchemaDoc)   .property(key) / .property_mut(key)
+.declares_properties() -> bool   // `properties: {}` told from no `properties`
 .insert_property(key, SchemaDoc, required: bool)   .remove_property(key) -> Option<SchemaDoc>
 .required() -> &[String]   .is_required(key)   .set_required(key, bool)
 .items() / .items_mut() / .set_items(SchemaDoc)
+// a union's arms
+.any_of() -> Option<&[SchemaDoc]>   .any_of_mut() -> Option<&mut Vec<SchemaDoc>>
+.set_any_of(Vec<SchemaDoc>)   .remove_any_of() -> Option<Vec<SchemaDoc>>
 // everything else is a named extra, in the order read
 .extra(key) / .extras() -> iter (&str, &Value)   .set_extra(key, impl Into<Value>) / .remove_extra(key)
 .annotate("x-key", impl Into<Value>)       // set_extra, key must start with `x-`
@@ -1118,9 +1122,10 @@ enum DocError { NotASchema, Reserved { key }, NotAnAnnotation { key }, Value(Val
 
 - **Lossless**: an unedited document writes back equal (key order is kept; a
   key added later goes last). A `properties` that is not a map of schemas, a
-  `required` that is not names, an `items` array stay extras as they were.
-- **Only the typed parts are edited**: `anyOf`, `prefixItems`, `$defs` and
-  `$ref` are extras; `inline_refs` first to edit what a `$ref` points at.
+  `required` that is not names, an `items` array, an `anyOf` holding a
+  non-schema stay as they were (not edited, still written back).
+- **Only the typed parts are edited**: `oneOf`, `prefixItems`, `$defs` and
+  `$ref` are extras (`set_extra("anyOf", ..)` is `DocError::Reserved`); `inline_refs` first to edit what a `$ref` points at.
 - `remove_property` also takes the name off `required`; an emptied `required`
   is dropped; a boolean schema becomes an object schema when a keyword is set.
 - For a wire, `SchemaDoc::to_value()` into `guatiao_serde::SerdeValue`.

@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- **`SchemaDoc` types `anyOf`, and tells an empty `properties` from none.**
+  `any_of`, `any_of_mut`, `set_any_of` and `remove_any_of` read and edit a
+  union's arms as schemas (an `anyOf` that is not a list of schemas is carried
+  as it was), and `declares_properties` says whether the document has a
+  `properties` keyword, which `properties()` cannot tell from `{}`.
+
 - **`FieldRef::format` and `FieldRef::declared_type`.** `format` reads the
   keyword on any field (an integer, a real or an object, not only a string),
   and `declared_type` names the one non-null type a field's `type` declares,
@@ -1804,6 +1810,9 @@ write now.
 
 ### Changed
 
+- **`SchemaDoc::set_extra("anyOf", ..)` is `DocError::Reserved`**, as `anyOf`
+  now has methods of its own; `extra("anyOf")` answers `None` and
+  `remove_extra("anyOf")` removes nothing. Edit the arms with `set_any_of`.
 - **`Kind::values` answers for a declared object too.** On a `Kind::Map` it
   is the kind of a key the object does not declare, read from
   `additionalProperties` as validation reads it: absent or `true` is

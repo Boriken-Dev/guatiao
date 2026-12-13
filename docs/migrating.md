@@ -394,6 +394,14 @@ does not declare may hold: `additionalProperties` absent or `true` reads as
 its kind. Code that treated `Missing` from `values()` as "not an open map"
 matches `Kind::MapOf` instead.
 
+### `SchemaDoc` has methods for `anyOf`
+
+`SchemaDoc::set_extra("anyOf", ..)` is refused with `DocError::Reserved`, and
+`extra("anyOf")` and `remove_extra("anyOf")` find nothing: a union's arms are
+read and edited as schemas with `any_of`, `any_of_mut`, `set_any_of` and
+`remove_any_of`. An `anyOf` that is not a list of schemas is still carried
+and written back unchanged.
+
 ### Refused where they used to pass
 
 - **A field key declared twice**: `SchemaBuilder::finish`,
