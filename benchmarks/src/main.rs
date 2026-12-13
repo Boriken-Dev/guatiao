@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use greeter_kind::{Conversation, Counter, Greeter, Listener};
-use guatiao::library::{Offer, Registry};
+use guatiao::library::{Offer, Placement, Registry, Verify};
 use guatiao::value::alloc::{Alloc, Allocator, rust_alloc};
 use guatiao::{Map, Status, Str, Value};
 
@@ -38,6 +38,11 @@ struct Libraries {
     hello: PathBuf,
     derived: PathBuf,
     scan: PathBuf,
+    /// Copies of the two loaded by the metrics that unload after each
+    /// load, and by nothing else, so no other metric keeps them mapped.
+    unloaded: (PathBuf, PathBuf),
+    /// A copy of the file `GUATIAO_BENCH_LARGE_LIBRARY` names, when set.
+    large: Option<PathBuf>,
 }
 
 fn file_name(name: &str) -> String {
@@ -70,10 +75,28 @@ impl Libraries {
         for (from, name) in [(&hello, "hello_library"), (&derived, "derived_greeter")] {
             std::fs::copy(from, scan.join(file_name(name))).expect("a library copies");
         }
+        let apart = dir.join("bench-unloaded");
+        std::fs::create_dir_all(&apart).expect("the directory can be made");
+        let unloaded = (
+            apart.join(file_name("hello_unloaded")),
+            apart.join(file_name("derived_unloaded")),
+        );
+        std::fs::copy(&hello, &unloaded.0).expect("a library copies");
+        std::fs::copy(&derived, &unloaded.1).expect("a library copies");
+        let large = std::env::var_os("GUATIAO_BENCH_LARGE_LIBRARY").map(|from| {
+            let from = PathBuf::from(from);
+            let to = apart.join(from.file_name().expect("a file"));
+            std::fs::copy(&from, &to).expect("the large library copies");
+            let size = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
+            eprintln!("large library: {} ({size} bytes)", from.display());
+            to
+        });
         Libraries {
             hello,
             derived,
             scan,
+            unloaded,
+            large,
         }
     }
 }
@@ -141,6 +164,30 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "load_file_derived",
         setup: load_file_derived,
+    },
+    Metric {
+        name: "load_file_unload_hello",
+        setup: load_file_unload_hello,
+    },
+    Metric {
+        name: "load_file_unload_derived",
+        setup: load_file_unload_derived,
+    },
+    Metric {
+        name: "load_file_verified_held_hello",
+        setup: load_file_verified_held_hello,
+    },
+    Metric {
+        name: "load_file_verified_held_derived",
+        setup: load_file_verified_held_derived,
+    },
+    Metric {
+        name: "large_source_plain",
+        setup: large_source_plain,
+    },
+    Metric {
+        name: "large_source_verified_held",
+        setup: large_source_verified_held,
     },
     Metric {
         name: "scan_dir",
@@ -394,6 +441,90 @@ fn load_file_hello(libs: &Libraries) -> Run {
 
 fn load_file_derived(libs: &Libraries) -> Run {
     load_one(libs.derived.clone())
+}
+
+/// A registry that checks every file it opens, accepting each, held.
+fn held_registry() -> Registry {
+    let mut registry = Registry::new("guatiao-bench", "0");
+    registry
+        .set_verify(Some(Verify::new(Placement::Held, |_| Ok(()))))
+        .expect("a held file is offered on Windows and Linux");
+    registry
+}
+
+/// One `load_file` into a fresh registry made by `make`, then the library
+/// unloaded, untimed: each call maps the file afresh, as a held load does
+/// on Linux every time (its sealed copy is a new file), and nothing piles
+/// up across calls.
+fn load_and_unload(path: PathBuf, make: fn() -> Registry) -> Run {
+    Box::new(move |iters| {
+        let mut total = Duration::ZERO;
+        for _ in 0..iters {
+            let mut registry = make();
+            let started = Instant::now();
+            let key = registry
+                .load_file(&path)
+                .expect("loads")
+                .loaded()
+                .expect("a library for this host")
+                .key
+                .to_string();
+            total += started.elapsed();
+            registry.unload(&key).expect("nothing holds it");
+        }
+        total
+    })
+}
+
+fn plain_registry() -> Registry {
+    Registry::new("guatiao-bench", "0")
+}
+
+fn load_file_unload_hello(libs: &Libraries) -> Run {
+    load_and_unload(libs.unloaded.0.clone(), plain_registry)
+}
+
+fn load_file_unload_derived(libs: &Libraries) -> Run {
+    load_and_unload(libs.unloaded.1.clone(), plain_registry)
+}
+
+fn load_file_verified_held_hello(libs: &Libraries) -> Run {
+    load_and_unload(libs.unloaded.0.clone(), held_registry)
+}
+
+fn load_file_verified_held_derived(libs: &Libraries) -> Run {
+    load_and_unload(libs.unloaded.1.clone(), held_registry)
+}
+
+/// One `add_source_file` of the large library into a fresh registry made
+/// by `make`. A source file is never unmapped: after the first call a
+/// plain add maps nothing new, and a held one on Linux maps a new sealed
+/// copy every call, which stays for the process.
+fn add_large(libs: &Libraries, make: fn() -> Registry) -> Run {
+    let path = libs
+        .large
+        .clone()
+        .expect("GUATIAO_BENCH_LARGE_LIBRARY names the large library");
+    Box::new(move |iters| {
+        let mut total = Duration::ZERO;
+        for _ in 0..iters {
+            let mut registry = make();
+            let started = Instant::now();
+            registry
+                .add_source_file(&path, &Map::new())
+                .expect("the source accepts an empty configuration");
+            total += started.elapsed();
+        }
+        total
+    })
+}
+
+fn large_source_plain(libs: &Libraries) -> Run {
+    add_large(libs, plain_registry)
+}
+
+fn large_source_verified_held(libs: &Libraries) -> Run {
+    add_large(libs, held_registry)
 }
 
 fn scan_dir(libs: &Libraries) -> Run {
@@ -872,6 +1003,8 @@ fn measure(options: &Options) -> Results {
     let metrics: Vec<&Metric> = METRICS
         .iter()
         .filter(|m| options.only.is_empty() || options.only.iter().any(|o| o == m.name))
+        // The large library's metrics run only when it is named.
+        .filter(|m| libs.large.is_some() || !m.name.starts_with("large_"))
         .collect();
     if metrics.is_empty() {
         fail("no metric matches --only");

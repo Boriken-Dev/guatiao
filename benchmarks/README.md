@@ -63,6 +63,9 @@ sample, which is what `--merge` pools.
 | metric | what one call is |
 | --- | --- |
 | `load_file_hello`, `load_file_derived` | `Registry::load_file` of one library into a fresh registry |
+| `load_file_unload_hello`, `load_file_unload_derived` | the same over a copy no other metric loads, unloaded after each call (untimed), so every call maps the file |
+| `load_file_verified_held_hello`, `load_file_verified_held_derived` | the same under `Registry::set_verify` with a held file and a check that accepts: one read, one SHA-256, the mapping (on Linux from a sealed copy) |
+| `large_source_plain`, `large_source_verified_held` | `add_source_file` of the file `GUATIAO_BENCH_LARGE_LIBRARY` names (the release `guatiao_source_wasm` cdylib), plain and held; run only when it is set, its size printed. A source is never unmapped, so after the first call a plain add maps nothing new, while a held one reads and hashes the whole file every time, and on Linux maps a new sealed copy that stays for the process |
 | `scan_dir` | `scan_dir` over a directory holding a copy of both libraries |
 | `offers` | `registry.offers::<dyn Greeter>()` collected (two offers) |
 | `call_scalar` | `Counter::count` through a provider's table |
