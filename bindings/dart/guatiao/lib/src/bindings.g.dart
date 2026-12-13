@@ -838,6 +838,33 @@ class GuatiaoBindings {
         ffi.Pointer<guatiao_host_info> Function(ffi.Pointer<guatiao_registry>)
       >();
 
+  ffi.Pointer<guatiao_host_info> guatiao_registry_host_scoped(
+    ffi.Pointer<guatiao_registry> reg,
+    ffi.Pointer<guatiao_str> kinds,
+    int n,
+  ) {
+    return _guatiao_registry_host_scoped(reg, kinds, n);
+  }
+
+  late final _guatiao_registry_host_scopedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<guatiao_host_info> Function(
+            ffi.Pointer<guatiao_registry>,
+            ffi.Pointer<guatiao_str>,
+            ffi.Size,
+          )
+        >
+      >('guatiao_registry_host_scoped');
+  late final _guatiao_registry_host_scoped = _guatiao_registry_host_scopedPtr
+      .asFunction<
+        ffi.Pointer<guatiao_host_info> Function(
+          ffi.Pointer<guatiao_registry>,
+          ffi.Pointer<guatiao_str>,
+          int,
+        )
+      >();
+
   int guatiao_registry_import_search(ffi.Pointer<guatiao_registry> reg) {
     return _guatiao_registry_import_search(reg);
   }
@@ -1521,6 +1548,36 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_registry_scope_source(
+    ffi.Pointer<guatiao_registry> reg,
+    guatiao_str name,
+    ffi.Pointer<guatiao_str> kinds,
+    int n,
+  ) {
+    return _guatiao_registry_scope_source(reg, name, kinds, n);
+  }
+
+  late final _guatiao_registry_scope_sourcePtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_registry>,
+            guatiao_str,
+            ffi.Pointer<guatiao_str>,
+            ffi.Size,
+          )
+        >
+      >('guatiao_registry_scope_source');
+  late final _guatiao_registry_scope_source = _guatiao_registry_scope_sourcePtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<guatiao_registry>,
+          guatiao_str,
+          ffi.Pointer<guatiao_str>,
+          int,
+        )
+      >();
+
   int guatiao_registry_set_import_search(
     ffi.Pointer<guatiao_registry> reg,
     int search,
@@ -1559,6 +1616,27 @@ class GuatiaoBindings {
   late final _guatiao_registry_set_priority = _guatiao_registry_set_priorityPtr
       .asFunction<
         int Function(ffi.Pointer<guatiao_registry>, guatiao_str, int)
+      >();
+
+  int guatiao_registry_set_verify(
+    ffi.Pointer<guatiao_registry> reg,
+    ffi.Pointer<guatiao_verify> verify,
+  ) {
+    return _guatiao_registry_set_verify(reg, verify);
+  }
+
+  late final _guatiao_registry_set_verifyPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_registry>,
+            ffi.Pointer<guatiao_verify>,
+          )
+        >
+      >('guatiao_registry_set_verify');
+  late final _guatiao_registry_set_verify = _guatiao_registry_set_verifyPtr
+      .asFunction<
+        int Function(ffi.Pointer<guatiao_registry>, ffi.Pointer<guatiao_verify>)
       >();
 
   int guatiao_registry_unload(
@@ -2357,6 +2435,88 @@ class GuatiaoBindings {
   late final _guatiao_value_wipe = _guatiao_value_wipePtr
       .asFunction<int Function(ffi.Pointer<guatiao_value>)>();
 
+  int guatiao_verified_copies(
+    guatiao_str dir,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_verified_copies(dir, alloc, out);
+  }
+
+  late final _guatiao_verified_copiesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            guatiao_str,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_verified_copies');
+  late final _guatiao_verified_copies = _guatiao_verified_copiesPtr
+      .asFunction<
+        int Function(
+          guatiao_str,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
+  int guatiao_verified_remove(
+    guatiao_str dir,
+    ffi.Pointer<
+      ffi.NativeFunction<
+        ffi.Bool Function(
+          ffi.Pointer<ffi.Void> ctx,
+          ffi.Pointer<guatiao_value> copy,
+        )
+      >
+    >
+    keep,
+    ffi.Pointer<ffi.Void> ctx,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_verified_remove(dir, keep, ctx, alloc, out);
+  }
+
+  late final _guatiao_verified_removePtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            guatiao_str,
+            ffi.Pointer<
+              ffi.NativeFunction<
+                ffi.Bool Function(
+                  ffi.Pointer<ffi.Void> ctx,
+                  ffi.Pointer<guatiao_value> copy,
+                )
+              >
+            >,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_verified_remove');
+  late final _guatiao_verified_remove = _guatiao_verified_removePtr
+      .asFunction<
+        int Function(
+          guatiao_str,
+          ffi.Pointer<
+            ffi.NativeFunction<
+              ffi.Bool Function(
+                ffi.Pointer<ffi.Void> ctx,
+                ffi.Pointer<guatiao_value> copy,
+              )
+            >
+          >,
+          ffi.Pointer<ffi.Void>,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
   int guatiao_wire_announce(
     ffi.Pointer<guatiao_alloc> alloc,
     int channel,
@@ -2720,6 +2880,26 @@ const int GUATIAO_MERGE_SIMPLE = 1;
 
 const int GUATIAO_MERGE_SUBSTITUTE = 3;
 
+const int GUATIAO_PLACEMENT_COPY = 1;
+
+const int GUATIAO_PLACEMENT_HELD = 0;
+
+const int GUATIAO_ROLE_FILE = 3;
+
+const int GUATIAO_ROLE_IMPORT = 2;
+
+const int GUATIAO_ROLE_LIBRARY = 0;
+
+const int GUATIAO_ROLE_SOURCE = 1;
+
+const int GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION = 8;
+
+const int GUATIAO_VERIFY_ALLOW_COPY_BY_PATH = 4;
+
+const int GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR = 1;
+
+const int GUATIAO_VERIFY_ALLOW_UNHELD = 2;
+
 const int GUATIAO_WIRE_ACCEPTED = 0;
 
 const int GUATIAO_WIRE_INVALID = 4;
@@ -2853,6 +3033,23 @@ final class guatiao_bytes_mut extends ffi.Struct {
   }) => $allocator<guatiao_bytes_mut>()
     ..ref.ptr = ptr
     ..ref.len = len;
+}
+
+final class guatiao_checked extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Uint32()
+  external int role;
+
+  external guatiao_str path;
+
+  external ffi.Pointer<ffi.Uint8> bytes;
+
+  @ffi.Size()
+  external int len;
+
+  external ffi.Pointer<ffi.Uint8> sha256;
 }
 
 final class guatiao_date extends ffi.Struct {
@@ -3002,6 +3199,19 @@ final class guatiao_host_services extends ffi.Struct {
   >
   unpin;
 
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      guatiao_status Function(
+        ffi.Pointer<ffi.Void> ctx,
+        guatiao_str path,
+        ffi.Pointer<guatiao_alloc> alloc,
+        ffi.Pointer<guatiao_value> out,
+        ffi.Pointer<guatiao_provider_error> err,
+      )
+    >
+  >
+  read_file;
+
   static ffi.Pointer<guatiao_host_services> $allocate(
     ffi.Allocator $allocator, {
     required int struct_size,
@@ -3074,6 +3284,18 @@ final class guatiao_host_services extends ffi.Struct {
       >
     >
     unpin,
+    required ffi.Pointer<
+      ffi.NativeFunction<
+        guatiao_status Function(
+          ffi.Pointer<ffi.Void> ctx,
+          guatiao_str path,
+          ffi.Pointer<guatiao_alloc> alloc,
+          ffi.Pointer<guatiao_value> out,
+          ffi.Pointer<guatiao_provider_error> err,
+        )
+      >
+    >
+    read_file,
   }) => $allocator<guatiao_host_services>()
     ..ref.struct_size = struct_size
     ..ref.ctx = ctx
@@ -3083,7 +3305,8 @@ final class guatiao_host_services extends ffi.Struct {
     ..ref.get_pinned = get_pinned
     ..ref.list_pinned = list_pinned
     ..ref.pin = pin
-    ..ref.unpin = unpin;
+    ..ref.unpin = unpin
+    ..ref.read_file = read_file;
 }
 
 final class guatiao_kind_header extends ffi.Struct {
@@ -3518,6 +3741,7 @@ enum guatiao_status_code {
   GUATIAO_ERR_GONE(12),
   GUATIAO_ERR_UNSUPPORTED(13),
   GUATIAO_ERR_BUSY(14),
+  GUATIAO_ERR_REFUSED(15),
   GUATIAO_ERR_INTERNAL(100);
 
   final int value;
@@ -3533,6 +3757,7 @@ enum guatiao_status_code {
     12 => GUATIAO_ERR_GONE,
     13 => GUATIAO_ERR_UNSUPPORTED,
     14 => GUATIAO_ERR_BUSY,
+    15 => GUATIAO_ERR_REFUSED,
     100 => GUATIAO_ERR_INTERNAL,
     _ => throw ArgumentError('Unknown value for guatiao_status_code: $value'),
   };
@@ -3681,6 +3906,37 @@ final class guatiao_values extends ffi.Struct {
   }) => $allocator<guatiao_values>()
     ..ref.ptr = ptr
     ..ref.len = len;
+}
+
+final class guatiao_verify extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Uint32()
+  external int placement;
+
+  @ffi.Uint32()
+  external int allow;
+
+  external guatiao_str dir;
+
+  external ffi.Pointer<ffi.Void> ctx;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<
+      guatiao_status Function(
+        ffi.Pointer<ffi.Void> ctx,
+        ffi.Pointer<guatiao_checked> checked,
+        ffi.Pointer<guatiao_provider_error> err,
+      )
+    >
+  >
+  check;
+
+  external ffi.Pointer<
+    ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void> ctx)>
+  >
+  release;
 }
 
 final class guatiao_visitor extends ffi.Struct {

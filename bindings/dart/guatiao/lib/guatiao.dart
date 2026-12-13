@@ -33,6 +33,7 @@ export 'src/library.dart'
         loadModuleBytes,
         surfaces;
 export 'src/import_search.dart' show ImportSearch;
+export 'src/verify_types.dart' show Check, Checked, Placement, Role, Weakening;
 export 'src/platform_native.dart'
     if (dart.library.js_interop) 'src/web/platform_web.dart';
 export 'src/registry.dart'

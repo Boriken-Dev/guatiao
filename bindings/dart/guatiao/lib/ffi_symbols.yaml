@@ -76,6 +76,8 @@ files:
         name: guatiao_registry_free
       c:@F@guatiao_registry_host:
         name: guatiao_registry_host
+      c:@F@guatiao_registry_host_scoped:
+        name: guatiao_registry_host_scoped
       c:@F@guatiao_registry_import_search:
         name: guatiao_registry_import_search
       c:@F@guatiao_registry_keyed_by:
@@ -124,10 +126,14 @@ files:
         name: guatiao_registry_scan_dir_rules
       c:@F@guatiao_registry_scan_path:
         name: guatiao_registry_scan_path
+      c:@F@guatiao_registry_scope_source:
+        name: guatiao_registry_scope_source
       c:@F@guatiao_registry_set_import_search:
         name: guatiao_registry_set_import_search
       c:@F@guatiao_registry_set_priority:
         name: guatiao_registry_set_priority
+      c:@F@guatiao_registry_set_verify:
+        name: guatiao_registry_set_verify
       c:@F@guatiao_registry_unload:
         name: guatiao_registry_unload
       c:@F@guatiao_registry_unload_unchecked:
@@ -194,6 +200,10 @@ files:
         name: guatiao_value_visit
       c:@F@guatiao_value_wipe:
         name: guatiao_value_wipe
+      c:@F@guatiao_verified_copies:
+        name: guatiao_verified_copies
+      c:@F@guatiao_verified_remove:
+        name: guatiao_verified_remove
       c:@F@guatiao_wire_announce:
         name: guatiao_wire_announce
       c:@F@guatiao_wire_close:
@@ -222,6 +232,8 @@ files:
         name: guatiao_bytes
       c:@S@guatiao_bytes_mut:
         name: guatiao_bytes_mut
+      c:@S@guatiao_checked:
+        name: guatiao_checked
       c:@S@guatiao_date:
         name: guatiao_date
       c:@S@guatiao_datetime:
@@ -278,6 +290,8 @@ files:
         name: guatiao_value
       c:@S@guatiao_values:
         name: guatiao_values
+      c:@S@guatiao_verify:
+        name: guatiao_verify
       c:@S@guatiao_visitor:
         name: guatiao_visitor
       c:@S@guatiao_walker:

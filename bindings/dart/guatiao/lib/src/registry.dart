@@ -13,6 +13,8 @@ import 'kind_runtime.dart';
 import 'library.dart' as native;
 import 'provide.dart';
 import 'value.dart';
+import 'verify.dart' as verify;
+import 'verify_types.dart';
 
 /// What a provider speaks a kind through: its table, the table's size as
 /// the library built it, and the `ctx` every slot takes first.
@@ -403,6 +405,29 @@ class Registry implements Finalizable {
         search.code,
       ),
     );
+  }
+
+  /// Shows every file this registry opens from now on to [check] before
+  /// any of it is mapped or run: [loadFile], a scan, a watched directory
+  /// and a source file ([Role.library], [Role.source]; [Role.import] for a
+  /// library a file imports and [Role.file] for a source's own file).
+  /// [check] is given the exact bytes and their SHA-256; returning accepts,
+  /// throwing refuses, and a refused file maps nothing: its load's report is
+  /// `{failed, digest}`. An accepted library's carries `verified: {digest,
+  /// weakened, copy?}`. A null [check] stops checking. [placement] says
+  /// where the checked bytes are mapped from ([Placement.copy] needs
+  /// [dir]); [allow] lists the weakenings a load may use rather than
+  /// refuse. [BadValue] for a bad setting and [Unsupported] for a placement
+  /// the platform lacks; a refused setting changes nothing. Replacing the
+  /// setting, or closing the registry, frees the callbacks.
+  void setVerify(
+    Check? check, {
+    Placement placement = Placement.held,
+    Set<Weakening> allow = const <Weakening>{},
+    String? dir,
+  }) {
+    _checkOpen();
+    verify.setVerify(_handle, check, placement, allow, dir);
   }
 
   // ---- a provider's table and configuration ---------------------------

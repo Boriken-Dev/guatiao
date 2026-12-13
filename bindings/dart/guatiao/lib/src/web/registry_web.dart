@@ -7,6 +7,7 @@
 library;
 
 import '../import_search.dart';
+import '../verify_types.dart';
 import 'library_web.dart';
 import 'module.dart';
 import 'value_web.dart';
@@ -68,6 +69,12 @@ class Registry {
   int priority(String id) => _no();
   ImportSearch get importSearch => _no();
   set importSearch(ImportSearch search) => _no();
+  void setVerify(
+    Check? check, {
+    Placement placement = Placement.held,
+    Set<Weakening> allow = const <Weakening>{},
+    String? dir,
+  }) => _no();
   ProviderTable providerTable(String key, {String? kind}) => _no();
   Ref? providerConfig(String key) => _no();
   Value? providerMeta(String key) => _no();
