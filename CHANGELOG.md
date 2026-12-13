@@ -2472,13 +2472,21 @@ write now.
   In `guatiao`, the text an open value is written as is sized before it is
   written when the value is a secret, and reading one into the wiping
   allocator overwrites the strings and keys the reader held, as decoding
-  bytes does.
+  bytes does, a document that is refused partway keeps no part of what was
+  read, and `Value::is_sensitive` looks at the first node before it allocates a
+  stack.
 - **A sensitive slot's frames on a link are overwritten.** In
   `guatiao-source-remote` the frames of a call to a slot its kind marks
   `sensitive` (the call and the answer, on both peers, and the span of the
-  reader's buffer a small frame was read into) are overwritten once used
-  instead of kept for reuse; the in-process memory transport overwrites each
-  frame it queued as it is read. No protocol change.
+  reader's buffer a small frame was read into, a refusal quoting a secret, an
+  answer that arrives after its caller gave up, and a call or answer a busy
+  link refuses) are overwritten once used instead of kept for reuse; an answer
+  is encoded into one block sized for it, a refusal and the arguments a
+  sensitive slot is handed are built in the wiping allocator, and a link looks
+  a call's slot up only once it has seen a sensitive one. `FrameWrite` gains
+  `mark_secret`, which the writer is told before frames that carry one, and
+  the in-process memory transport overwrites the frames it was told carry
+  one as they are read. No protocol change.
 - **A sensitive slot's refusal no longer leaves its message in plain
   memory.** The side receiving a `ProviderError` from a `#[sensitive]` slot
   (a derived proxy, a run-time table's caller) moves the message into

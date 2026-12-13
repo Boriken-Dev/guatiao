@@ -1062,10 +1062,19 @@ is the same. Each side that holds such a call's frames overwrites them
 once they are used instead of keeping them for reuse: the caller the
 frame it wrote and the reply it read, the receiver the call it read and the
 reply it wrote, the reader the span of its own buffer a small frame was
-read into, and a frame still queued when the link ends. The in-process
-memory transport overwrites each frame it queued as it is read. What a
+read into, a frame still queued when the link ends, an answer that arrives
+after its caller gave up, and a call or answer the link refuses. An answer
+is encoded into one block sized for it and a refusal into one sized for its
+words, so no smaller block is left behind, and the arguments a sensitive
+slot is handed are held in the wiping allocator. The writer is told which
+frames carry a secret (`FrameWrite::mark_secret`), so the in-process memory
+transport overwrites those it queued as they are read and no others. What a
 transport itself keeps (a socket's buffers, TLS's records) is the
-transport's, and a slot not marked keeps its frames as before.
+transport's, and a slot not marked keeps its frames as before. A link looks a
+call's slot up to see whether it is sensitive only once it has seen a
+sensitive slot (a server on opening a library whose kinds have one, a caller
+on its first call of one), so the first call's frame may stay in the reader's
+own buffer.
 
 `greet("world")` is a 15-byte frame and its answer, `{"greeting":
 "hello, world"}`, 33 bytes; the same call as one wire value naming its
