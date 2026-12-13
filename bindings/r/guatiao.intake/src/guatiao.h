@@ -157,8 +157,9 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `guatiao_verify`'s `placement`: map a copy of the
- checked bytes kept in `dir`. Not offered yet: answered
- `GUATIAO_ERR_UNSUPPORTED`.
+ checked bytes kept in `dir` at `<dir>/<hex>/<name>`, reused by a later
+ load of the same bytes and removed only by the host
+ (`guatiao_verified_remove`). Offered everywhere.
  */
 #define GUATIAO_PLACEMENT_COPY 1
 
@@ -2719,9 +2720,8 @@ uint32_t guatiao_registry_import_search(const struct guatiao_registry *reg);
  unknown `placement`, an unknown `allow` bit, or `GUATIAO_PLACEMENT_COPY`
  with an empty or non-UTF-8 `dir`; `GUATIAO_ERR_UNSUPPORTED` for a
  placement this platform does not offer (`GUATIAO_PLACEMENT_HELD`
- outside Windows and Linux, `GUATIAO_PLACEMENT_COPY` everywhere for
- now). On an error nothing changes and `release` is not called: `ctx`
- is still the caller's.
+ outside Windows and Linux). On an error nothing changes and `release`
+ is not called: `ctx` is still the caller's.
 
  # Safety
 
@@ -2731,6 +2731,51 @@ uint32_t guatiao_registry_import_search(const struct guatiao_registry *reg);
  */
 guatiao_status guatiao_registry_set_verify(struct guatiao_registry *reg,
                                            const struct guatiao_verify *verify);
+
+/*
+ Every copy verified loading keeps in `dir` (`GUATIAO_PLACEMENT_COPY`),
+ as a list of maps `{"path", "digest": "sha256:...", "name",
+ "modified": "<RFC 3339 instant>"}` in no particular order; no registry
+ is needed. A file being written, and anything that is not a copy, is
+ passed over.
+
+ `GUATIAO_ERR_BAD_VALUE` when `dir` is empty or not UTF-8,
+ `GUATIAO_ERR_NOT_FOUND` when it cannot be read, `GUATIAO_ERR_ALLOC`
+ when `alloc` is null or incomplete; `out` is written ABSENT first.
+
+ # Safety
+
+ `dir` is readable for the call; `alloc` is null or a complete
+ allocator; `out` is null or writable.
+ */
+guatiao_status guatiao_verified_copies(struct guatiao_str dir,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
+
+/*
+ Removes every copy in `dir` that `keep` answers false for, and writes
+ `{"removed": ["<path>", ...], "held": [{"path", "reason"}, ...]}`:
+ `held` lists the copies that could not be removed with the system's
+ reason (on Windows, one a process holds or maps). `keep(ctx, copy)` is
+ called once per copy with its map as `guatiao_verified_copies` writes
+ it, valid for the call; nothing else is removed, and no load ever
+ removes a copy. A `keep` that unwinds keeps that copy.
+
+ `GUATIAO_ERR_NULL` for a null `keep`; `GUATIAO_ERR_BAD_VALUE` when
+ `dir` is empty or not UTF-8; `GUATIAO_ERR_NOT_FOUND` when it cannot be
+ read (nothing was removed); `GUATIAO_ERR_ALLOC` when `alloc` is null or
+ incomplete; `out` is written ABSENT first.
+
+ # Safety
+
+ As [`guatiao_verified_copies`]; `keep` is callable with `ctx` for the
+ call.
+ */
+guatiao_status guatiao_verified_remove(struct guatiao_str dir,
+                                       bool (*keep)(void *ctx, const struct guatiao_value *copy),
+                                       void *ctx,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
 
 /*
  The best provider serving `kind` that can actually run here, as a map.

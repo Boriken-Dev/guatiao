@@ -113,6 +113,8 @@ pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_UNHELD: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload_unchecked(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_watch_dir(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_why_not(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_verified_copies(guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_verified_remove(guatiao::value::types::text::Str<'_>, core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::value::value::Value) -> bool>, *mut core::ffi::c_void, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::merge
 #[repr(C)] pub struct guatiao::exports::merge::MergeOverride<'a>
 pub guatiao::exports::merge::MergeOverride::mode: u32
@@ -1952,6 +1954,35 @@ pub fn guatiao::library::source::Source::close(&self, &str, &str)
 pub fn guatiao::library::source::Source::list(&self, guatiao::library::raw::Host) -> core::result::Result<alloc::vec::Vec<guatiao::library::Candidate>, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::source::Source::notes(&self) -> core::result::Result<alloc::vec::Vec<guatiao::library::Note>, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::source::Source::open(&self, guatiao::library::raw::Host, &str) -> core::result::Result<guatiao::library::raw::LocalLibrary<'static>, guatiao::library::kind::ProviderError>
+pub mod guatiao::library::verified
+#[non_exhaustive] pub struct guatiao::library::verified::KeptCopy
+pub guatiao::library::verified::KeptCopy::modified: std::time::SystemTime
+pub guatiao::library::verified::KeptCopy::name: alloc::string::String
+pub guatiao::library::verified::KeptCopy::path: std::path::PathBuf
+pub guatiao::library::verified::KeptCopy::sha256: alloc::string::String
+impl core::clone::Clone for guatiao::library::verified::KeptCopy
+pub fn guatiao::library::verified::KeptCopy::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verified::KeptCopy
+impl core::cmp::PartialEq for guatiao::library::verified::KeptCopy
+pub fn guatiao::library::verified::KeptCopy::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::library::verified::KeptCopy
+pub fn guatiao::library::verified::KeptCopy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verified::KeptCopy
+#[non_exhaustive] pub struct guatiao::library::verified::Removal
+pub guatiao::library::verified::Removal::held: alloc::vec::Vec<(std::path::PathBuf, alloc::string::String)>
+pub guatiao::library::verified::Removal::removed: alloc::vec::Vec<std::path::PathBuf>
+impl core::clone::Clone for guatiao::library::verified::Removal
+pub fn guatiao::library::verified::Removal::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::library::verified::Removal
+impl core::cmp::PartialEq for guatiao::library::verified::Removal
+pub fn guatiao::library::verified::Removal::eq(&self, &Self) -> bool
+impl core::default::Default for guatiao::library::verified::Removal
+pub fn guatiao::library::verified::Removal::default() -> Self
+impl core::fmt::Debug for guatiao::library::verified::Removal
+pub fn guatiao::library::verified::Removal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::library::verified::Removal
+pub fn guatiao::library::verified::copies(&std::path::Path) -> core::io::error::Result<alloc::vec::Vec<guatiao::library::verified::KeptCopy>>
+pub fn guatiao::library::verified::remove_copies(&std::path::Path, impl core::ops::function::FnMut(&guatiao::library::verified::KeptCopy) -> bool) -> core::io::error::Result<guatiao::library::verified::Removal>
 pub mod guatiao::library::verify
 #[non_exhaustive] pub enum guatiao::library::verify::Placement
 pub guatiao::library::verify::Placement::Copy(std::path::PathBuf)

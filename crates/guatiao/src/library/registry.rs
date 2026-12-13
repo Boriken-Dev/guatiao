@@ -837,7 +837,7 @@ pub(crate) struct ReadChecked {
     /// The bytes, and what holds them.
     pub(crate) file: ReadFile,
     /// Their SHA-256.
-    digest: [u8; 32],
+    pub(crate) digest: [u8; 32],
     /// The digest as text, and the weakenings that applied.
     pub(crate) verified: Verified,
 }
@@ -859,19 +859,19 @@ impl ReadChecked {
     }
 }
 
-/// Reads the file at `path` in full under `verify`'s hold and hashes it.
+/// Reads the file at `path` in full, held as `verify` places it, and hashes
+/// it.
 fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
-    let file =
-        super::raw::read_held(path, verify.allows(Weakening::Unheld)).map_err(|e| match e {
-            ReadError::Io(e) => LoadError::Open {
-                path: path.to_path_buf(),
-                reason: e.to_string(),
-            },
-            ReadError::Unheld(reason) => LoadError::Unverifiable {
-                path: path.to_path_buf(),
-                reason,
-            },
-        })?;
+    let file = super::raw::read_file(path, verify).map_err(|e| match e {
+        ReadError::Io(e) => LoadError::Open {
+            path: path.to_path_buf(),
+            reason: e.to_string(),
+        },
+        ReadError::Unheld(reason) => LoadError::Unverifiable {
+            path: path.to_path_buf(),
+            reason,
+        },
+    })?;
     let weakened = if file.unheld() {
         vec![Weakening::Unheld]
     } else {
@@ -1347,17 +1347,19 @@ impl Registry {
     /// is [`Skipped::AlreadyLoaded`] before anything is checked or mapped.
     /// What it costs is paid per file at load, never per call: one read of
     /// the whole file (held in memory meanwhile), one SHA-256, the check,
-    /// and on Linux one copy into a sealed anonymous file kept for the
-    /// mapping's life. A library mapped through `/proc/self/fd` is named so
-    /// in debuggers and backtraces; one whose imports sit beside it
-    /// (`RUNPATH $ORIGIN`) does not find them that way on Linux.
+    /// and then for a held file on Linux one copy into a sealed anonymous
+    /// file kept for the mapping's life, or for
+    /// [`Placement::Copy`](super::Placement::Copy) one write of the copy
+    /// (none when it is reused) and one read and SHA-256 of it. A library
+    /// mapped through `/proc/self/fd` is named so in debuggers and
+    /// backtraces; one whose imports sit beside it (`RUNPATH $ORIGIN`) does
+    /// not find them that way on Linux, nor beside a copy anywhere.
     ///
     /// # Errors
     ///
     /// [`Unsupported`] for a placement this platform cannot offer, and
     /// nothing changes: [`Placement::Held`](super::Placement::Held)
-    /// outside Windows and Linux; [`Placement::Copy`](super::Placement::Copy)
-    /// everywhere, for now.
+    /// outside Windows and Linux.
     pub fn set_verify(&mut self, verify: Option<Verify>) -> Result<(), Unsupported> {
         if let Some(verify) = &verify {
             verify.offered()?;
@@ -1656,19 +1658,26 @@ impl Registry {
             }
         }
         read.check(path, verify, Role::Library)?;
-        let ReadChecked { file, verified, .. } = read;
-        let opened = super::raw::open_read(absolute, file, host, self.import_search).map_err(
-            |e| match e {
-                MapError::Open(reason) => LoadError::Open {
-                    path: path.to_path_buf(),
-                    reason,
-                },
-                MapError::Unverifiable(reason) => LoadError::Unverifiable {
-                    path: path.to_path_buf(),
-                    reason,
-                },
-            },
-        )?;
+        let ReadChecked {
+            file,
+            digest,
+            mut verified,
+        } = read;
+        let (opened, placed) =
+            super::raw::open_read(absolute, file, verify, &digest, host, self.import_search)
+                .map_err(|e| match e {
+                    MapError::Open(reason) => LoadError::Open {
+                        path: path.to_path_buf(),
+                        reason,
+                    },
+                    MapError::Unverifiable(reason) => LoadError::Unverifiable {
+                        path: path.to_path_buf(),
+                        reason,
+                    },
+                })?;
+        verified.copy = placed.copy;
+        verified.reused = placed.reused;
+        verified.weakened.extend(placed.weakened);
         self.absorb_file(path, source, opened, None, Some(verified))
     }
 

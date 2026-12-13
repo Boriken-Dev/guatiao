@@ -476,9 +476,12 @@ pub(crate) fn open_source_file(
 /// check: the bytes read are what is mapped, held as
 /// [`super::verify::map_read`] holds them.
 #[cfg(feature = "loader")]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn open_source_read(
     path: &std::path::Path,
     mut read: super::verify::ReadFile,
+    verify: &crate::library::Verify,
+    digest: &[u8; 32],
     host: Host,
     config: &Value,
     search: crate::library::registry::ImportSearch,
@@ -487,11 +490,12 @@ pub(crate) fn open_source_read(
     use super::verify::MapError;
     // SAFETY: naming a file is choosing to run it, and the host's check
     // accepted these bytes.
-    let (library, hold) = unsafe { super::verify::map_read(path, &mut read, search, import_dirs) }
-        .map_err(|e| match e {
-            MapError::Open(reason) => SourceFileError::Open(reason),
-            MapError::Unverifiable(reason) => SourceFileError::Unverifiable(reason),
-        })?;
+    let (library, hold, _placed) =
+        unsafe { super::verify::map_read(path, &mut read, verify, digest, search, import_dirs) }
+            .map_err(|e| match e {
+                MapError::Open(reason) => SourceFileError::Open(reason),
+                MapError::Unverifiable(reason) => SourceFileError::Unverifiable(reason),
+            })?;
     // SAFETY: forwarded; `library` was just mapped.
     unsafe { enter_source(path, library, hold, host, config) }
 }

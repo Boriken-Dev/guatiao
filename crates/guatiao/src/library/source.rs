@@ -471,7 +471,16 @@ impl Registry {
                             reason: other.to_string(),
                         },
                     })?;
-                open_source_read(path, read.file, host, &config, search, &import_dirs)
+                open_source_read(
+                    path,
+                    read.file,
+                    &verify,
+                    &read.digest,
+                    host,
+                    &config,
+                    search,
+                    &import_dirs,
+                )
             }
         };
         let cell = opened.map_err(|e| match e {

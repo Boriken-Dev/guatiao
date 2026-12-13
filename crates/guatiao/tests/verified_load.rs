@@ -136,11 +136,34 @@ fn digest_of(bytes: &[u8]) -> String {
 fn verifying(
     check: impl Fn(&guatiao::library::Checked<'_>) -> Result<(), String> + Send + Sync + 'static,
 ) -> Registry {
+    verifying_as(Placement::Held, check)
+}
+
+/// A registry checking every file with `check`, placed as `placement`.
+fn verifying_as(
+    placement: Placement,
+    check: impl Fn(&guatiao::library::Checked<'_>) -> Result<(), String> + Send + Sync + 'static,
+) -> Registry {
     let mut registry = Registry::new("verified-load-tests", "1.0");
     registry
-        .set_verify(Some(Verify::new(Placement::Held, check)))
-        .expect("a held file is offered on Windows and Linux");
+        .set_verify(Some(Verify::new(placement, check)))
+        .expect("offered on Windows and Linux");
     registry
+}
+
+/// The hex digest of `bytes`, as a copy's directory is named.
+fn hex_of(bytes: &[u8]) -> String {
+    digest_of(bytes)["sha256:".len()..].to_string()
+}
+
+/// A copy of `bytes` made by hand where a load would keep one, named
+/// `name`: `<dir>/<hex>/<name>`.
+fn plant_copy(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let inner = dir.join(hex_of(bytes));
+    std::fs::create_dir_all(&inner).unwrap();
+    let path = inner.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
 }
 
 /// How a test replaces a library file.
@@ -195,45 +218,63 @@ fn pair(cc: &Path, name: &str) -> Pair {
     }
 }
 
-/// The race probe: the check itself replaces the file before accepting;
-/// what loads is still the library it was shown. Windows refuses the
-/// replacement outright, since the file is held.
+/// The race probe, held and copied: the check itself replaces the file
+/// before accepting; what loads is still the library it was shown. A held
+/// file on Windows refuses the replacement outright; a copied one is never
+/// held, so the replacement succeeds and the copy holds the bytes checked.
 fn the_checked_bytes_load_after(how: Swap, name: &str) {
     let Some(cc) = compiler() else { return };
-    let p = pair(&cc, name);
-    let attempt: Arc<Mutex<Option<std::io::Result<()>>>> = Arc::new(Mutex::new(None));
-    let seen = Arc::clone(&attempt);
-    let replacement = p.replacement.clone();
-    let mut registry = verifying(move |checked| {
-        let done = swap(how, checked.path, &replacement);
-        *seen.lock().unwrap() = Some(done);
-        Ok(())
-    });
-    let loaded = registry
-        .load_file(&p.library)
-        .expect("the check accepted it")
-        .loaded()
-        .expect("a library with one provider")
-        .id
-        .clone();
-    let attempt = attempt.lock().unwrap().take().expect("the check ran");
-    if cfg!(windows) {
-        let e = attempt.expect_err("a held file cannot be replaced while it is held");
-        println!("{how:?} inside the check was refused: {e}");
-    } else {
-        attempt.expect("nothing stops the replacement on disk here");
-        assert_eq!(
-            std::fs::read(&p.library).unwrap(),
-            std::fs::read(&p.replacement).unwrap(),
-            "the file on disk is the replacement now"
+    for copied in [false, true] {
+        let p = pair(
+            &cc,
+            &format!("{name}-{}", if copied { "copy" } else { "held" }),
         );
+        let placement = if copied {
+            Placement::Copy(p.dir.join("copies"))
+        } else {
+            Placement::Held
+        };
+        let attempt: Arc<Mutex<Option<std::io::Result<()>>>> = Arc::new(Mutex::new(None));
+        let seen = Arc::clone(&attempt);
+        let replacement = p.replacement.clone();
+        let mut registry = verifying_as(placement, move |checked| {
+            let done = swap(how, checked.path, &replacement);
+            *seen.lock().unwrap() = Some(done);
+            Ok(())
+        });
+        let loaded = registry
+            .load_file(&p.library)
+            .expect("the check accepted it")
+            .loaded()
+            .expect("a library with one provider");
+        let attempt = attempt.lock().unwrap().take().expect("the check ran");
+        if cfg!(windows) && !copied {
+            let e = attempt.expect_err("a held file cannot be replaced while it is held");
+            println!("{how:?} inside the check was refused: {e}");
+        } else {
+            attempt.expect("nothing stops the replacement on disk here");
+            assert_eq!(
+                std::fs::read(&p.library).unwrap(),
+                std::fs::read(&p.replacement).unwrap(),
+                "the file on disk is the replacement now"
+            );
+        }
+        assert_eq!(
+            loaded.id, "verified_checked",
+            "{how:?}, copied {copied}: the checked bytes mapped"
+        );
+        if copied {
+            let copy = loaded.verified().unwrap().copy.clone().expect("a copy");
+            assert_eq!(
+                std::fs::read(&copy).unwrap(),
+                std::fs::read(p.dir.join("build").join(library_name("verified_checked"))).unwrap(),
+                "the copy holds the bytes checked"
+            );
+        }
+        assert_eq!(ran(&p.marker), ["verified_checked"]);
+        drop(registry);
+        let _ = std::fs::remove_dir_all(&p.dir);
     }
-    assert_eq!(
-        loaded, "verified_checked",
-        "{how:?}: the checked bytes mapped"
-    );
-    assert_eq!(ran(&p.marker), ["verified_checked"]);
-    let _ = std::fs::remove_dir_all(&p.dir);
 }
 
 #[test]
@@ -755,15 +796,342 @@ fn a_source_file_is_checked_as_a_source() {
     assert_eq!(accepting.sources().len(), 1);
 }
 
+// --- copies kept by digest ---------------------------------------------
+
+/// A copy is written once at `<dir>/<hex>/<name>`, and a second registry
+/// loading the same bytes maps it without writing it; an older copy in the
+/// directory is never removed by a load.
 #[test]
-fn a_copy_is_not_offered_yet_and_nothing_changes() {
-    let mut registry = Registry::new("verified-load-copy", "1.0");
-    let refused = registry.set_verify(Some(Verify::new(
-        Placement::Copy(PathBuf::from("copies")),
-        |_| Ok(()),
-    )));
-    assert!(refused.is_err());
-    assert!(!registry.verifies());
+fn a_copy_is_written_once_and_reused_by_a_second_registry() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-reuse");
+    let dir = p.dir.join("copies");
+    let old = plant_copy(&dir, "old.dll", b"an older library's bytes");
+    let bytes = std::fs::read(&p.library).unwrap();
+    let expected = dir.join(hex_of(&bytes)).join(library_name("library"));
+
+    let mut first = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let loaded = first.load_file(&p.library).unwrap().loaded().unwrap();
+    let verified = loaded.verified().unwrap();
+    assert_eq!(verified.copy.as_deref(), Some(expected.as_path()));
+    assert!(!verified.reused, "written by this load");
+    assert!(verified.weakened.is_empty(), "{:?}", verified.weakened);
+    assert_eq!(std::fs::read(&expected).unwrap(), bytes);
+    let written = std::fs::metadata(&expected).unwrap().modified().unwrap();
+
+    let mut second = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let loaded = second.load_file(&p.library).unwrap().loaded().unwrap();
+    assert_eq!(loaded.id, "verified_checked");
+    let verified = loaded.verified().unwrap();
+    assert_eq!(verified.copy.as_deref(), Some(expected.as_path()));
+    assert!(verified.reused, "the first load's copy, mapped as it was");
+    assert_eq!(
+        std::fs::metadata(&expected).unwrap().modified().unwrap(),
+        written,
+        "not written again"
+    );
+
+    let mut kept = guatiao::library::verified::copies(&dir).unwrap();
+    kept.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut paths: Vec<&Path> = kept.iter().map(|k| k.path.as_path()).collect();
+    paths.sort();
+    let mut want = vec![old.as_path(), expected.as_path()];
+    want.sort();
+    assert_eq!(paths, want, "the older copy is still there");
+    let this = kept.iter().find(|k| k.path == expected).unwrap();
+    assert_eq!(this.sha256, digest_of(&bytes));
+    assert_eq!(this.name, library_name("library"));
+}
+
+/// A copy whose bytes differ from its name is replaced by the bytes
+/// checked; on Windows one a process holds cannot be, and the load is
+/// unverifiable.
+#[test]
+fn a_copy_that_differs_from_its_name_is_replaced() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-replace");
+    let dir = p.dir.join("copies");
+    let bytes = std::fs::read(&p.library).unwrap();
+    let path = dir.join(hex_of(&bytes)).join(library_name("library"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::copy(&p.replacement, &path).unwrap();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        let mut strict = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+        match strict.load_file(&p.library) {
+            Err(LoadError::Unverifiable { reason, .. }) => {
+                assert!(reason.contains("cannot be replaced"), "{reason}");
+            }
+            other => panic!("expected unverifiable, got {other:?}"),
+        }
+        drop(holder);
+        assert!(ran(&p.marker).is_empty(), "nothing ran");
+    }
+
+    let mut registry = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    assert_eq!(loaded.id, "verified_checked", "the bytes checked");
+    assert!(!loaded.verified().unwrap().reused);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "replaced");
+    assert_eq!(ran(&p.marker), ["verified_checked"]);
+}
+
+/// A copy is made from the bytes read, so the original is never held: a
+/// file another handle has open for writing loads strictly.
+#[test]
+fn a_copy_needs_no_hold_on_the_original() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-unheld");
+    let _writer = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&p.library)
+        .unwrap();
+    let mut registry = verifying_as(Placement::Copy(p.dir.join("copies")), |_| Ok(()));
+    let loaded = registry
+        .load_file(&p.library)
+        .expect("copied from the bytes read")
+        .loaded()
+        .expect("one provider");
+    assert!(loaded.verified().unwrap().weakened.is_empty());
+}
+
+/// `copies` lists exactly the copies a directory holds, and
+/// `remove_copies` removes those `keep` lets go and nothing else.
+#[test]
+fn removing_copies_keeps_what_keep_says_and_nothing_else_goes() {
+    use guatiao::library::verified::{copies, remove_copies};
+    let dir = scratch("copy-removal").join("copies");
+    let a = plant_copy(&dir, "a.dll", b"library a");
+    let b = plant_copy(&dir, "b.dll", b"library b");
+    let c = plant_copy(&dir, "c.dll", b"library c");
+    // What is not a copy: a file being written, a directory not named by a
+    // digest, a file at the top.
+    let writing = c.parent().unwrap().join(".c.dll.1-2-0.tmp");
+    std::fs::write(&writing, b"half").unwrap();
+    std::fs::create_dir_all(dir.join("notes")).unwrap();
+    std::fs::write(dir.join("notes").join("n.dll"), b"n").unwrap();
+    std::fs::write(dir.join("top.dll"), b"t").unwrap();
+
+    let mut listed: Vec<(PathBuf, String, String)> = copies(&dir)
+        .unwrap()
+        .into_iter()
+        .map(|k| (k.path, k.sha256, k.name))
+        .collect();
+    listed.sort();
+    let mut want = vec![
+        (a.clone(), digest_of(b"library a"), "a.dll".to_string()),
+        (b.clone(), digest_of(b"library b"), "b.dll".to_string()),
+        (c.clone(), digest_of(b"library c"), "c.dll".to_string()),
+    ];
+    want.sort();
+    assert_eq!(listed, want);
+
+    let all_kept = remove_copies(&dir, |_| true).unwrap();
+    assert!(all_kept.removed.is_empty() && all_kept.held.is_empty());
+    assert_eq!(copies(&dir).unwrap().len(), 3, "nothing removed unasked");
+
+    let mut asked = Vec::new();
+    let removal = remove_copies(&dir, |k| {
+        asked.push(k.name.clone());
+        k.name == "b.dll"
+    })
+    .unwrap();
+    asked.sort();
+    assert_eq!(asked, ["a.dll", "b.dll", "c.dll"]);
+    let mut removed = removal.removed.clone();
+    removed.sort();
+    let mut gone = vec![a.clone(), c.clone()];
+    gone.sort();
+    assert_eq!(removed, gone);
+    assert!(removal.held.is_empty(), "{:?}", removal.held);
+    assert!(
+        !a.parent().unwrap().exists(),
+        "an emptied digest directory goes"
+    );
+    assert!(
+        writing.exists(),
+        "a file being written stays, and its directory"
+    );
+    assert!(b.exists());
+    assert!(dir.join("notes").join("n.dll").exists() && dir.join("top.dll").exists());
+    assert!(remove_copies(&dir.join("missing"), |_| false).is_err());
+}
+
+/// On Windows a copy this process maps cannot be removed, and is reported
+/// held with the system's reason.
+#[cfg(windows)]
+#[test]
+fn a_copy_this_process_maps_is_reported_held() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-held");
+    let dir = p.dir.join("copies");
+    let mut registry = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let copy = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    let copy = copy.verified().unwrap().copy.clone().unwrap();
+    let removal = guatiao::library::verified::remove_copies(&dir, |_| false).unwrap();
+    assert!(removal.removed.is_empty());
+    assert_eq!(removal.held.len(), 1);
+    assert_eq!(removal.held[0].0, copy);
+    assert!(copy.exists());
+}
+
+/// What the child process of
+/// [`a_copy_is_reused_by_another_process_and_held_there_on_windows`] is
+/// told: `library|dir|wait`.
+const CHILD: &str = "GUATIAO_VERIFIED_LOAD_CHILD";
+
+/// Runs only as the child of the test below: loads the library through a
+/// copy, prints what verified loading reported, and with `wait` keeps it
+/// loaded until its standard input closes.
+#[test]
+fn a_child_process_loads_through_a_copy() {
+    let Ok(told) = std::env::var(CHILD) else {
+        return;
+    };
+    let mut parts = told.split('|');
+    let (library, dir, wait) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next() == Some("wait"),
+    );
+    let mut registry = verifying_as(Placement::Copy(PathBuf::from(dir)), |_| Ok(()));
+    let loaded = registry
+        .load_file(Path::new(library))
+        .unwrap()
+        .loaded()
+        .unwrap();
+    let verified = loaded.verified().unwrap();
+    println!(
+        "child-loaded reused={} copy={}",
+        verified.reused,
+        verified.copy.as_ref().unwrap().display()
+    );
+    std::io::stdout().flush().unwrap();
+    if wait {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+    }
+}
+
+/// Starts this test binary as a child loading `library` through a copy in
+/// `dir`; answers the child, its report line once it has loaded.
+fn child(library: &Path, dir: &Path, wait: bool) -> (std::process::Child, String) {
+    use std::io::BufRead as _;
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_child_process_loads_through_a_copy",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(
+            CHILD,
+            format!(
+                "{}|{}|{}",
+                library.display(),
+                dir.display(),
+                if wait { "wait" } else { "" }
+            ),
+        )
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("the test binary starts");
+    let stdout = child.stdout.take().unwrap();
+    let mut lines = std::io::BufReader::new(stdout).lines();
+    let report = lines
+        .by_ref()
+        .map_while(Result::ok)
+        .find(|l| l.contains("child-loaded"))
+        .expect("the child loaded");
+    // The rest is drained so the child never blocks writing it.
+    std::thread::spawn(move || lines.for_each(drop));
+    (child, report)
+}
+
+/// A copy one process wrote is reused by another without writing it; on
+/// Windows, a copy another process maps cannot be removed and is reported
+/// held, and once that process is gone it can.
+#[test]
+fn a_copy_is_reused_by_another_process_and_held_there_on_windows() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-process");
+    let dir = p.dir.join("copies");
+    let (mut writer, report) = child(&p.library, &dir, false);
+    assert!(report.contains("reused=false"), "{report}");
+    assert!(writer.wait().unwrap().success());
+    let copy = guatiao::library::verified::copies(&dir).unwrap();
+    assert_eq!(copy.len(), 1);
+    let copy = copy[0].path.clone();
+    let written = std::fs::metadata(&copy).unwrap().modified().unwrap();
+
+    let (mut reader, report) = child(&p.library, &dir, true);
+    assert!(report.contains("reused=true"), "{report}");
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().modified().unwrap(),
+        written,
+        "not written again"
+    );
+    let removal = guatiao::library::verified::remove_copies(&dir, |_| false).unwrap();
+    if cfg!(windows) {
+        assert!(removal.removed.is_empty(), "{removal:?}");
+        assert_eq!(removal.held.len(), 1, "{removal:?}");
+        assert_eq!(removal.held[0].0, copy);
+        println!("held by the other process: {}", removal.held[0].1);
+    } else {
+        // Mapped through its descriptor: removing the name changes nothing
+        // for the process that maps it.
+        assert_eq!(removal.removed, core::slice::from_ref(&copy));
+    }
+    drop(reader.stdin.take());
+    assert!(reader.wait().unwrap().success());
+    if cfg!(windows) {
+        let removal = guatiao::library::verified::remove_copies(&dir, |_| false).unwrap();
+        assert_eq!(removal.removed, core::slice::from_ref(&copy), "{removal:?}");
+    }
+    assert!(!copy.exists());
+}
+
+/// On unix a copy directory another account can write is refused naming
+/// `shared-copy-dir`; allowed, the copy loads reporting it.
+#[cfg(unix)]
+#[test]
+fn a_shared_copy_directory_is_unverifiable_unless_allowed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-shared");
+    let dir = p.dir.join("copies");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+
+    let mut strict = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    match strict.load_file(&p.library) {
+        Err(LoadError::Unverifiable { reason, .. }) => {
+            assert!(reason.contains("`shared-copy-dir`"), "{reason}");
+        }
+        other => panic!("expected unverifiable, got {other:?}"),
+    }
+    assert!(ran(&p.marker).is_empty());
+
+    let mut registry = Registry::new("verified-load-shared", "1.0");
+    registry
+        .set_verify(Some(
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+        ))
+        .unwrap();
+    let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    assert_eq!(
+        loaded.verified().unwrap().weakened,
+        [Weakening::SharedCopyDir]
+    );
+    assert_eq!(ran(&p.marker), ["verified_checked"]);
 }
 
 // --- the C surface ------------------------------------------------------
@@ -891,12 +1259,16 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
             guatiao_registry_set_verify(reg, &empty_dir),
             Status::GUATIAO_ERR_BAD_VALUE
         );
-        let copy = c_settings(&mut seen, GUATIAO_PLACEMENT_COPY, 0, "copies");
-        assert_eq!(
-            guatiao_registry_set_verify(reg, &copy),
-            Status::GUATIAO_ERR_UNSUPPORTED
-        );
         assert_eq!(seen.released, 0, "a refused setting is never released");
+
+        let mut copying = Seen::default();
+        let copy = c_settings(&mut copying, GUATIAO_PLACEMENT_COPY, 0, "copies");
+        assert_eq!(guatiao_registry_set_verify(reg, &copy), Status::GUATIAO_OK);
+        assert_eq!(
+            guatiao_registry_set_verify(reg, core::ptr::null()),
+            Status::GUATIAO_OK
+        );
+        assert_eq!(copying.released, 1, "a copy is offered, then cleared");
 
         assert_eq!(guatiao_registry_set_verify(reg, &held), Status::GUATIAO_OK);
         let mut second = Seen::default();
@@ -1009,4 +1381,128 @@ fn a_c_check_refuses_and_accepts_and_the_report_says_so() {
     // SAFETY: live and used nowhere else.
     unsafe { guatiao_registry_free(reg) };
     assert_eq!((refusing.released, accepting.released), (1, 1));
+}
+
+use guatiao::exports::library::{guatiao_verified_copies, guatiao_verified_remove};
+
+/// Keeps the copy whose `name` is the C string `ctx` names.
+unsafe extern "C" fn keep_named(ctx: *mut core::ffi::c_void, copy: *const Value) -> bool {
+    // SAFETY: the test's own name, and the copy's map valid for the call.
+    let (name, copy) = unsafe { (&*ctx.cast::<String>(), &*copy) };
+    let map: &Map = TryAsRef::try_as_ref(copy).expect("a copy is a map");
+    text(map, "name") == name
+}
+
+#[test]
+fn the_c_copies_are_listed_and_removed_as_keep_says_and_a_copy_load_reports_one() {
+    let dir = scratch("c-copies").join("copies");
+    plant_copy(&dir, "a.dll", b"library a");
+    let b = plant_copy(&dir, "b.dll", b"library b");
+    let dir_text = dir.to_string_lossy().into_owned();
+    let alloc = guatiao::Alloc::rust().as_raw();
+
+    let mut listed = Value::absent();
+    // SAFETY: a readable name, the crate's allocator, a writable answer.
+    let status = unsafe { guatiao_verified_copies(Str::new(&dir_text), alloc, &mut listed) };
+    assert_eq!(status, Status::GUATIAO_OK);
+    let list: &List = TryAsRef::try_as_ref(&listed).expect("a list");
+    assert_eq!(list.len(), 2);
+    for copy in list.iter() {
+        let map: &Map = TryAsRef::try_as_ref(copy).expect("a map");
+        let name = text(map, "name");
+        let bytes: &[u8] = if name == "a.dll" {
+            b"library a"
+        } else {
+            b"library b"
+        };
+        assert_eq!(text(map, "digest"), digest_of(bytes));
+        assert!(text(map, "path").ends_with(name));
+        assert!(text(map, "modified").ends_with('Z'), "an RFC 3339 instant");
+    }
+
+    let mut out = Value::absent();
+    let keep = String::from("a.dll");
+    // SAFETY: as above; `keep_named` reads `keep` for the call.
+    unsafe {
+        assert_eq!(
+            guatiao_verified_remove(
+                Str::new(&dir_text),
+                None,
+                core::ptr::null_mut(),
+                alloc,
+                &mut out
+            ),
+            Status::GUATIAO_ERR_NULL,
+            "nothing is removed unasked"
+        );
+        assert_eq!(
+            guatiao_verified_remove(
+                Str::new(""),
+                Some(keep_named),
+                (&keep as *const String).cast_mut().cast(),
+                alloc,
+                &mut out
+            ),
+            Status::GUATIAO_ERR_BAD_VALUE
+        );
+        let missing = dir.join("missing").to_string_lossy().into_owned();
+        assert_eq!(
+            guatiao_verified_copies(Str::new(&missing), alloc, &mut out),
+            Status::GUATIAO_ERR_NOT_FOUND
+        );
+        assert_eq!(
+            guatiao_verified_remove(
+                Str::new(&dir_text),
+                Some(keep_named),
+                (&keep as *const String).cast_mut().cast(),
+                alloc,
+                &mut out
+            ),
+            Status::GUATIAO_OK
+        );
+    }
+    let report: &Map = TryAsRef::try_as_ref(&out).expect("a map");
+    let removed: &List = report
+        .get("removed")
+        .and_then(|v| TryAsRef::try_as_ref(v))
+        .expect("removed");
+    let removed: Vec<&str> = removed
+        .iter()
+        .map(|v| TryAsRef::<str>::try_as_ref(v).unwrap())
+        .collect();
+    assert_eq!(removed, [b.to_string_lossy()]);
+    let held: &List = report
+        .get("held")
+        .and_then(|v| TryAsRef::try_as_ref(v))
+        .expect("held");
+    assert!(held.is_empty());
+
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "c-copy-load");
+    let reg = c_registry();
+    let mut seen = Seen::default();
+    let copies = p.dir.join("copies").to_string_lossy().into_owned();
+    let settings = c_settings(&mut seen, GUATIAO_PLACEMENT_COPY, 0, &copies);
+    // SAFETY: a live registry and readable settings.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, &settings) },
+        Status::GUATIAO_OK
+    );
+    let answer = c_load(reg, &p.library);
+    let report: &Map = TryAsRef::try_as_ref(&answer).expect("a map");
+    let verified: &Map = report
+        .get("loaded")
+        .and_then(|v| TryAsRef::<Map>::try_as_ref(v))
+        .and_then(|l| l.get("verified"))
+        .and_then(|v| TryAsRef::try_as_ref(v))
+        .expect("a verified load says so");
+    let bytes = std::fs::read(&p.library).unwrap();
+    assert!(
+        text(verified, "copy").contains(&hex_of(&bytes)),
+        "the copy is named by its digest"
+    );
+    assert_eq!(verified.get("reused"), Some(&Value::from(false)));
+    drop(answer);
+    // SAFETY: live and used nowhere else.
+    unsafe { guatiao_registry_free(reg) };
 }

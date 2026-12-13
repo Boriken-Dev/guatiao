@@ -68,8 +68,10 @@ pub(crate) use self::lease::{Hold, Lease, Pin};
 pub(crate) use self::source::{
     Opening, SourceCell, SourceFileError, open_source_file, open_source_read,
 };
+#[cfg(all(feature = "loader", unix))]
+pub(crate) use self::verify::effective_uid;
 #[cfg(feature = "loader")]
-pub(crate) use self::verify::{MapError, ReadError, ReadFile, open_read, read as read_held};
+pub(crate) use self::verify::{MapError, ReadError, ReadFile, open_read, read as read_file};
 
 /// Runs `f` on a host thread: here, unless this is one of a foreign C
 /// library's threads (`static-dlopen`), which hands it to the host thread

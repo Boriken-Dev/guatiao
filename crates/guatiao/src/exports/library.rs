@@ -1884,8 +1884,9 @@ pub unsafe extern "C" fn guatiao_registry_import_search(reg: *const HostRegistry
 /// Linux).
 pub const GUATIAO_PLACEMENT_HELD: u32 = 0;
 /// `guatiao_verify`'s `placement`: map a copy of the
-/// checked bytes kept in `dir`. Not offered yet: answered
-/// `GUATIAO_ERR_UNSUPPORTED`.
+/// checked bytes kept in `dir` at `<dir>/<hex>/<name>`, reused by a later
+/// load of the same bytes and removed only by the host
+/// (`guatiao_verified_remove`). Offered everywhere.
 pub const GUATIAO_PLACEMENT_COPY: u32 = 1;
 /// `guatiao_checked`'s `role`: a library.
 pub const GUATIAO_ROLE_LIBRARY: u32 = 0;
@@ -2045,9 +2046,8 @@ const ALLOW_ALL: u32 = GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR
 /// unknown `placement`, an unknown `allow` bit, or `GUATIAO_PLACEMENT_COPY`
 /// with an empty or non-UTF-8 `dir`; `GUATIAO_ERR_UNSUPPORTED` for a
 /// placement this platform does not offer (`GUATIAO_PLACEMENT_HELD`
-/// outside Windows and Linux, `GUATIAO_PLACEMENT_COPY` everywhere for
-/// now). On an error nothing changes and `release` is not called: `ctx`
-/// is still the caller's.
+/// outside Windows and Linux). On an error nothing changes and `release`
+/// is not called: `ctx` is still the caller's.
 ///
 /// # Safety
 ///
@@ -2115,6 +2115,154 @@ pub unsafe extern "C" fn guatiao_registry_set_verify(
             Err(_) => Status::GUATIAO_ERR_INTERNAL,
         }
     })
+}
+
+/// Every copy verified loading keeps in `dir` (`GUATIAO_PLACEMENT_COPY`),
+/// as a list of maps `{"path", "digest": "sha256:...", "name",
+/// "modified": "<RFC 3339 instant>"}` in no particular order; no registry
+/// is needed. A file being written, and anything that is not a copy, is
+/// passed over.
+///
+/// `GUATIAO_ERR_BAD_VALUE` when `dir` is empty or not UTF-8,
+/// `GUATIAO_ERR_NOT_FOUND` when it cannot be read, `GUATIAO_ERR_ALLOC`
+/// when `alloc` is null or incomplete; `out` is written ABSENT first.
+///
+/// # Safety
+///
+/// `dir` is readable for the call; `alloc` is null or a complete
+/// allocator; `out` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_verified_copies(
+    dir: Str,
+    alloc: *const Allocator,
+    out: *mut Value,
+) -> Status {
+    out!(out);
+    guard(|| {
+        let dir = match core::str::from_utf8(dir.into()) {
+            Ok(d) if !d.is_empty() => Path::new(d),
+            _ => return Status::GUATIAO_ERR_BAD_VALUE,
+        };
+        // SAFETY: null or valid by the caller's contract.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        let Ok(found) = crate::library::verified::copies(dir) else {
+            return Status::GUATIAO_ERR_NOT_FOUND;
+        };
+        let answer = (|| {
+            let mut list = List::new_in(alloc);
+            for copy in &found {
+                list.try_push(copy_value(alloc, copy)?)?;
+            }
+            Ok::<Value, ValueError>(list.into())
+        })();
+        match answer {
+            // SAFETY: `out` is null or the caller's slot, written ABSENT on
+            // entry; `alloc` is the caller's own allocator.
+            Ok(answer) => unsafe { answer.write_to(out, alloc.as_raw()) },
+            Err(e) => e.into(),
+        }
+    })
+}
+
+/// Removes every copy in `dir` that `keep` answers false for, and writes
+/// `{"removed": ["<path>", ...], "held": [{"path", "reason"}, ...]}`:
+/// `held` lists the copies that could not be removed with the system's
+/// reason (on Windows, one a process holds or maps). `keep(ctx, copy)` is
+/// called once per copy with its map as `guatiao_verified_copies` writes
+/// it, valid for the call; nothing else is removed, and no load ever
+/// removes a copy. A `keep` that unwinds keeps that copy.
+///
+/// `GUATIAO_ERR_NULL` for a null `keep`; `GUATIAO_ERR_BAD_VALUE` when
+/// `dir` is empty or not UTF-8; `GUATIAO_ERR_NOT_FOUND` when it cannot be
+/// read (nothing was removed); `GUATIAO_ERR_ALLOC` when `alloc` is null or
+/// incomplete; `out` is written ABSENT first.
+///
+/// # Safety
+///
+/// As [`guatiao_verified_copies`]; `keep` is callable with `ctx` for the
+/// call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_verified_remove(
+    dir: Str,
+    keep: Option<unsafe extern "C" fn(ctx: *mut c_void, copy: *const Value) -> bool>,
+    ctx: *mut c_void,
+    alloc: *const Allocator,
+    out: *mut Value,
+) -> Status {
+    out!(out);
+    guard(|| {
+        let Some(keep) = keep else {
+            return Status::GUATIAO_ERR_NULL;
+        };
+        let dir = match core::str::from_utf8(dir.into()) {
+            Ok(d) if !d.is_empty() => Path::new(d),
+            _ => return Status::GUATIAO_ERR_BAD_VALUE,
+        };
+        // SAFETY: null or valid by the caller's contract.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        let removal = crate::library::verified::remove_copies(dir, |copy| {
+            // A copy that cannot be shown to `keep` is kept.
+            let Ok(shown) = copy_value(Alloc::rust(), copy) else {
+                return true;
+            };
+            // SAFETY: the caller's `keep` and `ctx`, handed a value valid
+            // for the call.
+            guard_with(true, || unsafe { keep(ctx, &shown) })
+        });
+        let Ok(removal) = removal else {
+            return Status::GUATIAO_ERR_NOT_FOUND;
+        };
+        let answer = (|| {
+            let mut removed = List::new_in(alloc);
+            for path in &removal.removed {
+                removed.try_push(Text::new_in(alloc, &path.to_string_lossy()).map(Value::from)?)?;
+            }
+            let mut held = List::new_in(alloc);
+            for (path, reason) in &removal.held {
+                let mut one = Map::new_in(alloc);
+                one.try_set(
+                    "path",
+                    Text::new_in(alloc, &path.to_string_lossy()).map(Value::from)?,
+                )?;
+                one.try_set("reason", Text::new_in(alloc, reason).map(Value::from)?)?;
+                held.try_push(Value::from(one))?;
+            }
+            let mut map = Map::new_in(alloc);
+            map.try_set("removed", removed)?;
+            map.try_set("held", held)?;
+            Ok::<Value, ValueError>(map.into())
+        })();
+        match answer {
+            // SAFETY: `out` is null or the caller's slot, written ABSENT on
+            // entry; `alloc` is the caller's own allocator.
+            Ok(answer) => unsafe { answer.write_to(out, alloc.as_raw()) },
+            Err(e) => e.into(),
+        }
+    })
+}
+
+/// One kept copy, as a map.
+fn copy_value(
+    alloc: Alloc,
+    copy: &crate::library::verified::KeptCopy,
+) -> Result<Value, ValueError> {
+    use crate::value::convert::ToValue as _;
+    let mut map = Map::new_in(alloc);
+    map.try_set(
+        "path",
+        Text::new_in(alloc, &copy.path.to_string_lossy()).map(Value::from)?,
+    )?;
+    map.try_set(
+        "digest",
+        Text::new_in(alloc, &copy.sha256).map(Value::from)?,
+    )?;
+    map.try_set("name", Text::new_in(alloc, &copy.name).map(Value::from)?)?;
+    map.try_set("modified", copy.modified.to_value_in(alloc)?)?;
+    Ok(map.into())
 }
 
 /// The best provider serving `kind` that can actually run here, as a map.

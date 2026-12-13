@@ -1138,6 +1138,20 @@ fn registry_cases() -> Vec<(&'static str, fn())> {
                 guatiao_registry_refresh(reg(), a(), out)
             });
         }),
+        ("guatiao_verified_copies", || {
+            // SAFETY: an empty directory name is the failure under test.
+            leaves_absent(
+                "verified_copies",
+                Status::GUATIAO_ERR_BAD_VALUE,
+                |out| unsafe { guatiao_verified_copies(Str::new(""), a(), out) },
+            );
+        }),
+        ("guatiao_verified_remove", || {
+            // SAFETY: a null `keep` is the failure under test.
+            leaves_absent("verified_remove", NULL, |out| unsafe {
+                guatiao_verified_remove(Str::new("copies"), None, core::ptr::null_mut(), a(), out)
+            });
+        }),
     ]
 }
 
@@ -1274,8 +1288,9 @@ fn the_out_parameter_cases_name_every_export_that_has_one() {
 }
 
 /// What the comparison above sets aside without `load` is exactly the
-/// registry surface the header declares: a rename on either side, or a
-/// source read that finds nothing, fails here rather than widening the gap.
+/// registry surface the header declares, with the verified copies a host
+/// lists and removes: a rename on either side, or a source read that finds
+/// nothing, fails here rather than widening the gap.
 #[test]
 #[cfg_attr(miri, ignore = "reads the header and the source from disk")]
 fn the_exports_set_aside_without_load_are_the_declared_registry() {
@@ -1283,7 +1298,9 @@ fn the_exports_set_aside_without_load_are_the_declared_registry() {
     let declared = header_functions();
     let registry: alloc::collections::BTreeSet<String> = declared
         .keys()
-        .filter(|name| name.starts_with("guatiao_registry_"))
+        .filter(|name| {
+            name.starts_with("guatiao_registry_") || name.starts_with("guatiao_verified_")
+        })
         .cloned()
         .collect();
     assert!(load_only.len() > 20, "the source read found {load_only:?}");

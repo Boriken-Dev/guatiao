@@ -37,11 +37,25 @@ pub enum Placement {
     /// `/proc/self/fd`. Nothing is written to disk. Offered on Windows and
     /// Linux.
     Held,
-    /// A copy of the checked bytes kept in the directory named, mapped
-    /// from there. Not offered yet: [`Registry::set_verify`] answers
-    /// [`Unsupported`].
+    /// A copy of the checked bytes kept in the directory named, at
+    /// `<dir>/<hex>/<name>` (`<hex>` the SHA-256 in 64 lowercase hex
+    /// digits, `<name>` the file name loaded), mapped from there and kept
+    /// after: a later load of the same bytes, from this process or another,
+    /// maps it without writing it ([`Verified::reused`]), and one whose
+    /// bytes differ from its name is replaced. The directory is made if it
+    /// is missing; the copies in it are removed only by the host
+    /// ([`remove_copies`](super::verified::remove_copies)).
     ///
-    /// [`Registry::set_verify`]: super::Registry::set_verify
+    /// The original is read once and never held. The copy is opened, read
+    /// back and hashed to its name, and that open file is mapped: held and
+    /// mapped as [`Held`](Placement::Held) maps a file on Windows (so it
+    /// cannot be removed while it is loaded), through `/proc/self/fd` on
+    /// Linux, and by its path on macOS and FreeBSD, where there is no load
+    /// by descriptor ([`Weakening::CopyByPath`], implied and reported).
+    /// On unix the directory, and each `<hex>` directory in it, must be
+    /// owned by the process's effective user and writable by no one else
+    /// ([`Weakening::SharedCopyDir`] admits one that is not); on Windows the
+    /// host keeps the directory its own. Offered everywhere a library loads.
     Copy(PathBuf),
 }
 
@@ -63,8 +77,11 @@ pub enum Role {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum Weakening {
-    /// A copy directory another account can write. Copies are not offered
-    /// yet; allowing it changes nothing today.
+    /// A copy directory (or a `<hex>` directory in it) that another account
+    /// owns or can write (unix). Allowed, the copy is placed there anyway,
+    /// so that account can replace it before it is mapped (by its path) or
+    /// rewrite it after (through its descriptor, whose pages are read from
+    /// the file later): code it chose would run as the host.
     SharedCopyDir,
     /// A file that cannot be held: on Windows, one another handle has open
     /// for writing, or a writable mapping of. Allowed, the file is read and
@@ -73,8 +90,12 @@ pub enum Weakening {
     /// earlier under that path answers for it, and the check no longer
     /// describes what runs.
     Unheld,
-    /// A copy reopened by its path. Copies are not offered yet; allowing it
-    /// changes nothing today.
+    /// A copy mapped by its path rather than through its descriptor: on
+    /// Linux where `/proc` is not mounted, when allowed; on macOS and
+    /// FreeBSD always, implied by choosing a copy, and reported. Whoever
+    /// can write the copy directory can replace the copy between its check
+    /// and the mapping; with a directory only the host can write, only the
+    /// host's own account.
     CopyByPath,
     /// A scanned file whose declaration in the bytes read differs from what
     /// its probe of the path showed: it changed in between. Allowed, the
@@ -203,10 +224,7 @@ impl Verify {
                          no sealed anonymous file and no load by descriptor; use a copy"
                     .to_string(),
             }),
-            Placement::Copy(_) => Err(Unsupported {
-                reason: "copies of checked libraries are not offered yet; use a held file"
-                    .to_string(),
-            }),
+            Placement::Copy(_) => Ok(()),
         }
     }
 }
@@ -301,9 +319,9 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_not_offered_yet() {
+    fn a_copy_is_offered_everywhere() {
         let v = Verify::new(Placement::Copy(PathBuf::from("copies")), |_| Ok(()));
-        assert!(v.offered().is_err());
+        assert!(v.offered().is_ok());
     }
 
     #[test]

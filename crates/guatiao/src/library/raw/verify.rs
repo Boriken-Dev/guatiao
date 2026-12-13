@@ -11,9 +11,18 @@
 //! replaced meanwhile. Linux: the bytes are written into an anonymous file
 //! sealed against every write, which the loader maps through
 //! `/proc/self/fd`; the file on disk is never opened again.
+//!
+//! A copy (`Placement::Copy`) is written from the bytes read into the
+//! host's directory, opened, read back and hashed to its name, and that
+//! open file is what is mapped: held and mapped by the path its handle
+//! names on Windows, through `/proc/self/fd` on Linux, by its path where
+//! there is no `/proc`. The original is read once and never held: nothing
+//! of it is mapped.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+
+use crate::library::verify::{Placement, Verify, Weakening};
 
 /// A file this registry read, and what keeps it from changing until it is
 /// mapped.
@@ -21,20 +30,44 @@ use std::path::{Path, PathBuf};
 pub(crate) struct ReadFile {
     /// Every byte, read through `hold` where there is one.
     pub(crate) bytes: Vec<u8>,
-    /// The hold, or `None` when the host allowed reading the file unheld.
+    /// The hold, or `None` when the file is copied or was read unheld.
     hold: Option<Hold>,
+    /// Whether a hold was wanted and could not be had.
+    unheld: bool,
 }
 
 impl ReadFile {
-    /// Whether it was read with no hold.
+    /// Whether it was read with no hold although one was wanted.
     pub(crate) fn unheld(&self) -> bool {
-        self.hold.is_none()
+        self.unheld
     }
 }
 
-/// What keeps a held file as it was read: on Windows its handle, opened
-/// sharing nothing but reading. Nothing elsewhere, where the bytes are
-/// mapped from a sealed copy instead.
+/// Where checked bytes were mapped from, beyond the file itself.
+#[derive(Debug, Default)]
+pub(crate) struct Placed {
+    /// The copy mapped, for `Placement::Copy`.
+    pub(crate) copy: Option<PathBuf>,
+    /// Whether that copy was there already.
+    pub(crate) reused: bool,
+    /// The weakenings placing it needed: `shared-copy-dir`, `copy-by-path`.
+    pub(crate) weakened: Vec<Weakening>,
+}
+
+/// The effective user of this process, as the copy directory's owner must
+/// be.
+#[cfg(unix)]
+pub(crate) fn effective_uid() -> u32 {
+    unsafe extern "C" {
+        fn geteuid() -> u32;
+    }
+    // SAFETY: takes nothing and cannot fail.
+    unsafe { geteuid() }
+}
+
+/// What keeps a held file, or a copy, as it was read: on Windows its
+/// handle, opened sharing nothing but reading. Nothing elsewhere, where the
+/// bytes are mapped through a descriptor instead.
 #[derive(Debug, Default)]
 pub(crate) struct Hold {
     #[cfg(windows)]
@@ -62,17 +95,26 @@ pub(crate) enum MapError {
     Open(String),
 }
 
-/// Reads the file at `path` in full under a hold; with `allow_unheld`, a
-/// file that cannot be held is read without one.
-pub(crate) fn read(path: &Path, allow_unheld: bool) -> Result<ReadFile, ReadError> {
-    let (mut file, hold) = open_held(path, allow_unheld)?;
+/// Reads the file at `path` in full, as `verify` places it: held for
+/// `Placement::Held` (a file that cannot be held is read without one when
+/// `unheld` is allowed), plainly for a copy, which is made from the bytes.
+pub(crate) fn read(path: &Path, verify: &Verify) -> Result<ReadFile, ReadError> {
+    let (mut file, hold) = match verify.placement() {
+        Placement::Held => open_held(path, verify.allows(Weakening::Unheld))?,
+        Placement::Copy(_) => (std::fs::File::open(path).map_err(ReadError::Io)?, None),
+    };
+    let unheld = hold.is_none() && matches!(verify.placement(), Placement::Held);
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(ReadError::Io)?;
     let hold = hold.map(|mut hold| {
         hold.keep(file);
         hold
     });
-    Ok(ReadFile { bytes, hold })
+    Ok(ReadFile {
+        bytes,
+        hold,
+        unheld,
+    })
 }
 
 /// The file opened sharing only reads, and its hold; or, refused because
@@ -134,26 +176,32 @@ impl Hold {
 pub(crate) fn open_read(
     path: &Path,
     mut read: ReadFile,
+    verify: &Verify,
+    digest: &[u8; 32],
     host: super::Host,
     search: crate::library::registry::ImportSearch,
-) -> Result<super::Opened, MapError> {
+) -> Result<(super::Opened, Placed), MapError> {
     // SAFETY: naming a file is choosing to run it, and the host's check
     // accepted these bytes.
-    let (library, hold) = unsafe { map_read(path, &mut read, search, &[])? };
+    let (library, hold, placed) =
+        unsafe { map_read(path, &mut read, verify, digest, search, &[])? };
     let bytes = &read.bytes;
     // SAFETY: forwarded; `library` was just mapped from `bytes`.
-    Ok(unsafe {
+    let opened = unsafe {
         super::image::enter(library, hold, host, |entry_at| {
             super::mapped::place(path, entry_at, |_| {
                 crate::library::scan::layout_bytes(bytes)
             })
         })
-    })
+    };
+    Ok((opened, placed))
 }
 
-/// Maps `read`, the file at `path`: the path its handle names on Windows,
-/// a sealed copy of its bytes on Linux; by `path` itself when it was read
-/// unheld. Hands back the loader's handle and the hold to keep with it.
+/// Maps `read`, the file at `path`, whose SHA-256 is `digest`, as `verify`
+/// places it: held, the path its handle names on Windows and a sealed copy
+/// of its bytes on Linux, or by `path` itself when it was read unheld; or a
+/// copy in the host's directory. Hands back the loader's handle, the hold
+/// to keep with it, and where the bytes were placed.
 ///
 /// # Safety
 ///
@@ -161,18 +209,132 @@ pub(crate) fn open_read(
 pub(crate) unsafe fn map_read(
     path: &Path,
     read: &mut ReadFile,
+    verify: &Verify,
+    digest: &[u8; 32],
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
-) -> Result<(libloading::Library, Hold), MapError> {
+) -> Result<(libloading::Library, Hold, Placed), MapError> {
+    if let Placement::Copy(dir) = verify.placement() {
+        // SAFETY: forwarded.
+        return unsafe {
+            map_copy(
+                path,
+                &read.bytes,
+                &Copying {
+                    dir,
+                    digest,
+                    allow_shared: verify.allows(Weakening::SharedCopyDir),
+                    allow_by_path: verify.allows(Weakening::CopyByPath),
+                    proc_root: Path::new("/proc"),
+                },
+                search,
+                import_dirs,
+            )
+        };
+    }
     let Some(hold) = read.hold.take() else {
         // SAFETY: forwarded.
         let library =
             unsafe { super::image::map(path, search, import_dirs) }.map_err(MapError::Open)?;
-        return Ok((library, Hold::default()));
+        return Ok((library, Hold::default(), Placed::default()));
     };
     // SAFETY: forwarded.
     let library = unsafe { map_held(path, &read.bytes, &hold, search, import_dirs)? };
-    Ok((library, hold))
+    Ok((library, hold, Placed::default()))
+}
+
+/// How a copy is placed.
+struct Copying<'a> {
+    /// The host's directory.
+    dir: &'a Path,
+    /// The SHA-256 of the bytes, which names the copy.
+    digest: &'a [u8; 32],
+    /// Whether a directory another account can write is admitted.
+    allow_shared: bool,
+    /// Whether the copy may be mapped by its path where `/proc` is not.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    allow_by_path: bool,
+    /// Where `/proc` is mounted; a parameter so a test can name one that
+    /// is not there.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    proc_root: &'a Path,
+}
+
+/// Puts `bytes`, read from `path`, in a copy as `copying` says and maps
+/// it: held as a held file is on Windows, through its descriptor on Linux,
+/// by its path elsewhere or, when allowed, where `/proc` is not mounted.
+///
+/// # Safety
+///
+/// As [`map_read`].
+unsafe fn map_copy(
+    path: &Path,
+    bytes: &[u8],
+    copying: &Copying<'_>,
+    search: crate::library::registry::ImportSearch,
+    import_dirs: &[PathBuf],
+) -> Result<(libloading::Library, Hold, Placed), MapError> {
+    let name = path
+        .file_name()
+        .unwrap_or_else(|| std::ffi::OsStr::new("library"));
+    let copied = crate::library::verified::place(
+        copying.dir,
+        copying.digest,
+        name,
+        bytes,
+        copying.allow_shared,
+    )
+    .map_err(MapError::Unverifiable)?;
+    let placed = Placed {
+        copy: Some(copied.path.clone()),
+        reused: copied.reused,
+        weakened: copied.weakened,
+    };
+    #[cfg(windows)]
+    {
+        let hold = Hold {
+            file: Some(copied.file),
+        };
+        // SAFETY: forwarded; the copy is held and holds exactly `bytes`.
+        let library = unsafe { map_held(&copied.path, bytes, &hold, search, import_dirs)? };
+        Ok((library, hold, placed))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::OwnedFd;
+        let mut placed = placed;
+        let library = if copying.proc_root.join("self/fd").is_dir() {
+            // SAFETY: forwarded; the descriptor was read through and hashed
+            // to the bytes checked.
+            unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root)? }
+        } else if copying.allow_by_path {
+            placed.weakened.push(Weakening::CopyByPath);
+            // SAFETY: forwarded; the copy was hashed to the bytes checked
+            // just now, and only the directory's owner can replace it.
+            unsafe { super::image::map(&copied.path, search, import_dirs) }
+                .map_err(MapError::Open)?
+        } else {
+            return Err(MapError::Unverifiable(format!(
+                "a copy is mapped through {}/self/fd, which is not mounted; allow \
+                 `copy-by-path` to map it by its path",
+                copying.proc_root.display()
+            )));
+        };
+        Ok((library, Hold::default(), placed))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        // No load by descriptor: by its path, which the host allowed by
+        // choosing a copy here.
+        let mut placed = placed;
+        placed.weakened.push(Weakening::CopyByPath);
+        // SAFETY: forwarded; the copy was hashed to the bytes checked just
+        // now, and only the directory's owner can replace it.
+        let library = unsafe { super::image::map(&copied.path, search, import_dirs) }
+            .map_err(MapError::Open)?;
+        drop(copied.file);
+        Ok((library, Hold::default(), placed))
+    }
 }
 
 /// Windows: the path the held handle names, mapped with the import search,
@@ -710,5 +872,61 @@ mod memfd {
         let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
         let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
         (major, minor)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// A copy placed where `/proc` is not mounted: strict, it is refused
+    /// naming `copy-by-path`; allowed, it is mapped by its path and the
+    /// weakening reported.
+    #[cfg_attr(miri, ignore = "Miri cannot map a library")]
+    #[test]
+    fn a_copy_with_no_proc_is_mapped_by_its_path_only_when_allowed() {
+        use crate::library::registry::ImportSearch;
+        let library = super::super::test_support::hello_library();
+        let bytes = std::fs::read(&library).expect("the fixture reads");
+        let digest = crate::library::verify::sha256(&bytes);
+        let root =
+            std::env::temp_dir().join(format!("guatiao-copy-by-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("copies");
+        let missing = root.join("no-proc");
+        let copying = |allow_by_path| Copying {
+            dir: &dir,
+            digest: &digest,
+            allow_shared: false,
+            allow_by_path,
+            proc_root: &missing,
+        };
+
+        // SAFETY: a fixture of this repository; nothing is mapped.
+        match unsafe {
+            map_copy(
+                &library,
+                &bytes,
+                &copying(false),
+                ImportSearch::Library,
+                &[],
+            )
+        } {
+            Err(MapError::Unverifiable(reason)) => {
+                assert!(reason.contains("`copy-by-path`"), "{reason}");
+            }
+            other => panic!("expected unverifiable, got {other:?}"),
+        }
+        // SAFETY: a fixture of this repository, mapped and never unmapped.
+        let (mapped, _hold, placed) =
+            unsafe { map_copy(&library, &bytes, &copying(true), ImportSearch::Library, &[]) }
+                .expect("allowed, it maps by its path");
+        assert_eq!(placed.weakened, [Weakening::CopyByPath]);
+        assert!(placed.reused, "the strict try wrote the copy first");
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let name = library.file_name().expect("a file name");
+        assert_eq!(placed.copy, Some(dir.join(hex).join(name)));
+        core::mem::forget(mapped);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
