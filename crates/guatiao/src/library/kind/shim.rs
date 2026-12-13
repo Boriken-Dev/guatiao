@@ -513,13 +513,17 @@ pub fn take_err(written: ProviderError, status: Status) -> ProviderError {
 /// for a slot its kind marks sensitive, so the provider's copy is
 /// overwritten and the one the caller holds is wiped when it drops.
 #[doc(hidden)]
-pub fn take_err_in(written: ProviderError, status: Status, home: Alloc) -> ProviderError {
+pub fn take_err_in(mut written: ProviderError, status: Status, home: Alloc) -> ProviderError {
+    // Whatever the message was, it is not kept past this.
     if written.status == Status::GUATIAO_OK {
+        crate::value::Wipe::wipe(&mut written.message);
         return ProviderError::from(status);
     }
     // SAFETY: a live local, written by the shim.
     if unsafe { Text::from_ptr(&written.message) }.is_err() {
-        return ProviderError::from(written.status);
+        let status = written.status;
+        crate::value::Wipe::wipe(&mut written.message);
+        return ProviderError::from(status);
     }
     let status = written.status;
     match written.message.into_alloc(home) {

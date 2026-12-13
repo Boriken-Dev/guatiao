@@ -728,8 +728,11 @@ impl Value {
                 // the contract on `Alloc`.
                 && unsafe { Alloc::from_raw(recorded) }.is_ok_and(|a| a.is_wiping())
         };
-        let mut stack = vec![self];
-        while let Some(node) = stack.pop() {
+        // The first node is read before any stack exists, so a tree whose
+        // root is a secret answers without allocating.
+        let mut stack: Vec<&Value> = Vec::new();
+        let mut next = Some(self);
+        while let Some(node) = next.take().or_else(|| stack.pop()) {
             match Tag::try_from(node.tag) {
                 Ok(Tag::GUATIAO_STRING | Tag::GUATIAO_NUMBER) => {
                     if node.text_arm().is_some_and(|t| wiping(t.alloc)) {

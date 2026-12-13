@@ -187,6 +187,55 @@ fn a_secret_flattened_and_read_back_leaves_no_unwiped_copy() {
     );
 }
 
+/// A store a refusal comes out of leaves no copy either: a document that is
+/// malformed, or repeats a key, partway through a secret, and a map that is
+/// not a store of text after it has copied a secret.
+#[test]
+fn a_refused_store_of_a_secret_leaves_no_unwiped_copy() {
+    let _g = alone();
+    let schema = schema();
+    let wiping = Alloc::wiping();
+    let store = |pairs: &[(&str, Value)]| {
+        let mut map = Map::new_in(wiping);
+        for (key, value) in pairs {
+            map.set_in(key, value.clone_in(wiping).unwrap(), wiping)
+                .unwrap();
+        }
+        Value::from(map)
+    };
+    let text = |t: &str| Value::from(Text::new_in(wiping, t).unwrap());
+    let cases = [
+        (
+            "an unterminated string",
+            store(&[("extra", text(&format!("{{\"k\": \"{SECRET}")))]),
+            Status::GUATIAO_ERR_BAD_VALUE,
+        ),
+        (
+            "a key repeated",
+            store(&[(
+                "extra",
+                text(&format!("{{\"{SECRET}\": 1, \"{SECRET}\": 2}}")),
+            )]),
+            Status::GUATIAO_ERR_BAD_VALUE,
+        ),
+        (
+            "a map that is not text",
+            store(&[("password", text(SECRET)), ("blob", Value::from(7i64))]),
+            Status::GUATIAO_ERR_WRONG_KIND,
+        ),
+    ];
+    for (what, flat, expected) in &cases {
+        let n = seen(|| {
+            // SAFETY: every pointer addresses what its type says.
+            let status = unsafe {
+                guatiao_intake_validate_texts(&schema, flat, wiping.as_raw(), core::ptr::null_mut())
+            };
+            assert_eq!(status, *expected, "{what}");
+        });
+        assert_eq!(n, 0, "{what}");
+    }
+}
+
 /// Standard padded base64, for the needle.
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

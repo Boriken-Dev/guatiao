@@ -179,11 +179,13 @@ impl Reader<'_> {
         }
         let start = self.at;
         let mut key = self.string()?;
-        if let Some(seen) = self.keys.last_mut()
-            && !seen.insert(key.clone())
-        {
+        // Looked for before it is copied, so a repeat leaves no copy.
+        if self.keys.last().is_some_and(|seen| seen.contains(&key)) {
             self.forget(&mut key);
             return Err((start, "a key repeated in its object"));
+        }
+        if let Some(seen) = self.keys.last_mut() {
+            seen.insert(key.clone());
         }
         let keyed = self.sink.key(&key);
         self.forget(&mut key);
@@ -252,6 +254,18 @@ impl Reader<'_> {
         } else {
             String::new()
         };
+        match self.string_body(&mut out) {
+            Ok(()) => Ok(out),
+            Err(refusal) => {
+                // A malformed document keeps no part of the string read.
+                self.forget(&mut out);
+                Err(refusal)
+            }
+        }
+    }
+
+    /// The string's characters, past its opening quote, into `out`.
+    fn string_body(&mut self, out: &mut String) -> Result<(), JsonError> {
         loop {
             let start = self.at;
             while !matches!(self.peek(), None | Some(b'"' | b'\\' | 0..=0x1f)) {
@@ -263,7 +277,7 @@ impl Reader<'_> {
             match self.peek() {
                 Some(b'"') => {
                     self.at += 1;
-                    return Ok(out);
+                    return Ok(());
                 }
                 Some(b'\\') => {
                     self.at += 1;

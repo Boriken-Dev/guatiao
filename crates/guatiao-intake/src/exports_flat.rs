@@ -39,10 +39,12 @@ use super::exports::{entry, guard_with, out};
 fn store_of(v: &Value) -> Option<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
     for entry in TryAsRef::<Map>::try_as_ref(v).map(Map::entries)? {
-        out.insert(
-            entry.key().to_string(),
-            TryAsRef::<str>::try_as_ref(entry.value())?.to_string(),
-        );
+        let Some(text) = TryAsRef::<str>::try_as_ref(entry.value()) else {
+            // A store that is not one: the copies made so far go too.
+            crate::flat::wipe(&mut out);
+            return None;
+        };
+        out.insert(entry.key().to_string(), text.to_string());
     }
     Some(out)
 }

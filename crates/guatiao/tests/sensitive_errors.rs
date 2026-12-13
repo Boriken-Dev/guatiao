@@ -22,7 +22,7 @@ use std::alloc::System;
 use std::sync::{Mutex, MutexGuard};
 
 use guatiao::library::{ProviderError, Remote};
-use guatiao::{Status, Value};
+use guatiao::{Alloc, Status, Text, Value};
 
 const SECRET: &[u8] = b"hunter2-SECRET";
 const MESSAGE: &str = "refused the token hunter2-SECRET";
@@ -186,4 +186,20 @@ fn the_providers_copy_of_a_sensitive_message_is_zeroed() {
         control >= 1,
         "the watcher sees an unmarked message: {control}"
     );
+}
+
+#[test]
+fn a_message_taken_with_an_ok_status_is_not_left_behind() {
+    use guatiao::library::kind::take_err_in;
+    let _g = alone();
+    let n = seen(|| {
+        let written = ProviderError {
+            status: Status::GUATIAO_OK,
+            message: Text::new(MESSAGE),
+        };
+        let e = take_err_in(written, Status::GUATIAO_ERR_BAD_VALUE, Alloc::wiping());
+        assert_eq!(e.status, Status::GUATIAO_ERR_BAD_VALUE);
+        assert_eq!(e.message(), "");
+    });
+    assert_eq!(n, 0);
 }
