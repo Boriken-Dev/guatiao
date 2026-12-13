@@ -35,12 +35,13 @@ pub(crate) enum Import {
     PthreadCreate,
     PthreadAttrInit,
     PthreadAttrSetstacksize,
+    PthreadAttrSetdetachstate,
     PthreadAttrDestroy,
     PthreadSigmask,
 }
 
 impl Import {
-    pub(crate) const ALL: [Import; 12] = [
+    pub(crate) const ALL: [Import; 13] = [
         Import::LibcStartMain,
         Import::Dlopen,
         Import::Dlsym,
@@ -51,6 +52,7 @@ impl Import {
         Import::PthreadCreate,
         Import::PthreadAttrInit,
         Import::PthreadAttrSetstacksize,
+        Import::PthreadAttrSetdetachstate,
         Import::PthreadAttrDestroy,
         Import::PthreadSigmask,
     ];
@@ -68,6 +70,7 @@ impl Import {
             Import::PthreadCreate => "pthread_create",
             Import::PthreadAttrInit => "pthread_attr_init",
             Import::PthreadAttrSetstacksize => "pthread_attr_setstacksize",
+            Import::PthreadAttrSetdetachstate => "pthread_attr_setdetachstate",
             Import::PthreadAttrDestroy => "pthread_attr_destroy",
             Import::PthreadSigmask => "pthread_sigmask",
         }
@@ -91,6 +94,9 @@ pub(crate) struct Control {
     pub(crate) initial: u32,
     pub(crate) blocked: u64,
     pub(crate) worker_stack: u64,
+    /// How long a worker past `initial` waits for a job before it ends, in
+    /// nanoseconds; 0 keeps every worker.
+    pub(crate) idle_ns: u64,
     slots: *const Slot,
     /// Where `ld.so` writes each import, in the mapped image.
     pub(crate) import_at: [usize; IMPORTS],
@@ -115,6 +121,7 @@ impl Control {
         spin: u32,
         blocked: u64,
         worker_stack: u64,
+        idle_ns: u64,
         mark: [u64; 2],
     ) -> Control {
         Control {
@@ -127,6 +134,7 @@ impl Control {
             initial: initial as u32,
             blocked,
             worker_stack,
+            idle_ns,
             slots: slots.as_ptr(),
             import_at: [0; IMPORTS],
             fns: [const { AtomicUsize::new(0) }; IMPORTS],

@@ -2252,6 +2252,14 @@ write now.
 
 ### Fixed
 
+- **Foreign workers past the starting count end when idle.** A burst of calls
+  left up to `max_workers` threads and their stacks for the life of the
+  process. `foreign::Settings` gains `worker_idle` (default 60 s): a worker
+  past the first `workers` that has had no job for that long ends its thread
+  (the workers are made detached, so the stack goes with it), and the next
+  call finding every worker busy starts one again. `None` keeps every worker.
+  `Foreign::workers` and `thread_ids` count the running ones.
+
 - **A call waiting for a foreign worker has a bound.** Once every one of the
   `max_workers` was busy, the next call waited for ever, so 256 hung calls
   stalled every library the foreign loader held. `foreign::Settings` gains

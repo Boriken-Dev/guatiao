@@ -59,7 +59,7 @@ impl core::fmt::Debug for Foreign {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Foreign")
             .field("ld_so", &self.world.ld_so)
-            .field("workers", &self.world.workers().len())
+            .field("workers", &self.world.live_workers().count())
             .finish_non_exhaustive()
     }
 }
@@ -122,17 +122,17 @@ impl Foreign {
         &self.world.ld_so
     }
 
-    /// How many workers there are now.
+    /// How many workers there are now: those past the starting count end
+    /// when idle ([`Settings::worker_idle`](super::Settings::worker_idle)).
     pub fn workers(&self) -> usize {
-        self.world.workers().len()
+        self.world.live_workers().count()
     }
 
     /// The kernel thread id of each worker, and last that of the thread
     /// `ld.so` started on, which only starts workers.
     pub fn thread_ids(&self) -> Vec<i32> {
         self.world
-            .workers()
-            .iter()
+            .live_workers()
             .chain(self.world.slots.first())
             .map(|s| s.tid.load(Ordering::Acquire))
             .collect()
@@ -483,6 +483,9 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
         settings.spin,
         settings.blocked_signals.bits(),
         settings.worker_stack.unwrap_or(0) as u64,
+        settings
+            .worker_idle
+            .map_or(0, |t| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)),
         mark,
     );
     for (i, slot) in written.slots.iter().enumerate() {

@@ -62,7 +62,10 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   (default 30 s, `None` for ever) for one and answers `Error::Busy`. That
   bound covers the `Result` calls (`open`, `symbol`, `close`, `call`), not a
   library function called through its stub, which has no way to answer an
-  error and waits as long as it takes.
+  error and waits as long as it takes. A worker past the first
+  `Settings::workers` ends its thread after `Settings::worker_idle` (default
+  60 s, `None` keeps all) without a job; `Foreign::workers` and
+  `thread_ids` count the running ones.
 - **A library's calls into the host run on a host thread**: every slot this
   crate generates (kinds, objects, providers), its allocators, the host's
   services and the C exports check first; from a worker they run on the
@@ -73,7 +76,7 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
-  `max_workers`, `worker_wait`, the stacks and their alignment, `spin`,
+  `max_workers`, `worker_wait`, `worker_idle`, the stacks and their alignment, `spin`,
   `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
   `start_timeout`, `error_capacity`, `declaration_window`), and every check a
   strict default the host may weaken (`read_unsized_declaration`,

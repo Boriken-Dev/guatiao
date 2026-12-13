@@ -619,6 +619,7 @@ pub guatiao::library::foreign::Settings::spin: u32
 pub guatiao::library::foreign::Settings::stack_alignment: usize
 pub guatiao::library::foreign::Settings::stack_arguments: usize
 pub guatiao::library::foreign::Settings::start_timeout: core::option::Option<core::time::Duration>
+pub guatiao::library::foreign::Settings::worker_idle: core::option::Option<core::time::Duration>
 pub guatiao::library::foreign::Settings::worker_stack: core::option::Option<usize>
 pub guatiao::library::foreign::Settings::worker_wait: core::option::Option<core::time::Duration>
 pub guatiao::library::foreign::Settings::workers: usize

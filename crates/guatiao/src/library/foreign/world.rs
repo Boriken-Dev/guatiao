@@ -42,9 +42,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use core::time::Duration;
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::bare::{self, Frame, Request, Slot, futex_wait, futex_wake, thread_pointer};
 use super::error::Error;
@@ -218,10 +219,18 @@ impl World {
         unsafe { at.read_volatile() == self.mark[0] && at.add(1).read_volatile() == self.mark[1] }
     }
 
-    /// The workers started so far.
+    /// The mailboxes of every worker started so far, those that ended
+    /// among them.
     pub(crate) fn workers(&self) -> &'static [Slot] {
         let n = self.active.load(Ordering::Acquire);
         &self.slots[1..=n]
+    }
+
+    /// The workers running now.
+    pub(crate) fn live_workers(&self) -> impl Iterator<Item = &'static Slot> {
+        self.workers()
+            .iter()
+            .filter(|s| s.tid.load(Ordering::Acquire) != 0)
     }
 
     /// Answers `Forked` in a child of the process that started the loader.
@@ -285,12 +294,15 @@ impl World {
                 return Ok(());
             }
         }
-        let index = self.acquire(wait)?;
-        let _held = index.1;
-        // SAFETY: the lock makes this thread the slot's only poster; the
-        // rest is the caller's.
-        unsafe { self.slots[index.0].host_run(job, argument, self.spin, &serve) };
-        Ok(())
+        loop {
+            let (index, _held) = self.acquire(wait)?;
+            // SAFETY: the lock makes this thread the slot's only poster; the
+            // rest is the caller's. A worker that ended since `acquire` looked
+            // is not posted to, and another is found.
+            if unsafe { self.slots[index].host_run_unless_gone(job, argument, self.spin, &serve) } {
+                return Ok(());
+            }
+        }
     }
 
     /// A free worker's index, held; [`Error::Busy`] when every worker stays
@@ -303,11 +315,26 @@ impl World {
         loop {
             let n = self.active.load(Ordering::Acquire);
             let first = self.next.fetch_add(1, Ordering::Relaxed) % n;
+            let mut ended = None;
             for i in 0..n {
                 let index = 1 + (first + i) % n;
                 if let Ok(held) = self.locks[index].try_lock() {
+                    if self.slots[index].is_gone() {
+                        ended.get_or_insert((index, held));
+                        continue;
+                    }
                     return Ok((index, held));
                 }
+            }
+            // Every running worker is busy: a mailbox whose worker ended
+            // gets a new one before the pool grows.
+            if let Some((index, held)) = ended {
+                self.slots[index].renew();
+                if let Err(e) = self.spawn(index) {
+                    self.slots[index].retire();
+                    return Err(e);
+                }
+                return Ok((index, held));
             }
             if n + 1 < self.slots.len() {
                 let _one = self.spawning.lock().unwrap_or_else(PoisonError::into_inner);
@@ -721,7 +748,8 @@ pub(crate) unsafe extern "C" fn forward(frame: *mut Frame) {
     // lives until the call answers.
     // A stub has no way to answer an error: it waits for a worker as long
     // as it takes.
-    if let Err(e) = unsafe { w.call_waiting(bare::invoke as *const () as usize, frame.cast(), None) }
+    if let Err(e) =
+        unsafe { w.call_waiting(bare::invoke as *const () as usize, frame.cast(), None) }
     {
         std::eprintln!("guatiao: a call into a foreign library could not be made: {e}; aborting");
         std::process::abort();

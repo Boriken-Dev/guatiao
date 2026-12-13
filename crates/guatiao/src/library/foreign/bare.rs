@@ -94,6 +94,27 @@ pub(crate) fn futex_wait(word: &AtomicU32, expected: u32) {
     };
 }
 
+/// [`futex_wait`] for at most `nanos`; answers whether the time ran out.
+pub(crate) fn futex_wait_for(word: &AtomicU32, expected: u32, nanos: u64) -> bool {
+    let spec = [
+        (nanos / 1_000_000_000) as i64,
+        (nanos % 1_000_000_000) as i64,
+    ];
+    // SAFETY: the word is a live atomic; the timespec outlives the call.
+    let r = unsafe {
+        syscall4(
+            nr::FUTEX,
+            word.as_ptr() as usize,
+            FUTEX_WAIT_PRIVATE,
+            expected as usize,
+            spec.as_ptr() as usize,
+        )
+    };
+    r == -ETIMEDOUT
+}
+
+const ETIMEDOUT: isize = 110;
+
 /// Wakes every thread sleeping on `word`.
 pub(crate) fn futex_wake(word: &AtomicU32) {
     // SAFETY: the word is a live atomic.
@@ -146,6 +167,9 @@ pub(crate) const DONE: u32 = 2;
 pub(crate) const CALL: u32 = 3;
 /// The host ran the request.
 pub(crate) const BACK: u32 = 4;
+/// The worker ended its thread for want of work; the mailbox is free to be
+/// given a new one.
+pub(crate) const GONE: u32 = 5;
 
 /// What one side asks the host to run: a function of the host's and its
 /// argument.
@@ -245,6 +269,47 @@ impl Slot {
         self.job.store(job, Ordering::Relaxed);
         self.argument.store(argument as usize, Ordering::Relaxed);
         self.set(JOB, &self.foreign_sleeps);
+        self.finish(spin, serve);
+    }
+
+    /// [`Slot::host_run`] on a worker that may end its thread meanwhile:
+    /// posts the job only if the worker has not, and answers `false`, having
+    /// run nothing, when it has.
+    ///
+    /// # Safety
+    ///
+    /// As [`Slot::host_run`], and no call is in flight on this slot.
+    pub(crate) unsafe fn host_run_unless_gone(
+        &self,
+        job: usize,
+        argument: *mut c_void,
+        spin: u32,
+        serve: &dyn Fn(&Slot, *mut Request),
+    ) -> bool {
+        self.job.store(job, Ordering::Relaxed);
+        self.argument.store(argument as usize, Ordering::Relaxed);
+        let mut seen = self.state.load(Ordering::SeqCst);
+        loop {
+            if seen == GONE {
+                return false;
+            }
+            match self
+                .state
+                .compare_exchange(seen, JOB, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => break,
+                Err(now) => seen = now,
+            }
+        }
+        if self.foreign_sleeps.load(Ordering::SeqCst) != 0 {
+            futex_wake(&self.state);
+        }
+        self.finish(spin, serve);
+        true
+    }
+
+    /// Waits for the posted job, running the foreign side's requests.
+    fn finish(&self, spin: u32, serve: &dyn Fn(&Slot, *mut Request)) {
         loop {
             if self.wait_for(DONE, CALL, spin, &self.host_sleeps) == DONE {
                 return;
@@ -253,6 +318,23 @@ impl Slot {
             serve(self, request);
             self.set(BACK, &self.foreign_sleeps);
         }
+    }
+
+    /// Whether the worker of this mailbox ended its thread. Only
+    /// meaningful to the caller holding the slot's lock.
+    pub(crate) fn is_gone(&self) -> bool {
+        self.state.load(Ordering::SeqCst) == GONE
+    }
+
+    /// Readies the mailbox of a worker that ended, for the one the caller
+    /// starts next.
+    pub(crate) fn renew(&self) {
+        self.state.store(IDLE, Ordering::SeqCst);
+    }
+
+    /// Marks the mailbox of a worker that could not be started gone again.
+    pub(crate) fn retire(&self) {
+        self.state.store(GONE, Ordering::SeqCst);
     }
 
     /// Runs the posted job on this (foreign) thread and answers it.
@@ -268,6 +350,31 @@ impl Slot {
         // SAFETY: as above.
         unsafe { job(argument) };
         self.set(DONE, &self.host_sleeps);
+    }
+
+    /// Marks this worker's mailbox gone if no job is posted. A job posted
+    /// first wins, and the worker stays. The thread's identity is cleared
+    /// before the mark so nothing matches a thread that reuses its memory,
+    /// and put back when the worker stays.
+    fn try_leave(&self) -> bool {
+        let seen = self.state.load(Ordering::SeqCst);
+        if seen != IDLE && seen != DONE {
+            return false;
+        }
+        let (tp, tid) = (
+            self.foreign_tp.swap(0, Ordering::SeqCst),
+            self.tid.swap(0, Ordering::SeqCst),
+        );
+        if self
+            .state
+            .compare_exchange(seen, GONE, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            return true;
+        }
+        self.foreign_tp.store(tp, Ordering::SeqCst);
+        self.tid.store(tid, Ordering::SeqCst);
+        false
     }
 
     /// The foreign side's half of a request: posts it and waits for the
@@ -317,12 +424,15 @@ impl Slot {
         slot
     }
 
-    /// A worker's loop: runs each job posted, for ever.
+    /// A worker's loop: runs each job posted. Never returns when `leave` is
+    /// `None`; with `Some(nanos)` it returns once it has waited that long
+    /// for a job and the mailbox is marked gone, and the caller ends the
+    /// thread.
     ///
     /// # Safety
     ///
     /// The caller is this slot's worker.
-    unsafe fn serve(&self, spin: u32) -> ! {
+    unsafe fn serve(&self, spin: u32, leave: Option<u64>) {
         loop {
             let mut left = spin;
             loop {
@@ -337,10 +447,17 @@ impl Slot {
                 }
                 self.foreign_sleeps.store(1, Ordering::SeqCst);
                 let seen = self.state.load(Ordering::SeqCst);
+                let mut idle = false;
                 if seen != JOB {
-                    futex_wait(&self.state, seen);
+                    match leave {
+                        Some(nanos) => idle = futex_wait_for(&self.state, seen, nanos),
+                        None => futex_wait(&self.state, seen),
+                    }
                 }
                 self.foreign_sleeps.store(0, Ordering::SeqCst);
+                if idle && self.try_leave() {
+                    return;
+                }
             }
             // SAFETY: the state is JOB.
             unsafe { self.run_posted() };
@@ -472,6 +589,7 @@ type PthreadCreate = unsafe extern "C" fn(
 ) -> c_int;
 type AttrInit = unsafe extern "C" fn(*mut c_void) -> c_int;
 type AttrStack = unsafe extern "C" fn(*mut c_void, usize) -> c_int;
+type AttrDetach = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
 type SigMask = unsafe extern "C" fn(c_int, *const c_void, *mut c_void) -> c_int;
 
 /// The program's `main`, on the thread ld.so started on, with the C library
@@ -551,8 +669,9 @@ unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char, _env: *mut *mut c
     futex_wake(&control.ready);
     // This thread runs no library code: it starts workers when the host
     // asks for more.
-    // SAFETY: this thread is the first slot's.
-    unsafe { first.serve(control.spin) }
+    // SAFETY: this thread is the first slot's, which never leaves.
+    unsafe { first.serve(control.spin, None) };
+    park()
 }
 
 /// Starts the worker of slot `index`; answers the C library's error number.
@@ -575,6 +694,13 @@ unsafe fn spawn(control: &Control, index: usize) -> c_int {
             core::mem::transmute::<usize, AttrInit>(control.function(Import::PthreadAttrDestroy)),
         )
     };
+    // A worker that may end is detached, so its stack goes when it does.
+    // SAFETY: as above.
+    let detach: AttrDetach = unsafe {
+        core::mem::transmute::<usize, AttrDetach>(
+            control.function(Import::PthreadAttrSetdetachstate),
+        )
+    };
     // pthread_attr_t is 56 bytes on x86_64 and 64 on aarch64.
     let mut attr = [0u64; 16];
     let mut thread = 0usize;
@@ -584,6 +710,11 @@ unsafe fn spawn(control: &Control, index: usize) -> c_int {
     if err == 0 && control.worker_stack != 0 {
         // SAFETY: as above.
         err = unsafe { stack(attr_at, control.worker_stack as usize) };
+    }
+    if err == 0 && control.idle_ns != 0 && index > control.initial as usize {
+        // PTHREAD_CREATE_DETACHED
+        // SAFETY: as above.
+        err = unsafe { detach(attr_at, 1) };
     }
     if err == 0 {
         // SAFETY: the slot outlives the process; `worker` is TLS-free.
@@ -639,8 +770,15 @@ unsafe extern "C" fn worker(argument: *mut c_void) -> *mut c_void {
     let control = unsafe { &*slot_control(slot) };
     control.started.fetch_add(1, Ordering::SeqCst);
     futex_wake(&control.started);
+    let index = (core::ptr::from_ref(slot) as usize - control.slots().as_ptr() as usize)
+        / size_of::<Slot>();
+    let leave =
+        (control.idle_ns != 0 && index > control.initial as usize).then_some(control.idle_ns);
     // SAFETY: this thread is the slot's worker.
-    unsafe { slot.serve(control.spin) }
+    unsafe { slot.serve(control.spin, leave) };
+    // The mailbox is marked gone and is not touched again: the thread ends
+    // as the C library ends any thread that returns.
+    core::ptr::null_mut()
 }
 
 /// The control block a worker's slot belongs to: kept in the slot's `next`

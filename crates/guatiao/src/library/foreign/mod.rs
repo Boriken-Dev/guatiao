@@ -37,7 +37,9 @@
 //!   call finding every worker busy starts another, up to
 //!   [`Settings::max_workers`]; then it waits [`Settings::worker_wait`] for
 //!   one and is [`Error::Busy`] past it (a stub cannot answer an error and
-//!   waits as long as it takes).
+//!   waits as long as it takes). A worker past the first
+//!   [`Settings::workers`] ends its thread when it has had no job for
+//!   [`Settings::worker_idle`].
 //! - **A call into the host comes back to a host thread.** Every way a
 //!   library reaches host code through this crate (a kind's slots, an
 //!   object's, the allocators, the host's services, the C exports) asks
