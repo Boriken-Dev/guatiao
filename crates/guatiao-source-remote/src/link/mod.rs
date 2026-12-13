@@ -1842,7 +1842,7 @@ impl Inner {
     /// an object, and tells the link of a sensitive slot found: the peer can
     /// reach an object of such a kind by the first call it makes.
     pub(crate) fn note_kinds(self: &Arc<Self>, kinds: Vec<Arc<KindDescription>>) {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = alloc::collections::BTreeSet::new();
         let mut stack = kinds;
         while let Some(kind) = stack.pop() {
             if !seen.insert(kind.name().to_string()) {
