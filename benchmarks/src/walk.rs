@@ -374,6 +374,30 @@ fn value_json(tree: Value) -> Run {
     })
 }
 
+/// A tree to JSON through the C export, `guatiao_json_emit`, which looks at
+/// the tree for a secret before it writes it, and frees the answer.
+fn emit_json(tree: Value) -> Run {
+    use guatiao_serde::exports::guatiao_json_emit;
+    Box::new(move |iters| {
+        batch(iters, || {
+            let mut out = Value::absent();
+            // SAFETY: a well-formed tree, Rust's allocator, a writable slot.
+            let status =
+                unsafe { guatiao_json_emit(black_box(&tree), 0, Alloc::rust().as_raw(), &mut out) };
+            assert_eq!(status, guatiao::Status::GUATIAO_OK);
+            black_box(out);
+        })
+    })
+}
+
+pub(crate) fn emit_json_config(_: &Libraries) -> Run {
+    emit_json(config_tree())
+}
+
+pub(crate) fn emit_json_keys(_: &Libraries) -> Run {
+    emit_json(keys())
+}
+
 /// One map holding a 1 MiB string.
 fn blob_tree() -> Value {
     let text = format!("{{\"blob\": \"{}\"}}", "x".repeat(1 << 20));

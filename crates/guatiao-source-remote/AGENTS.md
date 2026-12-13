@@ -173,9 +173,12 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
   overwritten once used rather than kept for reuse, on both peers: the one
   written, the one read, the span of the reader's own buffer a small frame was
   read into, one queued when the link ends, an answer arriving after its
-  caller gave up and a refused call. An answer is encoded into one block sized
-  for it, a refusal and a sensitive slot's arguments are built in the wiping
-  allocator. No protocol change; `FrameWrite::mark_secret(bool)` (default
+  caller gave up and a refused call. A call's frame and an answer (with what
+  is written back after it) are each built in one block sized for them, and a
+  refusal and a sensitive slot's arguments are built in the wiping allocator.
+  A link looks a call's slot up only once it knows one can arrive: a library
+  opened, or an object handed over, whose kind (or an object kind its slots
+  take or answer) has a sensitive slot. No protocol change; `FrameWrite::mark_secret(bool)` (default
   does nothing) tells a writer whether the frames it is handed carry a
   secret, and `transport::memory` overwrites those it queued as they are
   read. A transport's own buffers are its own.

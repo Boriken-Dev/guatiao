@@ -2482,8 +2482,10 @@ write now.
   answer that arrives after its caller gave up, and a call or answer a busy
   link refuses) are overwritten once used instead of kept for reuse; an answer
   is encoded into one block sized for it, a refusal and the arguments a
-  sensitive slot is handed are built in the wiping allocator, and a link looks
-  a call's slot up only once it has seen a sensitive one. `FrameWrite` gains
+  sensitive slot is handed are built in the wiping allocator, a call's frame
+  and an answer's (write-backs included) are sized up front, and a link looks
+  a call's slot up only once it knows one can arrive (a library opened, or an
+  object handed over, whose kind has a sensitive slot). `FrameWrite` gains
   `mark_secret`, which the writer is told before frames that carry one, and
   the in-process memory transport overwrites the frames it was told carry
   one as they are read. No protocol change.

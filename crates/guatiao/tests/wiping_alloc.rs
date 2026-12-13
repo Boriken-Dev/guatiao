@@ -707,3 +707,48 @@ fn a_secret_kept_through_a_move_records_this_builds_own_wiping_allocator() {
         drop(map);
     }
 }
+
+/// A secret found wherever it lies: at the bottom of a tree nested past the
+/// levels the walk keeps on the stack, as the last of a wide list, as a map
+/// key, and not found in a tree that holds none.
+#[test]
+fn a_secret_is_found_at_any_depth_and_width() {
+    let w = Alloc::wiping();
+    let rust = Alloc::rust();
+    let plain = |text: &str| Text::new_in(rust, text).unwrap();
+    for depth in [1usize, 15, 16, 17, 40, 100] {
+        for (secret, found) in [(true, true), (false, false)] {
+            let mut node: Value = if secret {
+                Text::new_in(w, "x").unwrap().into()
+            } else {
+                plain("x").into()
+            };
+            for level in 0..depth {
+                node = if level % 2 == 0 {
+                    let mut list = List::new_in(rust);
+                    // Wide: plain siblings before the one that matters.
+                    for _ in 0..5 {
+                        list.push_in(plain("sibling"), rust).unwrap();
+                    }
+                    list.push_in(node, rust).unwrap();
+                    list.into()
+                } else {
+                    let mut map = Map::new_in(rust);
+                    map.set_in("a", plain("sibling"), rust).unwrap();
+                    map.set_in("down", node, rust).unwrap();
+                    map.into()
+                };
+            }
+            assert_eq!(node.is_sensitive(), found, "depth {depth}, secret {secret}");
+        }
+    }
+    // A secret that is only a key.
+    let mut map = Map::new_in(rust);
+    map.set_in("ok", plain("v"), rust).unwrap();
+    let mut keyed = Map::new_in(rust);
+    keyed.set_in("inner", Value::from(map), rust).unwrap();
+    assert!(!Value::from(keyed).is_sensitive());
+    let mut by_key = Map::new_in(w);
+    by_key.set_in("key", plain("v"), w).unwrap();
+    assert!(Value::from(by_key).is_sensitive());
+}

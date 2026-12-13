@@ -1070,11 +1070,13 @@ slot is handed are held in the wiping allocator. The writer is told which
 frames carry a secret (`FrameWrite::mark_secret`), so the in-process memory
 transport overwrites those it queued as they are read and no others. What a
 transport itself keeps (a socket's buffers, TLS's records) is the
-transport's, and a slot not marked keeps its frames as before. A link looks a
-call's slot up to see whether it is sensitive only once it has seen a
-sensitive slot (a server on opening a library whose kinds have one, a caller
-on its first call of one), so the first call's frame may stay in the reader's
-own buffer.
+transport's, and a slot not marked keeps its frames as before. A call's
+frame is built in one block sized for all its arguments, and an answer's for
+the answer and what is written back after it. A link looks a call's slot up
+to see whether it is sensitive only once it knows one can arrive: a server on
+opening a library whose kinds, or the object kinds their slots take or
+answer, have a sensitive slot; either side on handing over an object whose
+kind has one; a caller on its first call of one.
 
 `greet("world")` is a 15-byte frame and its answer, `{"greeting":
 "hello, world"}`, 33 bytes; the same call as one wire value naming its

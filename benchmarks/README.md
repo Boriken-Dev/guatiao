@@ -95,6 +95,7 @@ sample, which is what `--merge` pools.
 | `floats_json_*`, `json_floats_*` | the same for the ten thousand floats |
 | `tree_json_config`, `bytes_json_config` | the configuration's tree, built once, to JSON through its walk (`to_string_of(&tree)`), against its wire bytes walked (`to_string_of(&Encoded(bytes))`, what `guatiao_json_from_wire` runs) |
 | `value_json_config` | that tree to JSON through its own serde impl (`text::json::to_string`, what `guatiao_json_emit` runs) |
+| `emit_json_config`, `emit_json_keys` | the configuration's tree, and the two hundred keys', to JSON through the C export `guatiao_json_emit` itself, which looks the tree through for a secret before it writes, and frees the answer |
 | `*_json_keys` | the same three for one map of two hundred keys (text, numbers and bools) |
 | `*_json_blob` | the same three for one map holding a 1 MiB string |
 | `tree_events_*`, `bytes_events_*` | the configuration and the two hundred keys walked into a sink that keeps nothing, from the tree and from the wire bytes: what the walk costs alone |

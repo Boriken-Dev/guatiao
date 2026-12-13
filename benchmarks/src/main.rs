@@ -397,6 +397,14 @@ const METRICS: &[Metric] = &[
         setup: walk::value_json_config,
     },
     Metric {
+        name: "emit_json_config",
+        setup: walk::emit_json_config,
+    },
+    Metric {
+        name: "emit_json_keys",
+        setup: walk::emit_json_keys,
+    },
+    Metric {
         name: "value_json_keys",
         setup: walk::value_json_keys,
     },

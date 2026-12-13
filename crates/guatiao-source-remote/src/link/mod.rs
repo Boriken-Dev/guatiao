@@ -1253,6 +1253,11 @@ impl Inner {
     }
 
     fn export(self: &Arc<Self>, export: Export) -> Result<u64, ProviderError> {
+        // An object the peer is about to call: if one of its slots carries a
+        // secret, the first call's frame is already looked at.
+        if export.kind().slots().iter().any(|s| s.sensitive()) {
+            self.note_secrets();
+        }
         let mut state = lock(&self.state);
         if !state.alive {
             return Err(gone(&state.why));
@@ -1833,6 +1838,37 @@ impl Inner {
         self.unsent(sent)
     }
 
+    /// Looks through `kinds` and every kind their slots take or answer as
+    /// an object, and tells the link of a sensitive slot found: the peer can
+    /// reach an object of such a kind by the first call it makes.
+    pub(crate) fn note_kinds(self: &Arc<Self>, kinds: Vec<Arc<KindDescription>>) {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = kinds;
+        while let Some(kind) = stack.pop() {
+            if !seen.insert(kind.name().to_string()) {
+                continue;
+            }
+            for slot in kind.slots() {
+                if slot.sensitive() {
+                    self.note_secrets();
+                    return;
+                }
+                let mut named: Vec<&str> = slot
+                    .args()
+                    .iter()
+                    .filter_map(|a| match a.ty() {
+                        ArgType::Object { kind, .. } => Some(kind.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(guatiao::library::kind::AnswerType::Object { kind }) = slot.answer() {
+                    named.push(kind.as_str());
+                }
+                stack.extend(named.into_iter().filter_map(|n| self.kind(n).ok()));
+            }
+        }
+    }
+
     /// Tells the link a sensitive slot is served on it, so the frames of a
     /// call are looked at to see whether they carry a secret.
     pub(crate) fn note_secrets(&self) {
@@ -2063,7 +2099,8 @@ impl Inner {
         if desc.sensitive() {
             // The answer is encoded into one block sized for it, so no
             // smaller block is left behind holding a piece of the secret.
-            let sized = Vec::with_capacity(answer_bound(&answer) + 128);
+            let sized =
+                Vec::with_capacity(answer_bound(&answer) + writebacks_bound(&decoded) + 128);
             let kept = core::mem::replace(out, sized);
             self.gate.buffers().give(kept);
         }
@@ -2226,7 +2263,13 @@ impl Inner {
             }
             state.calls.insert(id, mailbox);
         }
-        let mut frame = Vec::with_capacity(64);
+        // A sensitive slot's frame is built in one block sized for its
+        // arguments, so appending one never frees a block holding another.
+        let mut frame = Vec::with_capacity(if desc.sensitive() {
+            64 + args_bound(args)
+        } else {
+            64
+        });
         let at = protocol::start_call(&mut frame, id, parent, target, slot as u64);
         let built =
             protocol::args::encode_args_tail(desc, args, refs, &mut frame).and_then(|tail| {
@@ -2335,21 +2378,71 @@ fn tree_bound(root: &Value) -> usize {
     total
 }
 
+/// More bytes than a map encodes to.
+fn map_bound(m: &guatiao::Map) -> usize {
+    16 + m
+        .entries()
+        .iter()
+        .map(|e| e.key().len() + 16 + tree_bound(e.value()))
+        .sum::<usize>()
+}
+
+/// More bytes than a list encodes to.
+fn list_bound(l: &guatiao::List) -> usize {
+    16 + l.iter().map(tree_bound).sum::<usize>()
+}
+
 /// More bytes than `answer` encodes to.
 fn answer_bound(answer: &Answer) -> usize {
     match answer {
         Answer::Text(t) => t.len() + 16,
         Answer::Value(v) => tree_bound(v),
-        Answer::Map(m) => {
-            16 + m
-                .entries()
-                .iter()
-                .map(|e| e.key().len() + 16 + tree_bound(e.value()))
-                .sum::<usize>()
-        }
-        Answer::List(l) => 16 + l.iter().map(tree_bound).sum::<usize>(),
+        Answer::Map(m) => map_bound(m),
+        Answer::List(l) => list_bound(l),
         _ => 32,
     }
+}
+
+/// More bytes than the arguments of a call encode to, leaving out a last
+/// text or bytes argument long enough to be sent from where it lies.
+fn args_bound(args: &[Arg<'_>]) -> usize {
+    let mut total = 0;
+    for (i, arg) in args.iter().enumerate() {
+        let last = i + 1 == args.len();
+        total += 16
+            + match arg {
+                Arg::Str(s) if last && s.len() >= protocol::args::TAIL => 0,
+                Arg::Str(s) => s.len(),
+                Arg::Bytes(b) if last && b.len() >= protocol::args::TAIL => 0,
+                Arg::Bytes(b) => b.len(),
+                Arg::Value(Some(v)) => tree_bound(v),
+                Arg::TakenValue(v) => tree_bound(v),
+                Arg::LentValue(v) => tree_bound(v),
+                Arg::Map(m) => map_bound(m),
+                Arg::TakenMap(m) => map_bound(m),
+                Arg::LentMap(m) => map_bound(m),
+                Arg::List(l) => list_bound(l),
+                Arg::TakenList(l) => list_bound(l),
+                Arg::LentList(l) => list_bound(l),
+                _ => 0,
+            };
+    }
+    total
+}
+
+/// More bytes than what a call writes back after its answer encodes to:
+/// the trees and buffers its arguments came to hold.
+fn writebacks_bound(decoded: &[Decoded<'_>]) -> usize {
+    decoded
+        .iter()
+        .map(|d| match d {
+            Decoded::Value(Some(v)) => tree_bound(v),
+            Decoded::Map(m) => map_bound(m),
+            Decoded::List(l) => list_bound(l),
+            Decoded::Buffer(b) => b.len() + 16,
+            _ => 0,
+        })
+        .sum()
 }
 
 /// A frame this side read, overwritten when dropped if it carries a

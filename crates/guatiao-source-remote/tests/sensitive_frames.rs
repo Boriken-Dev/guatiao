@@ -25,7 +25,7 @@ use std::io;
 
 use common::{Memory, host};
 use guatiao::library::{ProviderError, Registry};
-use guatiao::{Alloc, Status, Text, Value};
+use guatiao::{Alloc, List, Status, Text, Value};
 use guatiao_source_remote::protocol::Frame;
 use guatiao_source_remote::transport::{Connect, Connection, FrameWrite, memory};
 use guatiao_source_remote::{Kinds, LinkOptions, RemoteSource, Server, Trust};
@@ -102,6 +102,12 @@ pub trait Vault: Send + Sync {
     /// Takes a secret and answers a plain word.
     #[sensitive]
     fn probe(&self, v: &Value) -> Result<Value, ProviderError>;
+    /// Takes two secrets and answers a plain word.
+    #[sensitive]
+    fn pair(&self, a: &str, b: &str) -> Result<Value, ProviderError>;
+    /// Fills a lent tree with secrets and answers a plain word.
+    #[sensitive]
+    fn fill(&self, tree: &mut Value) -> Result<Value, ProviderError>;
 }
 
 /// [`Vault`] with no slot marked.
@@ -111,6 +117,20 @@ pub trait VaultOpen: Send + Sync {
     fn read(&self, len: u32) -> Result<Value, ProviderError>;
     /// Takes a secret and answers a plain word.
     fn probe(&self, v: &Value) -> Result<Value, ProviderError>;
+    /// Takes two secrets and answers a plain word.
+    fn pair(&self, a: &str, b: &str) -> Result<Value, ProviderError>;
+    /// Fills a lent tree with secrets and answers a plain word.
+    fn fill(&self, tree: &mut Value) -> Result<Value, ProviderError>;
+}
+
+/// Twelve texts, each the secret.
+fn secrets(alloc: Alloc) -> Value {
+    let mut list = List::new_in(alloc);
+    for _ in 0..12 {
+        list.push_in(Text::new_in(alloc, SECRET).unwrap(), alloc)
+            .unwrap();
+    }
+    list.into()
 }
 
 #[derive(Default, guatiao::Provider)]
@@ -137,10 +157,28 @@ impl Vault for Safe {
     fn probe(&self, _: &Value) -> Result<Value, ProviderError> {
         Ok(Text::new_in(Alloc::wiping(), "ok")?.into())
     }
+
+    fn pair(&self, _: &str, _: &str) -> Result<Value, ProviderError> {
+        Ok(Text::new_in(Alloc::wiping(), "ok")?.into())
+    }
+
+    fn fill(&self, tree: &mut Value) -> Result<Value, ProviderError> {
+        *tree = secrets(Alloc::wiping());
+        Ok(Text::new_in(Alloc::wiping(), "ok")?.into())
+    }
 }
 
 impl VaultOpen for Safe {
     fn probe(&self, _: &Value) -> Result<Value, ProviderError> {
+        Ok(Text::new("ok").into())
+    }
+
+    fn pair(&self, _: &str, _: &str) -> Result<Value, ProviderError> {
+        Ok(Text::new("ok").into())
+    }
+
+    fn fill(&self, tree: &mut Value) -> Result<Value, ProviderError> {
+        *tree = secrets(Alloc::rust());
         Ok(Text::new("ok").into())
     }
 
@@ -364,4 +402,68 @@ fn a_late_answer_to_a_cancelled_call_leaves_nothing() {
         std::thread::sleep(Duration::from_millis(900));
     });
     assert_eq!(n, 0);
+}
+
+/// Two secret arguments, each long enough that the second is appended to a
+/// frame that must grow unless it was sized for both.
+#[test]
+fn several_secret_arguments_leave_nothing_in_the_call_frame() {
+    let _g = alone();
+    let (_server, _source, registry) = linked();
+    let vault = registry
+        .offers::<dyn Vault>()
+        .next()
+        .expect("the remote vault is offered")
+        .shared()
+        .expect("a default instance");
+    let open = registry
+        .offers::<dyn VaultOpen>()
+        .next()
+        .expect("the remote open vault is offered")
+        .shared()
+        .expect("a default instance");
+    let (a, b) = (SECRET.repeat(15), SECRET.repeat(16));
+    drop(vault.pair(&a, &b).unwrap());
+    for _ in 0..3 {
+        let n = seen_after(|| drop(vault.pair(&a, &b).unwrap()));
+        assert_eq!(n, 0, "two secret arguments");
+    }
+    let control = seen_after(|| drop(open.pair(&a, &b).unwrap()));
+    assert!(
+        control >= 1,
+        "an ordinary slot's arguments are seen: {control}"
+    );
+}
+
+/// A lent tree is written back after the answer, so what the reply is
+/// sized for includes it.
+#[test]
+fn a_lent_tree_written_back_leaves_nothing_in_the_reply() {
+    let _g = alone();
+    let (_server, _source, registry) = linked();
+    let vault = registry
+        .offers::<dyn Vault>()
+        .next()
+        .expect("the remote vault is offered")
+        .shared()
+        .expect("a default instance");
+    let open = registry
+        .offers::<dyn VaultOpen>()
+        .next()
+        .expect("the remote open vault is offered")
+        .shared()
+        .expect("a default instance");
+    let mut tree: Value = Text::new_in(Alloc::wiping(), "empty").unwrap().into();
+    drop(vault.fill(&mut tree).unwrap());
+    for _ in 0..3 {
+        let n = seen_after(|| drop(vault.fill(&mut tree).unwrap()));
+        assert_eq!(n, 0, "a lent tree written back");
+    }
+    assert!(tree.is_sensitive());
+    let mut plain: Value = Text::new("empty").into();
+    let control = seen_after(|| drop(open.fill(&mut plain).unwrap()));
+    assert!(
+        control >= 1,
+        "an ordinary slot's write-back is seen: {control}"
+    );
 }
