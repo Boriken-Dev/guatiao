@@ -7,12 +7,14 @@
 
 #![forbid(unsafe_code)]
 
-use guatiao::Map;
+use alloc::sync::Arc;
 use guatiao::library::{Host, Note};
 use guatiao::value::convert::TryAsRef;
+use guatiao::{Map, Status};
 use guatiao_bridge::{
     BridgeError, Config, Engine, Manifest, ManifestFormat, Opened, ThreadModel, text_list,
 };
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use crate::start::{Got, Isolation, Settings, StartError};
@@ -62,9 +64,20 @@ impl Engine for Python {
     }
 
     /// The module's `__version__`, read as a literal from its source,
-    /// which is not imported.
+    /// which is not imported. The source is read through the host, so its
+    /// check sees it.
     fn version_of(&self, manifest: &Manifest) -> Result<String, BridgeError> {
-        crate::bridge::literal_version(manifest.id(), manifest.paths()).map_err(BridgeError::Engine)
+        let origin = crate::bridge::module_file(manifest.id(), manifest.paths())
+            .map_err(BridgeError::Engine)?
+            .ok_or_else(|| {
+                BridgeError::engine(format!(
+                    "no source for `{}` under {}",
+                    manifest.id(),
+                    manifest.paths().join(", ")
+                ))
+            })?;
+        let source = manifest.read_file(Path::new(&origin))?;
+        crate::bridge::literal_version(&origin, &source).map_err(BridgeError::Engine)
     }
 
     fn host(&self, host: Host) {
@@ -72,21 +85,28 @@ impl Engine for Python {
     }
 
     /// Imports the module afresh; `guatiao.provide` builds its library.
-    /// Its code reaches the host that is loading it through `guatiao.host`.
+    /// Its code reaches the host that is loading it through `guatiao.host`,
+    /// and the modules under its own directories are read through the
+    /// host's `read_file`, so the host's check sees the bytes that run.
     fn open(&self, manifest: &Manifest, version: &str) -> Result<Opened<i64>, BridgeError> {
-        let host = self
-            .host
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .map_or(0, |host| host.as_raw().expose_provenance());
+        let host = *self.host.lock().unwrap_or_else(PoisonError::into_inner);
+        let refused: Arc<Mutex<Option<BridgeError>>> = Arc::default();
+        let read = host.map(|host| reader(host, Arc::clone(&refused)));
         let (address, library) = crate::bridge::open(
             manifest.id(),
             version,
             manifest.kinds(),
             manifest.paths(),
-            host,
+            host.map_or(0, |host| host.as_raw().expose_provenance()),
+            read,
         )
-        .map_err(BridgeError::Engine)?;
+        .map_err(|why| {
+            refused
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .unwrap_or(BridgeError::Engine(why))
+        })?;
         let descriptor = crate::exports::descriptor(address).inspect_err(|_| {
             crate::bridge::close(library);
         })?;
@@ -106,6 +126,33 @@ impl Engine for Python {
     fn notes(&self) -> Vec<Note> {
         self.notes.clone()
     }
+}
+
+/// What a library's modules are read through: the host's `read_file`. A
+/// refusal is kept in `refused`, to be the open's error.
+fn reader(host: Host, refused: Arc<Mutex<Option<BridgeError>>>) -> crate::bridge::Reader {
+    Box::new(move |path| match host.read_file(Path::new(path)) {
+        Ok(bytes) => Ok(bytes.to_vec()),
+        Err(e) => {
+            let why = if e.message().is_empty() {
+                e.status.to_string()
+            } else {
+                e.message().to_string()
+            };
+            if e.status == Status::GUATIAO_ERR_REFUSED {
+                refused
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(BridgeError::Refused {
+                        path: PathBuf::from(path),
+                        why: why.clone(),
+                    });
+                Err(format!("{path} was refused by the host's check: {why}"))
+            } else {
+                Err(format!("{path}: {why}"))
+            }
+        }
+    })
 }
 
 /// A note `isolation` while the environment reaches the interpreter

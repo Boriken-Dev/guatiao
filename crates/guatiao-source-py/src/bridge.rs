@@ -14,8 +14,9 @@
 use alloc::ffi::CString;
 use std::sync::OnceLock;
 
+use pyo3::exceptions::PyImportError;
 use pyo3::prelude::*;
-use pyo3::types::PyModule;
+use pyo3::types::{PyBytes, PyCFunction, PyDict, PyModule, PyTuple};
 
 /// The Python half, loaded once into the interpreter.
 static BRIDGE: OnceLock<Py<PyModule>> = OnceLock::new();
@@ -44,35 +45,68 @@ pub(crate) fn start(paths: &[String], own: Option<&str>) -> Result<(), String> {
     .map_err(|e| format!("Python could not start the bridge: {e}"))
 }
 
-/// The version a manifest leaves to its module: `__version__` read as a
-/// literal from the module's source under `paths`, which is not imported.
-pub(crate) fn literal_version(module: &str, paths: &[String]) -> Result<String, String> {
-    Python::attach(|py| -> PyResult<String> {
+/// The source file of `module` under `paths`, found without importing or
+/// reading anything: `None` when it has no `.py` file there.
+pub(crate) fn module_file(module: &str, paths: &[String]) -> Result<Option<String>, String> {
+    Python::attach(|py| -> PyResult<Option<String>> {
         crate::stack::fit(py);
         bridge(py)?
-            .getattr("literal_version")?
+            .getattr("module_file")?
             .call1((module, paths.to_vec()))?
             .extract()
     })
     .map_err(|e| e.to_string())
 }
 
+/// The `__version__` a module's source (`origin`'s bytes, read by the
+/// caller) declares as a literal, which is not imported.
+pub(crate) fn literal_version(origin: &str, source: &[u8]) -> Result<String, String> {
+    Python::attach(|py| -> PyResult<String> {
+        crate::stack::fit(py);
+        bridge(py)?
+            .getattr("literal_version")?
+            .call1((origin, PyBytes::new(py, source)))?
+            .extract()
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// A file of the library's own, read whole: its bytes, or why not.
+pub(crate) type Reader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync + 'static>;
+
 /// Imports `module` from `paths` as the library a manifest describes: the
 /// address of its descriptor, and the handle [`close`] takes. `host` is
 /// the address of the host's description of itself, which the library's
-/// code reaches through `guatiao.host`.
+/// code reaches through `guatiao.host`. With a `read`, the modules under
+/// `paths` are read through it while the library is open.
 pub(crate) fn open(
     module: &str,
     version: &str,
     kinds: &[String],
     paths: &[String],
     host: usize,
+    read: Option<Reader>,
 ) -> Result<(usize, i64), String> {
     Python::attach(|py| -> PyResult<(usize, i64)> {
         crate::stack::fit(py);
+        let read = match read {
+            Some(read) => Some(PyCFunction::new_closure(
+                py,
+                Some(c"read"),
+                None,
+                move |args: &Bound<'_, PyTuple>,
+                      _: Option<&Bound<'_, PyDict>>|
+                      -> PyResult<Py<PyBytes>> {
+                    let path: String = args.get_item(0)?.extract()?;
+                    let bytes = read(&path).map_err(PyImportError::new_err)?;
+                    Ok(PyBytes::new(args.py(), &bytes).unbind())
+                },
+            )?),
+            None => None,
+        };
         bridge(py)?
             .getattr("open_library")?
-            .call1((module, version, kinds.to_vec(), paths.to_vec(), host))?
+            .call1((module, version, kinds.to_vec(), paths.to_vec(), host, read))?
             .extract()
     })
     .map_err(|e| e.to_string())

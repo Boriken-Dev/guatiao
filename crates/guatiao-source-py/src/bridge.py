@@ -88,16 +88,21 @@ def _module_file(module_name, paths):
     return spec.origin if spec is not None else None
 
 
-def literal_version(module_name, paths):
-    """`__version__` as a literal in the module's source, read with `ast`
-    and not imported."""
-    import ast
-
+def module_file(module_name, paths):
+    """The source file of `module_name` under `paths`, as text, or None
+    when it has no `.py` file there. Nothing is read or imported."""
     origin = _module_file(module_name, paths)
     if not origin or not origin.endswith(".py"):
-        raise LookupError(f"no source for `{module_name}` under {', '.join(paths)}")
-    with open(origin, "rb") as source:
-        tree = ast.parse(source.read(), origin)
+        return None
+    return origin
+
+
+def literal_version(origin, source):
+    """`__version__` as a literal in `source` (the bytes of `origin`, read
+    by the caller), read with `ast` and not imported."""
+    import ast
+
+    tree = ast.parse(source, origin)
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets
@@ -106,9 +111,84 @@ def literal_version(module_name, paths):
                 return node.value.value
             break
     raise ValueError(
-        f"`{module_name}.__version__` is not a literal to read without importing it; "
+        f"`{origin}`'s `__version__` is not a literal to read without importing it; "
         "put `version` in the manifest"
     )
+
+
+class _HostSource:
+    """Loads a module under a library's own directories from the bytes the
+    host's `read_file` answers, compiled from those bytes: the file is not
+    opened again and no `.pyc` is read or written for it."""
+
+    def __init__(self, origin, read, package):
+        self.origin = origin
+        self._read = read
+        self._package = package
+        self._bytes = None
+
+    def _data(self):
+        # Read once: the bytes compiled are the bytes a traceback shows.
+        if self._bytes is None:
+            self._bytes = bytes(self._read(self.origin))
+        return self._bytes
+
+    def is_package(self, fullname):
+        return self._package
+
+    def create_module(self, spec):
+        return None
+
+    def get_source(self, fullname):
+        return self._data().decode("utf-8", "replace")
+
+    def get_filename(self, fullname):
+        return self.origin
+
+    def get_code(self, fullname):
+        return compile(self._data(), self.origin, "exec", dont_inherit=True)
+
+    def exec_module(self, module):
+        exec(self.get_code(module.__name__), module.__dict__)
+
+
+class _HostFinder:
+    """First on `sys.meta_path` while a library is open: a module found
+    under the library's own directories is served through `_HostSource`.
+    The standard library, site-packages and every other directory are the
+    interpreter's installation, not the library's, and import as ever."""
+
+    def __init__(self, roots, paths, read):
+        self.roots = roots
+        self.paths = list(paths)
+        self.read = read
+
+    def find_spec(self, fullname, path=None, target=None):
+        from importlib.machinery import PathFinder
+        from importlib.util import spec_from_file_location
+
+        spec = PathFinder.find_spec(fullname, self.paths if path is None else list(path))
+        origin = getattr(spec, "origin", None) if spec is not None else None
+        if (
+            spec is None
+            or not spec.has_location
+            or not origin
+            or not origin.endswith(".py")
+            or not _under(origin, self.roots)
+        ):
+            return None
+        package = os.path.basename(origin) == "__init__.py"
+        return spec_from_file_location(
+            fullname,
+            origin,
+            loader=_HostSource(origin, self.read, package),
+            submodule_search_locations=[os.path.dirname(origin)] if package else None,
+        )
+
+
+def _unhook(finder):
+    if finder is not None and finder in sys.meta_path:
+        sys.meta_path.remove(finder)
 
 
 def _forget_host(scope):
@@ -118,10 +198,12 @@ def _forget_host(scope):
         host_module.detach(scope)
 
 
-def open_library(module_name, version, kinds, paths, host):
+def open_library(module_name, version, kinds, paths, host, read):
     """Imports `module_name` afresh from `paths`, the module being the
     library, and answers the address of its library descriptor and a
-    handle that `close_library` takes. `host` is the address of the
+    handle that `close_library` takes. `read` is the host's file read (None
+    for none): while the library is open, the modules under `paths` are read
+    through it. `host` is the address of the
     `guatiao_host_info` of the host loading it (0 for none): code under
     `paths` reaches that host through `guatiao.host`, while the module
     loads and afterwards."""
@@ -141,7 +223,11 @@ def open_library(module_name, version, kinds, paths, host):
     _use_paths(paths)
     importlib.invalidate_caches()
     scope = None
+    finder = None
     try:
+        if read is not None:
+            finder = _HostFinder(roots, paths, read)
+            sys.meta_path.insert(0, finder)
         if host:
             from guatiao import host as host_module
 
@@ -159,6 +245,7 @@ def open_library(module_name, version, kinds, paths, host):
                 f"the manifest's kinds {sorted(set(kinds))} are not the library's {sorted(set(library.kinds))}"
             )
     except BaseException:
+        _unhook(finder)
         _forget_host(scope)
         _drop_modules(roots)
         _release_paths(paths)
@@ -176,7 +263,7 @@ def open_library(module_name, version, kinds, paths, host):
     _next[0] += 1
     if scope is not None:
         host_module.adopt(scope, list(modules.values()))
-    _open[handle] = (library, modules, roots, paths, scope)
+    _open[handle] = (library, modules, roots, paths, scope, finder)
     return library.info_address, handle
 
 
@@ -184,10 +271,11 @@ def close_library(handle):
     """Lets the library go: its own instances, the modules its open
     imported (never a newer copy), and its paths once nothing else uses
     them."""
-    library, modules, roots, paths, scope = _open.pop(handle)
+    library, modules, roots, paths, scope, finder = _open.pop(handle)
     try:
         library.close()
     finally:
+        _unhook(finder)
         _forget_host(scope)
         _drop_modules(roots, only=modules)
         _release_paths(paths)
