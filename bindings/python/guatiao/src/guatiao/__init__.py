@@ -26,7 +26,7 @@ from .errors import (
     WrongKind,
 )
 from ._lib import LibraryNotFound, MissingSymbol, use_library
-from .registry import ImportSearch, Instance, Registry
+from .registry import Checked, ImportSearch, Instance, Placement, Registry, Role, Weakening
 from .schema import differences, redact
 from .value import ABSENT, List, Map, Ref, Value, wiping_alloc
 from . import wire
@@ -42,6 +42,10 @@ __all__ = [
     "List",
     "Registry",
     "ImportSearch",
+    "Placement",
+    "Weakening",
+    "Role",
+    "Checked",
     "Instance",
     "differences",
     "redact",

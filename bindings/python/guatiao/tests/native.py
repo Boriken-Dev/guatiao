@@ -58,6 +58,15 @@ def _build(source: str, into: Path, name: str, defines: "tuple[str, ...]" = ()) 
     return out
 
 
+def build_marker(into: Path, id: str, marker: Path) -> "Path | None":
+    """`ctor_marker.c` as the library `id`, whose initialiser appends its
+    id to the file `marker` when the loader runs it: the file, or `None`
+    without a compiler."""
+    return _build(
+        "ctor_marker.c", into, id, (f'MARKER_FILE="{marker.as_posix()}"', f'MARKER_ID="{id}"')
+    )
+
+
 def build_c_greeter(
     into: Path, *, ignores_carrier: bool = False, writes_bad_key: bool = False
 ) -> "Path | None":

@@ -182,6 +182,39 @@ class ProviderError(ctypes.Structure):
     _fields_ = [("status", c_uint32), ("message", String)]
 
 
+class Checked(ctypes.Structure):
+    """`guatiao_checked`: what a verified-loading check is shown."""
+
+    _fields_ = [
+        ("struct_size", c_uint32),
+        ("role", c_uint32),
+        ("path", Str),
+        ("bytes", c_void_p),
+        ("len", c_size_t),
+        ("sha256", c_void_p),
+    ]
+
+
+CheckFn = ctypes.CFUNCTYPE(
+    c_uint32, c_void_p, ctypes.POINTER(Checked), ctypes.POINTER(ProviderError)
+)
+ReleaseFn = ctypes.CFUNCTYPE(None, c_void_p)
+
+
+class Verify(ctypes.Structure):
+    """`guatiao_verify`: a registry's verified loading."""
+
+    _fields_ = [
+        ("struct_size", c_uint32),
+        ("placement", c_uint32),
+        ("allow", c_uint32),
+        ("dir", Str),
+        ("ctx", c_void_p),
+        ("check", CheckFn),
+        ("release", ReleaseFn),
+    ]
+
+
 class DateFields(ctypes.Structure):
     """`guatiao_date`: a day on the calendar, years 0 to 9999."""
 

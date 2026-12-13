@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, cast
 
 from . import _abi, _lib, kinds
 from .errors import NotFound, check
+from .errors import check as check_error
 from .value import Ref, Value, _make_str
 
 
@@ -31,6 +32,103 @@ class ImportSearch(enum.IntEnum):
     #: `PATH`, and mapped from there. Everything else it imports is found
     #: as under `LIBRARY`.
     PATH = 1
+
+
+class Placement(enum.IntEnum):
+    """Where a verified file is mapped from (`guatiao_verify`'s `placement`)."""
+
+    #: The file's own bytes, held open so nothing can replace them.
+    HELD = 0
+    #: A copy of the checked bytes, kept in the directory the host names.
+    COPY = 1
+
+
+class Weakening(enum.IntFlag):
+    """What a host allows a verified load to do without (`guatiao_verify`'s
+    `allow`); a load that used one reports it in `"weakened"`."""
+
+    NONE = 0
+    #: A copy directory another user can write.
+    SHARED_COPY_DIR = 1
+    #: A file another handle has open for writing.
+    UNHELD = 2
+    #: A copy reopened by its path.
+    COPY_BY_PATH = 4
+    #: A scanned file whose declaration changed inside the check.
+    CHANGED_DECLARATION = 8
+
+
+class Role(enum.IntEnum):
+    """Why a file is shown to the check (`guatiao_checked`'s `role`)."""
+
+    LIBRARY = 0
+    SOURCE = 1
+    #: A library a file imports, mapped first on Windows.
+    IMPORT = 2
+    #: One of a library's own files a source reads.
+    FILE = 3
+
+
+class Checked:
+    """What a check is shown: the file's path, exactly the bytes that will
+    be mapped or interpreted, and their SHA-256. Valid for the call."""
+
+    __slots__ = ("role", "path", "data", "sha256")
+
+    def __init__(self, role: Role, path: str, data: bytes, sha256: bytes) -> None:
+        self.role = role
+        self.path = path
+        self.data = data
+        self.sha256 = sha256
+
+    @property
+    def digest(self) -> str:
+        """`"sha256:"` and the hex of `sha256`, as a load report names it."""
+        return "sha256:" + self.sha256.hex()
+
+    def __repr__(self) -> str:
+        return f"Checked({self.role.name}, {self.path!r}, {len(self.data)} bytes)"
+
+
+#: A host's check: refuses by raising (a `GuatiaoError` keeps its status,
+#: anything else is `CheckRefused` with its words) or by answering `False`.
+CheckFn = Callable[[Checked], Optional[bool]]
+
+
+class _Verifying:
+    """The callbacks of one `set_verify`, alive while the registry keeps the
+    setting; `release` runs once when it is replaced, cleared or freed."""
+
+    def __init__(self, check: CheckFn) -> None:
+        self.check = check
+        self.released = 0
+        self.struct: Any = None
+        self._check_fn = _abi.CheckFn(self._call)
+        self._release_fn = _abi.ReleaseFn(self._release)
+
+    def _call(self, _ctx: Any, checked: Any, err: Any) -> int:
+        from .kinds._serve import status_of, write_err
+
+        try:
+            seen = checked.contents
+            data = ctypes.string_at(seen.bytes, seen.len) if seen.len else b""
+            digest = ctypes.string_at(seen.sha256, 32)
+            path = ctypes.string_at(seen.path.ptr, seen.path.len).decode("utf-8", "replace")
+            answer = self.check(Checked(Role(seen.role), path, data, digest))
+        except BaseException as exc:  # a check that raises refuses
+            status, words = status_of(exc)
+            if status == int(_abi.Status.ERR_INTERNAL):
+                status = int(_abi.Status.ERR_REFUSED)
+                words = str(exc) or type(exc).__name__
+            write_err(err, status, words)
+            return status
+        if answer is False:
+            write_err(err, int(_abi.Status.ERR_REFUSED), "the host's check refused it")
+            return int(_abi.Status.ERR_REFUSED)
+        return int(_abi.Status.OK)
+
+    def _release(self, _ctx: Any) -> None:
+        self.released += 1
 
 
 #: A `guatiao_library_entry`-shaped callback for `Registry.register_entry`:
@@ -149,6 +247,7 @@ class Registry:
         self._handle = handle
         self._closed = False
         self._python_libraries: List[Any] = []
+        self._verifying: "_Verifying | None" = None
 
     def _check_open(self) -> None:
         if self._closed:
@@ -161,6 +260,8 @@ class Registry:
             _lib.core().guatiao_registry_free(self._handle)
         finally:
             self._closed = True
+            # `release` has run: the callbacks may go.
+            self._verifying = None
 
     def __del__(self) -> None:
         try:
@@ -308,6 +409,54 @@ class Registry:
     def import_search(self) -> ImportSearch:
         self._check_open()
         return ImportSearch(_lib.core().guatiao_registry_import_search(self._handle))
+
+    def set_verify(
+        self,
+        check: "CheckFn | None",
+        *,
+        placement: Placement = Placement.HELD,
+        allow: Weakening = Weakening.NONE,
+        dir: "str | None" = None,
+    ) -> None:
+        """Shows every file this registry opens from now on to `check`
+        before any of it is mapped or run: `load_file`, a scan, a watched
+        directory and a source file (`Role.LIBRARY`, `SOURCE`; a library a
+        file imports is `IMPORT` and a source's own file `FILE`). `check`
+        takes a `Checked` (the path, the exact bytes, their SHA-256) and
+        accepts by returning, `True` or `None`, and refuses by raising or
+        answering `False`: nothing of a refused file is mapped or run, and
+        the load reports `{"failed": ...}` with the digest. `None` stops
+        checking. `placement` says where the checked bytes are mapped
+        from; `Placement.COPY` needs `dir`. `allow` lists the weakenings a
+        load may use rather than refuse; a load reports what it used in
+        `"verified"["weakened"]`. Raises `BadValue` for a bad setting and
+        `Unsupported` for a placement this platform does not offer; the
+        callback state lives until the setting is replaced or the registry
+        is closed. `check` runs on the loading thread and must not call
+        this registry."""
+        self._check_open()
+        lib = _lib.core()
+        if check is None:
+            check_status = lib.guatiao_registry_set_verify(self._handle, None)
+            self._verifying = None
+            check_error(check_status)
+            return
+        state = _Verifying(check)
+        dir_view, _dir_buf = _make_str((dir or "").encode("utf-8"))
+        setting = _abi.Verify(
+            struct_size=ctypes.sizeof(_abi.Verify),
+            placement=int(placement),
+            allow=int(allow),
+            dir=dir_view,
+            ctx=None,
+            check=state._check_fn,
+            release=state._release_fn,
+        )
+        status = lib.guatiao_registry_set_verify(self._handle, ctypes.byref(setting))
+        check_error(status)
+        # The registry copied the setting; the callbacks it keeps stay alive
+        # here. Dropping the old state is safe now: its `release` has run.
+        self._verifying = state
 
     # ---- a provider's table and configuration ------------------------
 
