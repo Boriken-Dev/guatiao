@@ -9,7 +9,9 @@
 //! every block as it is freed and counts those still holding the planted
 //! secret; the same slot unmarked is the control.
 
-#![cfg(feature = "provider")]
+// Not under Miri: its global allocator wraps the platform one, which Miri does not
+// model the way `wiping_alloc.rs` does with its own backing.
+#![cfg(all(feature = "provider", not(miri)))]
 
 extern crate alloc;
 
