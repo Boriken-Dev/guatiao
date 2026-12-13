@@ -37,7 +37,7 @@ pub(crate) use proxies::Proxies;
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -53,7 +53,7 @@ use guatiao::library::kind::{
     Answer, Arg, ArgType, Caller, KindDescription, LentHandle, LentObject, Pass, RawObject,
     SlotDescription,
 };
-use guatiao::{Alloc, Status, Value};
+use guatiao::{Alloc, Status, Value, Wipe};
 use guatiao_bridge::Kinds;
 use guatiao_libffi::Libffi;
 
@@ -391,6 +391,8 @@ struct Mailbox {
     tx: mpsc::Sender<Inbound>,
     /// Calls made during it, sent and not yet run.
     queued: Arc<AtomicUsize>,
+    /// The call is a sensitive slot's: its reply is a secret on the wire.
+    sensitive: bool,
 }
 
 impl Mailbox {
@@ -400,6 +402,7 @@ impl Mailbox {
             Mailbox {
                 tx,
                 queued: Arc::new(AtomicUsize::new(0)),
+                sensitive: false,
             },
             rx,
         )
@@ -424,6 +427,9 @@ pub(crate) struct Inner {
     callers: Mutex<BTreeMap<(String, u32), Arc<Caller>>>,
     proxies: Proxies,
     next_call: AtomicU64,
+    /// The frame the reader just routed carried a sensitive slot's call or
+    /// answer: it overwrites the span it read it into.
+    wipe_read: AtomicBool,
     peer: String,
     /// The identity the transport proved, `sha256:<hex>`.
     peer_id: Option<String>,
@@ -886,6 +892,7 @@ impl Link {
             callers: Mutex::new(BTreeMap::new()),
             proxies: setup.proxies,
             next_call: AtomicU64::new(1),
+            wipe_read: AtomicBool::new(false),
             peer,
             peer_id,
             datagrams,
@@ -1019,7 +1026,13 @@ fn read_loop(inner: Arc<Inner>, mut reader: Box<dyn FrameRead>) {
         match reader.read_frame_in(&mut buf, inner.read_max, &mut room) {
             Ok(true) => {
                 let frame = inner.gate.buffers().hand_over(&mut buf);
-                if let Err(why) = inner.route(frame) {
+                let routed = inner.route(frame);
+                // The reader's own buffer still holds a small frame that
+                // carried a secret.
+                if inner.wipe_read.swap(false, Ordering::AcqRel) {
+                    Wipe::wipe(&mut buf);
+                }
+                if let Err(why) = routed {
                     break why;
                 }
             }
@@ -1131,8 +1144,19 @@ impl Inner {
     }
 
     /// Sends call `id`'s frame: written now, or by the thread writing.
-    fn write_call(self: &Arc<Self>, id: u64, frame: Vec<u8>) -> Result<(), ProviderError> {
-        let sent = self.gate.send(id, frame);
+    /// `secret`: the call is a sensitive slot's, so the frame's bytes are
+    /// overwritten once written.
+    fn write_call(
+        self: &Arc<Self>,
+        id: u64,
+        frame: Vec<u8>,
+        secret: bool,
+    ) -> Result<(), ProviderError> {
+        let sent = if secret {
+            self.gate.send_secret(id, frame)
+        } else {
+            self.gate.send(id, frame)
+        };
         self.unsent(sent)
     }
 
@@ -1142,19 +1166,22 @@ impl Inner {
         id: u64,
         head: Vec<u8>,
         tail: &[u8],
+        secret: bool,
     ) -> Result<(), ProviderError> {
-        let sent = self.gate.send_parts(id, head, tail);
+        let sent = self.gate.send_parts(id, head, tail, secret);
         self.unsent(sent)
     }
 
-    /// Sends a frame whose last bytes are `tail[from..]`.
+    /// Sends a frame whose last bytes are `tail[from..]`; `secret` as for
+    /// [`write_call`](Inner::write_call).
     fn write_with_tail(
         self: &Arc<Self>,
         head: Vec<u8>,
         tail: Vec<u8>,
         from: usize,
+        secret: bool,
     ) -> Result<(), ProviderError> {
-        let sent = self.gate.send_with_tail(0, head, tail, from);
+        let sent = self.gate.send_with_tail(0, head, tail, from, secret);
         self.unsent(sent)
     }
 
@@ -1364,7 +1391,7 @@ impl Inner {
             lock(&self.state).calls.remove(&id);
             return Err(bad(e));
         }
-        self.write_call(id, frame)?;
+        self.write_call(id, frame, false)?;
         let reply = self.wait(id, &rx, &queued, deadline, None)?;
         let Frame::Reply { status, body, .. } =
             Frame::decode(&reply, Alloc::rust()).map_err(bad)?
@@ -1487,6 +1514,9 @@ impl Inner {
                 let mut state = lock(&self.state);
                 if let Some(waiting) = state.calls.get(&call).cloned() {
                     drop(state);
+                    if waiting.sensitive {
+                        self.wipe_read.store(true, Ordering::Release);
+                    }
                     let _ = waiting.tx.send(Inbound::Reply(frame));
                 } else if let Some(slot) = state.cancelled.remove(&call) {
                     drop(state);
@@ -1509,6 +1539,9 @@ impl Inner {
                 slot,
                 args,
             } if parent != 0 => {
+                if self.slot_is_sensitive(target, slot) {
+                    self.wipe_read.store(true, Ordering::Release);
+                }
                 let waiting = lock(&self.state).calls.get(&parent).cloned();
                 if let Some(w) = &waiting
                     && w.queued.load(Ordering::Acquire) >= MAX_QUEUED
@@ -1541,7 +1574,12 @@ impl Inner {
                     );
                 }
             }
-            Frame::Call { call, .. } => {
+            Frame::Call {
+                call, target, slot, ..
+            } => {
+                if self.slot_is_sensitive(target, slot) {
+                    self.wipe_read.store(true, Ordering::Release);
+                }
                 let job = Unrun {
                     link: Arc::clone(self),
                     frame: Some(frame),
@@ -1677,7 +1715,7 @@ impl Inner {
     /// Runs one of the peer's calls on this thread and answers it. `place`,
     /// the pool's for a call made during none, is given back before the
     /// answer goes.
-    fn run_inbound(self: &Arc<Self>, frame: Vec<u8>, place: Option<Place>) {
+    fn run_inbound(self: &Arc<Self>, mut frame: Vec<u8>, place: Option<Place>) {
         let Ok(Frame::Call {
             call,
             target,
@@ -1698,6 +1736,7 @@ impl Inner {
             );
             return;
         }
+        let secret = Cell::new(false);
         self.answering(call, || {
             let cancelled = Arc::new(AtomicBool::new(false));
             lock(&self.state)
@@ -1708,19 +1747,32 @@ impl Inner {
             let mut tail = None;
             let served = {
                 let _running = Running::enter(self.key(), call);
-                self.serve(call, target, slot, args, &cancelled, &mut out, &mut tail)
+                self.serve(
+                    call, target, slot, args, &cancelled, &mut out, &mut tail, &secret,
+                )
             };
             lock(&self.state).running.remove(&call);
             drop(place);
+            let secret = secret.get();
             match served {
                 Ok(true) => {
                     let _ = match tail {
-                        Some((tail, from)) => self.write_with_tail(out, tail, from),
+                        Some((tail, from)) => self.write_with_tail(out, tail, from, secret),
+                        None if secret => self.gate_secret(out),
                         None => self.write(out),
                     };
                 }
-                Ok(false) => {}
+                Ok(false) => {
+                    if secret {
+                        Wipe::wipe(&mut out);
+                    }
+                }
                 Err(e) => {
+                    if secret {
+                        // Whatever of the answer was written is not kept.
+                        Wipe::wipe(&mut out);
+                        out = Vec::new();
+                    }
                     if !cancelled.load(Ordering::Acquire) {
                         out.clear();
                         protocol::refusal(&mut out, call, e.status.into(), e.message());
@@ -1729,7 +1781,38 @@ impl Inner {
                 }
             }
         });
-        self.gate.buffers().give(frame);
+        // The call's own frame holds the arguments of a sensitive slot.
+        if secret.get() {
+            Wipe::wipe(&mut frame);
+        } else {
+            self.gate.buffers().give(frame);
+        }
+    }
+
+    /// Sends a reply that carries a secret, its bytes overwritten once
+    /// written.
+    fn gate_secret(self: &Arc<Self>, frame: Vec<u8>) -> Result<(), ProviderError> {
+        let sent = self.gate.send_secret(0, frame);
+        self.unsent(sent)
+    }
+
+    /// Whether the slot a call names is one its kind marks sensitive.
+    ///
+    /// Asked on the reader's thread, where a handler that panics must not
+    /// end the link: such a call is answered by the thread that runs it.
+    fn slot_is_sensitive(self: &Arc<Self>, target: Target, slot: u64) -> bool {
+        catch_unwind(AssertUnwindSafe(|| {
+            let Ok(callee) = self.callee(target) else {
+                return false;
+            };
+            let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+            callee
+                .kind()
+                .slots()
+                .get(slot)
+                .is_some_and(|desc| desc.sensitive())
+        }))
+        .unwrap_or(false)
     }
 
     fn callee(self: &Arc<Self>, target: Target) -> Result<Callee, ProviderError> {
@@ -1766,6 +1849,7 @@ impl Inner {
         cancelled: &AtomicBool,
         out: &mut Vec<u8>,
         tail: &mut Option<(Vec<u8>, usize)>,
+        secret: &Cell<bool>,
     ) -> Result<bool, ProviderError> {
         let callee = self.callee(target).inspect_err(|_| {
             self.let_go_handed(target, slot, args);
@@ -1775,6 +1859,7 @@ impl Inner {
         let desc = kind.slots().get(slot).ok_or_else(|| {
             ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "the kind has no such slot")
         })?;
+        secret.set(desc.sensitive());
         let mut decoded = decode_args(desc, args, Alloc::rust()).map_err(bad)?;
 
         // Objects first: handles on the peer's, or this side's own back.
@@ -2068,7 +2153,8 @@ impl Inner {
         handed: &[u64],
     ) -> Result<Answer, ProviderError> {
         let id = self.next_call();
-        let (mailbox, rx) = Mailbox::new();
+        let (mut mailbox, rx) = Mailbox::new();
+        mailbox.sensitive = desc.sensitive();
         let queued = Arc::clone(&mailbox.queued);
         {
             let mut state = lock(&self.state);
@@ -2096,9 +2182,12 @@ impl Inner {
             }
         };
         let sent = Instant::now();
+        // A sensitive slot's frames hold its arguments and its answer: each
+        // is overwritten once used, not kept for reuse.
+        let secret = desc.sensitive();
         let written = match tail {
-            Some(tail) => self.write_call_parts(id, frame, tail),
-            None => self.write_call(id, frame),
+            Some(tail) => self.write_call_parts(id, frame, tail, secret),
+            None => self.write_call(id, frame, secret),
         };
         if let Err(e) = written {
             // Never sent: what was handed for it is dropped here.
@@ -2107,10 +2196,10 @@ impl Inner {
             }
             return Err(e);
         }
-        let reply = self.wait(id, &rx, &queued, deadline, Some(desc))?;
+        let mut held = Held::new(self.wait(id, &rx, &queued, deadline, Some(desc))?, secret);
         self.answers.saw(sent.elapsed());
-        let Frame::Reply { status, body, .. } =
-            Frame::decode(&reply, Alloc::rust()).map_err(bad)?
+        let reply = &held.bytes;
+        let Frame::Reply { status, body, .. } = Frame::decode(reply, Alloc::rust()).map_err(bad)?
         else {
             return Err(bad(ProtocolError::Field {
                 at: 0,
@@ -2136,8 +2225,36 @@ impl Inner {
         })
         .map_err(bad);
         // The answer holds copies of what it read: the reply's buffer is free.
-        self.gate.buffers().give(reply);
+        if let Some(bytes) = held.release() {
+            self.gate.buffers().give(bytes);
+        }
         answer
+    }
+}
+
+/// A frame this side read, overwritten when dropped if it carries a
+/// sensitive slot's answer.
+struct Held {
+    bytes: Vec<u8>,
+    wipe: bool,
+}
+
+impl Held {
+    fn new(bytes: Vec<u8>, wipe: bool) -> Held {
+        Held { bytes, wipe }
+    }
+
+    /// The frame, to be kept for reuse: none when it holds a secret.
+    fn release(&mut self) -> Option<Vec<u8>> {
+        (!self.wipe).then(|| core::mem::take(&mut self.bytes))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if self.wipe {
+            Wipe::wipe(&mut self.bytes);
+        }
     }
 }
 

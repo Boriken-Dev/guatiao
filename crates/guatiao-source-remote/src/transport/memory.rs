@@ -36,7 +36,7 @@ impl FrameRead for Reader {
         max: usize,
         room: &mut dyn FnMut(usize) -> Vec<u8>,
     ) -> io::Result<bool> {
-        let frame = match self.timeout {
+        let mut frame = match self.timeout {
             None => match self.from.recv() {
                 Ok(f) => f,
                 Err(_) => return Ok(false),
@@ -59,6 +59,9 @@ impl FrameRead for Reader {
         }
         buf.clear();
         buf.extend_from_slice(body);
+        // The queue held a copy of what was written: it does not outlive the
+        // read, whatever the frame carried.
+        guatiao::Wipe::wipe(&mut frame);
         Ok(true)
     }
 
@@ -74,6 +77,19 @@ impl FrameWrite for Writer {
             .as_ref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?
             .send(frame.to_vec())
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    /// Joined once, in the vector the queue carries, rather than in a copy
+    /// that is then copied again.
+    fn write_frame_parts(&mut self, head: &[u8], tail: &[u8]) -> io::Result<()> {
+        let mut joined = Vec::with_capacity(head.len() + tail.len());
+        joined.extend_from_slice(head);
+        joined.extend_from_slice(tail);
+        self.to
+            .as_ref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?
+            .send(joined)
             .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
