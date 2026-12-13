@@ -333,22 +333,14 @@ fn the_numbers_toml_and_yaml_keep_and_the_ones_they_do_not() {
     assert_eq!(yaml("n: 0x10").as_deref(), Some("16"));
 }
 
-/// What a repeated key does, per format: JSON replaces, TOML and YAML
-/// refuse the document.
+/// Every format refuses a repeated key.
 #[test]
-fn a_repeated_key_is_replaced_or_refused_by_format() {
+fn every_format_refuses_a_repeated_key() {
     #[cfg(feature = "json")]
-    {
-        use guatiao_serde::text::json;
-        let v = json::from_str(r#"{"a":1,"a":2}"#, Alloc::rust(), Presentation::new()).unwrap();
-        assert_eq!(
-            TryAsRef::<Map>::try_as_ref(&v)
-                .and_then(|m| m.get("a"))
-                .and_then(TryAsRef::<Number>::try_as_ref)
-                .map(AsRef::<str>::as_ref),
-            Some("2")
-        );
-    }
+    assert!(
+        guatiao_serde::text::json::from_str(r#"{"a":1,"a":2}"#, Alloc::rust(), Presentation::new())
+            .is_err()
+    );
     #[cfg(feature = "toml")]
     assert!(
         guatiao_serde::text::toml::from_str("a = 1\na = 2\n", Alloc::rust(), Presentation::new())
@@ -362,22 +354,29 @@ fn a_repeated_key_is_replaced_or_refused_by_format() {
 }
 
 /// A wide JSON object reads in time linear in its keys, into a tree and
-/// through a walk, and a key repeated far from the first still replaces it
-/// where it stands.
+/// through a walk, and a key repeated far from the first is refused.
 #[test]
 #[cfg(feature = "json")]
-fn a_wide_object_reads_in_linear_time_and_a_repeat_replaces_in_place() {
+fn a_wide_object_reads_in_linear_time_and_a_far_repeat_is_refused() {
     use guatiao_serde::text::json;
     let n = 100_000;
     let mut text = String::from("{");
     for i in 0..n {
-        text.push_str(&format!("\"k{i:06}\":{i},"));
+        if i > 0 {
+            text.push(',');
+        }
+        text.push_str(&format!("\"k{i:06}\":{i}"));
     }
-    text.push_str("\"k000000\":-1,\"k000040\":-2,\"k099999\":-3}");
 
     let started = std::time::Instant::now();
-    let tree = json::from_str(&text, Alloc::rust(), Presentation::new()).unwrap();
-    let walked = json::from_str_as::<Value>(&text, Presentation::new()).unwrap();
+    let closed = format!("{text}}}");
+    let tree = json::from_str(&closed, Alloc::rust(), Presentation::new()).unwrap();
+    let walked = json::from_str_as::<Value>(&closed, Presentation::new()).unwrap();
+    for repeat in ["k000000", "k000040", "k099999"] {
+        let doc = format!("{text},\"{repeat}\":-1}}");
+        assert!(json::from_str(&doc, Alloc::rust(), Presentation::new()).is_err());
+        assert!(json::from_str_as::<Value>(&doc, Presentation::new()).is_err());
+    }
     let took = started.elapsed();
     // A scan per key is some 5e9 comparisons here, minutes in a debug build.
     assert!(took.as_secs() < 20, "{n} keys took {took:?}");
@@ -393,10 +392,8 @@ fn a_wide_object_reads_in_linear_time_and_a_repeat_replaces_in_place() {
             AsRef::<str>::as_ref(number).to_string(),
         )
     };
-    assert_eq!(at(0), ("k000000".to_string(), "-1".to_string()));
-    assert_eq!(at(1), ("k000001".to_string(), "1".to_string()));
-    assert_eq!(at(40), ("k000040".to_string(), "-2".to_string()));
-    assert_eq!(at(n - 1), ("k099999".to_string(), "-3".to_string()));
+    assert_eq!(at(0), ("k000000".to_string(), "0".to_string()));
+    assert_eq!(at(n - 1), ("k099999".to_string(), "99999".to_string()));
 }
 
 /// How deep each format reads before it refuses, which is the parser's own

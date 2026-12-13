@@ -390,8 +390,8 @@ unsafe fn emit_with(
 /// Reads a JSON document into a value, built through `alloc`.
 ///
 /// `out` is written ABSENT on entry, so a failed call leaves it ABSENT.
-/// A document that does not parse is `GUATIAO_ERR_BAD_VALUE`; the `_ex`
-/// twin says where.
+/// A document that does not parse, or holds a key twice in one object, is
+/// `GUATIAO_ERR_BAD_VALUE`; the `_ex` twin says where.
 ///
 /// # Safety
 ///
@@ -961,9 +961,9 @@ mod yaml_events {
 /// no value built.
 ///
 /// A callback's status stops the read and is returned. A document that
-/// does not parse is `GUATIAO_ERR_BAD_VALUE`, and `out_error`, when not
-/// null, receives where, as `guatiao_json_parse_ex` writes it, its
-/// message built through `alloc`. A visitor table smaller than this
+/// does not parse, or holds a key twice in one object, is
+/// `GUATIAO_ERR_BAD_VALUE`, and `out_error`, when not null, receives where,
+/// as `guatiao_json_parse_ex` writes it, its message built through `alloc`. A visitor table smaller than this
 /// build's is `GUATIAO_ERR_BAD_VALUE`.
 ///
 /// # Safety
@@ -1000,9 +1000,9 @@ pub unsafe extern "C" fn guatiao_json_visit(
 /// one crossing and no value built. The bytes are those
 /// `guatiao_wire_encode` writes for the value `guatiao_json_parse` reads.
 ///
-/// `out` is written ABSENT on entry. A document that does not parse is
-/// `GUATIAO_ERR_BAD_VALUE`, with where through `out_error`, which may be
-/// null.
+/// `out` is written ABSENT on entry. A document that does not parse, or
+/// holds a key twice in one object, is `GUATIAO_ERR_BAD_VALUE`, with where
+/// through `out_error`, which may be null.
 ///
 /// # Safety
 ///

@@ -1123,3 +1123,25 @@ numbers say nothing about an RDMA NIC.**
   threads is not counted.
 - The runs were noisy (TCP's p50 was 38.9, 93.2 and 41.2 µs): read the
   medians as an order, not as figures.
+
+## Refusing a repeated key while reading JSON
+
+`json::from_str`, `from_str_as` and the C parse exports remember each key of a
+map to refuse a repeat, so a document read now does one more exact lookup per
+key than before. Three alternating runs of each build on Windows ARM64, with
+other builds running, pooled with `--merge` (median microseconds per call,
+before to after):
+
+| metric | before | after | change |
+| --- | --- | --- | --- |
+| `json_config_tree` | 17.1 | 17.3 | +0.8% |
+| `json_config_walk` | 7.3 | 7.9 | +8.4% |
+| `json_keys_tree` | 24.1 | 30.5 | +26.7% |
+| `config_json_tree`, `config_json_walk`, `sink_keys_tree` (not on this path) | | | +0.9%, +2.0%, +2.8% |
+
+A map of up to 16 keys totalling 128 bytes is checked in place with no
+allocation, which keeps an ordinary configuration within a few percent. Past
+that the keys are copied into one buffer under an index of their own, and
+`json_keys_tree`, a single map of 200 keys, pays about 30 ns a key for it: the
+builder indexes the same keys again for its own replace-in-place, and the check
+cannot share that index. Local and provisional.

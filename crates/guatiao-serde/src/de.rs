@@ -197,7 +197,7 @@ fn number<E: serde::de::Error>(alloc: Alloc, text: &str) -> Result<Value, E> {
 #[cfg(all(test, feature = "json"))]
 mod tests {
     use guatiao::value::convert::TryAsRef;
-    use guatiao::value::types::{Buffer, List, Map, Number};
+    use guatiao::value::types::{Buffer, List, Number};
 
     use super::*;
     use crate::{Bytes, Serializable};
@@ -367,21 +367,16 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_key_replaces_rather_than_duplicating() {
-        let v = read(r#"{"a":1,"a":2}"#);
-        assert_eq!(
-            TryAsRef::<Map>::try_as_ref(&v)
-                .map(Map::entries)
-                .map(<[_]>::len),
-            Some(1)
+    fn a_repeated_key_is_refused() {
+        let mut de = serde_json::Deserializer::from_str(r#"{"a":1,"a":2}"#);
+        let err = ValueSeed::new(Alloc::rust())
+            .deserialize(&mut de)
+            .expect_err("a repeated key");
+        assert!(
+            err.to_string().contains("a key repeated in its map"),
+            "{err}"
         );
-        assert_eq!(
-            TryAsRef::<Map>::try_as_ref(&v)
-                .and_then(|m| m.get("a"))
-                .and_then(TryAsRef::<Number>::try_as_ref)
-                .map(AsRef::<str>::as_ref),
-            Some("2")
-        );
+        assert!(!err.to_string().contains("\"a\""), "{err}");
     }
 
     #[test]

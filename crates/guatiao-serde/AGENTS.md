@@ -187,7 +187,7 @@ guatiao_status guatiao_json_from_wire  (guatiao_bytes bytes, uint32_t how,
 ```
 
 `_visit` stops at a callback's status and returns it; a document that
-does not parse is `GUATIAO_ERR_BAD_VALUE` with where through
+does not parse, or holds a key twice in one object, is `GUATIAO_ERR_BAD_VALUE` with where through
 `out_error` (its message built in `alloc`). `_emit_walker` returns the
 walker's status or the first refusal of an event (out of order or no one
 complete value `GUATIAO_ERR_WRONG_KIND`; not UTF-8, not a number, a key
@@ -268,9 +268,13 @@ the reason.)
 - **A map is written in insertion order, never sorted.** A reader that
   wants them sorted can sort them; a writer that sorted them would destroy
   an order somebody chose and no reader could get it back.
-- **A repeated key on read depends on the format.** JSON **replaces**, as
-  `Map::set` does (`{"a":1,"a":2}` reads `a = 2`); TOML and YAML **refuse
-  the document** (`Error::Syntax`).
+- **A key repeated in one map is refused, in every format.** JSON, TOML,
+  YAML and any other serde format read through `ValueSeed`, `from_str_as`,
+  `from_deserializer` or `deserialize_into` refuse the document
+  (`Error::Syntax`, "a key repeated in its map", with where when the
+  format says; through C `GUATIAO_ERR_BAD_VALUE`). The key is never
+  quoted. A nested map may repeat its parent's key, and sibling maps may
+  each hold `a`.
 - **A number goes out verbatim under `Numbers::RawText`, and only then.**
   `i64`/`u64` go out native whatever the policy, which is exact either
   way. Past that, `RawText` splices the number's own text in through

@@ -26,6 +26,7 @@
 
 mod de;
 mod number;
+mod seen;
 mod ser;
 mod sink;
 mod visit;

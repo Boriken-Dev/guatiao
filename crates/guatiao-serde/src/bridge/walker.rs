@@ -32,6 +32,7 @@ use guatiao::{MAX_DEPTH, MapError};
 
 use super::BridgeError;
 use super::number::Text;
+use super::seen::{REPEATED_KEY, Seen};
 use crate::de::{RAW_NUMBER, TOML_DATETIME};
 use crate::{Presentation, from_data_uri};
 
@@ -256,6 +257,7 @@ impl<'de, B: Build> de::Visitor<'de> for Builder<'_, B> {
         let built = self.build.map(Entries {
             map,
             first,
+            seen: Seen::new(),
             done: false,
             refused: self.refused,
             failed: &failed,
@@ -346,6 +348,7 @@ struct Entries<'s, 'de, A: MapAccess<'de>> {
     map: A,
     /// The first key, read to see whether it was a reserved one.
     first: Option<Cow<'de, str>>,
+    seen: Seen,
     done: bool,
     refused: Kept<'s>,
     failed: &'s Cell<Option<A::Error>>,
@@ -363,15 +366,28 @@ impl<'de, A: MapAccess<'de>> MapWalker for Entries<'_, 'de, A> {
 
     fn next_key<R>(&mut self, read: impl FnOnce(&str) -> R) -> Result<Option<R>, MapError> {
         if let Some(first) = self.first.take() {
+            self.seen.insert(&first);
             return Ok(Some(read(&first)));
         }
         if self.done {
             return Ok(None);
         }
-        let key = self.map.next_key_seed(KeyWith(read, PhantomData));
+        let seen = &mut self.seen;
+        let key = self.map.next_key_seed(KeyWith(
+            |k: &str| seen.insert(k).then(|| read(k)),
+            PhantomData,
+        ));
         let key = element(self.refused, self.failed, key)?;
         self.done = key.is_none();
-        Ok(key)
+        match key {
+            Some(Some(read)) => Ok(Some(read)),
+            Some(None) => {
+                self.done = true;
+                self.failed.set(Some(A::Error::custom(REPEATED_KEY)));
+                Err(MapError::stopped())
+            }
+            None => Ok(None),
+        }
     }
 
     fn value_seed<S: Seed>(&mut self, seed: S) -> Result<S::Out, MapError> {

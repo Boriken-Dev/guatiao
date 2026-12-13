@@ -21,6 +21,7 @@ use guatiao::value::visit::Sink;
 
 use super::BridgeError;
 use super::number::Text;
+use super::seen::{REPEATED_KEY, Seen};
 use super::walker::{FirstKey, Key, Reserved};
 use crate::{Presentation, from_data_uri};
 
@@ -216,12 +217,15 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for ToSink<'_, S> {
         };
         fed(self.failed, self.sink.map_begin(None))?;
         if let Some(key) = first {
+            let mut seen = Seen::new();
+            seen.insert(&key);
             fed(self.failed, self.sink.key(&key))?;
             map.next_value_seed(self.inside())?;
             loop {
                 let failed = self.failed;
                 let keyed = map.next_key_seed(KeyInto {
                     sink: &mut *self.sink,
+                    seen: &mut seen,
                     failed,
                 })?;
                 if keyed.is_none() {
@@ -237,6 +241,7 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for ToSink<'_, S> {
 /// A key, handed to the sink while it is borrowed.
 struct KeyInto<'a, S: Sink + ?Sized> {
     sink: &'a mut S,
+    seen: &'a mut Seen,
     failed: &'a Cell<Option<S::Error>>,
 }
 
@@ -256,6 +261,9 @@ impl<'de, S: Sink + ?Sized> de::Visitor<'de> for KeyInto<'_, S> {
     }
 
     fn visit_str<E: de::Error>(self, v: &str) -> Result<(), E> {
+        if !self.seen.insert(v) {
+            return Err(E::custom(REPEATED_KEY));
+        }
         fed(self.failed, self.sink.key(v))
     }
 }

@@ -135,6 +135,38 @@ fn a_failed_call_leaves_out_absent() {
     assert_eq!(out.tag(), Ok(Tag::GUATIAO_ABSENT), "a null value");
 }
 
+/// A key repeated in one object is a document that does not parse, with
+/// where, and the key is not in the message.
+#[test]
+fn a_repeated_key_is_a_bad_value_with_a_position() {
+    let vt = rust_alloc();
+    let mut out = Value::null();
+    let mut error = ParseError {
+        format: 9,
+        line: 9,
+        column: 9,
+        message: Value::null(),
+    };
+    // SAFETY: both pointers address writable storage owning nothing.
+    let status = unsafe {
+        guatiao_json_parse_ex(
+            Str::new("{\"hunter2\": 1, \"hunter2\": 2}"),
+            0,
+            &vt,
+            &mut out,
+            &mut error,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+    assert_eq!(error.format, GUATIAO_FORMAT_JSON);
+    assert_eq!(error.line, 1);
+    assert!(error.column > 0);
+    let message = TryAsRef::<str>::try_as_ref(&error.message).expect("a message");
+    assert!(message.contains("a key repeated in its map"), "{message}");
+    assert!(!message.contains("hunter2"), "{message}");
+    assert_eq!(out.tag(), Ok(Tag::GUATIAO_ABSENT));
+}
+
 /// `_parse_ex` says where a document stopped, and leaves the error empty
 /// when nothing went wrong.
 #[test]
