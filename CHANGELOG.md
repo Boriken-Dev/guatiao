@@ -79,6 +79,17 @@ write now.
   held, shown to the check as `Role::Import` (C `GUATIAO_ROLE_IMPORT`) and
   mapped where they lie; every one is checked before the first is mapped,
   and a refused one is `LoadError::Refused` naming it.
+- **A library's own files read through its host.** `Host::read_file` (the
+  `read_file` slot appended to `guatiao_host_services`) reads a file whole;
+  under the registry's `Verify` the bytes are shown to the check as
+  `Role::File` (C `GUATIAO_ROLE_FILE`) first, and a refusal is the new
+  status `GUATIAO_ERR_REFUSED` (15) with the check's words. guatiao-bridge's
+  sources read every manifest and kind document this way, and the Rhai,
+  JavaScript, Lua and WebAssembly sources every script, imported module
+  and module file (`Manifest::read_file`), so the bytes checked are the
+  bytes run; a refused file leaves its library unloaded, the refresh
+  reporting the check's words (`BridgeError::Refused`). Every binding names
+  the new status (`Refused`).
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s
@@ -1815,6 +1826,15 @@ write now.
 
 ### Changed
 
+- **Breaking: a bridge reads its libraries' files through the host.**
+  `BridgeSource::shared(host, config)` and `pinned(host, config, thread)`
+  take the host `make` was given; `Kinds::load(path, host)`,
+  `manifest::find(.., host)` and `manifest::read(.., host)` take an
+  `Option<Host>` to read through; `Config::reading_through(host)` and
+  `Config::host()` carry it to an engine's `start`. An engine reads its
+  library's files with `Manifest::read_file`. `guatiao_host_services` ends
+  with the new `read_file` slot, so libraries and hosts are rebuilt
+  together.
 - **`SchemaDoc::set_extra("anyOf", ..)` is `DocError::Reserved`**, as `anyOf`
   now has methods of its own; `extra("anyOf")` answers `None` and
   `remove_extra("anyOf")` removes nothing. Edit the arms with `set_any_of`.
@@ -1827,7 +1847,6 @@ write now.
   `SchemaRef::extras`, `FieldRef::suggestions`, `FieldRef::extras` and
   `ArmRef::fields` return `impl Iterator + use<'a>`, so one built inside a
   closure (`views.flat_map(|s| s.fields())`) no longer fails with E0515.
-
 - **Breaking: a key repeated in one map is refused in every format.**
   `guatiao-serde` read a JSON object holding a key twice by keeping the last
   value, while TOML and YAML already refused the document. Every format read

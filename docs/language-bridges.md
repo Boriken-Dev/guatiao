@@ -50,7 +50,9 @@ impl Engine for Toy {
     fn start(config: &Config) -> Result<Toy, BridgeError> { /* .. */ }
 
     fn open(&self, manifest: &Manifest, version: &str) -> Result<Opened<u64>, BridgeError> {
-        // Run the module, then say what it serves:
+        // Read the module through the host, never by its path, run it,
+        // then say what it serves:
+        let code = manifest.read_file(&Path::new(&manifest.paths()[0]).join("greeters.toy"))?;
         Ok(Opened::Described {
             library: 1,
             providers: vec![Provided::new("greeters_hello").serves("greeter", ["greet", "check"])],
@@ -73,8 +75,8 @@ The bridge's file exports it with core's macro, which writes the
 `guatiao_source` entry any host adds:
 
 ```rust
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<Toy>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "toy")?)
+fn start(host: Host, config: &Map) -> Result<BridgeSource<Toy>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "toy")?)
 }
 guatiao::source!(serves = "toy", make = start);
 ```
@@ -336,7 +338,7 @@ learns at run time, so the closures come from a mechanism the source is
 given, `guatiao-libffi`'s `Libffi` over libffi:
 
 ```rust,ignore
-BridgeSource::pinned(config, "lua")?.with_mechanism(Arc::new(Libffi))
+BridgeSource::pinned(host, config, "lua")?.with_mechanism(Arc::new(Libffi))
 ```
 
 Without one, a described library is refused when opened. What the

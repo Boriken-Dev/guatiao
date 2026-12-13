@@ -1456,7 +1456,7 @@ vtable, ctx, meta, version, available, tables, create, destroy }`;
 `HostInfo { struct_size,
 abi_version, host_id, host_version, alloc, meta, services }`;
 `HostServices { struct_size, ctx, get, list, alloc, get_pinned, list_pinned,
-pin, unpin }`. `ABI_VERSION` is 1.
+pin, unpin, read_file }`. `ABI_VERSION` is 1.
 
 `Providers { ptr, len, stride }` and `Kinds { ptr, len }` — the provider
 array states its stride and the kind array does not, because a `Str`
@@ -1800,6 +1800,7 @@ host.alloc() -> Option<Alloc>                // the host's, or None
 host.meta() -> Option<&'static Map>
 host.get(key) -> Result<Option<ProviderView>, Status>   // read under the size it declares, pinned
 host.list(kind) -> Result<Vec<ProviderView>, Status>    // "" lists all; each pinned
+host.read_file(path) -> Result<Buffer, ProviderError>   // a library's own file, whole
 view.id() / .ctx() / .table_for(kind)
 host.offers::<dyn K>() / host.offer::<dyn K>(key) / host.mismatches::<dyn K>()
 host.snapshot() -> HostInfo                   // a copy
@@ -1823,6 +1824,20 @@ host.snapshot() -> HostInfo                   // a copy
 - `Err(GUATIAO_ERR_NULL)`: the host offers no services (it passed none,
   or a table smaller than this build's). `Err(GUATIAO_ERR_GONE)`: the registry was
   dropped; the block is still readable, the lookups are not.
+- **A library's own files through the host**: `host.read_file(path)` (the
+  `read_file(ctx, path, alloc, out, err)` slot: the bytes written through
+  `out` as a buffer built in `alloc`) reads a file whole, and a source
+  interprets those bytes and never opens the path itself. Under the host
+  registry's `Verify` the bytes are shown to its check first as
+  `Role::File` (C `GUATIAO_ROLE_FILE` 3), and a refusal is
+  `GUATIAO_ERR_REFUSED` (15) with the check's words; nothing is mapped or
+  copied. `GUATIAO_ERR_NOT_FOUND` with the system's words when the file
+  cannot be read, `GUATIAO_ERR_BAD_VALUE` for a path that is not UTF-8,
+  `GUATIAO_ERR_ALLOC` for a null `alloc`, `GUATIAO_ERR_NULL` for a null
+  `out` (or no services), `GUATIAO_ERR_GONE` once the registry is gone;
+  `out` is written ABSENT first. A scoped host reads through the same
+  setting. guatiao-bridge's sources read every manifest, kind document,
+  script, module and wasm file this way.
 - A lookup from `describe` sees the libraries registered before this one.
   A provider that needs a peer looks it up from a vtable call, on every
   call, never at `describe`.
@@ -2369,7 +2384,7 @@ use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
 reg.set_verify(Some(
     Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
         // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
-        // c.role: Role::Library | Role::Source | Role::Import
+        // c.role: Role::Library | Role::Source | Role::Import | Role::File
         if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
     })
     .allow(Weakening::Unheld),                         // repeatable; strict by default
@@ -2398,6 +2413,12 @@ reg.set_verify(None)?;                                 // off again; never Err
   (beside the file, beside the host, a directory the process added, the
   system directory, a module already loaded) is never shown to the check.
   Elsewhere the platform's loader finds every import itself.
+- **A source's own files** (`Role::File`): every file a source reads
+  through `host.read_file` (its libraries' manifests, scripts, modules,
+  wasm bytes, the kind documents it is configured with) is read once,
+  hashed and shown to the check; the bytes it answers are the ones
+  interpreted, and a refusal is `GUATIAO_ERR_REFUSED` with the check's
+  words, which a refresh reports for that library.
 - **`Placement::Held`**, Windows and Linux only. Windows: the file is
   opened sharing reads only (no write, delete or rename, nor of a
   directory above it), read through that handle, mapped by the path the
@@ -2480,7 +2501,7 @@ reg.set_verify(None)?;                                 // off again; never Err
   _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
   `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
   answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
-  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1, _IMPORT 2), path, bytes, len,
+  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1, _IMPORT 2, _FILE 3), path, bytes, len,
   sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
   registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
   placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
@@ -3130,8 +3151,12 @@ The statuses (`guatiao_status` is a `uint32_t`; in Rust, `Status` is a
 
 ```
 GUATIAO_OK 0   BAD_VALUE 7   ALLOC 8   WRONG_KIND 9   NOT_FOUND 10
-NULL 11        GONE 12       UNSUPPORTED 13  BUSY 14  INTERNAL 100
+NULL 11        GONE 12       UNSUPPORTED 13  BUSY 14  REFUSED 15
+INTERNAL 100
 ```
+
+`REFUSED` is a host's check refusing a file a library asked it to read
+(`read_file` under verified loading), its words beside it.
 
 **Any `u32` is a `Status`.** A library or host may return a code of its
 own; it compares unequal to every constant, `is_ok()` is false, and it

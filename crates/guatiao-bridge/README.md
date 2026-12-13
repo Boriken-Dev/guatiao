@@ -85,8 +85,8 @@ impl Engine for Lua {
     fn close(&self, library: u64) { /* .. */ }
 }
 
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<Lua>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "lua")?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, config: &Map) -> Result<BridgeSource<Lua>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "lua")?.with_mechanism(Arc::new(Libffi)))
 }
 guatiao::source!(serves = "lua", make = start);
 ```

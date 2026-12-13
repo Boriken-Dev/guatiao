@@ -1069,6 +1069,13 @@ answer there, so it outlives the library. The contract is beside
 `guatiao_kind_header` in `guatiao.h`. A C provider builds into the
 carrier's allocator by reading its `alloc`.
 
+### The host's services table grew a `read_file` slot
+
+`guatiao_host_services` ends with `read_file`, and a library built with this
+release reads services no smaller than that: rebuild libraries and hosts
+together. `guatiao_status` gains `GUATIAO_ERR_REFUSED` (15); a `switch` over
+the statuses names it, and every binding has it as `Refused`.
+
 ### A library reading other libraries through its host
 
 `get` and `list` on the host's services answer descriptors the registry
@@ -1489,6 +1496,26 @@ The types are `python`, `js`, `lua`, `wasm` and `rhai`
 `guatiao-bridge` names its type, `ManifestFormat { serves: "toy", .. }`,
 where it named `suffix: ".guatiao-toy.toml"`, and `manifest::read`
 answers `Option<Found>`: `None` for another source's manifest.
+
+### A bridge reads a library's files through its host
+
+`BridgeSource::shared` and `pinned` take the host the source's `make` was
+given first, and `Kinds::load`, `manifest::find` and `manifest::read` a host
+to read through (`None` reads the file):
+
+```rust,ignore
+fn start(host: Host, config: &Map) -> Result<BridgeSource<MyEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "my-engine")?)
+}
+// in Engine::start
+kinds.load(path, config.host())?;
+// in Engine::open or version_of, for the library's code and every file it imports
+let code = manifest.read_file(&file)?;   // not std::fs::read(&file)
+```
+
+A test that builds a source over a `Registry` creates the registry first and
+passes `registry.host()`. `BridgeError` has a `Refused` variant
+(`GUATIAO_ERR_REFUSED`) for a file the host's check refused.
 
 ## Needs nothing from you
 

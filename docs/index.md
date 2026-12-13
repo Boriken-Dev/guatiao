@@ -253,6 +253,16 @@ directory the process added, in the system directory, a library already
 loaded) is not shown to the check: a host pinning those keeps them where
 only it can write.
 
+A source reads its libraries' own files (manifests, scripts, the modules
+they import, wasm bytes, the kind documents it is configured with)
+through the host it was given (`Host::read_file`, the `read_file` slot of
+`guatiao_host_services`), so each is shown to the check too, as a file
+(`Role::File`, in C `GUATIAO_ROLE_FILE`), and the bytes the check
+accepted are the ones the source interprets, never the path opened again.
+A refused file is `GUATIAO_ERR_REFUSED` with the check's words, which the
+next refresh reports for that library. The Rhai, JavaScript, Lua and
+WebAssembly sources do this for every file of a library.
+
 Every check is strict. A file that cannot be held (on Windows, one another
 handle has open for writing) is refused unless the host allows `unheld`, and
 a scanned file whose bytes declare something other than what its probe

@@ -293,6 +293,17 @@ QuickJS throws `null` when the memory limit leaves no room to make its
 small allocations rather than one large one; that `null` cannot be told
 from a script's own `throw null`.
 
+## Files, read through the host
+
+A library's files (the manifest, `package.json`, the entry module, every module it imports and the kind documents) are read through the host that lists or
+opens it (`Host::read_file`, guatiao-bridge's `Manifest::read_file`),
+never by their paths. Under the host registry's verified loading each
+is shown to its check first as a file (`Role::File`), the bytes it
+accepted are the ones run, and a refused file leaves the library
+unloaded with the check's words in the refresh report
+(`GUATIAO_ERR_REFUSED`). `tests/reads_through_host.rs` keeps `src/` free
+of any other read of a file.
+
 ## The C surface
 
 ```c

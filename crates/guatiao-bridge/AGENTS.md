@@ -23,8 +23,8 @@ A language crate implements `Engine` and `Convert`, and exports the
 source with core's macro:
 
 ```rust
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<MyEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "my-engine")?)   // or ::shared for Any/Locked
+fn start(host: Host, config: &Map) -> Result<BridgeSource<MyEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, config, "my-engine")?)   // or ::shared for Any/Locked
 }
 guatiao::source!(serves = "mylang", make = start);
 ```
@@ -66,7 +66,7 @@ Provided::new(id).name(n).serves(kind, ["slot", ..]).meta(map)
 - **`ThreadModel`**: `Any` (thread-safe, called at once), `Locked` (the
   engine serialises itself, as CPython's GIL), both through
   `BridgeSource::shared` (needs `E: Send + Sync`); `Pinned` through
-  `BridgeSource::pinned(config, thread_name)`, which starts `E::start` on a
+  `BridgeSource::pinned(host, config, thread_name)`, which starts `E::start` on a
   thread it owns for the life of the source: calls from other threads
   are queued and waited for; a call made **on** that thread (the engine
   calling one of its own providers through the host) runs there and then.
@@ -148,7 +148,8 @@ before.
 
 ## `BridgeSource<E>`
 
-`impl Source`. `shared(config)`, `pinned(config, thread)`,
+`impl Source`. `shared(host, config)`, `pinned(host, config, thread)` (`host`
+the one `make` was given: the kind documents are read through it),
 `with_mechanism(Arc<dyn Mechanism>)` (serve `Opened::Described`; without
 one such a library is refused, `Unavailable`), `config()`, `kinds()`,
 `threads()`, `run(|e| ..)` (reach the engine where its thread model says;
@@ -162,6 +163,15 @@ one such a library is refused, `Unavailable`), `config()`, `kinds()`,
 - **open**: `GUATIAO_ERR_NOT_FOUND` for an id no longer listed;
   `GUATIAO_ERR_BAD_VALUE` with the engine's or the manifest's words.
 - **close**: by the stamp the id was listed under; `Engine::close`.
+- **A library's own files are read through the host**: every manifest is
+  read through the host that lists or opens it (`Host::read_file`), and an
+  engine reads its library's code, the modules it imports and any file
+  beside it with `manifest.read_file(path) -> Result<Buffer, BridgeError>`,
+  never by the path. Under the host registry's verified loading each is
+  shown to its check first (`Role::File`) and the bytes answered are the
+  ones to interpret; a refusal is `BridgeError::Refused { path, why }`
+  (`GUATIAO_ERR_REFUSED`), a refused manifest is listed broken in the
+  check's words, and either way the refresh reports them for that library.
 - **notes**: `Engine::notes`, asked after every listing where the
   engine's calls run: what the engine wants its host to see that is
   neither a refusal nor a skip (`guatiao::library::Note`), the whole set
@@ -173,7 +183,7 @@ one such a library is refused, `Unavailable`), `config()`, `kinds()`,
 | key | holds |
 | --- | --- |
 | `dirs`, `manifests` | lists of paths |
-| `kinds` | kind description documents to load (`Kinds::load`) |
+| `kinds` | kind description documents to load (`Kinds::load`, through `config.host()`) |
 | `limits` | `{"operations", "memory", "time_ms", "depth"}`, whole numbers; any other key is refused |
 | anything else | the engine's (`config.map()`) |
 
@@ -189,15 +199,20 @@ up in `docs/language-bridges.md`, "Many providers from one source"
 A key holding anything but a list of text is `` `dirs` is not a list of
 text `` (`GUATIAO_ERR_BAD_VALUE`). `text_list(&map, key)` is that reader:
 the list under `key`, empty when absent, `BridgeError::Config` otherwise.
+`Config::reading_through(host)` is the same configuration reading through
+`host` (what `BridgeSource` does); `config.host()` answers it, `None` for one
+read with `from_map` alone. An engine's `start` loads its kinds with
+`kinds.load(path, config.host())`.
 
 ## Manifests (`manifest`)
 
 ```rust
 pub struct ManifestFormat { pub serves, pub id_key, pub code_extensions, pub skip_dirs }
 manifest::TYPES = ["python", "js", "lua", "wasm", "rhai", "remote"]
-manifest::find(&format, dirs, files) -> Vec<Found>;  manifest::read(&format, path) -> Option<Found>
+manifest::find(&format, dirs, files, host: Option<Host>) -> Vec<Found>
+manifest::read(&format, path, host: Option<Host>) -> Option<Found>   // through host.read_file when Some
 manifest::content_stamp(&bytes) -> String   // FNV-1a 64-bit, 16 hex digits
-Manifest: path() id() version() kinds() paths() stamp() table()
+Manifest: path() id() version() kinds() paths() stamp() table() read_file(path)
 Found::{Library(Manifest), Broken { path, stamp, why }}
 ```
 
@@ -276,7 +291,7 @@ pub enum Reading { Bool(bool), Int(i64), Float(f64), Exact(String), Other }
 ## Errors and limits
 
 `BridgeError::{Config, Manifest, NotListed, Unavailable, Engine, Limit,
-UnknownKind, Table, EngineGone}`; `status()` and `From<BridgeError> for
+UnknownKind, Table, EngineGone, Refused}`; `status()` and `From<BridgeError> for
 ProviderError`:
 
 | error | status |
@@ -286,6 +301,7 @@ ProviderError`:
 | `Unavailable` | `UNSUPPORTED` |
 | `Limit { Memory }` | `ALLOC` |
 | `Limit { .. }`, `EngineGone` | `INTERNAL` |
+| `Refused { path, why }` (the host's check refused a library's file) | `REFUSED` |
 
 A limit's words: `stopped at its operations limit (10000)`.
 `Limits::budget()` counts operations and time for an engine that keeps its
@@ -294,7 +310,8 @@ own count: `budget.spend(n)?`.
 ## `Kinds`
 
 `add(KindDescription)`, `add_value(&Value)` and `add_json(&str)` (a
-document or one kind), `load(path)`, `get(name)`, `names()`. The same
+document or one kind), `load(path, host: Option<Host>)` (through
+`host.read_file` when `Some`), `get(name)`, `names()`. The same
 description twice is a no-op; two different ones of one name are refused.
 
 `document(served) -> Result<String, BridgeError>`: the kinds named, each

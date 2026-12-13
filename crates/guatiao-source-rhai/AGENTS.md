@@ -234,6 +234,17 @@ two closures share counted in each); a larger one is
 | `throw` of anything else, any other error Rhai raises | `GUATIAO_ERR_INTERNAL`, its first line |
 | a limit | as above |
 
+## Files, read through the host
+
+A library's files (the manifest, the script and the kind documents) are read through the host that lists or
+opens it (`Host::read_file`, guatiao-bridge's `Manifest::read_file`),
+never by their paths. Under the host registry's verified loading each
+is shown to its check first as a file (`Role::File`), the bytes it
+accepted are the ones run, and a refused file leaves the library
+unloaded with the check's words in the refresh report
+(`GUATIAO_ERR_REFUSED`). `tests/reads_through_host.rs` keeps `src/` free
+of any other read of a file.
+
 ## The C surface
 
 ```c
