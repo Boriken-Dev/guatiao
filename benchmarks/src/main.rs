@@ -43,6 +43,9 @@ struct Libraries {
     unloaded: (PathBuf, PathBuf),
     /// A copy of the file `GUATIAO_BENCH_LARGE_LIBRARY` names, when set.
     large: Option<PathBuf>,
+    /// The directory verified loading keeps its copies in, emptied at
+    /// start.
+    copies: PathBuf,
 }
 
 fn file_name(name: &str) -> String {
@@ -91,12 +94,16 @@ impl Libraries {
             eprintln!("large library: {} ({size} bytes)", from.display());
             to
         });
+        let copies = dir.join("bench-copies");
+        let _ = std::fs::remove_dir_all(&copies);
+        std::fs::create_dir_all(&copies).expect("the copy directory can be made");
         Libraries {
             hello,
             derived,
             scan,
             unloaded,
             large,
+            copies,
         }
     }
 }
@@ -180,6 +187,14 @@ const METRICS: &[Metric] = &[
     Metric {
         name: "load_file_verified_held_derived",
         setup: load_file_verified_held_derived,
+    },
+    Metric {
+        name: "load_file_verified_copy_fresh_hello",
+        setup: load_file_verified_copy_fresh_hello,
+    },
+    Metric {
+        name: "load_file_verified_copy_reused_hello",
+        setup: load_file_verified_copy_reused_hello,
     },
     Metric {
         name: "large_source_plain",
@@ -494,6 +509,45 @@ fn load_file_verified_held_hello(libs: &Libraries) -> Run {
 
 fn load_file_verified_held_derived(libs: &Libraries) -> Run {
     load_and_unload(libs.unloaded.1.clone(), held_registry)
+}
+
+/// One `load_file` through a copy in `dir` into a fresh registry, then the
+/// library unloaded, untimed. `fresh` removes the copy first, untimed, so
+/// each call writes it; otherwise each call after the first reuses it.
+fn load_copied(path: PathBuf, dir: PathBuf, fresh: bool) -> Run {
+    Box::new(move |iters| {
+        let mut total = Duration::ZERO;
+        for _ in 0..iters {
+            if fresh {
+                let removal = guatiao::library::verified::remove_copies(&dir, |_| false)
+                    .expect("the copy directory reads");
+                assert!(removal.held.is_empty(), "{removal:?}");
+            }
+            let mut registry = Registry::new("guatiao-bench", "0");
+            registry
+                .set_verify(Some(Verify::new(Placement::Copy(dir.clone()), |_| Ok(()))))
+                .expect("a copy is offered everywhere");
+            let started = Instant::now();
+            let key = registry
+                .load_file(&path)
+                .expect("loads")
+                .loaded()
+                .expect("a library for this host")
+                .key
+                .to_string();
+            total += started.elapsed();
+            registry.unload(&key).expect("nothing holds it");
+        }
+        total
+    })
+}
+
+fn load_file_verified_copy_fresh_hello(libs: &Libraries) -> Run {
+    load_copied(libs.unloaded.0.clone(), libs.copies.clone(), true)
+}
+
+fn load_file_verified_copy_reused_hello(libs: &Libraries) -> Run {
+    load_copied(libs.unloaded.0.clone(), libs.copies.clone(), false)
 }
 
 /// One `add_source_file` of the large library into a fresh registry made
