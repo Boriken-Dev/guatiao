@@ -53,12 +53,45 @@ fn built(stem: &str) -> Option<PathBuf> {
     artifacts::library(stem)
 }
 
-/// A directory holding the four cases, built fresh for one test.
-fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+/// A directory made for one call, removed when it drops; its name carries
+/// the process and a counter, so two tests never share one.
+struct Scratch {
+    root: PathBuf,
+    shown: PathBuf,
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.shown
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.shown
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn scratch(name: &str) -> Scratch {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "{name}-{}-{unique}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory under the target dir");
-    dir
+    Scratch {
+        root: dir.clone(),
+        shown: dir,
+    }
 }
 
 fn dll_name(stem: &str) -> String {
@@ -427,7 +460,7 @@ fn a_search_path_is_walked_once_per_place_and_reports_what_it_could_not_read() {
     std::fs::copy(&library, &copy).expect("copy the example library");
     let missing = dir.join("nowhere");
 
-    let spec = [&dir, &library, &missing, &dir]
+    let spec = [&*dir, library.as_path(), missing.as_path(), &*dir]
         .iter()
         .map(|p| p.display().to_string())
         .collect::<Vec<_>>()
@@ -488,7 +521,7 @@ fn a_search_path_is_walked_once_per_place_and_reports_what_it_could_not_read() {
 
     // A filter of the host's own says what a rule cannot -- here, any kind
     // with a prefix -- over the same walk: the directory and the file.
-    let both = SearchPath::new().with(&dir).with(&library);
+    let both = SearchPath::new().with(&*dir).with(&library);
     let by_prefix = |prefix: &'static str| {
         move |declared: &guatiao::library::Declared| {
             if declared.kinds().any(|kind| kind.starts_with(prefix)) {
@@ -522,7 +555,7 @@ fn a_search_path_is_walked_once_per_place_and_reports_what_it_could_not_read() {
 /// The object file `name`, written into a scratch directory from its
 /// `<name>.hex` beside the C it was compiled from: the repository keeps
 /// readable text, never an executable.
-fn fixture(name: &str) -> PathBuf {
+fn fixture(name: &str) -> Scratch {
     let hex = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
@@ -537,9 +570,10 @@ fn fixture(name: &str) -> PathBuf {
             u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).expect("hex digits")
         })
         .collect();
-    let path = scratch(&format!("fixture-{name}")).join(name);
-    std::fs::write(&path, bytes).unwrap();
-    path
+    let mut held = scratch(&format!("fixture-{name}"));
+    held.shown = held.root.join(name);
+    std::fs::write(&held.shown, bytes).unwrap();
+    held
 }
 
 /// An ELF that only IMPORTS the entry symbol names it in its dynamic
