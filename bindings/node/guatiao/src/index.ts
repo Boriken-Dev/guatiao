@@ -39,4 +39,5 @@ export {
   type ScanOptions,
 } from './registry.js';
 export { redact } from './schema.js';
+export type { Check, Checked, Placement, Role, VerifyOptions, Weakening } from './verify.js';
 export { ListRef, MapRef, Ref, Value, type ReadOptions, type Step, type ValueOptions } from './value.js';

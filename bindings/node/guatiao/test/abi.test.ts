@@ -94,6 +94,8 @@ describe('the header', () => {
       guatiao_library_info: SIZE.libraryInfo,
       guatiao_host_info: SIZE.hostInfo,
       guatiao_wire_event: SIZE.wireEvent,
+      guatiao_checked: SIZE.checked,
+      guatiao_verify: SIZE.verify,
     };
     for (const [name, size] of Object.entries(sizes)) expect(size, name).toBe(layout.get(name));
     const pair = { ptr: abi.VIEW.ptr, len: abi.VIEW.len };
@@ -124,6 +126,8 @@ describe('the header', () => {
       guatiao_provider_info: abi.PROVIDER_INFO,
       guatiao_library_info: abi.LIBRARY_INFO,
       guatiao_host_info: abi.HOST_INFO,
+      guatiao_checked: abi.CHECKED,
+      guatiao_verify: abi.VERIFY,
     };
     const camel = (field: string): string => field.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
     for (const [name, fields] of Object.entries(offsets)) {

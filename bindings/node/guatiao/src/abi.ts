@@ -88,6 +88,8 @@ export const SIZE = {
   providers: 3 * W,
   libraryInfo: 8 + 9 * W,
   hostInfo: 8 + 7 * W,
+  checked: 8 + 5 * W,
+  verify: Math.ceil(12 / W) * W + 5 * W,
   wireEvent: Math.ceil((WIRE_EVENT_VALUE + 3 * VALUE_SIZE) / 8) * 8,
 } as const;
 
@@ -115,6 +117,15 @@ export const ALLOC = { structSize: 0, ctx: W, alloc: 2 * W, free: 3 * W, release
 
 /** `guatiao_provider_error`: a status, then an owned message. */
 export const PROVIDER_ERROR = { status: 0, message: W } as const;
+
+/** `guatiao_checked`: what a verified loading's check is shown. */
+export const CHECKED = { structSize: 0, role: 4, path: 8, bytes: 8 + 2 * W, len: 8 + 3 * W, sha256: 8 + 4 * W } as const;
+
+/** `guatiao_verify`: a registry's verified loading, `dir` first aligned to a word. */
+export const VERIFY = (() => {
+  const dir = Math.ceil(12 / W) * W;
+  return { structSize: 0, placement: 4, allow: 8, dir, ctx: dir + 2 * W, check: dir + 3 * W, release: dir + 4 * W } as const;
+})();
 
 /** `guatiao_text_error`: the byte offset, then an owned string value. */
 export const TEXT_ERROR = { at: 0, expected: W } as const;

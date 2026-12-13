@@ -14,6 +14,7 @@ import { BadValue, NotFound, raiseForStatus } from './errors.js';
 import { type KindLike, type KindsDocument, type Remote, asKind } from './kinds.js';
 import * as n from './native.js';
 import { Borrowed, Ref, Value, adopt } from './value.js';
+import { type Check, type VerifyOptions, setVerify } from './verify.js';
 
 /**
  * Where Windows finds what a file a registry opens imports. `'library'`:
@@ -291,6 +292,24 @@ export class Registry implements Disposable {
     const code = search === 'path' ? IMPORT_SEARCH_PATH : search === 'library' ? IMPORT_SEARCH_LIBRARY : -1;
     if (code < 0) throw new BadValue(`no import search ${String(search)}: 'library' or 'path'`);
     raiseForStatus(n.core().fn.guatiao_registry_set_import_search!(this.#open(), code) as number);
+  }
+
+  /**
+   * Shows every file this registry opens from now on to `check` before any
+   * of it is mapped or run: `loadFile`, a scan, a watched directory and a
+   * source file (`'library'`, `'source'`; `'import'` for a library a file
+   * imports and `'file'` for a source's own file). `check` is given the
+   * exact bytes and their SHA-256; returning accepts, throwing or returning
+   * `false` refuses, and a refused file maps nothing: its load's answer is
+   * `{ failed, digest }`. An accepted library's carries `verified: { digest,
+   * weakened, copy? }`. `null` stops checking. `BadValue` for a bad setting
+   * (an unknown placement or weakening, `'copy'` with no `dir`),
+   * `Unsupported` for a placement the platform lacks; a refused setting
+   * changes nothing. Releasing the registry, or replacing the setting, frees
+   * the callbacks.
+   */
+  setVerify(check: Check | null, options: VerifyOptions = {}): void {
+    setVerify(this.#open(), check, options);
   }
 
   // ---- a provider's table and configuration --------------------------------------

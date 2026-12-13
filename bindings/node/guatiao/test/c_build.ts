@@ -70,6 +70,10 @@ export interface CLibraries {
   layout: string;
   /** `catalog_library.c`: four providers a settings screen lists, each `create` refusing and counting. */
   catalog: string;
+  /** `ctor_marker.c` as the libraries `verified_checked` and `verified_swapped`: each initialiser appends its id to `markerFile`. */
+  markerChecked: string;
+  markerSwapped: string;
+  markerFile: string;
 }
 
 /** Every C library the suite calls, or `null` without a C compiler. */
@@ -78,6 +82,12 @@ export function buildCLibraries(): CLibraries | null {
   if (cc === null) return null;
   const root = mkdtempSync(path.join(tmpdir(), 'guatiao-node-c-'));
   const C_CONSUMER = path.join(REPO, 'crates', 'guatiao', 'tests', 'c_consumer');
+  const markerFile = path.join(root, 'marker.txt');
+  const marker = (id: string): string =>
+    buildC(cc, path.join(C_CONSUMER, 'ctor_marker.c'), path.join(root, 'marker'), id, [
+      `MARKER_FILE="${markerFile.replaceAll('\\', '/')}"`,
+      `MARKER_ID="${id}"`,
+    ]);
   const greeterDir = path.join(root, 'greeter');
   buildC(cc, path.join(C_CONSUMER, 'greeter_in_c.c'), greeterDir, 'c_greeter');
   const carelessGreeterDir = path.join(root, 'careless');
@@ -101,5 +111,8 @@ export function buildCLibraries(): CLibraries | null {
     ),
     layout: buildC(cc, path.join(C_CONSUMER, 'layout.c'), path.join(root, 'layout'), 'c_layout'),
     catalog: buildC(cc, path.join(C_CONSUMER, 'catalog_library.c'), path.join(root, 'catalog'), 'catalog_library'),
+    markerChecked: marker('verified_checked'),
+    markerSwapped: marker('verified_swapped'),
+    markerFile,
   };
 }
