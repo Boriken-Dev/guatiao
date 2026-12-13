@@ -2392,7 +2392,36 @@ reg.set_verify(None)?;                                 // off again; never Err
   whose imports sit beside it (`RUNPATH $ORIGIN`) does not find them on
   Linux. Without `/proc`, or where no executable `memfd` can be made, a
   load is `Unverifiable`. Elsewhere `set_verify` answers `Unsupported`.
-- **`Placement::Copy(dir)`** answers `Unsupported` for now.
+- **`Placement::Copy(dir)`**, everywhere. The bytes read (the original is
+  never held) are kept at `<dir>/<hex>/<name>` (`<hex>` the SHA-256 in 64
+  lowercase hex digits, `<name>` the file name loaded; `dir` made if
+  missing), written whole under a temporary name in `<dir>/<hex>` and
+  renamed into place; a copy already there whose bytes hash to `<hex>` is
+  mapped without writing (`Verified::reused`, from this process or
+  another, across restarts), one that does not is replaced, or the load is
+  `Unverifiable` when it cannot be (Windows: a process holds it). The copy
+  is opened, read back and hashed, and that open file mapped: on Windows
+  held and mapped as `Held` maps a file (so it cannot be removed while
+  loaded); on Linux through `/proc/self/fd/N`, and without `/proc` only
+  when `CopyByPath` is allowed; on macOS and FreeBSD by its path,
+  `CopyByPath` implied and reported. On unix `dir` and each `<hex>`
+  directory must be owned by the effective user and writable by no one
+  else (`SharedCopyDir` admits otherwise); on Windows the host keeps `dir`
+  its own. A library whose imports sit beside its original does not find
+  them beside a copy.
+- **Copies are the host's to remove**, under `load`, no registry needed:
+  `guatiao::library::verified::copies(dir) -> io::Result<Vec<KeptCopy>>`
+  (`KeptCopy { path, sha256: String ("sha256:<hex>"), name: String,
+  modified: SystemTime }`, `#[non_exhaustive]`; files being written and
+  anything not named by a digest passed over) and
+  `remove_copies(dir, keep: impl FnMut(&KeptCopy) -> bool) ->
+  io::Result<Removal>` (`Removal { removed: Vec<PathBuf>, held:
+  Vec<(PathBuf, String)> }`): removes what `keep` answers `false` for and
+  an emptied `<hex>` directory; `held` is what could not be removed, with
+  the system's reason (Windows: a copy a process holds or maps). Nothing
+  else removes a copy: no load, no unload, no drop. No lock file: a copy
+  mapped elsewhere on unix is mapped through its descriptor and outlives
+  its removal.
 - **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
   `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
@@ -2409,8 +2438,13 @@ reg.set_verify(None)?;                                 // off again; never Err
   helps only once that writer is gone), `ChangedDeclaration`
   (`changed-declaration`; a scanned file whose bytes declare otherwise
   than its probe showed: the rules or filter run again on the bytes'
-  declaration, a filter is called twice for it), `SharedCopyDir` and
-  `CopyByPath` (for copies, which are not offered yet).
+  declaration, a filter is called twice for it), `SharedCopyDir`
+  (`shared-copy-dir`; unix: a copy directory, or a `<hex>` directory in
+  it, another account owns or can write; that account could replace a copy
+  before or after it is mapped), `CopyByPath` (`copy-by-path`; a copy
+  mapped by its path: Linux without `/proc` when allowed, macOS and FreeBSD
+  always, reported either way; whoever can write `dir` could swap it
+  before the map).
 - **Report**: `Loaded::verified() -> Option<&Verified>`, `Verified { sha256:
   String ("sha256:<64 hex>"), copy: Option<PathBuf>, reused: bool,
   weakened: Vec<Weakening> }` (`#[non_exhaustive]`); `weakened` is empty
@@ -2426,12 +2460,20 @@ reg.set_verify(None)?;                                 // off again; never Err
   sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
   registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
   placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
-  (a placement not offered here, `COPY` for now); on an error nothing
+  (`HELD` where it is not offered); on an error nothing
   changes and `release` is not called. `release(ctx)` runs once when the
   setting is replaced, cleared or the registry freed. A loaded library's
   map gains `"verified": {"digest", "copy"?, "reused", "weakened":
   ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
-  "sha256:..."}` (a scan's failed entries carry `digest` too).
+  "sha256:..."}` (a scan's failed entries carry `digest` too). Copies:
+  `guatiao_verified_copies(dir, alloc, out)` writes a list of `{"path",
+  "digest", "name", "modified": "<RFC 3339 instant>"}`;
+  `guatiao_verified_remove(dir, keep, ctx, alloc, out)` calls `bool
+  keep(void *ctx, const guatiao_value *copy)` with each such map (valid for
+  the call; one that unwinds keeps it) and writes `{"removed": [path, ...],
+  "held": [{"path", "reason"}, ...]}`. Both: `ERR_BAD_VALUE` for an empty
+  or non-UTF-8 `dir`, `ERR_NOT_FOUND` when it cannot be read, `ERR_ALLOC`;
+  `remove` answers `ERR_NULL` for a null `keep`.
 
 ### Can it actually run here?
 

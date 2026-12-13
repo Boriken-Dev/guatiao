@@ -54,8 +54,15 @@ write now.
   Off by default: a registry without a `Verify` reads and hashes nothing.
   From C, `guatiao_registry_set_verify` with a `guatiao_verify` (placement,
   `allow` bits, `ctx`, `check`, `release`); a load report gains `"verified"`,
-  and a refusal `"digest"`. `Placement::Copy` is answered `Unsupported` for
-  now, as is a held file outside Windows and Linux.
+  and a refusal `"digest"`. A held file outside Windows and Linux is
+  answered `Unsupported`; `Placement::Copy(dir)` is offered everywhere: the
+  bytes read are kept at `<dir>/<hex>/<name>`, named by their SHA-256,
+  reused by a later load of the same bytes in any process
+  (`Verified::reused`) and replaced when they do not match their name, and
+  removed only by the host through `library::verified::copies` and
+  `remove_copies` (C `guatiao_verified_copies`, `guatiao_verified_remove`);
+  `Weakening::SharedCopyDir` admits a unix copy directory another account
+  can write, and `CopyByPath` a copy mapped by its path.
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s

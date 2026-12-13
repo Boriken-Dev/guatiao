@@ -223,17 +223,32 @@ path, its bytes, the digest and whether it is a library or a source file;
 only if the check accepts are those bytes mapped. A refusal maps nothing,
 so none of the file's code runs, and is reported with the digest.
 
-| | how the checked bytes are held until they are mapped |
-| --- | --- |
-| Windows | the file is opened so that no one can write, delete or rename it, or a directory above it, read through that handle, and mapped by the path the handle names; the handle is kept until the library is unloaded |
-| Linux | the bytes are written into an anonymous file sealed against every change and mapped through `/proc/self/fd`; the file on disk is never opened again, and the bytes stay in memory while the library is loaded |
-| macOS, FreeBSD | not offered: the setting is refused |
+| | `Placement::Held`: the file itself, held until it is mapped | `Placement::Copy(dir)`: a copy kept in `dir` |
+| --- | --- | --- |
+| Windows | the file is opened so that no one can write, delete or rename it, or a directory above it, read through that handle, and mapped by the path the handle names; the handle is kept until the library is unloaded | the copy is held and mapped the same way |
+| Linux | the bytes are written into an anonymous file sealed against every change and mapped through `/proc/self/fd`; the file on disk is never opened again, and the bytes stay in memory while the library is loaded | the copy is mapped through `/proc/self/fd` from the descriptor it was read back through |
+| macOS, FreeBSD | not offered: the setting is refused | the copy is mapped by its path |
+
+A copy is kept at `<dir>/<hex>/<name>`, named by the SHA-256 of its bytes
+and the file's own name, so a later load of the same bytes, in this
+process or another, after a restart, maps it without writing it, and a
+copy whose bytes do not match its name is replaced. Nothing removes a
+copy but the host: `guatiao::library::verified::copies(dir)` lists them
+and `remove_copies(dir, keep)` removes those `keep` lets go, reporting
+any a process still holds (in C `guatiao_verified_copies` and
+`guatiao_verified_remove`). On unix `dir` must belong to the host's own
+user and be writable by no one else; on Windows the host keeps it its own.
+A library that finds its imports beside itself does not find them beside a
+copy.
 
 Every check is strict. A file that cannot be held (on Windows, one another
 handle has open for writing) is refused unless the host allows `unheld`, and
 a scanned file whose bytes declare something other than what its probe
-showed is refused unless it allows `changed-declaration`; a library that
-loaded under a weakening reports it. A host that sets no check pays nothing:
+showed is refused unless it allows `changed-declaration`; a copy directory
+another account can write is refused unless it allows `shared-copy-dir`,
+and a copy on Linux with no `/proc` unless it allows `copy-by-path` (on
+macOS and FreeBSD a copy is always mapped by its path, and says so); a
+library that loaded under a weakening reports it. A host that sets no check pays nothing:
 nothing is read or hashed beyond what loading always does. On Linux a
 library mapped this way is named `/proc/self/fd/N` in debuggers and
 backtraces, and one that finds its imports beside itself (`RUNPATH
