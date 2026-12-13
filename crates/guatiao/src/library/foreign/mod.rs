@@ -75,10 +75,54 @@
 //!   [`Error::AlreadyStarted`].
 //! - **`fork`**: the child has no workers; a call there is
 //!   [`Error::Forked`], and one made through a stub ends the child.
-//! - **Credentials**: a host `setuid` reaches its own C library's threads,
-//!   not the foreign workers, which keep the credentials they started with.
+//! - **Credentials and sandboxes**: each C library broadcasts a `setuid` or
+//!   `setgid` to its own threads only, so the foreign workers keep the
+//!   credentials they started with; Landlock reaches only threads made
+//!   after it, and a seccomp filter reaches threads already running only
+//!   when installed with `SECCOMP_FILTER_FLAG_TSYNC`. A host drops
+//!   privileges before it loads a library, and installs any later seccomp
+//!   filter with TSYNC.
 //! - **Exit**: the host's `exit` ends every thread; the foreign C library's
-//!   `atexit` handlers and library destructors do not run.
+//!   `atexit` handlers and library destructors do not run. Should `ld.so`
+//!   itself fail at the start (no C library where the program names one),
+//!   it prints why and ends the whole process, as it would end any program.
+//!
+//! # What a library is trusted with
+//!
+//! A library the host loads is trusted as its own code is: the loader
+//! guards against accidents, not against a library's author. These are
+//! properties of running two C libraries in one address space, stated so
+//! a host can plan around them.
+//!
+//! - **Signals 32 and 33** are checked once, when the loader starts. A
+//!   handler the host installs on either afterwards (musl's
+//!   `pthread_cancel` installs one on 33) replaces glibc's, which breaks its
+//!   set-id broadcast; and since glibc keeps both unblocked on its threads,
+//!   a 32 or 33 sent to the process may run the host's handler on a worker.
+//!   A host installs no handler on either once the loader runs.
+//! - **Executable memory**: `ld.so` is copied into anonymous memory made
+//!   executable, as is each stub. Where a policy denies that (SELinux
+//!   `execmem`), the start is refused with [`Error::Memory`]; a stub needed
+//!   later (a foreign function first reached after the start) cannot answer
+//!   an error, so the process aborts. A table word that points into a
+//!   library's read-execute segment is taken for a function and stubbed,
+//!   data included, for a library linked without separate code pages.
+//! - **Stack arguments**: a call through a stub copies
+//!   [`Settings::stack_arguments`] bytes of the caller's stack to the
+//!   worker's, whatever the function takes: arguments past them are cut
+//!   without notice, and the host's own stack bytes beside the arguments
+//!   reach library code, which shares the address space anyway.
+//! - **The thread mark** tells the two sides' threads apart for code that
+//!   keeps the rules; it is no boundary, since a library can read it, and
+//!   a request posted from a foreign thread names the host function to run,
+//!   which may be any.
+//! - **Panics and forks**: a panic in a host function serving a library's
+//!   call aborts the process, since nothing can carry it back to the
+//!   foreign caller; so does a call through a stub in a forked child.
+//! - **Faults**: the synchronous faults are never blocked, so a fault in
+//!   library code runs the host's handler for it on the foreign thread.
+//! - **Host functions handed over raw** (see [Threads](#threads)) run with
+//!   the foreign thread's state.
 //!
 //! The program asks for every C library symbol at the oldest version glibc
 //! has on its architecture ([`Settings::program_needs`] reads them back):

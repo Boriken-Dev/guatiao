@@ -113,10 +113,23 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   `Foreign::start` answers `Error::StartFailed { first }` (a failure before
   that, such as an unreadable `ld.so`, may be retried); a call after `fork` is `Error::Forked` and one through a
   stub ends the child; glibc takes signal 33 when it starts, and the start
-  refuses a host already handling 32 or 33; a host `setuid` does not reach
+  refuses a host already handling 32 or 33 (checked then only: a handler
+  installed on either later breaks glibc's set-id broadcast and may run on a
+  worker); a host `setuid` does not reach
   the workers; the foreign C library's `atexit` handlers and destructors do
-  not run at exit. Sources (`add_source_file`) still open through the
-  platform's loader.
+  not run at exit, and `ld.so` failing at the start ends the process. Sources
+  (`add_source_file`) still open through the platform's loader.
+- **What a library is trusted with** (the module docs state each): load
+  libraries after any privilege drop, and give a later seccomp filter
+  `SECCOMP_FILTER_FLAG_TSYNC` (Landlock and set-id calls do not reach the
+  workers); under an `execmem` deny the start is refused, but a stub needed
+  later aborts; a table word pointing into a read-execute segment is stubbed,
+  data included; each stub call copies `stack_arguments` bytes of the
+  caller's stack, cutting further arguments and showing host stack bytes to
+  library code; the thread mark is no boundary, and a request from a foreign
+  thread may name any host function; a panic in a served call, or a stub
+  call in a forked child, aborts; a fault in library code runs the host's
+  handler on the foreign thread.
 
 ---
 

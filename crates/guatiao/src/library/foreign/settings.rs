@@ -64,7 +64,11 @@ pub struct Settings {
     pub spin: u32,
     /// How many bytes of a caller's stack a call carries to the other
     /// side: the arguments past those passed in registers. A multiple of
-    /// 16. Default 256, room for 32 words of arguments on the stack.
+    /// 16. Default 256, room for 32 words of arguments on the stack. Every
+    /// call copies this many, whatever the function takes: a function with
+    /// more stack arguments than fit has the rest cut without notice, and
+    /// for one with fewer, the host's own stack bytes beside its arguments
+    /// reach library code.
     pub stack_arguments: usize,
     /// How many host threads may run calls the library makes into the host
     /// from threads of its own, at once; a call past them waits for one to
