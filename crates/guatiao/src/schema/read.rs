@@ -284,6 +284,8 @@ impl<'a> FieldRef<'a> {
     ///
     /// **`None` and a default of null are different things**: the first
     /// means there is no default, the second that the default is nothing.
+    /// A default's spelling in a store of text is
+    /// [`text_for(field, default)`](super::validate::text_for).
     pub fn default(&self) -> Option<&'a Value> {
         TryAsRef::<Map>::try_as_ref(self.schema).and_then(|m| m.get(vocab::DEFAULT))
     }
@@ -1046,7 +1048,7 @@ pub(crate) fn members(k: &Value) -> impl Iterator<Item = (&Value, &str)> {
 }
 
 /// A member's text spelling: a string, or a number's own text.
-fn member_text(member: &Value) -> Option<&str> {
+pub(crate) fn member_text(member: &Value) -> Option<&str> {
     TryAsRef::<str>::try_as_ref(member)
         .or_else(|| TryAsRef::<Number>::try_as_ref(member).map(AsRef::<str>::as_ref))
 }

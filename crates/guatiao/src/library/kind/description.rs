@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod floor_hash;
-mod json;
+use crate::json;
 
 use crate::value::alloc::Alloc;
 use crate::value::convert::{FromValue, ToValue, TryAsRef};

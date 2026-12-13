@@ -32,8 +32,11 @@ use core::cmp::Ordering;
 use crate::value::convert::TryAsRef;
 
 use super::ValidationError;
-use super::read::{FieldRef, Kind, SchemaRef, is_nullable, members, peel, prefix_items};
+use super::read::{
+    FieldRef, Kind, SchemaRef, is_nullable, member_text, members, peel, prefix_items,
+};
 use super::vocab;
+use crate::value::alloc::Alloc;
 use crate::value::error::MAX_DEPTH;
 use crate::value::read::bool_or;
 use crate::value::types::number::validate_json_number;
@@ -48,7 +51,7 @@ use crate::value::types::number::validate_json_number;
 /// "share" this character.
 pub(crate) const NESTED: char = '.';
 use crate::value::read::str_or;
-use crate::value::types::{List, Map, Number, Tag, Value};
+use crate::value::types::{Buffer, List, Map, Number, Tag, Text, Value};
 
 /// The text spellings a boolean accepts.
 ///
@@ -68,10 +71,14 @@ pub fn bool_is_true(value: &str) -> bool {
     matches!(value, "1" | "true" | "yes")
 }
 
-/// The single-line spelling of a value, for the text form.
+/// The single-line spelling of a scalar value, for the text form: a
+/// boolean as `true` or `false`, a number as its own text, a string as it
+/// is, and bytes as padded standard base64 (RFC 4648 section 4).
 ///
 /// A container has none, which is why the callers below reject one by name
 /// rather than validating the empty string it would otherwise produce.
+/// [`text_for`] is the spelling a *field* gives a value, which an open
+/// value needs too.
 pub fn text_of(value: &Value) -> String {
     match value.tag() {
         Ok(Tag::GUATIAO_BOOL) => crate::value::read::bool_or(Some(value), false).to_string(),
@@ -81,9 +88,136 @@ pub fn text_of(value: &Value) -> String {
             .to_string(),
         Ok(Tag::GUATIAO_STRING) => TryAsRef::<str>::try_as_ref(value).unwrap_or("").to_string(),
         Ok(Tag::GUATIAO_BYTES) => {
-            String::from_utf8_lossy(TryAsRef::<[u8]>::try_as_ref(value).unwrap_or(&[])).into_owned()
+            crate::value::base64::encode(TryAsRef::<[u8]>::try_as_ref(value).unwrap_or(&[]))
         }
         _ => String::new(),
+    }
+}
+
+/// The text `field` spells `value` as in a store of text, or `None` when
+/// it has no spelling there.
+///
+/// A scalar is [`text_of`]; **an open value** (a field whose kind this
+/// build does not read: `{}`, `true`) is its compact JSON text, a string
+/// quoted, so [`read_text`] gives the same value back. `None` for a
+/// container under a field that declares one (the store spells those by
+/// their members, not by one text), for null, and for an open value that
+/// holds bytes, the absent marker, text or a key that is not UTF-8 or a
+/// number outside JSON's grammar.
+pub fn text_for(field: FieldRef<'_>, value: &Value) -> Option<String> {
+    let tag = value.tag().ok()?;
+    if matches!(field.kind(), Kind::Unknown(_)) {
+        return (tag != Tag::GUATIAO_NULL)
+            .then(|| crate::json::write(value))
+            .flatten();
+    }
+    match tag {
+        Tag::GUATIAO_BOOL | Tag::GUATIAO_NUMBER | Tag::GUATIAO_STRING | Tag::GUATIAO_BYTES => {
+            Some(text_of(value))
+        }
+        _ => None,
+    }
+}
+
+/// The value `field`'s kind reads `text` as, built in `alloc`: the inverse
+/// of [`text_for`], by the kind's spelling alone and not by its
+/// constraints (`70000` for a port bounded at 65535 reads as the number;
+/// [`validate_text`] refuses it).
+///
+/// - an integer is JSON's integer grammar and a real JSON's number grammar,
+///   finite, each keeping the text it was written with (`1.10` stays);
+/// - a boolean is one of [`BOOL_WORDS`]; a string is any text;
+/// - a choice is the first member, in declared order, whose text it is, as
+///   that member (`1` in `enum: [1, "a"]` is the number);
+/// - bytes are padded standard base64;
+/// - **an open value** is the text as JSON when the whole text is one JSON
+///   document, else the string as written (`on` is `"on"`), except that a
+///   text starting with `{`, `[` or `"` must be one JSON document with no
+///   key repeated in an object, or it is refused;
+/// - a union is its scalar alternatives, in declared order, the first that
+///   reads it;
+/// - null, a list, a tuple, an object and a variant are refused: a store
+///   spells those by their members.
+///
+/// A refusal names the field's key and what it wanted, never the text.
+pub fn read_text(field: FieldRef<'_>, text: &str, alloc: Alloc) -> Result<Value, ValidationError> {
+    read_in(field.as_value(), field.key(), text, alloc, 0)
+}
+
+/// The body of [`read_text`], over a schema, bounded like [`against`].
+fn read_in(
+    schema: &Value,
+    key: &str,
+    text: &str,
+    alloc: Alloc,
+    depth: u32,
+) -> Result<Value, ValidationError> {
+    if depth >= MAX_DEPTH {
+        return Err(too_deep(key));
+    }
+    let refused = || bad(key, "memory to hold the value");
+    let kind = Kind::read(Some(schema));
+    match kind {
+        Kind::Str { .. } => Text::new_in(alloc, text)
+            .map(Value::from)
+            .map_err(|_| refused()),
+        Kind::Bool if BOOL_WORDS.contains(&text) => Ok(Value::from(bool_is_true(text))),
+        Kind::Bool => Err(bad(key, "a boolean (1/0, true/false, yes/no)")),
+        Kind::Int { .. } if is_integer_text(text) => Number::new_in(alloc, text)
+            .map(Value::from)
+            .map_err(|_| refused()),
+        Kind::Int { .. } => Err(bad(key, "a whole number")),
+        Kind::Float { .. } if number_of(text).is_some() => Number::new_in(alloc, text)
+            .map(Value::from)
+            .map_err(|_| refused()),
+        Kind::Float { .. } => Err(bad(key, "a number")),
+        Kind::Enum(owner) => {
+            match members(owner).find(|(member, _)| member_text(member) == Some(text)) {
+                Some((member, _)) => member.clone_in(alloc).map_err(|_| refused()),
+                None => Err(bad(key, one_of_members(kind))),
+            }
+        }
+        Kind::Bytes => match crate::value::base64::decode(text) {
+            Some(bytes) => Buffer::new_in(alloc, &bytes)
+                .map(Value::from)
+                .map_err(|_| refused()),
+            None => Err(bad(key, BYTES_EXPECTED)),
+        },
+        Kind::Unknown(_) => match open_value(text, alloc) {
+            Some(Ok(value)) => Ok(value),
+            Some(Err(())) => Err(bad(key, OPEN_EXPECTED)),
+            None => Text::new_in(alloc, text)
+                .map(Value::from)
+                .map_err(|_| refused()),
+        },
+        Kind::Union(any_of) => TryAsRef::<List>::try_as_ref(any_of)
+            .map(|list| &list[..])
+            .unwrap_or(&[])
+            .iter()
+            .find_map(|arm| read_in(arm, key, text, alloc, depth + 1).ok())
+            .ok_or_else(|| bad(key, "one of the accepted forms")),
+        Kind::Null => Err(bad(key, "null")),
+        Kind::Missing => Err(bad(key, "a declared kind — this field declares none")),
+        _ => Err(bad(key, "a value written by its members, not as one text")),
+    }
+}
+
+const BYTES_EXPECTED: &str = "bytes written as padded standard base64";
+
+const OPEN_EXPECTED: &str =
+    "JSON text, or plain text that does not start with {, [ or \" (an object holds each key once)";
+
+/// What an open value's `text` reads as: `Some(Ok)` when it is one JSON
+/// document, `Some(Err)` when it starts like one (`{`, `[` or `"`) and is
+/// not, `None` for plain text, which stays a string as written.
+fn open_value(text: &str, alloc: Alloc) -> Option<Result<Value, ()>> {
+    let starts_like_json = text
+        .trim_start_matches([' ', '\t', '\n', '\r'])
+        .starts_with(['{', '[', '"']);
+    match crate::json::read(text, alloc) {
+        Ok(value) => Some(Ok(value)),
+        Err(_) if starts_like_json => Some(Err(())),
+        Err(_) => None,
     }
 }
 
@@ -99,10 +233,12 @@ fn bad(key: impl Into<String>, expected: impl Into<String>) -> ValidationError {
 /// **The check for a store of text** (a flat `key -> text` map, a query
 /// string, a command line), where a value has no type but its spelling:
 /// a boolean is one of [`BOOL_WORDS`], a number is written as JSON
-/// writes one (no `inf`, no `+1`, no leading zero), and a container has no
-/// text form, so it is accepted here and checked by [`validate_value`].
-/// A typed value is checked by [`validate_value`], which also requires
-/// the type the kind names.
+/// writes one (no `inf`, no `+1`, no leading zero), bytes are padded
+/// standard base64, an open value starting with `{`, `[` or `"` is JSON,
+/// and a list or an object has no one-text form, so it is accepted here
+/// and checked by [`validate_value`]. These are the spellings
+/// [`read_text`] reads and [`text_for`] writes. A typed value is checked
+/// by [`validate_value`], which also requires the type the kind names.
 pub fn validate_text(field: FieldRef<'_>, text: &str) -> Result<(), ValidationError> {
     against(field.as_value(), field.key(), text, 0)
 }
@@ -250,21 +386,31 @@ fn against(schema: &Value, key: &str, value: &str, depth: u32) -> Result<(), Val
                 Err(bad(key, "one of the accepted forms"))
             }
         }
-        // THREE KINDS WITH NO SINGLE-LINE SPELLING of this crate's
-        // choosing. Bytes need an encoding, a list needs a separator and
-        // an object needs a whole syntax — every one of those is a format
-        // decision this crate deliberately does not make, so there is no
+        // Bytes are written as padded standard base64, the one spelling
+        // [`read_text`] reads.
+        Kind::Bytes => {
+            if crate::value::base64::decode(value).is_some() {
+                Ok(())
+            } else {
+                Err(bad(key, BYTES_EXPECTED))
+            }
+        }
+        // TWO KINDS WITH NO SINGLE-LINE SPELLING: a list needs a
+        // separator and an object needs a whole syntax, so there is no
         // rule here to check against, and accepting is the honest answer
-        // rather than the lenient one. The structural check is in
-        // [`validate_value`], which has the value rather than its text.
-        Kind::Bytes | Kind::List { .. } | Kind::Tuple(_) | Kind::Map(_) | Kind::MapOf(_) => Ok(()),
+        // rather than the lenient one. A store of text spells them by
+        // their members, each checked on its own, and the structural
+        // check is in [`validate_value`], which has the value rather than
+        // its text.
+        Kind::List { .. } | Kind::Tuple(_) | Kind::Map(_) | Kind::MapOf(_) => Ok(()),
         // A kind this build does not know: it cannot say whether the value
-        // is acceptable, so it does not pretend to. Accepting is the right
-        // answer rather than the lenient one — rejecting would make every
-        // value of that field unusable here, which is worse than letting
-        // the provider have the last word, and the provider validates
-        // again on entry.
-        Kind::Unknown(_) => Ok(()),
+        // is acceptable, so it does not pretend to, and the provider
+        // validates again on entry. The one thing it can say is the text
+        // [`read_text`] would refuse: one that starts like JSON and is not.
+        Kind::Unknown(_) => match open_value(value, Alloc::rust()) {
+            Some(Err(())) => Err(bad(key, OPEN_EXPECTED)),
+            _ => Ok(()),
+        },
         Kind::Missing => Err(bad(key, "a declared kind — this field declares none")),
     }
 }

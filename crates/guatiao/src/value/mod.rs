@@ -11,6 +11,7 @@
 //! here, and `tests/forbid_unsafe_per_module.rs` enforces it.
 
 pub mod alloc;
+pub(crate) mod base64;
 
 // A `//` comment on every `mod` line, never a `///`: rustdoc merges one
 // with that module's own `//!` header, resolves its links in THIS scope,

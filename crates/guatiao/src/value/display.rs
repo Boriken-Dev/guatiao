@@ -102,7 +102,9 @@ fn write_value(f: &mut fmt::Formatter<'_>, v: &Value, depth: u32) -> fmt::Result
         },
         Ok(Tag::GUATIAO_BYTES) => {
             f.write_str("\"data:;base64,")?;
-            write_base64(f, TryAsRef::<[u8]>::try_as_ref(v).unwrap_or(&[]))?;
+            f.write_str(&super::base64::encode(
+                TryAsRef::<[u8]>::try_as_ref(v).unwrap_or(&[]),
+            ))?;
             f.write_char('"')
         }
         Ok(Tag::GUATIAO_LIST) => {
@@ -174,25 +176,6 @@ fn write_quoted(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
     }
     f.write_str(&s[plain..])?;
     f.write_char('"')
-}
-
-/// Standard base64 (RFC 4648 section 4), padded.
-fn write_base64(f: &mut fmt::Formatter<'_>, bytes: &[u8]) -> fmt::Result {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                f.write_char(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]))?;
-            } else {
-                f.write_char('=')?;
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

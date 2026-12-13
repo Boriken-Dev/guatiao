@@ -269,6 +269,43 @@ A text becomes a value by the setting's type: a boolean when the type is `bool` 
 otherwise a string as written. The text that writes a `None` (see "An optional with a written
 `None`") is a string whatever the type.
 
+## A value as text
+
+A store of text (guatiao-intake's flat store, a query string, a command line) holds a field's
+value as one text, and the **field's kind** says how that text reads: the text names no type of
+its own. `validate_text` checks a text against a field, `read_text` reads it as the value, and
+`text_for` writes a value as its text; the three agree on every spelling below. A reader in any
+language follows this table.
+
+| the field's kind | its text | reads as |
+| --- | --- | --- |
+| a string | as it is | the string |
+| a boolean | `true` or `false` (read: `1 0 true false yes no`, and the empty text, a flag written bare, is true) | a boolean |
+| an integer | JSON's integer grammar: `-12`, never `+1`, `1.0` or `012` | a number keeping that text |
+| a real number | JSON's number grammar, finite: `1.10` stays `1.10`; never `inf`, `NaN` or `1e999` | a number keeping that text |
+| a choice (`enum`, `const`) | the member's text: a string as it is, a number as written | the first member, in declared order, whose text it is: `1` in `[1, "a"]` is the number |
+| bytes | standard base64 (RFC 4648 section 4: `A-Za-z0-9+/`), padded with `=`, no prefix, no line breaks; no bytes is the empty text | the bytes |
+| an open value (a kind no schema describes: `{}`, `true`) | compact JSON (RFC 8259), a string quoted | see below |
+| a union | the text of its scalar alternative | its scalar alternatives in declared order, the first that reads it |
+| null | no text: an optional is a key that is not there | refused |
+| a list, a tuple, an object, a variant | no one text: a store spells these by their members | refused |
+
+Bytes are read strictly: a length that is not a multiple of four, a character outside the alphabet
+and `=` anywhere but the end are refused, so a typo is an error and never other bytes.
+
+**An open value.** It is written as compact JSON: no whitespace, an object's keys in the value's
+order, `"` `\` `\b` `\f` `\n` `\r` `\t` and every other control character below U+0020 escaped
+(`\u00xx`, lowercase), `/` and everything outside ASCII as it is. A value holding bytes, an absent
+marker, text or a key that is not UTF-8 or a number outside JSON's grammar has no text. It is read
+as JSON when the whole text is one JSON document (`12` is a number, `true` a boolean, `"on"` the
+string `on`, `{"a":1}` an object), and otherwise as the string written (`on` is `on`). A text whose
+first non-blank character is `{`, `[` or `"` must be one JSON document with no key repeated in an
+object, or it is refused; it is a mistake to name, never a string to keep.
+
+A refusal names the field and what it wanted, and never quotes the text, which may be a secret.
+What the kind reads is not what its bounds allow: `70000` for a port bounded at 65535 reads as the
+number, and the check refuses it.
+
 ## A length of time as text
 
 A type described by coqui-builder holds a duration as one text, which its own

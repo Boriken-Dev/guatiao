@@ -118,6 +118,11 @@ pub mod value;
 // drifts onto the wrong item is what this block already was.
 pub mod exports;
 
+// JSON text read into a value and a value written as JSON text: how a kind
+// description arrives and how a text store spells an open value. Private,
+// so the crate publishes no format API. A `//` comment.
+pub(crate) mod json;
+
 // How one library offers any number of providers to a host that has never
 // heard of it: one entry symbol, descriptors that borrow, and a registry
 // the host owns. A `//` comment, never a `///`.

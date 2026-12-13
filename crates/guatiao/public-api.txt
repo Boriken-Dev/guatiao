@@ -3490,6 +3490,8 @@ pub fn guatiao::schema::read::annotations(&guatiao::value::value::Value) -> impl
 pub mod guatiao::schema::validate
 pub const guatiao::schema::validate::BOOL_WORDS: [&str; 7]
 pub fn guatiao::schema::validate::bool_is_true(&str) -> bool
+pub fn guatiao::schema::validate::read_text(guatiao::schema::read::FieldRef<'_>, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::schema::ValidationError>
+pub fn guatiao::schema::validate::text_for(guatiao::schema::read::FieldRef<'_>, &guatiao::value::value::Value) -> core::option::Option<alloc::string::String>
 pub fn guatiao::schema::validate::text_of(&guatiao::value::value::Value) -> alloc::string::String
 pub fn guatiao::schema::validate::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate::validate_text(guatiao::schema::read::FieldRef<'_>, &str) -> core::result::Result<(), guatiao::schema::ValidationError>

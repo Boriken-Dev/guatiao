@@ -1240,6 +1240,8 @@ validate_map(schema, &values)   -> Result<(), ValidationError>
 validate_value(field, &value)  -> Result<(), ValidationError>
 validate_text(field, text)     // one text against one field's kind
 schema::validate::{bool_is_true, text_of, BOOL_WORDS}   // the text grammar
+schema::validate::text_for(field, &value) -> Option<String>      // a value's spelling under a field
+schema::validate::read_text(field, text, alloc) -> Result<Value, ValidationError>   // and back
 schema::redact(schema, &value, "***") -> Result<Value, ValueError>
 schema::differences(schema, &value, baseline: Option<&Value>, "***") -> Result<Vec<Difference>, ValueError>
 schema::differences_value(schema, &value, baseline, "***") -> Result<Value, ValueError>  // the list below, as a value
@@ -1267,9 +1269,28 @@ enum's document -- checks it as that value.
 string): a boolean is one of `BOOL_WORDS` (`1 0 true false yes no` and the
 empty string, which is a flag written bare -- `bool_is_true` says whether
 that reads as true), a number is a JSON number (no `inf`, `+1`, leading
-zero or `1e999`), and a container has no text form, so it is accepted and
-`validate_value` checks it. `text_of(&value)` is a scalar's one-line
-spelling, `""` for a container.
+zero or `1e999`), bytes are padded standard base64, an open value (a kind
+this build does not read: `{}`, `true`) is JSON when its text starts with
+`{`, `[` or `"` and any text otherwise, and a list or an object has no
+one-text form, so it is accepted and `validate_value` checks it.
+`text_of(&value)` is a scalar's one-line spelling (bytes as base64), `""`
+for a container.
+
+**`text_for` and `read_text` are that grammar as a pair**, so the reader
+and the check cannot drift. `text_for(field, &value)` is the text the
+field spells a value as (`None` for null, a container under a declared
+container, or an open value with no JSON spelling: bytes, text that is not
+UTF-8, a number outside JSON's grammar). `read_text(field, text, alloc)`
+reads it back by the kind's spelling and not its constraints (`70000` for a
+port bounded at 65535 reads as the number, `validate_text` refuses it): an
+integer or a real keeps the text it was written with, a boolean is a
+`BOOL_WORDS` entry, a choice is the first member whose text it is (so `1`
+in `enum: [1, "a"]` is the number), bytes are base64, an open value is the
+text as one JSON document, else the string as written (`on` is `"on"`; a
+text starting `{`, `[` or `"` that is not one document, or repeats a key,
+is refused), and a union is its scalar alternatives in declared order. A
+refusal names the key, never the text. The encoding is in
+`docs/encodings.md`, "A value as text".
 
 **`redact` replaces every secret by the placeholder**: a field whose
 schema sets `x-sensitive` or `writeOnly`, at any depth, through maps, lists
