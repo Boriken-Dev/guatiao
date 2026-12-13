@@ -38,8 +38,8 @@ needs no C compiler or linker.
 ```text
 Registry::set_dlopen(Dlopen::{Auto, System, Foreign})   // Auto: Foreign when crt-static on Linux x86_64/aarch64
 Registry::dlopen() -> Dlopen;  Dlopen::resolved(self) -> Dlopen    // Auto decided for this build
-Registry::set_foreign_settings(foreign::Settings)        // used by the first registry to start it
-foreign::Foreign::start(&Settings) -> Result<Foreign, foreign::Error>   // one per process; later calls answer it
+Registry::set_foreign_settings(foreign::Settings)        // starts it, or refuses one running with others; unset: share it
+foreign::Foreign::start(&Settings) -> Result<Foreign, foreign::Error>   // one per process; later equal settings answer it, others AlreadyStarted
 foreign::Foreign::get() -> Option<Foreign>
 foreign.open(path) / open_with(path, OpenFlags) -> Result<foreign::Library, Error>   // dlopen on a worker
 library.symbol(name) / entry() -> Result<Option<Symbol>, Error>;  library.declaration() -> Result<Option<Vec<u8>>, Error>
@@ -75,17 +75,31 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   by default). A host function given to a library any other way (an
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
+- **Settings refuse what cannot be meant**: `Settings` is `PartialEq`, and a
+  later `Foreign::start` with settings unequal to the first's answers
+  `Error::AlreadyStarted { setting }` (the first field that differs); a
+  registry given `set_foreign_settings` refuses to load through a loader
+  running with others, one given none shares it. `ld_so` must be absolute
+  and name itself a dynamic linker (`DT_SONAME` starting `ld-linux` or
+  `ld64`), else `Error::NotALinker` (`accept_any_ld_so` takes it anyway).
+  The default environment (`Environment::WithoutLoaderVariables`) drops
+  what glibc drops for a set-id program: `LD_*`, `GLIBC_TUNABLES`,
+  `GCONV_PATH`, `LOCPATH`, `NLSPATH`, `HOSTALIASES`, `RES_OPTIONS`,
+  `LOCALDOMAIN`, `RESOLV_HOST_CONF`, `NIS_PATH`, `GETCONF_DIR`, `TZDIR`,
+  `TMPDIR`, the `MALLOC_*` tunables; `Inherit` keeps them, and an `Exact`
+  entry holding a NUL is refused.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
   `max_workers`, `worker_wait`, `worker_idle`, the stacks and their alignment, `spin`,
   `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
   `start_timeout`, `error_capacity`, `declaration_window`), and every check a
-  strict default the host may weaken (`read_unsized_declaration`,
+  strict default the host may weaken (`accept_any_ld_so`, `read_unsized_declaration`,
   `open_flags` `NOW | LOCAL`, `allow_reserved_signal_handlers`,
   `fence_program_break`). Refused as unworkable: no workers, fewer
   `max_workers` than `workers`, a stack alignment not a power of two of at
-  least 16, `stack_arguments` not a multiple of 16, no callback threads.
+  least 16, `stack_arguments` not a multiple of 16, no callback threads, a
+  relative `ld_so`, an `Exact` environment entry holding a NUL.
 - **Gotchas**: one foreign C library per process (the first start's
-  settings hold); a start that fails after `ld.so` was entered
+  settings hold, and a start with others is refused); a start that fails after `ld.so` was entered
   (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later
   `Foreign::start` answers `Error::StartFailed { first }` (a failure before
   that, such as an unreadable `ld.so`, may be retried); a call after `fork` is `Error::Forked` and one through a

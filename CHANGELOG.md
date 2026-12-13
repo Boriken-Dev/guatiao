@@ -2406,6 +2406,24 @@ write now.
   as pointers, and an address that is only an integer (a stub, an import
   `ld.so` filled) becomes one through its exposed provenance.
 
+- **The foreign loader refuses settings it cannot have been meant to take.**
+  A second `Foreign::start` with settings unequal to the first's answered the
+  running loader and ignored them; it now answers the new
+  `foreign::Error::AlreadyStarted { setting }`, naming the first field that
+  differs (`Settings` is `PartialEq`). A registry told no foreign settings
+  shares the running loader as before; one given them with
+  `set_foreign_settings` refuses to load through a loader started with others.
+  An `ld_so` whose `DT_SONAME` does not start `ld-linux` or `ld64` (a shared
+  library, a static program) is the new `foreign::Error::NotALinker` instead of
+  being entered; `Settings::accept_any_ld_so` takes it anyway. A relative
+  `ld_so` and an `Environment::Exact` entry holding a NUL byte are refused as
+  `Error::Setting` rather than read against the working directory or dropped.
+  The default environment (`Environment::WithoutLoaderVariables`) also drops
+  the variables glibc drops for a set-id program (`GCONV_PATH`, `LOCPATH`,
+  `NLSPATH`, `HOSTALIASES`, `RES_OPTIONS`, `TZDIR`, `TMPDIR`, the `MALLOC_*`
+  tunables and the rest of its list), several of which name a file the foreign
+  C library reads or maps; `Environment::Inherit` keeps them.
+
 - **Foreign workers past the starting count end when idle.** A burst of calls
   left up to `max_workers` threads and their stacks for the life of the
   process. `foreign::Settings` gains `worker_idle` (default 60 s): a worker
