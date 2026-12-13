@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`validateTexts(schema, flat)`**: `null` when `unflatten` would read
+  every entry of a flat store and each passes its field's constraints, else
+  the error map (`key` the store key, `known` or `expected`, `message`).
 - **The form a provider is shown with**: `providerForm(schema, meta)`
   answers its own form under `meta['form']`, else the one its schema
   implies, else `null`, skipping what is malformed; it takes the `config`
@@ -24,3 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `guatiao_intake` library, which it finds through
   `GUATIAO_INTAKE_LIBRARY`, then `GUATIAO_LIBRARY` (a directory,
   or a file exporting its functions, else the file beside it).
+
+### Changed
+
+- **The flat store holds every value**: `unflatten` reads each leaf typed
+  by its field (a number, a bool, bytes from base64, an open value from
+  JSON), `flatten` writes bytes as base64 and an open value as compact
+  JSON, an empty list or object is `[]` or `{}` at its key, and a union
+  keeps the shape of its arm.

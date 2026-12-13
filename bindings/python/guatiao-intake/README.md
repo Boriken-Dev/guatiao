@@ -65,7 +65,8 @@ name = intake.at(value, "agent[1].name")               # a borrowed Ref, or None
 field = intake.resolve(schema, "auth.password")        # the schema field, or None
 keys = intake.flat_keys(schema, "auth")                # ["auth", "auth.username", ...]
 store = intake.flatten(schema, "auth", auth_value)     # {"auth": "userpass", ...}
-back = intake.unflatten(schema, "auth", store)         # a Value, or None
+back = intake.unflatten(schema, "auth", store)         # a Value (typed leaves), or None
+refused = intake.validate_texts(schema, store)         # None, or {"key": ..., "message": ...}
 
 with registry.provider_meta("acme_dialer") as meta:   # a provider's form
     form = meta.as_map()[intake.PROVIDER_FORM_KEY]
@@ -85,7 +86,7 @@ with registry.provider_meta("acme_dialer") as meta:   # a provider's form
 | --- | --- |
 | `check`, `layout`, `is_visible`, `for_schema`, `form_for` | a form over a schema |
 | `at` | a path's place in a value |
-| `resolve`, `flat_keys`, `flatten`, `unflatten` | the flat `key -> text` store |
+| `resolve`, `flat_keys`, `flatten`, `unflatten`, `validate_texts` | the flat `key -> text` store |
 | `PROVIDER_FORM_KEY` | where a provider's `meta` carries its form |
 | `use_library(path)`, `library()` | naming and loading `guatiao_intake` |
 

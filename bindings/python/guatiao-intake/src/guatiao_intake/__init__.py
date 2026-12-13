@@ -39,6 +39,7 @@ __all__ = [
     "resolve",
     "unflatten",
     "use_library",
+    "validate_texts",
 ]
 
 #: The key of a provider's `meta` holding its form document: read it with
@@ -65,6 +66,7 @@ _EXPORTS: "dict[str, tuple[list[Any], Any, str | None]]" = {
     "guatiao_intake_flat_keys": ([_V, ffi.Str, _A, _V], _u32, None),
     "guatiao_intake_flatten": ([_V, ffi.Str, _V, _A, _V], _u32, None),
     "guatiao_intake_unflatten": ([_V, ffi.Str, _V, _A, _V], _u32, None),
+    "guatiao_intake_validate_texts": ([_V, _V, _A, _V], _u32, None),
 }
 
 _lock = threading.Lock()
@@ -369,11 +371,14 @@ def flatten(
     schema: Ref, key: str, value: Ref, *, alloc: "ffi.Alloc | None" = None
 ) -> "dict[str, str]":
     """`value` as the flat store of `key -> text` the field `key` keeps:
-    one entry per scalar leaf (a tagged field's discriminant under its own
+    one entry per leaf, spelled as its field spells it (a number as
+    written, bytes as padded base64, an open value as compact JSON), under
+    a key naming its place (a tagged field's discriminant under its own
     key and its payload under `key.member`, a list indexed as
-    `agent[0].name`, an open map bracketed as `env[PATH]`). An empty
-    container stores nothing. `WrongKind` when `key` names no field or the
-    value's shape contradicts it."""
+    `agent[0].name`, an open map bracketed as `env[PATH]`). A container
+    with entries never writes its own key; an empty list is `"[]"` and an
+    empty object `"{}"` at its key. `WrongKind` when `key` names no field
+    or the value's shape contradicts it."""
     lib = library()
     status, out = _flat_call(
         lib.guatiao_intake_flatten, schema, key, (_ptr(value),), alloc
@@ -392,6 +397,23 @@ def _is_text_store(node: "ffi.Node") -> bool:
     return all(entries.ptr[i].value.tag == ffi.Tag.STRING for i in range(entries.len))
 
 
+def _text_store(
+    flat: "Mapping[str, str] | Ref", alloc: "ffi.Alloc | None"
+) -> "tuple[Ref, Value | None]":
+    """The store as a value, and the copy made of it, which the caller
+    closes, when `flat` was a plain mapping."""
+    if isinstance(flat, Ref):
+        if not _is_text_store(ffi.node_of(flat)):
+            raise TypeError("a flat store maps str to str")
+        return flat, None
+    if not isinstance(flat, Mapping) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in flat.items()
+    ):
+        raise TypeError("a flat store maps str to str")
+    owned = Value.from_python(dict(flat), alloc=alloc)
+    return owned, owned
+
+
 def unflatten(
     schema: Ref,
     key: str,
@@ -405,21 +427,17 @@ def unflatten(
     kind (a tagged field whose discriminant is missing or names no arm).
     An entry the schema does not declare is dropped.
 
+    Each leaf comes back typed by its field's kind: an integer or real as
+    a number, a boolean as a bool, bytes decoded from base64, an open value
+    read as JSON. A text that does not read as its field's kind is left
+    out; `validate_texts` names it. `"[]"` and `"{}"` at a container's own
+    key are the empty list and the empty object.
+
     `flat` maps `str` to `str`, or is a `Value` or `Ref` onto such a map.
     A store that is not, in either form, raises `TypeError`: `None` is the
     answer for "nothing stored", never for a malformed store."""
     lib = library()
-    owned = None
-    if isinstance(flat, Ref):
-        if not _is_text_store(ffi.node_of(flat)):
-            raise TypeError("a flat store maps str to str")
-        store = flat
-    else:
-        if not isinstance(flat, Mapping) or not all(
-            isinstance(k, str) and isinstance(v, str) for k, v in flat.items()
-        ):
-            raise TypeError("a flat store maps str to str")
-        store = owned = Value.from_python(dict(flat), alloc=alloc)
+    store, owned = _text_store(flat, alloc)
     try:
         status, out = _flat_call(
             lib.guatiao_intake_unflatten, schema, key, (_ptr(store),), alloc
@@ -433,6 +451,39 @@ def unflatten(
             out.close()
             raise
         return out
+    finally:
+        if owned is not None:
+            owned.close()
+
+
+def validate_texts(
+    schema: Ref, flat: "Mapping[str, str] | Ref", *, alloc: "ffi.Alloc | None" = None
+) -> Any:
+    """`None` when `unflatten` would read every entry of the flat store
+    `flat` and each passes its field's constraints; otherwise the error map
+    `guatiao_intake_validate_texts` writes: `key` (the store key, such as
+    `agent[1].port`), `known` for an undeclared key or `expected` for a
+    refused text, and `message`. The text is never quoted.
+
+    `flat` is as for `unflatten`; one that is not a map of strings raises
+    `TypeError`."""
+    lib = library()
+    alloc_struct = _alloc(alloc, lib)
+    store, owned = _text_store(flat, alloc)
+    try:
+        out = ffi.Node()
+        status = lib.guatiao_intake_validate_texts(
+            _ptr(schema), _ptr(store), ctypes.byref(alloc_struct), ctypes.byref(out)
+        )
+        if status == ffi.Status.OK:
+            return None
+        if status != ffi.Status.ERR_BAD_VALUE:
+            _check_status(status)
+        value = ffi.adopt(out, alloc_struct)
+        try:
+            return value.to_python()
+        finally:
+            value.close()
     finally:
         if owned is not None:
             owned.close()

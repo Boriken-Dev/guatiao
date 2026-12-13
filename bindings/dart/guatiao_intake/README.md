@@ -112,7 +112,8 @@ final name = intake.at(value, 'agent[1].name');         // a borrowed Ref, or nu
 final field = intake.resolve(schema, 'auth.password');  // the schema field, or null
 final keys = intake.flatKeys(schema, 'auth');           // ['auth', 'auth.username', ...]
 final store = intake.flatten(schema, 'auth', authValue);// {'auth': 'userpass', ...}
-final back = intake.unflatten(schema, 'auth', store);   // a Value to close, or null
+final back = intake.unflatten(schema, 'auth', store);   // a Value to close (typed leaves), or null
+final refused = intake.validateTexts(schema, store);    // null, or {'key': ..., 'message': ...}
 
 final meta = registry.providerMeta('acme_dialer')!;     // a provider's form
 final form = meta.asMap()[intake.providerFormKey]!;
@@ -133,7 +134,7 @@ meta.close();
 | --- | --- |
 | `check`, `layout`, `isVisible`, `forSchema`, `formFor` | a form over a schema |
 | `at` | a path's place in a value |
-| `resolve`, `flatKeys`, `flatten`, `unflatten` | the flat `key -> text` store |
+| `resolve`, `flatKeys`, `flatten`, `unflatten`, `validateTexts` | the flat `key -> text` store |
 | `providerFormKey` | where a provider's `meta` carries its form |
 | `library()` | the loaded `guatiao_intake` |
 

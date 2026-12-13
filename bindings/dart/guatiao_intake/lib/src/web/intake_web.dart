@@ -216,7 +216,10 @@ List<String> flatKeys(Ref schema, String key, {Address? alloc}) {
   return <String>[for (final item in keys! as List) item! as String];
 }
 
-/// [value] as the flat store of `key -> text` the field [key] keeps.
+/// [value] as the flat store of `key -> text` the field [key] keeps: one
+/// entry per leaf, spelled as its field spells it (a number as written,
+/// bytes as padded base64, an open value as compact JSON); an empty list
+/// is `[]` and an empty object `{}` at its key.
 Map<String, String> flatten(
   Ref schema,
   String key,
@@ -237,32 +240,14 @@ Map<String, String> flatten(
 /// The value the flat store [flat] holds for the field [key], the reverse
 /// of [flatten]; the caller owns what comes back and closes it. `null`
 /// when nothing of the field is stored; [ArgumentError] for a store that
-/// is not text to text.
+/// is not text to text. Each leaf comes back typed by its field's kind (a
+/// number, a bool, decoded bytes, parsed JSON for an open value), and a
+/// text that does not read as its kind is left out; [validateTexts] names
+/// it.
 Value? unflatten(Ref schema, String key, Object flat, {Address? alloc}) {
   final m = library();
   final allocator = alloc ?? m.defaultAlloc;
-  Value? owned;
-  final Ref store;
-  if (flat is Ref) {
-    final plain = flat.toDart();
-    if (plain is! Map || !plain.values.every((v) => v is String)) {
-      throw ArgumentError.value(
-        flat,
-        'flat',
-        'a flat store maps String to String',
-      );
-    }
-    store = flat;
-  } else if (flat is Map &&
-      flat.entries.every((e) => e.key is String && e.value is String)) {
-    store = owned = Value.fromDart(flat, alloc: allocator);
-  } else {
-    throw ArgumentError.value(
-      flat,
-      'flat',
-      'a flat store maps String to String',
-    );
-  }
+  final (store, owned) = _textStore(flat, allocator);
   final out = m.alloc(valueSize);
   var filled = false;
   try {
@@ -279,6 +264,55 @@ Value? unflatten(Ref schema, String key, Object flat, {Address? alloc}) {
     checkStatus(status);
     filled = true;
     return Value.adopt(out, alloc: allocator);
+  } finally {
+    if (!filled) freeRoot(out);
+    owned?.close();
+  }
+}
+
+/// The flat store [flat] as a value, and the copy made of it (which the
+/// caller closes) when [flat] was a plain map.
+(Ref, Value?) _textStore(Object flat, Address allocator) {
+  if (flat is Ref) {
+    final plain = flat.toDart();
+    if (plain is! Map || !plain.values.every((v) => v is String)) {
+      throw ArgumentError.value(
+        flat,
+        'flat',
+        'a flat store maps String to String',
+      );
+    }
+    return (flat, null);
+  }
+  if (flat is Map &&
+      flat.entries.every((e) => e.key is String && e.value is String)) {
+    final owned = Value.fromDart(flat, alloc: allocator);
+    return (owned, owned);
+  }
+  throw ArgumentError.value(flat, 'flat', 'a flat store maps String to String');
+}
+
+/// `null` when [unflatten] would read every entry of the flat store
+/// [flat] and each passes its field's constraints, otherwise the error map
+/// `guatiao_intake_validate_texts` writes: `key` (the store key), `known`
+/// or `expected`, and `message`. [flat] is as for [unflatten].
+Map<String, Object?>? validateTexts(Ref schema, Object flat, {Address? alloc}) {
+  final m = library();
+  final allocator = alloc ?? m.defaultAlloc;
+  final (store, owned) = _textStore(flat, allocator);
+  final out = m.alloc(valueSize);
+  var filled = false;
+  try {
+    final status = m.call('guatiao_intake_validate_texts', [
+      schema.requireNode(),
+      store.requireNode(),
+      allocator,
+      out,
+    ]);
+    if (status == Status.ok.code) return null;
+    if (status != Status.badValue.code) checkStatus(status);
+    filled = true;
+    return (takeValue(out)! as Map).cast<String, Object?>();
   } finally {
     if (!filled) freeRoot(out);
     owned?.close();

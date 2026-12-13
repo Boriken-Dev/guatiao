@@ -87,9 +87,13 @@ intake.formFor(formDoc, schema, 'path');   // a Value to close, or null
 
 ## The flat store
 
-A value kept as `key -> text`, one entry per scalar leaf (a tagged
+A value kept as `key -> text`, one entry per leaf (a tagged
 field's discriminant under its key and its payload under `key.member`, a
-list as `agent[0].name`, an open map as `env[PATH]`):
+list as `agent[0].name`, an open map as `env[PATH]`). A leaf is the text
+its field spells it as: a number as written, bytes as padded base64, an
+open value as compact JSON. `docs/encodings.md` ("A value in a flat store")
+has the grammar and `crates/guatiao-intake/tests/vectors/flat.json` the
+vectors this package runs:
 
 ```dart
 intake.resolve(schema, 'auth.password');  // borrowed Ref onto the field, or null
@@ -97,13 +101,24 @@ intake.flatKeys(schema, 'auth');          // List<String>; WrongKind for an unkn
 intake.flatten(schema, 'auth', value);    // Map<String, String>; WrongKind when it does not apply
 intake.unflatten(schema, 'auth', store);  // Value to close, or null; store is a
                                           // Map<String, String> or a Ref onto one
+intake.validateTexts(schema, store);      // null, or the error map {key, known | expected, message}
 ```
 
-An empty container flattens to nothing, and an entry the schema does not
-declare is dropped by `unflatten`. `unflatten` answers `null` only for
-"nothing stored": no such field, no entry under it, or a discriminant
-that names no arm. A store that is not text to text throws
-`ArgumentError`.
+A container with entries never writes its own key; an empty list is `'[]'`
+and an empty object `'{}'` at its key, so an empty list and an absent one
+differ. `unflatten` comes back typed (an integer field is a number, a boolean
+a bool, bytes are decoded from base64, an open value is read as JSON), drops
+an entry the schema does not declare, and leaves out a text that does not
+read as its field's kind. It answers `null` only for "nothing stored": no
+such field, no entry under it, or a discriminant that names no arm. A store
+that is not text to text throws `ArgumentError`.
+
+`validateTexts(schema, store, {alloc})` is the check that names what
+`unflatten` would leave out: `null` when every key is declared, reads as its
+field's kind and passes the field's constraints, else
+`{'key': 'agent[1].port', 'expected' | 'known': ..., 'message': ...}` with the
+store key; the text is never quoted. A required field is satisfied by any
+entry at or under its key.
 
 ## Arguments and answers
 

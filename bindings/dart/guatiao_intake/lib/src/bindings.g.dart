@@ -355,6 +355,36 @@ class GuatiaoIntakeBindings {
           ffi.Pointer<guatiao_value>,
         )
       >();
+
+  imp$1.Dartguatiao_status guatiao_intake_validate_texts(
+    ffi.Pointer<guatiao_value> schema,
+    ffi.Pointer<guatiao_value> flat,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out_error,
+  ) {
+    return _guatiao_intake_validate_texts(schema, flat, alloc, out_error);
+  }
+
+  late final _guatiao_intake_validate_textsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          imp$1.guatiao_status Function(
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_intake_validate_texts');
+  late final _guatiao_intake_validate_texts = _guatiao_intake_validate_textsPtr
+      .asFunction<
+        imp$1.Dartguatiao_status Function(
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
 }
 
 const String GUATIAO_INTAKE_KEY_X_ADVANCED = 'x-advanced';

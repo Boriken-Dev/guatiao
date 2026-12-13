@@ -60,5 +60,5 @@ def test_a_store_intake_unflattened_is_freed_by_the_core():
         for _ in range(3):
             back = intake.unflatten(schema, "n", {"n": "5"})
             assert back is not None
-            assert back.to_python() == "5"
+            assert back.to_python() == 5
             back.close()

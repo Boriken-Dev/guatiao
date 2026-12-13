@@ -337,10 +337,13 @@ List<String> flatKeys(Ref schema, String key, {Pointer<guatiao_alloc>? alloc}) {
 }
 
 /// [value] as the flat store of `key -> text` the field [key] keeps: one
-/// entry per scalar leaf (a tagged field's discriminant under its own key
-/// and its payload under `key.member`, a list indexed as `agent[0].name`,
-/// an open map bracketed as `env[PATH]`). An empty container stores
-/// nothing. Throws [WrongKind] when [key] names no field or the value's
+/// entry per leaf, spelled as its field spells it (a number as written,
+/// bytes as padded base64, an open value as compact JSON), under a key
+/// naming its place (a tagged field's discriminant under its own key and
+/// its payload under `key.member`, a list indexed as `agent[0].name`, an
+/// open map bracketed as `env[PATH]`). A container with entries never
+/// writes its own key; an empty list is `[]` and an empty object `{}` at
+/// its key. Throws [WrongKind] when [key] names no field or the value's
 /// shape contradicts it.
 Map<String, String> flatten(
   Ref schema,
@@ -373,6 +376,12 @@ Map<String, String> flatten(
 /// shape cannot be its kind (a tagged field whose discriminant is missing
 /// or names no arm). An entry the schema does not declare is dropped.
 ///
+/// Each leaf comes back typed by its field's kind: an integer or real as a
+/// number, a boolean as a bool, bytes decoded from base64, an open value
+/// read as JSON. A text that does not read as its field's kind is left
+/// out; [validateTexts] names it. `[]` and `{}` at a container's own key
+/// are the empty list and the empty object.
+///
 /// A store that is not text to text, in either form, throws an
 /// [ArgumentError]: `null` answers "nothing stored", never a malformed
 /// store.
@@ -384,28 +393,7 @@ Value? unflatten(
 }) {
   final lib = _open();
   final allocator = alloc ?? lib.alloc;
-  Value? owned;
-  final Ref store;
-  if (flat is Ref) {
-    final plain = flat.toDart();
-    if (plain is! Map || !plain.values.every((v) => v is String)) {
-      throw ArgumentError.value(
-        flat,
-        'flat',
-        'a flat store maps String to String',
-      );
-    }
-    store = flat;
-  } else if (flat is Map &&
-      flat.entries.every((e) => e.key is String && e.value is String)) {
-    store = owned = Value.fromDart(flat, alloc: allocator);
-  } else {
-    throw ArgumentError.value(
-      flat,
-      'flat',
-      'a flat store maps String to String',
-    );
-  }
+  final (store, owned) = _textStore(flat, allocator);
   final out = calloc<guatiao_value>();
   var filled = false;
   try {
@@ -422,6 +410,68 @@ Value? unflatten(
     checkStatus(status);
     filled = true;
     return Value.adopt(out, alloc: allocator);
+  } finally {
+    if (!filled) {
+      freeNode(out);
+      calloc.free(out);
+    }
+    owned?.close();
+  }
+}
+
+/// The flat store [flat] as a value, and the copy made of it (which the
+/// caller closes) when [flat] was a plain map.
+(Ref, Value?) _textStore(Object flat, Pointer<guatiao_alloc> allocator) {
+  if (flat is Ref) {
+    final plain = flat.toDart();
+    if (plain is! Map || !plain.values.every((v) => v is String)) {
+      throw ArgumentError.value(
+        flat,
+        'flat',
+        'a flat store maps String to String',
+      );
+    }
+    return (flat, null);
+  }
+  if (flat is Map &&
+      flat.entries.every((e) => e.key is String && e.value is String)) {
+    final owned = Value.fromDart(flat, alloc: allocator);
+    return (owned, owned);
+  }
+  throw ArgumentError.value(flat, 'flat', 'a flat store maps String to String');
+}
+
+/// `null` when [unflatten] would read every entry of the flat store
+/// [flat] and each passes its field's constraints, otherwise the error map
+/// `guatiao_intake_validate_texts` writes: `key` (the store key, such as
+/// `agent[1].port`), `known` for an undeclared key or `expected` for a
+/// refused text, and `message`. The text is never quoted.
+///
+/// [flat] is as for [unflatten]; one that is not a map of strings throws an
+/// [ArgumentError].
+Map<String, Object?>? validateTexts(
+  Ref schema,
+  Object flat, {
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = _open();
+  final allocator = alloc ?? lib.alloc;
+  final (store, owned) = _textStore(flat, allocator);
+  final out = calloc<guatiao_value>();
+  var filled = false;
+  try {
+    final status = lib.bindings.guatiao_intake_validate_texts(
+      schema.requireNode(),
+      store.requireNode(),
+      allocator,
+      out,
+    );
+    if (status == Status.ok.code) return null;
+    // A store that does not fit is the answer, not a failure: only that
+    // one status carries the report.
+    if (status != Status.badValue.code) checkStatus(status);
+    filled = true;
+    return (takeValue(out)! as Map).cast<String, Object?>();
   } finally {
     if (!filled) {
       freeNode(out);
