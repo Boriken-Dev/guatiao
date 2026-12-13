@@ -6,7 +6,24 @@ package native
 
 /*
 #include <stdlib.h>
+#include <string.h>
 #include "native.h"
+#include "pools.h"
+
+// The setting is built in C: a Go-held struct may not point at Go memory.
+static guatiao_status gt_set_verify(guatiao_registry *reg, uint32_t placement, uint32_t allow, guatiao_str dir,
+                                    uintptr_t ctx) {
+  guatiao_verify v;
+  memset(&v, 0, sizeof v);
+  v.struct_size = (uint32_t)sizeof v;
+  v.placement = placement;
+  v.allow = allow;
+  v.dir = dir;
+  v.ctx = (void *)ctx;
+  v.check = (guatiao_status(*)(void *, const guatiao_checked *, guatiao_provider_error *))gt_verify_check();
+  v.release = (void (*)(void *))gt_verify_release();
+  return gt_core_guatiao_registry_set_verify(reg, &v);
+}
 
 static void gt_call_destroy(void *fn, uintptr_t ctx) { ((void (*)(void *))fn)((void *)ctx); }
 
@@ -31,6 +48,32 @@ static uintptr_t gt_ctx(const guatiao_registry *reg, guatiao_str key) {
 import "C"
 
 import "unsafe"
+
+// RegistrySetVerify shows every file the registry opens to the check that
+// ctx (a Go handle's number) stands for; ctx's release slot runs once when
+// the setting is replaced, cleared or the registry freed. Nothing is
+// released when the call is refused.
+func RegistrySetVerify(r unsafe.Pointer, placement, allow uint32, dir string, ctx uintptr) uint32 {
+	return uint32(C.gt_set_verify(reg(r), C.uint32_t(placement), C.uint32_t(allow), str(dir), C.uintptr_t(ctx)))
+}
+
+// RegistryClearVerify stops checking.
+func RegistryClearVerify(r unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_registry_set_verify(reg(r), nil))
+}
+
+// CheckedView reads a guatiao_checked a check was shown, valid for the call:
+// its role, path, a copy of its bytes and its SHA-256.
+func CheckedView(p unsafe.Pointer) (role uint32, path string, data []byte, sum [32]byte) {
+	c := (*C.guatiao_checked)(p)
+	role = uint32(c.role)
+	path = C.GoStringN((*C.char)(unsafe.Pointer(c.path.ptr)), C.int(c.path.len))
+	if c.len > 0 {
+		data = C.GoBytes(unsafe.Pointer(c.bytes), C.int(c.len))
+	}
+	copy(sum[:], C.GoBytes(unsafe.Pointer(c.sha256), 32))
+	return
+}
 
 func reg(p unsafe.Pointer) *C.guatiao_registry { return (*C.guatiao_registry)(p) }
 

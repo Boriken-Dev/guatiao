@@ -71,6 +71,11 @@ func Compiler() string {
 // BuildC builds one of the repository's C libraries (a path under
 // crates/guatiao/tests/c_consumer) into dir as the library name.
 func BuildC(source, dir, name string) (string, error) {
+	return BuildCWith(source, dir, name)
+}
+
+// BuildCWith is BuildC with each of defines passed as -D<it>.
+func BuildCWith(source, dir, name string, defines ...string) (string, error) {
 	repo := Repo()
 	cc := Compiler()
 	if repo == "" || cc == "" {
@@ -80,6 +85,9 @@ func BuildC(source, dir, name string) (string, error) {
 	args := []string{"-shared", "-std=c11", "-Wall", "-Wextra", "-Werror"}
 	if runtime.GOOS != "windows" {
 		args = append(args, "-fPIC")
+	}
+	for _, d := range defines {
+		args = append(args, "-D"+d)
 	}
 	args = append(args, "-I", filepath.Join(repo, "crates", "guatiao", "include"),
 		"-I", filepath.Join(repo, "examples", "greeter_kind", "include"), "-o", out,

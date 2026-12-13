@@ -20,4 +20,8 @@ void *gt_pool_destroy(int i);
 void *gt_pool_available(int i);
 void *gt_pool_object_destroy(void);
 
+/* The check and release slots of a registry's verified loading. */
+void *gt_verify_check(void);
+void *gt_verify_release(void);
+
 #endif

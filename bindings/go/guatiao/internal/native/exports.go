@@ -21,7 +21,24 @@ var (
 	OnDestroy       func(i int, ctx, instance uintptr)
 	OnAvailable     func(i int, ctx uintptr, reason unsafe.Pointer) bool
 	OnDestroyObject func(ctx uintptr)
+	OnCheck         func(ctx uintptr, checked, err unsafe.Pointer) uint32
+	OnRelease       func(ctx uintptr)
 )
+
+//export gtGoCheck
+func gtGoCheck(ctx C.uintptr_t, checked, err unsafe.Pointer) C.uint32_t {
+	if OnCheck == nil {
+		return C.uint32_t(ErrInternal)
+	}
+	return C.uint32_t(OnCheck(uintptr(ctx), checked, err))
+}
+
+//export gtGoRelease
+func gtGoRelease(ctx C.uintptr_t) {
+	if OnRelease != nil {
+		OnRelease(uintptr(ctx))
+	}
+}
 
 //export gtGoEntry
 func gtGoEntry(i C.int, host unsafe.Pointer) unsafe.Pointer {

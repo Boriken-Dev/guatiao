@@ -87,3 +87,12 @@ void *gt_pool_available(int i) { return gt_availables[i]; }
 /* The `destroy` slot of every object kind table this binding serves. */
 static void gt_object_destroy(void *ctx) { gtGoDestroyObject((uintptr_t)ctx); }
 void *gt_pool_object_destroy(void) { return (void *)gt_object_destroy; }
+
+/* A registry's verified loading: the context is the Go handle's number. */
+static guatiao_status gt_check_tramp(void *ctx, const guatiao_checked *checked,
+                                     guatiao_provider_error *err) {
+  return gtGoCheck((uintptr_t)ctx, (void *)checked, (void *)err);
+}
+static void gt_release_tramp(void *ctx) { gtGoRelease((uintptr_t)ctx); }
+void *gt_verify_check(void) { return (void *)gt_check_tramp; }
+void *gt_verify_release(void) { return (void *)gt_release_tramp; }
