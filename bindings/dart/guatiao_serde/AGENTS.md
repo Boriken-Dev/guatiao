@@ -102,7 +102,8 @@ A document that does not parse throws `ParseError`, which is a
 `BadValue` of package:guatiao and a `FormatException`: `format`, `line`
 and `column` (from 1, the column in characters; 0 when the parser did not
 say where; for text that is not UTF-8, its first bad byte), and `message`,
-which never quotes the document (`source` and `offset` are `null`). Any
+which never quotes the document (`source` and `offset` are `null`). A key
+repeated in one object is such a document, in every format. Any
 other refusal throws the status's `GuatiaoException` with the library's
 words.
 

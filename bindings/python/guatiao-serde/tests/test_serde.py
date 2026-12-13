@@ -95,6 +95,24 @@ def test_a_malformed_document_carries_its_format_and_position():
     assert (caught.value.format, caught.value.line) == ("yaml", 1)
 
 
+def test_a_key_repeated_in_one_object_is_refused_and_not_quoted():
+    from guatiao_serde import ParseError
+
+    for call in (serde.loads, serde.parse):
+        with pytest.raises(ParseError) as caught:
+            call('{"hunter2-SECRET":1,"hunter2-SECRET":2}')
+        error = caught.value
+        assert error.format == "json" and error.line == 1 and error.column > 0
+        assert "a key repeated in its map" in error.message
+        assert "hunter2" not in error.message and "hunter2" not in str(error)
+
+    # Another object may hold the same key, and so may a nested one.
+    assert serde.loads('{"a":{"a":1},"b":{"a":2}}').to_python() == {
+        "a": {"a": 1},
+        "b": {"a": 2},
+    }
+
+
 def test_a_parse_error_leaves_no_block_allocated():
     from guatiao_serde import ParseError
     from serde_counting import Counting

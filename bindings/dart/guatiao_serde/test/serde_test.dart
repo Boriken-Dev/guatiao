@@ -166,6 +166,35 @@ void main() {
     expect(() => serde.render({1: 'x'}), throwsArgumentError);
   });
 
+  test('a key repeated in one object is refused and not quoted', () {
+    for (final call in <Object? Function(String)>[
+      (text) => serde.loads(text),
+      (text) => serde.parse(text),
+    ]) {
+      expect(
+        () => call('{"hunter2-SECRET":1,"hunter2-SECRET":2}'),
+        throwsA(
+          isA<ParseError>()
+              .having((e) => e.format, 'format', Format.json)
+              .having((e) => e.line, 'line', 1)
+              .having((e) => e.column, 'column', greaterThan(0))
+              .having((e) => e.message, 'message',
+                  contains('a key repeated in its map'))
+              .having((e) => e.message, 'message',
+                  isNot(contains('hunter2'))),
+        ),
+      );
+    }
+    // Another object may hold the same key, and so may a nested one.
+    expect(
+      serde.parse('{"a":{"a":1},"b":{"a":2}}'),
+      {
+        'a': {'a': 1},
+        'b': {'a': 2},
+      },
+    );
+  });
+
   test('a malformed document carries its format and position', () {
     // Both catches find it: it is what a malformed document threw before,
     // and a FormatException.

@@ -1790,6 +1790,19 @@ write now.
 
 ### Changed
 
+- **Breaking: a key repeated in one map is refused in every format.**
+  `guatiao-serde` read a JSON object holding a key twice by keeping the last
+  value, while TOML and YAML already refused the document. Every format read
+  through `ValueSeed`, `from_str_as`, `from_deserializer` or
+  `deserialize_into` (JSON, TOML, YAML, MessagePack, any serde format) now
+  refuses it: `Error::Syntax` with the line and column of the repeat, saying
+  "a key repeated in its map" and never quoting the key; through C and every
+  binding's `loads` and `parse`, `GUATIAO_ERR_BAD_VALUE`. A nested map may
+  repeat its parent's key, and sibling maps may each hold the same key. A
+  `#!json` library manifest and a JSON configuration file are read the same
+  way. Remove the repeat from the document; where the last value was meant,
+  keep only that one.
+
 - **Breaking: a flat store holds every value, and `unflatten` reads typed.**
   `guatiao_intake::unflatten` (and `guatiao_intake_unflatten` in every
   binding) reads each leaf by its field's kind: an integer or real is a

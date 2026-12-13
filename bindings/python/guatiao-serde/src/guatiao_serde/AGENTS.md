@@ -75,7 +75,8 @@ A document that does not parse raises `guatiao_serde.ParseError`: a
 `guatiao.BadValue` and a `ValueError` with `.format` (`"json"`, `"toml"`
 or `"yaml"`), `.line` and `.column` (from 1, the column in characters; 0
 when the parser did not say where; for text that is not UTF-8, its first
-bad byte) and `.message`, which never quotes the document. It pickles.
+bad byte) and `.message`, which never quotes the document. It pickles. A
+key repeated in one object is such a document, in every format.
 Any other refusal raises the status's `guatiao.GuatiaoError` subclass
 carrying the library's words.
 

@@ -954,6 +954,8 @@ or `yaml` (`#!toml`, `#!/usr/bin/env yaml`, `#!.JSON`). That line, and its
 line end, are removed before the rest is parsed. A name that is none of the
 three makes the manifest broken. A document with no such first line is TOML.
 A reader reports a parse error's line counting the removed line as line 1.
+A key repeated in one table or object is refused in all three formats, and
+the manifest is broken.
 
 ```toml
 type = "python"              # the source that serves it

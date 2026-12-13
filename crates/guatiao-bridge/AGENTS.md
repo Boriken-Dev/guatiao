@@ -195,7 +195,9 @@ Found::{Library(Manifest), Broken { path, stamp, why }}
 A manifest is a file named `<name>.guatiao[.<major>[.<minor>]]` (`<name>` not
 empty, ASCII digits; `x.guatiao.bak`, `x.guatiao.1.2.3`, `x.guatiao.cfg` are not
 manifests). Its first line `#!toml|json|yaml` names the format and is removed (one
-UTF-8 BOM skipped first); else TOML. The file name never chooses the format, and a
+UTF-8 BOM skipped first); else TOML. A key repeated in one table or object is
+refused in every format: the manifest is `Found::Broken`. The file name never
+chooses the format, and a
 file listed in `files` is read whatever it is called. A stated `version`'s major
 (and minor, when the name has one) must equal the name's, else the manifest is
 `Found::Broken` naming both; with no `version` the name is not checked. `type` (required, text)

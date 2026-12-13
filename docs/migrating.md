@@ -899,6 +899,34 @@ match json::from_str(text, guatiao::Alloc::rust(), Default::default()) {
 }
 ```
 
+### A key repeated in one map is refused
+
+A JSON object holding a key twice used to read as the last value
+(`{"a":1,"a":2}` was `a = 2`). It is now a document that does not parse, as
+it already was in TOML and YAML, in every reader of this crate: `json::from_str`,
+`from_str_as`, `visit_str`, a `ValueSeed` over any serde format, the C
+functions `guatiao_json_parse`, `_parse_ex`, `_visit` and `_to_wire`, and
+every binding's `loads` and `parse`. A `#!json` library manifest and a JSON
+configuration file are read the same way. The error is `Error::Syntax` with
+the position of the repeat and the words "a key repeated in its map"; the
+key is never quoted, since it can name a secret.
+
+Before:
+
+```json
+{"port": 5900, "port": 5901}
+```
+
+read as `port = 5901`. Now, write the one you mean:
+
+```json
+{"port": 5901}
+```
+
+A nested object may repeat its parent's key, and two sibling objects may each
+hold `"a"`; only one object holding a key twice is refused. A caller that ran
+its own scan for repeated keys before reading can drop it.
+
 ## guatiao-intake
 
 ### The path grammar is stricter

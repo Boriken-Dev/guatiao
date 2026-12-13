@@ -789,6 +789,33 @@ mod tests {
         assert!(!why.contains("column 0"), "{why}");
     }
 
+    /// A key named twice in one table is a broken manifest in every format,
+    /// and the key is not quoted.
+    #[test]
+    fn a_key_repeated_in_a_manifest_is_broken_in_every_format() {
+        let why = broken_text("dup_toml", "type = \"python\"\ntype = \"python\"\n");
+        assert!(!why.is_empty(), "{why}");
+        #[cfg(feature = "json")]
+        {
+            let why = broken_text(
+                "dup_json",
+                "#!json\n{\"type\": \"python\", \"secret-value\": 1, \"secret-value\": 2}\n",
+            );
+            assert!(why.contains("a key repeated in its map"), "{why}");
+            assert!(!why.contains("secret-value"), "{why}");
+            let why = broken_text(
+                "dup_json_type",
+                "#!json\n{\"type\": \"python\", \"type\": \"python\"}\n",
+            );
+            assert!(why.contains("a key repeated in its map"), "{why}");
+        }
+        #[cfg(feature = "yaml")]
+        {
+            let why = broken_text("dup_yaml", "#!yaml\ntype: python\ntype: python\n");
+            assert!(!why.is_empty(), "{why}");
+        }
+    }
+
     #[cfg(feature = "yaml")]
     #[test]
     fn a_yaml_error_names_the_position_and_quotes_nothing() {
