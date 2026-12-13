@@ -634,13 +634,13 @@ impl World {
 
     /// `table`'s `size` bytes, or a copy of them with every word after the
     /// first eight bytes that addresses foreign code replaced by its stub.
-    pub(crate) fn table(&self, table: usize, size: usize) -> usize {
-        if table == 0 || size <= 8 {
+    pub(crate) fn table(&self, table: *const c_void, size: usize) -> *const c_void {
+        if table.is_null() || size <= 8 {
             return table;
         }
         // SAFETY: an object's or a kind's table: `size` readable bytes by
         // the producer's contract, which the caller relies on as well.
-        let bytes = unsafe { core::slice::from_raw_parts(table as *const u8, size) };
+        let bytes = unsafe { core::slice::from_raw_parts(table.cast::<u8>(), size) };
         let word = size_of::<usize>();
         let words: Vec<(usize, usize)> = (8..size)
             .step_by(word)
@@ -656,10 +656,12 @@ impl World {
             return table;
         }
         let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((seen, copy)) = tables.get(&(table, size))
+        let key = (table.addr(), size);
+        if let Some((seen, copy)) = tables.get(&key)
             && seen.as_slice() == bytes
         {
-            return *copy;
+            // Exposed when the copy was made, below.
+            return core::ptr::with_exposed_provenance(*copy);
         }
         let stubs = self.stubs(&words.iter().map(|&(_, v)| v).collect::<Vec<_>>());
         let mut copy = vec![0u128; size.div_ceil(16)];
@@ -667,18 +669,22 @@ impl World {
         // SAFETY: the copy holds at least `size` bytes and is its own.
         unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), out, size) };
         for (&(at, _), stub) in words.iter().zip(stubs) {
+            // Stored as a pointer, not an integer, so a slot read back from
+            // the copy carries the stub's exposed provenance.
+            let stub = core::ptr::with_exposed_provenance::<()>(stub);
             // SAFETY: a word inside the copy.
-            unsafe { out.add(at).cast::<usize>().write_unaligned(stub) };
+            unsafe { out.add(at).cast::<*const ()>().write_unaligned(stub) };
         }
         // Kept for the life of the process: an object holding it may
         // outlive any cache.
-        let copy = Box::leak(copy.into_boxed_slice()).as_ptr() as usize;
-        tables.insert((table, size), (bytes.to_vec(), copy));
+        let copy = Box::leak(copy.into_boxed_slice()).as_ptr().cast::<c_void>();
+        tables.insert(key, (bytes.to_vec(), copy.expose_provenance()));
         copy
     }
 }
 
-/// Writes one stub per target into fresh executable memory.
+/// Writes one stub per target into fresh executable memory, its address
+/// exposed: a stub is called through a pointer made from the integer.
 fn write_stubs(targets: &[usize]) -> std::io::Result<Vec<usize>> {
     const STUB: usize = 32;
     let page = sys::page_size();
@@ -710,7 +716,7 @@ fn write_stubs(targets: &[usize]) -> std::io::Result<Vec<usize>> {
         }
         // SAFETY: inside the mapping just made, which nothing else knows.
         unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), at.add(i * STUB), STUB) };
-        out.push(at as usize + i * STUB);
+        out.push(at.expose_provenance() + i * STUB);
     }
     bare::sync_code(at as usize, len);
     // SAFETY: the mapping just made; nothing runs from it yet.

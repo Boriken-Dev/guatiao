@@ -345,8 +345,11 @@ impl Slot {
     unsafe fn run_posted(&self) {
         let job = self.job.load(Ordering::Acquire);
         let argument = self.argument.load(Ordering::Acquire) as *mut c_void;
+        // The job was exposed where `host_run`'s caller made it an integer.
+        let job = core::ptr::with_exposed_provenance::<()>(job);
         // SAFETY: `host_run`'s caller vouched for the job and its argument.
-        let job: unsafe extern "C" fn(*mut c_void) = unsafe { core::mem::transmute(job) };
+        let job =
+            unsafe { core::mem::transmute::<*const (), unsafe extern "C" fn(*mut c_void)>(job) };
         // SAFETY: as above.
         unsafe { job(argument) };
         self.set(DONE, &self.host_sleeps);
@@ -574,8 +577,11 @@ unsafe extern "C" fn boot(sp: *mut usize, rtld_fini: usize) -> ! {
         control.fail(FAIL_LAYOUT);
         park();
     }
-    // SAFETY: `__libc_start_main` of the C library ld.so just started.
-    let start: StartMain = unsafe { core::mem::transmute(start) };
+    // SAFETY: `__libc_start_main` of the C library ld.so just started, in
+    // its image, which no Rust allocation holds.
+    let start = unsafe {
+        core::mem::transmute::<*const (), StartMain>(core::ptr::with_exposed_provenance(start))
+    };
     // SAFETY: what a program's own start passes; `main` never returns.
     unsafe { start(main, argc as c_int, argv, 0, 0, rtld_fini, sp.cast()) };
     park()
@@ -639,7 +645,9 @@ unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char, _env: *mut *mut c
     let mut set = [0u64; 16];
     set[0] = control.blocked;
     // SAFETY: the C library's pthread_sigmask on a sigset_t (128 bytes).
-    let mask: SigMask = unsafe { core::mem::transmute(control.function(Import::PthreadSigmask)) };
+    let mask = unsafe {
+        core::mem::transmute::<*const (), SigMask>(control.function(Import::PthreadSigmask))
+    };
     // SAFETY: as above.
     unsafe { mask(2, set.as_ptr().cast(), core::ptr::null_mut()) };
 
@@ -686,18 +694,22 @@ unsafe fn spawn(control: &Control, index: usize) -> c_int {
     // SAFETY: the C library's own functions, through their pinned symbols.
     let (create, init, stack, destroy): (PthreadCreate, AttrInit, AttrStack, AttrInit) = unsafe {
         (
-            core::mem::transmute::<usize, PthreadCreate>(control.function(Import::PthreadCreate)),
-            core::mem::transmute::<usize, AttrInit>(control.function(Import::PthreadAttrInit)),
-            core::mem::transmute::<usize, AttrStack>(
+            core::mem::transmute::<*const (), PthreadCreate>(
+                control.function(Import::PthreadCreate),
+            ),
+            core::mem::transmute::<*const (), AttrInit>(control.function(Import::PthreadAttrInit)),
+            core::mem::transmute::<*const (), AttrStack>(
                 control.function(Import::PthreadAttrSetstacksize),
             ),
-            core::mem::transmute::<usize, AttrInit>(control.function(Import::PthreadAttrDestroy)),
+            core::mem::transmute::<*const (), AttrInit>(
+                control.function(Import::PthreadAttrDestroy),
+            ),
         )
     };
     // A worker that may end is detached, so its stack goes when it does.
     // SAFETY: as above.
     let detach: AttrDetach = unsafe {
-        core::mem::transmute::<usize, AttrDetach>(
+        core::mem::transmute::<*const (), AttrDetach>(
             control.function(Import::PthreadAttrSetdetachstate),
         )
     };
@@ -833,11 +845,11 @@ pub(crate) unsafe extern "C" fn dl_job(argument: *mut c_void) {
     // SAFETY: the C library's functions, filled by ld.so.
     let (open, sym, error, close, addr1): (DlOpen, DlSym, DlError, DlClose, DlAddr1) = unsafe {
         (
-            core::mem::transmute::<usize, DlOpen>(control.function(Import::Dlopen)),
-            core::mem::transmute::<usize, DlSym>(control.function(Import::Dlsym)),
-            core::mem::transmute::<usize, DlError>(control.function(Import::Dlerror)),
-            core::mem::transmute::<usize, DlClose>(control.function(Import::Dlclose)),
-            core::mem::transmute::<usize, DlAddr1>(control.function(Import::Dladdr1)),
+            core::mem::transmute::<*const (), DlOpen>(control.function(Import::Dlopen)),
+            core::mem::transmute::<*const (), DlSym>(control.function(Import::Dlsym)),
+            core::mem::transmute::<*const (), DlError>(control.function(Import::Dlerror)),
+            core::mem::transmute::<*const (), DlClose>(control.function(Import::Dlclose)),
+            core::mem::transmute::<*const (), DlAddr1>(control.function(Import::Dladdr1)),
         )
     };
     // SAFETY: each call is the C library's, with the request's arguments.
@@ -908,8 +920,9 @@ pub(crate) unsafe extern "C" fn phdr_job(argument: *mut c_void) {
     r.found = 0;
     r.objects = 0;
     // SAFETY: as in `dl_job`.
-    let iterate: Iterate =
-        unsafe { core::mem::transmute((*r.control).function(Import::DlIteratePhdr)) };
+    let iterate = unsafe {
+        core::mem::transmute::<*const (), Iterate>((*r.control).function(Import::DlIteratePhdr))
+    };
     // SAFETY: the C library's walk, with this module's callback.
     unsafe { iterate(each_object, argument) };
 }

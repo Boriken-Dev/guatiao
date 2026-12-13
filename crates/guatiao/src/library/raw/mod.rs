@@ -87,18 +87,20 @@ pub(crate) fn at_home<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `address`, callable from this side: a foreign library's function
-/// (`static-dlopen`) through its stub, anything else as it is.
+/// `function`, callable from this side: a foreign library's function
+/// (`static-dlopen`) through its stub, anything else as it is, provenance
+/// and all; a caller transmutes the answer back to the type it passed.
 #[inline]
-pub(crate) fn host_callable(address: usize) -> usize {
+pub(crate) fn host_callable(function: *const ()) -> *const () {
     #[cfg(guatiao_foreign)]
     if let Some(world) = crate::library::foreign::world::world()
-        && address != 0
-        && world.is_foreign_code(address)
+        && !function.is_null()
+        && world.is_foreign_code(function.addr())
     {
-        return world.stubs(&[address])[0];
+        // A stub's address is an integer; `write_stubs` exposed its mapping.
+        return core::ptr::with_exposed_provenance(world.stubs(&[function.addr()])[0]);
     }
-    address
+    function
 }
 
 /// A kind's or an object's table, with every slot that is a foreign
@@ -111,7 +113,7 @@ pub(crate) fn host_callable(address: usize) -> usize {
 pub(crate) fn host_table(table: *const c_void, size: usize) -> *const c_void {
     #[cfg(guatiao_foreign)]
     if let Some(world) = crate::library::foreign::world::world() {
-        return world.table(table as usize, size) as *const c_void;
+        return world.table(table, size);
     }
     let _ = size;
     table

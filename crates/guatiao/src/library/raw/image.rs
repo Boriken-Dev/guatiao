@@ -61,15 +61,15 @@ impl ProviderView {
         let callable = super::host_callable;
         // SAFETY: each is the same function, or its stub, which has its type.
         unsafe {
-            self.available = self
-                .available
-                .map(|f| core::mem::transmute::<usize, AvailableSlot>(callable(f as usize)));
+            self.available = self.available.map(|f| {
+                core::mem::transmute::<*const (), AvailableSlot>(callable(f as *const ()))
+            });
             self.create = self
                 .create
-                .map(|f| core::mem::transmute::<usize, CreateFn>(callable(f as usize)));
+                .map(|f| core::mem::transmute::<*const (), CreateFn>(callable(f as *const ())));
             self.destroy = self
                 .destroy
-                .map(|f| core::mem::transmute::<usize, DestroyFn>(callable(f as usize)));
+                .map(|f| core::mem::transmute::<*const (), DestroyFn>(callable(f as *const ())));
         }
     }
 
@@ -1347,7 +1347,7 @@ unsafe fn open_foreign(
     let Some(entry) = library.entry().map_err(|e| e.to_string())? else {
         return Ok(Opened::NoEntrySymbol);
     };
-    let entry_at = entry.address() as usize;
+    let entry_at = entry.address().expose_provenance();
     let image = library.placement(entry_at).ok().flatten().and_then(|p| {
         let code: Vec<(u64, u64)> = p.code.iter().map(|&(s, e)| (s as u64, e as u64)).collect();
         super::check::Image::place(
@@ -1357,9 +1357,12 @@ unsafe fn open_foreign(
             entry_at,
         )
     });
+    // `callable` answers an integer: the symbol, exposed as `entry_at`, or a
+    // stub, exposed where it was written.
+    let entry = core::ptr::with_exposed_provenance::<()>(foreign.callable(entry_at));
     // SAFETY: the library's entry symbol has this crate's entry signature;
     // its stub makes the call on a worker.
-    let entry = unsafe { core::mem::transmute::<usize, EntryFn>(foreign.callable(entry_at)) };
+    let entry = unsafe { core::mem::transmute::<*const (), EntryFn>(entry) };
     // SAFETY: as in `open`: the entry reads the host block and answers a
     // descriptor or null.
     let desc = unsafe { entry(host.as_raw()) };
@@ -1369,9 +1372,11 @@ unsafe fn open_foreign(
     // SAFETY: as in `open`; the library stays open for the read.
     match unsafe { read_library(desc, Bounds::of(image.as_ref())) } {
         Ok(mut view) => {
-            // SAFETY: the same function, or its stub, which has its type.
+            // SAFETY: the same function, or its stub, which has its type; the
+            // integer `callable` answers was exposed, as above.
             view.unload = view.unload.map(|f| unsafe {
-                core::mem::transmute::<usize, UnloadSlot>(foreign.callable(f as usize))
+                let f = foreign.callable((f as *const ()).expose_provenance());
+                core::mem::transmute::<*const (), UnloadSlot>(core::ptr::with_exposed_provenance(f))
             });
             Ok(Opened::Loaded(view, Origin::Foreign(library)))
         }
@@ -1940,15 +1945,16 @@ mod tests {
         let library = unsafe { libloading::Library::new(&path) }.expect("it maps");
         // SAFETY: the entry symbol has this crate's entry type; the data
         // symbol is a byte array, read here only as an address.
-        let (entry_at, data_at) = unsafe {
+        let (entry, declares) = unsafe {
             let entry = library
                 .get::<EntryFn>(ENTRY_SYMBOL)
                 .expect("an entry symbol");
             let declares = library
                 .get::<*const u8>(DECLARES_SYMBOL)
                 .expect("a declaration");
-            (*entry as usize, *declares as usize)
+            (*entry, *declares)
         };
+        let (entry_at, data_at) = (entry as usize, declares as usize);
         let layout = crate::library::scan::layout(&path).expect("its file has a layout");
         let image = Image::place(layout.entry, layout.span, &layout.code, entry_at)
             .expect("its layout places at the mapping");
@@ -1957,9 +1963,10 @@ mod tests {
 
         type Available = unsafe extern "C" fn(*mut c_void, *mut Str) -> bool;
         // SAFETY: never called: only its address is read.
-        let into_data: Available = unsafe { core::mem::transmute::<usize, Available>(data_at) };
+        let into_data: Available =
+            unsafe { core::mem::transmute::<*const u8, Available>(declares) };
         // SAFETY: as above.
-        let into_code: Available = unsafe { core::mem::transmute::<usize, Available>(entry_at) };
+        let into_code: Available = unsafe { core::mem::transmute::<EntryFn, Available>(entry) };
 
         let mut value = a_provider(size_of::<ProviderInfo>(), 0);
         value.available = Some(into_data);

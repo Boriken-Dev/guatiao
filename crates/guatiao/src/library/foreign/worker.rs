@@ -183,9 +183,11 @@ impl Control {
         }
     }
 
-    /// An import, once copied.
-    pub(crate) fn function(&self, import: Import) -> usize {
-        self.fns[import as usize].load(Ordering::Acquire)
+    /// An import, once copied: null, or a function of the foreign C library.
+    pub(crate) fn function(&self, import: Import) -> *const () {
+        // An address ld.so wrote, in an image mapped outside any Rust
+        // allocation: exposed provenance is the only kind it can carry.
+        core::ptr::with_exposed_provenance(self.fns[import as usize].load(Ordering::Acquire))
     }
 }
 

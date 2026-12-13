@@ -2357,6 +2357,14 @@ write now.
 
 ### Fixed
 
+- **A function pointer read from a vtable or descriptor keeps its provenance.**
+  `Alloc::from_raw`, a provider's slots, an object's `destroy` and a foreign
+  library's entry, `unload` and imports were each rebuilt from an integer
+  address, which Rust does not allow a call through: Miri reported undefined
+  behaviour on the first allocation through `Alloc::rust()`. They pass through
+  as pointers, and an address that is only an integer (a stub, an import
+  `ld.so` filled) becomes one through its exposed provenance.
+
 - **Foreign workers past the starting count end when idle.** A burst of calls
   left up to `max_workers` threads and their stacks for the life of the
   process. `foreign::Settings` gains `worker_idle` (default 60 s): a worker

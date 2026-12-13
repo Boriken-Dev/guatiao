@@ -425,9 +425,11 @@ fn opening_what_is_not_there_answers_the_linker_message() {
     );
     // A foreign function made callable from host code: `cos` through its
     // stub, on a worker, answering in the vector register.
-    let cos: extern "C" fn(f64) -> f64 =
-        // SAFETY: `cos` has that signature; the stub makes the call.
-        unsafe { core::mem::transmute(foreign.callable(cos.address() as usize)) };
+    let stub = foreign.callable(cos.address().expose_provenance());
+    // `callable` answers an integer, a stub's address, exposed where it was written.
+    let stub = core::ptr::with_exposed_provenance::<()>(stub);
+    // SAFETY: `cos` has that signature; the stub makes the call.
+    let cos = unsafe { core::mem::transmute::<*const (), extern "C" fn(f64) -> f64>(stub) };
     assert_eq!(cos(0.0), 1.0);
     assert!((cos(core::f64::consts::PI) + 1.0).abs() < 1e-12);
     library.close().expect("closes");

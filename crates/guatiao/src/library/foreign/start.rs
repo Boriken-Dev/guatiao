@@ -287,8 +287,10 @@ impl Symbol {
     ///
     /// The symbol is a function taking one pointer and returning nothing.
     pub unsafe fn as_job(&self) -> Job {
+        // An address dlsym answered, in an image no Rust allocation holds.
+        let code = core::ptr::with_exposed_provenance::<()>(self.address);
         // SAFETY: the caller's; the address is non-null.
-        unsafe { core::mem::transmute::<usize, Job>(self.address) }
+        unsafe { core::mem::transmute::<*const (), Job>(code) }
     }
 }
 
@@ -576,7 +578,7 @@ fn start(settings: &Settings, entered: &mut bool) -> Result<&'static World, Erro
             code => Error::Spawn(code),
         });
     }
-    if control.function(Import::Dlopen) == 0 {
+    if control.function(Import::Dlopen).is_null() {
         return Err(Error::Layout);
     }
 

@@ -205,12 +205,15 @@ impl Alloc {
 
         // An allocator a foreign library supplied is called through stubs.
         let callable = crate::library::raw::host_callable;
-        // SAFETY: each is the same function, or its stub, which has its type.
+        // SAFETY: each is the same function, or its stub, which has its type;
+        // a pointer, not an integer, so it keeps the function's provenance.
         let (alloc, free, release) = unsafe {
             (
-                core::mem::transmute::<usize, AllocFn>(callable(alloc as usize)),
-                core::mem::transmute::<usize, FreeFn>(callable(free as usize)),
-                release.map(|r| core::mem::transmute::<usize, ReleaseFn>(callable(r as usize))),
+                core::mem::transmute::<*const (), AllocFn>(callable(alloc as *const ())),
+                core::mem::transmute::<*const (), FreeFn>(callable(free as *const ())),
+                release.map(|r| {
+                    core::mem::transmute::<*const (), ReleaseFn>(callable(r as *const ()))
+                }),
             )
         };
 
@@ -588,6 +591,39 @@ mod tests {
         assert!(!p.is_null());
         assert_eq!(p as usize % 8, 0);
         unsafe { alloc.free(p, 64, 8) };
+    }
+
+    /// Every slot is called through the function pointer `from_raw` read,
+    /// which must keep the function's provenance: Miri refuses a call
+    /// through one rebuilt from an integer.
+    #[test]
+    fn each_slot_is_called_through_the_vtable_it_was_read_from() {
+        for alloc in [Alloc::rust(), Alloc::wiping()] {
+            let p = alloc.alloc(24, 8).expect("a block");
+            // SAFETY: 24 bytes just allocated, freed with that layout.
+            unsafe {
+                p.write_bytes(0x5a, 24);
+                alloc.free(p, 24, 8);
+            }
+        }
+
+        unsafe extern "C" fn count(ctx: *mut c_void) {
+            // SAFETY: the test's counter, alive across the call, on this thread.
+            unsafe { *ctx.cast::<usize>() += 1 };
+        }
+        let mut released = 0usize;
+        let mut a = rust_alloc();
+        a.ctx = ptr::from_mut(&mut released).cast();
+        a.release = Some(count);
+        // SAFETY: a complete vtable on this stack, used only within it.
+        let alloc = unsafe { Alloc::from_raw(&a) }.unwrap();
+        let p = alloc.alloc(1, 1).expect("a block");
+        // SAFETY: the block just allocated, then nothing outstanding.
+        unsafe {
+            alloc.free(p, 1, 1);
+            alloc.release();
+        }
+        assert_eq!(released, 1);
     }
 
     /// A misaligned return is refused, the same as a null one: nothing
