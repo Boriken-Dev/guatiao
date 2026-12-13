@@ -119,6 +119,17 @@ static guatiao_entry VERIFY_ON[] = {
 static const guatiao_value ENTERED_OFF = GUATIAO_VALUE_MAP_LIT(VERIFY_OFF);
 static const guatiao_value ENTERED_ON = GUATIAO_VALUE_MAP_LIT(VERIFY_ON);
 
+/* ---- a flat store of text ------------------------------------------------ */
+
+static guatiao_entry GOOD_E[] = {
+    GUATIAO_ENTRY_LIT("port", GUATIAO_VALUE_STRING_LIT("8080")),
+};
+static guatiao_entry BAD_E[] = {
+    GUATIAO_ENTRY_LIT("port", GUATIAO_VALUE_STRING_LIT("eighty")),
+};
+static const guatiao_value STORE_GOOD = GUATIAO_VALUE_MAP_LIT(GOOD_E);
+static const guatiao_value STORE_BAD = GUATIAO_VALUE_MAP_LIT(BAD_E);
+
 int main(void) {
   guatiao_alloc alloc = GUATIAO_ALLOC_MALLOC;
   guatiao_status st;
@@ -188,6 +199,48 @@ int main(void) {
 
   st = guatiao_intake_is_visible(&SCHEMA, &FORM, s("ca"), &ENTERED_ON, NULL);
   CHECK(st == GUATIAO_ERR_NULL, "a null answer slot is refused rather than written");
+
+  /* ---- a flat store: typed reading and its check ------------------------- */
+
+  guatiao_value back = {0};
+  st = guatiao_intake_unflatten(&SCHEMA, s("port"), &STORE_GOOD, &alloc, &back);
+  CHECK(st == GUATIAO_OK, "unflatten reads the port, saw status %d", (int)st);
+  if (st == GUATIAO_OK) {
+    CHECK(back.tag == (uint32_t)GUATIAO_NUMBER &&
+              guatiao_str_eq(guatiao_number_text(&back), s("8080")),
+          "an integer field reads back as a number, not as text");
+    guatiao_value_free(&back);
+  }
+
+  guatiao_value flat = {0};
+  static const guatiao_value eighty = GUATIAO_VALUE_NUMBER_LIT("80");
+  st =guatiao_intake_flatten(&SCHEMA, s("port"), &eighty, &alloc, &flat);
+  CHECK(st == GUATIAO_OK, "flatten writes the port, saw status %d", (int)st);
+  if (st == GUATIAO_OK) {
+    CHECK(text_is(guatiao_map_find(&flat, s("port")), "80"), "as the number's text");
+    guatiao_value_free(&flat);
+  }
+
+  guatiao_value why = {0};
+  st = guatiao_intake_validate_texts(&SCHEMA, &STORE_GOOD, &alloc, &why);
+  CHECK(st == GUATIAO_OK, "a store the schema reads is accepted, saw %d", (int)st);
+
+  st = guatiao_intake_validate_texts(&SCHEMA, &STORE_BAD, &alloc, &why);
+  CHECK(st == GUATIAO_ERR_BAD_VALUE, "a port that is not a number is refused, saw %d", (int)st);
+  if (st == GUATIAO_ERR_BAD_VALUE) {
+    CHECK(text_is(guatiao_map_find(&why, s("key")), "port"), "naming the store key");
+    CHECK(guatiao_map_find(&why, s("expected")) != NULL, "and what it wanted");
+    guatiao_value_free(&why);
+  }
+
+  st = guatiao_intake_validate_texts(&SCHEMA, &STORE_BAD, &alloc, NULL);
+  CHECK(st == GUATIAO_ERR_BAD_VALUE, "the error slot is optional");
+
+  st = guatiao_intake_validate_texts(&SCHEMA, &SCHEMA, &alloc, NULL);
+  CHECK(st == GUATIAO_ERR_WRONG_KIND, "a store that is not all text is refused");
+
+  st = guatiao_intake_validate_texts(NULL, &STORE_GOOD, &alloc, NULL);
+  CHECK(st == GUATIAO_ERR_NULL, "a null schema is refused");
 
   if (failures) {
     printf("%d check(s) failed\n", failures);

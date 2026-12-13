@@ -22,7 +22,7 @@ use guatiao::{Alloc, List, Map, Value as V};
 use guatiao_intake::exports::{guatiao_intake_is_visible, guatiao_intake_layout};
 use guatiao_intake::exports_flat::{
     guatiao_intake_flat_keys, guatiao_intake_flatten, guatiao_intake_resolve,
-    guatiao_intake_unflatten,
+    guatiao_intake_unflatten, guatiao_intake_validate_texts,
 };
 use guatiao_intake::{Form, Hints};
 
@@ -381,6 +381,14 @@ fn the_flat_exports_refuse_null() {
             ),
             Status::GUATIAO_ERR_NULL
         );
+        assert_eq!(
+            guatiao_intake_validate_texts(core::ptr::null(), &schema, alloc.as_raw(), &mut out),
+            Status::GUATIAO_ERR_NULL
+        );
+        assert_eq!(
+            guatiao_intake_validate_texts(&schema, core::ptr::null(), alloc.as_raw(), &mut out),
+            Status::GUATIAO_ERR_NULL
+        );
     }
 }
 
@@ -488,6 +496,16 @@ fn out_parameter_cases() -> Vec<(&'static str, fn())> {
                 guatiao_intake_unflatten(&schema, key("nonesuch"), &flat, alloc.as_raw(), out)
             });
         }),
+        ("guatiao_intake_validate_texts", || {
+            let alloc = Alloc::rust();
+            let (schema, flat) = (V::null(), V::from(Map::new()));
+            // SAFETY: a schema that is not one is the failure under test.
+            leaves_absent(
+                "validate_texts",
+                Status::GUATIAO_ERR_WRONG_KIND,
+                |out| unsafe { guatiao_intake_validate_texts(&schema, &flat, alloc.as_raw(), out) },
+            );
+        }),
         // Its out-parameter is a `bool`, and the header says a key naming no
         // field leaves it unwritten.
         ("guatiao_intake_is_visible", || {
@@ -562,4 +580,51 @@ fn the_out_parameter_cases_name_every_export_that_has_one() {
         .collect();
     assert!(declared.len() >= 8, "the header parse found {declared:?}");
     assert_eq!(declared, covered);
+}
+
+/// A refused store names its key, never quotes its text, and the error
+/// slot is optional.
+#[test]
+fn validate_texts_names_the_key_and_never_quotes_the_text() {
+    let alloc = Alloc::rust();
+    let schema = variant_schema();
+
+    let mut flat = Map::new();
+    flat.set("auth", "userpass");
+    flat.set("username", "ana");
+    flat.set("nonesuch", "hunter2");
+    let flat: Value = flat.into();
+
+    let mut why = Value::absent();
+    // SAFETY: every pointer addresses what its type says.
+    let status = unsafe { guatiao_intake_validate_texts(&schema, &flat, alloc.as_raw(), &mut why) };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+    let map = TryAsRef::<Map>::try_as_ref(&why).expect("the error is a map");
+    assert_eq!(
+        map.get("key").and_then(TryAsRef::<str>::try_as_ref),
+        Some("nonesuch")
+    );
+    assert!(
+        map.get("known").is_some(),
+        "an undeclared key lists the declared ones"
+    );
+    let message = map
+        .get("message")
+        .and_then(TryAsRef::<str>::try_as_ref)
+        .expect("a message");
+    assert!(!message.contains("hunter2"), "{message}");
+
+    // SAFETY: as above; a null error slot is allowed.
+    let status =
+        unsafe { guatiao_intake_validate_texts(&schema, &flat, alloc.as_raw(), ptr::null_mut()) };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+
+    let mut good = Map::new();
+    good.set("auth", "sso");
+    let good: Value = good.into();
+    let mut ok = Value::from(true);
+    // SAFETY: as above.
+    let status = unsafe { guatiao_intake_validate_texts(&schema, &good, alloc.as_raw(), &mut ok) };
+    assert_eq!(status, Status::GUATIAO_OK);
+    assert!(is_absent(&ok), "an accepted store leaves the slot absent");
 }

@@ -41,6 +41,7 @@ pub mod guatiao_intake::exports_flat
 #[no_mangle] pub unsafe c fn guatiao_intake::exports_flat::guatiao_intake_path_get(*const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>) -> *const guatiao::value::value::Value
 #[no_mangle] pub unsafe c fn guatiao_intake::exports_flat::guatiao_intake_resolve(*const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>) -> *const guatiao::value::value::Value
 #[no_mangle] pub unsafe c fn guatiao_intake::exports_flat::guatiao_intake_unflatten(*const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao_intake::exports_flat::guatiao_intake_validate_texts(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao_intake::flat
 pub const guatiao_intake::flat::SEPARATOR: char
 pub fn guatiao_intake::flat::clear_under(&mut alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String>, &str)

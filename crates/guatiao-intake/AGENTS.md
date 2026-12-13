@@ -422,6 +422,14 @@ guatiao_status guatiao_intake_layout(const guatiao_value *schema, const guatiao_
                                    const guatiao_alloc *alloc, guatiao_value *out);
 guatiao_status guatiao_intake_is_visible(const guatiao_value *schema, const guatiao_value *form,
                                        guatiao_str key, const guatiao_value *values, bool *out);
+guatiao_status guatiao_intake_flatten(const guatiao_value *schema, guatiao_str key,
+                                    const guatiao_value *value, const guatiao_alloc *alloc,
+                                    guatiao_value *out);
+guatiao_status guatiao_intake_unflatten(const guatiao_value *schema, guatiao_str key,
+                                      const guatiao_value *flat, const guatiao_alloc *alloc,
+                                      guatiao_value *out);
+guatiao_status guatiao_intake_validate_texts(const guatiao_value *schema, const guatiao_value *flat,
+                                           const guatiao_alloc *alloc, guatiao_value *out_error);
 #define GUATIAO_INTAKE_PROVIDER_FORM_KEY "form"   /* where a provider's meta carries its form */
 ```
 
@@ -436,6 +444,20 @@ guatiao_status guatiao_intake_is_visible(const guatiao_value *schema, const guat
 - `_is_visible`: `GUATIAO_ERR_NOT_FOUND` when `key`, or a key a condition
   reads, names no field the schema declares — and `out` is then not
   written.
+- `_flatten` / `_unflatten`: a flat store is a map of strings. A leaf is the
+  text its field spells it as (a number as written, bytes as padded base64,
+  an open value as one entry of compact JSON); an empty list is `[]` and an
+  empty object `{}` at its key; a union keeps its arm's shape. `_unflatten`
+  reads typed (an integer field comes back as a number) and leaves out a text
+  that does not read as its kind. `docs/encodings.md`, "A value in a flat
+  store", has the grammar and the vectors every binding runs.
+- `_validate_texts`: `GUATIAO_OK` when `_unflatten` would read every entry
+  and each passes the field's constraints; `GUATIAO_ERR_BAD_VALUE` otherwise,
+  with `out_error` (may be null) the map `guatiao_schema_validate` writes:
+  `key` (the store key, `agent[1].port`), `known` (an undeclared key) or
+  `expected`, and `message`. The text is never quoted;
+  `GUATIAO_ERR_WRONG_KIND` for a schema that is not one or a store that is
+  not a map of strings.
 - Every function: `GUATIAO_ERR_NULL` for a null required pointer, checked
   before anything else happens; `GUATIAO_ERR_WRONG_KIND` when the schema
   or form is not a map; **`GUATIAO_ERR_ALLOC` for an allocator that is

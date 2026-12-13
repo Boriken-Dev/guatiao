@@ -260,17 +260,27 @@ guatiao_status guatiao_intake_flat_keys(const guatiao_value *schema,
                                         guatiao_value *out);
 
 /*
- Writes a value into a flat store of `key -> text`, one entry per scalar
- leaf: a tagged field keeps its discriminant under its own key and its
- payload under `key.member`, a nested object dots, a list indexes
- (`agent[0].name`) and an open map brackets (`env[PATH]`).
+ Writes a value into a flat store of `key -> text`: a tagged field keeps
+ its discriminant under its own key and its payload under `key.member`, a
+ nested object dots, a list indexes (`agent[0].name`) and an open map
+ brackets (`env[PATH]`).
+
+ **A leaf is the text its field spells it as** (`docs/encodings.md`, "A
+ value in a flat store"): a number as it was written, a boolean as `true`
+ or `false`, bytes as padded standard base64, an open value (a field no
+ schema describes) as one entry of compact JSON. **A container with
+ entries never writes its own key; an empty one writes `[]` (a list or
+ tuple) or `{}` (an object or open map)** there, so an empty list and an
+ absent one differ. Null is not written. A union keeps the shape of the
+ arm its value is of: a scalar is its text at the field's key, a map its
+ members or keys below it, a list its positions below it.
 
  `GUATIAO_ERR_WRONG_KIND` when the key names no field, or the value's
- shape contradicts the field's kind at the top — a list where an object
- is declared, a tag naming no arm, a scalar field given a container — or
- it nests 128 or more containers deep; all of which are the same "it
- does not apply" the Rust side reports as `false`. **An empty container
- stores nothing**, and is `GUATIAO_OK` with an empty store.
+ shape contradicts the field's kind at the top (a list where an object
+ is declared, a tag naming no arm, a scalar field given a container, a
+ value that would go in an alternative that is itself a variant or a
+ union), or it nests 128 or more containers deep; all of which are the
+ same "it does not apply" the Rust side reports as `false`.
 
  `out` is written the absent marker on entry, so a failed call leaves
  it ABSENT. A null or unusable allocator is `GUATIAO_ERR_ALLOC`.
@@ -294,11 +304,22 @@ guatiao_status guatiao_intake_flatten(const guatiao_value *schema,
  makes the projection usable: a front end reads text, hands it back, and
  gets the value the schema describes.
 
+ **Reading is typed**: each leaf is read by its field's kind, so an
+ integer or real is a number (keeping its text), a boolean a boolean,
+ bytes are decoded from base64, and an open value is read as JSON (a text
+ that is not JSON is the string as written). A text that does not read
+ as its field's kind is left out, as an undeclared entry is;
+ `guatiao_intake_validate_texts` is the check that names it. `[]` and `{}`
+ at a container's own key are the empty list and the empty object. A
+ union reads named children as its object alternative, positions as its
+ array alternative, and other text at its own key by its scalar
+ alternatives in declared order.
+
  `GUATIAO_ERR_WRONG_KIND` when the key names no field, `flat` is not a
- map of strings, **nothing is stored under the field** (an absent value
- and an empty container are the same here), or the stored shape cannot
- be this kind — a tagged field whose discriminant is missing or names no
- arm. An entry the schema does not declare is dropped.
+ map of strings, **nothing is stored under the field**, or the stored
+ shape cannot be this kind (a tagged field whose discriminant is
+ missing or names no arm). An entry the schema does not declare is
+ dropped.
 
  `out` is written the absent marker on entry, so a failed call leaves
  it ABSENT. A null or unusable allocator is `GUATIAO_ERR_ALLOC`.
@@ -313,6 +334,33 @@ guatiao_status guatiao_intake_unflatten(const guatiao_value *schema,
                                         const guatiao_value *flat,
                                         const guatiao_alloc *alloc,
                                         guatiao_value *out);
+
+/*
+ Checks a flat store of text the way [`guatiao_intake_unflatten`] reads
+ it: every key is declared, its text reads as the field's kind, and the
+ reading passes the field's own constraints.
+
+ `GUATIAO_OK` when the store is accepted. `GUATIAO_ERR_BAD_VALUE` when
+ an entry or a required field is refused, with `out_error` (which may
+ be null) holding the map `guatiao_schema_validate` writes: `key` the
+ store key (`agent[1].port`), then `known` (the names the schema
+ declares) for an undeclared key or `expected` for a refused text, and
+ `message`. `expected` names the spelling wanted and never quotes the
+ text. `GUATIAO_ERR_WRONG_KIND` when `schema` is not a schema or `flat`
+ is not a map of strings.
+
+ `out_error` is written the absent marker on entry. A null or unusable
+ allocator leaves it ABSENT; the status is still `GUATIAO_ERR_BAD_VALUE`.
+
+ # Safety
+
+ Every non-null pointer addresses what its type says, and `out_error`
+ addresses writable storage for one value.
+ */
+guatiao_status guatiao_intake_validate_texts(const guatiao_value *schema,
+                                             const guatiao_value *flat,
+                                             const guatiao_alloc *alloc,
+                                             guatiao_value *out_error);
 
 #ifdef __cplusplus
 }  // extern "C"
