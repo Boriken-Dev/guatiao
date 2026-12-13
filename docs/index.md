@@ -209,6 +209,36 @@ file itself imports and the default leaves missing. Other platforms have
 no such choice per file and ignore both: there the file's own `RUNPATH`
 and the loader's environment decide.
 
+## Checking a library before it runs
+
+Mapping a library runs its initialisers, so a host that pins its plugins
+(by digest, by a publisher's signature) has to check a file's bytes before
+the loader sees it, and has to be sure the loader maps those same bytes and
+not a file swapped in after the check. A registry does that when the host
+gives it a check: `Registry::set_verify(Some(Verify::new(Placement::Held,
+check)))`, in C `guatiao_registry_set_verify` with a `guatiao_verify`.
+From then on every file it opens (loaded, scanned, watched, or added as a
+source) is read once, hashed with SHA-256 and shown to the check with its
+path, its bytes, the digest and whether it is a library or a source file;
+only if the check accepts are those bytes mapped. A refusal maps nothing,
+so none of the file's code runs, and is reported with the digest.
+
+| | how the checked bytes are held until they are mapped |
+| --- | --- |
+| Windows | the file is opened so that no one can write, delete or rename it, or a directory above it, read through that handle, and mapped by the path the handle names; the handle is kept until the library is unloaded |
+| Linux | the bytes are written into an anonymous file sealed against every change and mapped through `/proc/self/fd`; the file on disk is never opened again, and the bytes stay in memory while the library is loaded |
+| macOS, FreeBSD | not offered: the setting is refused |
+
+Every check is strict. A file that cannot be held (on Windows, one another
+handle has open for writing) is refused unless the host allows `unheld`, and
+a scanned file whose bytes declare something other than what its probe
+showed is refused unless it allows `changed-declaration`; a library that
+loaded under a weakening reports it. A host that sets no check pays nothing:
+nothing is read or hashed beyond what loading always does. On Linux a
+library mapped this way is named `/proc/self/fd/N` in debuggers and
+backtraces, and one that finds its imports beside itself (`RUNPATH
+$ORIGIN`) does not find them there.
+
 ## Learn more
 
 - [Passing data](ownership.md): who owns a tree, which allocator it is in,

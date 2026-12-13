@@ -19,6 +19,28 @@ write now.
   schema's `default` for it is the same value, so a hand-written `Default` is
   the one home of a struct's defaults. A field's own `default` wins; an
   `Option<T>`, a `skip` and a `flatten` field are left as they were.
+- **Verified loading: a host's own check over exactly the bytes mapped.**
+  `Registry::set_verify(Some(Verify::new(Placement::Held, check)))` reads
+  every file the registry opens once, hashes it with SHA-256, shows it to
+  `check` as `Checked { path, bytes, sha256, role }`, and maps those same
+  bytes, never reopening the path: on Windows the file is held open,
+  writable, deletable and renamable by no one, until its library is
+  unloaded; on Linux the bytes go into a sealed anonymous file mapped
+  through `/proc/self/fd`. A refusal is `LoadError::Refused` with the
+  digest, and nothing of the file is mapped or run. `load_file`, scans,
+  watched directories and `add_source_file` (as `Role::Source`, refused as
+  `SourceError::CheckRefused`) all go through it; `Loaded::verified()`
+  reports the digest and the weakenings that applied, and `Loaded::digest()`
+  answers it without opening the file again. Every check is strict; a host
+  loosens one with `Verify::allow(Weakening::Unheld)` (a file that cannot be
+  held) or `Weakening::ChangedDeclaration` (a scanned file whose bytes
+  declare otherwise than its probe showed), and what could not be verified
+  is `LoadError::Unverifiable` naming the weakening that would allow it.
+  Off by default: a registry without a `Verify` reads and hashes nothing.
+  From C, `guatiao_registry_set_verify` with a `guatiao_verify` (placement,
+  `allow` bits, `ctx`, `check`, `release`); a load report gains `"verified"`,
+  and a refusal `"digest"`. `Placement::Copy` is answered `Unsupported` for
+  now, as is a held file outside Windows and Linux.
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s

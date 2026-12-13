@@ -1517,6 +1517,10 @@ reg.set_import_search(ImportSearch::Path)  // Windows: what files opened from no
                                            // the host, System32, AddDllDirectory dirs, a source
                                            // file's import_dirs); ignored elsewhere
 reg.import_search()                        // ImportSearch
+reg.set_verify(Some(Verify::new(Placement::Held, check)))?  // every file opened from now on read once,
+                                           // shown to `check`, mapped from the bytes read;
+                                           // Err(Unsupported) for a placement not offered here
+reg.verifies()                             // bool
 reg.provider("acme_net_pve")               // by key: Option<&Provider>
 reg.providers_of("acme_net_pve")           // every loaded version of one id (>1 only under %id@%version)
 reg.all() / reg.all_ranked()               // everything, load order / best first
@@ -2346,6 +2350,85 @@ decide. In C: `guatiao_registry_set_import_search(reg,
 GUATIAO_IMPORT_SEARCH_LIBRARY | GUATIAO_IMPORT_SEARCH_PATH)` (any other
 value `BAD_VALUE`), `guatiao_registry_import_search(reg)`.
 
+### Verified loading: the host's check over exactly the bytes mapped
+
+Off unless a host sets one; a registry without a `Verify` reads, hashes
+and copies nothing. Under `load`:
+
+```rust
+use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
+reg.set_verify(Some(
+    Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
+        // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
+        // c.role: Role::Library | Role::Source
+        if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
+    })
+    .allow(Weakening::Unheld),                         // repeatable; strict by default
+))?;                                                   // Err(Unsupported { reason })
+reg.set_verify(None)?;                                 // off again; never Err
+```
+
+- **What happens per file** (`load_file`, scans, a watched directory,
+  `add_source_file` as `Role::Source`): read in full once (memory = the
+  file's size meanwhile), SHA-256, a digest already loaded is
+  `Skipped::AlreadyLoaded` before anything else, a scanned file is
+  re-probed from the bytes, then the check, then the bytes are mapped.
+  Paid at load, never per call. The check runs on the loading thread and
+  must not call the registry that is loading.
+- **`Placement::Held`**, Windows and Linux only. Windows: the file is
+  opened sharing reads only (no write, delete or rename, nor of a
+  directory above it), read through that handle, mapped by the path the
+  handle names (`\\?\C:\...`), and the handle kept until the library is
+  unloaded. Linux: the bytes are written into a `memfd` sealed against
+  writes, growth, shrinking and further seals, mapped through
+  `/proc/self/fd/N` at a number no loaded library is named after (glibc
+  answers an earlier library whose name matches), the descriptor closed
+  once mapped; the bytes stay in shared memory for the mapping's life.
+  Debuggers and backtraces name such a library `/proc/self/fd/N`; one
+  whose imports sit beside it (`RUNPATH $ORIGIN`) does not find them on
+  Linux. Without `/proc`, or where no executable `memfd` can be made, a
+  load is `Unverifiable`. Elsewhere `set_verify` answers `Unsupported`.
+- **`Placement::Copy(dir)`** answers `Unsupported` for now.
+- **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
+  `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
+- **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
+  no; nothing mapped, no initialiser ran); `LoadError::Unverifiable { path,
+  reason }` (a strict check failed, the reason naming the weakening that
+  would allow it, or the placement cannot work). For a source file:
+  `SourceError::CheckRefused { path, sha256, reason }`,
+  `SourceError::Unverifiable { path, reason }` (C: `BAD_VALUE`,
+  `UNSUPPORTED`).
+- **Weakenings** (`Display`: the name a refusal and a report use):
+  `Unheld` (`unheld`; Windows: a file another handle has open for writing
+  or mapped writable is read and checked unheld and mapped by its path;
+  note the platform loader itself refuses a file open for writing, so this
+  helps only once that writer is gone), `ChangedDeclaration`
+  (`changed-declaration`; a scanned file whose bytes declare otherwise
+  than its probe showed: the rules or filter run again on the bytes'
+  declaration, a filter is called twice for it), `SharedCopyDir` and
+  `CopyByPath` (for copies, which are not offered yet).
+- **Report**: `Loaded::verified() -> Option<&Verified>`, `Verified { sha256:
+  String ("sha256:<64 hex>"), copy: Option<PathBuf>, reused: bool,
+  weakened: Vec<Weakening> }` (`#[non_exhaustive]`); `weakened` is empty
+  after a strict load. `Loaded::digest()` answers `verified.sha256`
+  without opening the file again.
+- **C**: `guatiao_registry_set_verify(reg, &verify)` (null clears) with
+  `guatiao_verify { struct_size, placement (GUATIAO_PLACEMENT_HELD 0,
+  _COPY 1), allow (GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR 1, _UNHELD 2,
+  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
+  `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
+  answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
+  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1), path, bytes, len,
+  sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
+  registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
+  placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
+  (a placement not offered here, `COPY` for now); on an error nothing
+  changes and `release` is not called. `release(ctx)` runs once when the
+  setting is replaced, cleared or the registry freed. A loaded library's
+  map gains `"verified": {"digest", "copy"?, "reused", "weakened":
+  ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
+  "sha256:..."}` (a scan's failed entries carry `digest` too).
+
 ### Can it actually run here?
 
 `ProviderInfo::available` is an optional slot: `true` for yes, or `false`
@@ -2703,6 +2786,7 @@ const guatiao_value *schema = guatiao_registry_provider_config(reg, key);   // b
 guatiao_registry_provider_meta(reg, key, &alloc, &answer);      // a copy; ABSENT when it declares none
 guatiao_registry_kind_descriptions(reg, key, &alloc, &answer);  // its kinds' document, a copy; ABSENT for
                                                                 // none, BAD_VALUE for text that is not one
+guatiao_registry_set_verify(reg, &verify);                       // a guatiao_verify; NULL clears
 guatiao_registry_free(reg);
 ```
 
@@ -2726,7 +2810,8 @@ language that can already read a value can already read the answer. A
 provider map is `{key, id, version, library, display_name, from, source,
 kinds, has_config, vtable_size}`; a library map is `{key, id, version,
 path, source, providers, skipped}` (`source` empty for a library the host
-loaded or registered itself). Free each answer with `guatiao_value_free`.
+loaded or registered itself), plus `verified` for one loaded under a
+check. Free each answer with `guatiao_value_free`.
 
 **The exceptions are what is not data**: the vtable, its size, the `ctx`,
 and the borrowed config schema have their own accessors. A provider's
