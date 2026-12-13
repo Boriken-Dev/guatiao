@@ -17,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use super::bare::{self, Slot};
-use super::elf::{ET_DYN, Elf};
+use super::elf::{ET_DYN, Elf, PF_R};
 use super::error::{Error, ImageError};
 use super::helper;
 use super::settings::{OpenFlags, Settings, SignalSet};
@@ -391,14 +391,10 @@ impl Library {
         };
         let world = self.foreign.world;
         let window = world.declaration_window;
-        // What the loaded segment holding the symbol has left from it: the
-        // symbol table's size is the library's word, the mapping is not.
-        let room = self
-            .foreign
-            .segments()?
-            .iter()
-            .find(|s| s[1] <= symbol.address && symbol.address < s[2])
-            .map_or(0, |s| s[2] - symbol.address);
+        // The symbol table's size is the library's word, the mapping is not.
+        let Some(room) = room(&self.foreign.segments()?, symbol.address) else {
+            return Err(Error::DeclarationOutsideImage);
+        };
         let len = match symbol.size() {
             Some(size) if size > window as u64 => {
                 return Err(Error::DeclarationTooLarge { size, window });
@@ -408,12 +404,6 @@ impl Library {
             }
             Some(size) => size as usize,
             None if !world.read_unsized_declaration => return Err(Error::DeclarationSizeUnknown),
-            None if room == 0 => {
-                return Err(Error::DeclarationPastImage {
-                    size: window as u64,
-                    room,
-                });
-            }
             None => window.min(room),
         };
         // SAFETY: the library's own symbol table says the object spans
@@ -447,6 +437,16 @@ impl Library {
             Some(message) => Err(Error::Close { message }),
         }
     }
+}
+
+/// What the readable loaded segment holding `address` has left from it,
+/// among `segments` as [`Foreign::segments`] answers them; `None` when no
+/// readable one holds it.
+fn room(segments: &[[usize; 4]], address: usize) -> Option<usize> {
+    segments
+        .iter()
+        .find(|s| s[1] <= address && address < s[2] && s[3] & PF_R as usize != 0)
+        .map(|s| s[2] - address)
 }
 
 /// Maps the dynamic linker and the program written for it, enters the
@@ -713,4 +713,25 @@ unsafe fn enter(sp: usize, entry: usize) -> isize {
         );
     }
     ret
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_declaration_is_read_only_within_a_readable_segment() {
+        const R: usize = 4;
+        const X: usize = 1;
+        let segments = [
+            [1, 0x1000, 0x2000, R | X],
+            [1, 0x3000, 0x4000, X],
+            [1, 0x5000, 0x6000, R],
+        ];
+        assert_eq!(room(&segments, 0x1f00), Some(0x100));
+        assert_eq!(room(&segments, 0x5000), Some(0x1000));
+        assert_eq!(room(&segments, 0x3100), None, "execute-only");
+        assert_eq!(room(&segments, 0x2000), None, "past the end");
+        assert_eq!(room(&segments, 0x2800), None, "between segments");
+    }
 }

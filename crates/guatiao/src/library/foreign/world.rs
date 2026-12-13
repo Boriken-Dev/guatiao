@@ -16,11 +16,13 @@
 //!
 //! # Which side a thread is on
 //!
-//! The program `ld.so` starts carries a 16-byte thread-local block holding
-//! a random mark, which the foreign C library copies into every thread it
+//! The program `ld.so` starts carries a thread-local block starting with a
+//! random mark, which the foreign C library copies into every thread it
 //! makes, the library's own included. A thread whose block holds the mark
 //! is foreign. That check reads two words near the thread pointer and no
-//! thread-local of the host's, so it runs on either side.
+//! thread-local of the host's, so it runs on either side. The word after
+//! the mark is the thread's own, where it keeps the stray mailbox it waits
+//! in ([`World::home`]).
 //!
 //! # Calls
 //!
@@ -237,6 +239,17 @@ impl World {
         // thread-local area, or the host's thread block and thread-locals
         // around its own thread pointer.
         unsafe { at.read_volatile() == self.mark[0] && at.add(1).read_volatile() == self.mark[1] }
+    }
+
+    /// This foreign thread's word after the mark: the stray mailbox it is
+    /// waiting in, or zero. Called on a foreign thread only. TLS-free.
+    #[inline]
+    fn in_stray(&self) -> *mut usize {
+        // The third word of the program's thread-local block, which the
+        // foreign C library gives each of its threads.
+        thread_pointer()
+            .wrapping_add_signed(self.tls_offset)
+            .wrapping_add(2 * size_of::<u64>()) as *mut usize
     }
 
     /// The mailboxes of every worker started so far, those that ended
@@ -476,15 +489,33 @@ impl World {
                 break;
             }
         }
+        // SAFETY: this is a foreign thread, whose block holds the word.
+        let in_stray = unsafe { self.in_stray().read_volatile() };
         match worker {
             // SAFETY: this thread is that slot's worker, inside a job its
             // host thread waits for.
             Some(slot) => unsafe { slot.foreign_call(&mut request, self.spin) },
+            // Inside a call this thread made from a stray mailbox, running
+            // a job the host posted there: the host thread serving it takes
+            // this one too, as a worker's host thread does, so nesting never
+            // needs a second host thread.
+            // SAFETY: the mailbox is on this thread's stack below this
+            // frame, and its host thread waits in that job for exactly this.
+            None if in_stray != 0 => unsafe {
+                (*(in_stray as *const Slot)).foreign_call(&mut request, self.spin)
+            },
             None => {
                 let mailbox = Slot::stray(&mut request);
+                // SAFETY: as above; cleared before the mailbox goes.
+                unsafe {
+                    self.in_stray()
+                        .write_volatile(core::ptr::from_ref(&mailbox) as usize)
+                };
                 self.push_stray(&mailbox);
                 // SAFETY: this thread made the mailbox; a host thread answers.
                 unsafe { mailbox.foreign_wait(self.spin) };
+                // SAFETY: as above.
+                unsafe { self.in_stray().write_volatile(0) };
             }
         }
         match data.out.take() {

@@ -323,7 +323,9 @@ impl Services {
 
 /// A descriptor a host's services answered with, read as a view: holding
 /// the host's pin when it was pinned, over copies of its tables when not.
-/// A pinned one this build cannot read is unpinned at once.
+/// A pinned one this build cannot read is unpinned at once; an unpinned one
+/// whose tables need copies past the foreign loader's `max_table_copies`
+/// answers nothing.
 ///
 /// # Safety
 ///
@@ -343,7 +345,7 @@ unsafe fn answer(
             view.hold = Hold::Pin(pin);
             view
         }
-        None => Lease::alone(view),
+        None => Lease::alone(view).ok()?,
     })
 }
 

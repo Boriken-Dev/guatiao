@@ -34,8 +34,9 @@ use std::sync::{Mutex, OnceLock};
 use guatiao::library::foreign::{
     Error, Foreign, ImageError, Library, OpenFlags, Settings, SignalSet,
 };
+use guatiao::library::kind::ProviderParts;
 use guatiao::library::{
-    Borrowed, Declared, Dlopen, Kind, KindMismatch, Object, ObjectRaw, Registry,
+    Borrowed, Declared, Dlopen, Kind, KindMismatch, KindTable, Object, ObjectRaw, Registry,
 };
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
@@ -753,6 +754,139 @@ fn calls_from_a_librarys_own_threads_share_a_bounded_set_of_host_threads() {
     assert!(threads <= bound, "{threads} host threads, past {bound}");
 }
 
+/// An object kind whose slot takes the depth of the call.
+#[guatiao::kind(object)]
+pub trait Hop: Send + Sync {
+    /// At level 1 calls back into the library, which calls level 2.
+    fn hop(&self, level: i64) -> i64;
+}
+
+/// `fixture_bounce` of `c_consumer/callback_storm.c`, through its stub.
+type Bounce = extern "C" fn(*mut Storm) -> i64;
+
+/// Answers `hop(2)`, and `hop(1)` by calling back into the library once
+/// `hold` level-1 calls have arrived: until then each holds its host thread.
+struct Climber {
+    bounce: Bounce,
+    storm: usize,
+    hold: usize,
+    arrived: Mutex<usize>,
+    gate: std::sync::Condvar,
+    /// How many `hop(2)` calls ran on the host thread of their `hop(1)`.
+    nested_here: Arc<AtomicUsize>,
+}
+
+thread_local!(static HOPPED: Cell<bool> = const { Cell::new(false) });
+
+impl Hop for Climber {
+    fn hop(&self, level: i64) -> i64 {
+        if level == 2 {
+            HOPPED.with(|h| h.set(true));
+            return 1;
+        }
+        HOPPED.with(|h| h.set(false));
+        let mut arrived = self.arrived.lock().unwrap();
+        *arrived += 1;
+        self.gate.notify_all();
+        let (arrived, _) = self
+            .gate
+            .wait_timeout_while(arrived, Duration::from_secs(10), |n| *n < self.hold)
+            .unwrap();
+        drop(arrived);
+        let below = (self.bounce)(self.storm as *mut Storm);
+        if HOPPED.with(Cell::get) {
+            self.nested_here.fetch_add(1, Ordering::SeqCst);
+        }
+        if below == 1 { 2 } else { -1 }
+    }
+}
+
+#[test]
+fn a_call_back_from_a_librarys_own_thread_stays_on_its_host_thread() {
+    if !in_a_fresh_process("a_call_back_from_a_librarys_own_thread_stays_on_its_host_thread") {
+        return;
+    }
+    let foreign = shared();
+    let bound = settings().callback_threads.expect("bounded by default");
+    let threads: i64 = 100;
+    assert!(
+        threads as usize > bound,
+        "more library threads than host threads"
+    );
+    let library = foreign.open(storm_fixture()).expect("the fixture opens");
+    let climb = library.symbol("fixture_climb").unwrap().expect("exported");
+    let bounce = library.symbol("fixture_bounce").unwrap().expect("exported");
+    // `callable` answers an integer, a stub's address, exposed where it was written.
+    let bounce = core::ptr::with_exposed_provenance::<()>(
+        foreign.callable(bounce.address().expose_provenance()),
+    );
+    // SAFETY: `fixture_bounce` has this signature; the stub makes the call.
+    let bounce = unsafe { core::mem::transmute::<*const (), Bounce>(bounce) };
+    // Through a raw pointer from here on: the library and the host's slot
+    // both reach it while the job runs.
+    let at = Box::into_raw(Box::new(Storm {
+        table: core::ptr::null(),
+        ctx: core::ptr::null_mut(),
+        threads,
+        answered: 0,
+        failed: 0,
+    }));
+    // Every host thread the bound allows holds a level-1 call before any
+    // calls back, so a nested call needing another host thread finds none.
+    let nested_here = Arc::new(AtomicUsize::new(0));
+    let raw = Climber {
+        bounce,
+        storm: at.expose_provenance(),
+        hold: bound,
+        arrived: Mutex::new(0),
+        gate: std::sync::Condvar::new(),
+        nested_here: nested_here.clone(),
+    }
+    .into_object()
+    .into_raw();
+    // SAFETY: the block just made, which nothing reads yet.
+    unsafe {
+        (*at).table = raw.table;
+        (*at).ctx = raw.ctx;
+    }
+    // A deadlock is reported, not waited out.
+    let (done, finished) = std::sync::mpsc::channel();
+    let job = climb.address().expose_provenance();
+    let storm_at = at.expose_provenance();
+    std::thread::spawn(move || {
+        let job = core::ptr::with_exposed_provenance::<()>(job);
+        // SAFETY: `fixture_climb` takes a `struct storm *`, which `Storm`
+        // mirrors, alive until this thread reports.
+        let job = unsafe { core::mem::transmute::<*const (), guatiao::library::foreign::Job>(job) };
+        // SAFETY: as above.
+        let ran = unsafe {
+            foreign.call(
+                job,
+                core::ptr::with_exposed_provenance_mut::<c_void>(storm_at),
+            )
+        };
+        let _ = done.send(ran.is_ok());
+    });
+    let ran = finished
+        .recv_timeout(Duration::from_secs(30))
+        .expect("every call back answered within 30 s, not deadlocked");
+    assert!(ran, "the job ran");
+    // SAFETY: the job ended, and with it every thread that wrote the block.
+    let storm = unsafe { Box::from_raw(at) };
+    assert_eq!(
+        (storm.answered, storm.failed),
+        (threads, 0),
+        "every call answered"
+    );
+    assert_eq!(
+        nested_here.load(Ordering::SeqCst),
+        threads as usize,
+        "each nested call ran on the host thread of the call it nests in"
+    );
+    // SAFETY: the raw form `into_raw` gave, handed back once.
+    drop(unsafe { Object::<dyn Hop>::from_raw(raw) }.expect("the same object"));
+}
+
 #[test]
 fn table_copies_stop_at_their_bound() {
     if !in_a_fresh_process("table_copies_stop_at_their_bound") {
@@ -775,7 +909,18 @@ fn table_copies_stop_at_their_bound() {
     let tables: Vec<Box<[u64; 3]>> = (0..10_000)
         .map(|_| Box::new([header, code, code]))
         .collect();
-    let mut accepted = 0;
+    // A descriptor read here holding such a table: copied under the bound,
+    // refused past it.
+    let described = |table: &[u64; 3]| {
+        let name = <dyn Nap as Kind>::NAME;
+        ProviderParts::builder("over-the-bound")
+            .kinds(&[name])
+            .table(KindTable::new(name, table.as_ptr().cast(), floor))
+            .build()
+    };
+    let spare: Vec<Box<[u64; 3]>> = (0..2).map(|_| Box::new([header, code, code])).collect();
+    assert!(described(&spare[0]).info().view().is_some(), "one copy");
+    let mut accepted = 1;
     let mut refused = None;
     for table in &tables {
         let raw = ObjectRaw {
@@ -794,6 +939,10 @@ fn table_copies_stop_at_their_bound() {
         }
     }
     assert_eq!(accepted, bound, "copies up to the bound, then refused");
+    assert!(
+        described(&spare[1]).info().view().is_none(),
+        "a descriptor's table past the bound"
+    );
     // A table already copied is answered from its copy past the bound.
     let raw = ObjectRaw {
         table: tables[0].as_ptr().cast(),

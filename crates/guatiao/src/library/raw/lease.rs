@@ -14,6 +14,7 @@
 //! unmaps.
 
 use alloc::sync::{Arc, Weak};
+use core::convert::Infallible;
 
 use super::*;
 
@@ -167,26 +168,32 @@ impl Built {
     }
 }
 
-/// `size` bytes at `table`, copied into storage the lease owns.
+/// `size` bytes at `table`, copied into storage the lease owns, read
+/// through `host`: the table itself, or a foreign library's with its slots
+/// made callable here.
 ///
 /// # Safety
 ///
-/// `table` is null, or addresses `size` readable bytes.
-unsafe fn copy_table(table: *const c_void, size: usize) -> Option<Vec<Chunk>> {
+/// `table` is null, or addresses `size` readable bytes, as does what `host`
+/// answers for it.
+unsafe fn copy_table<E>(
+    table: *const c_void,
+    size: usize,
+    host: &impl Fn(*const c_void, usize) -> Result<*const c_void, E>,
+) -> Result<Option<Vec<Chunk>>, E> {
     if table.is_null() {
-        return None;
+        return Ok(None);
     }
+    let table = host(table, size)?;
     // A `Vec`, never a `Box`: moving a `Box` retags it as unique, which
     // invalidates the table pointer taken from it before the move.
-    // A foreign library's table comes with its slots made callable here.
-    let table = super::loaded_table(table, size);
     let mut copy = vec![Chunk([0; 16]); size.div_ceil(size_of::<Chunk>())];
     // SAFETY: the caller's contract for the source; the copy holds at
     // least `size` bytes and is its own allocation.
     unsafe {
         core::ptr::copy_nonoverlapping(table.cast::<u8>(), copy.as_mut_ptr().cast::<u8>(), size)
     };
-    Some(copy)
+    Ok(Some(copy))
 }
 
 impl Lease {
@@ -201,34 +208,47 @@ impl Lease {
         views: &mut [ProviderView],
         parts: Option<Box<crate::library::kind::LibraryParts>>,
     ) -> Arc<Lease> {
-        Lease::over(views, parts, true)
+        // The tables of a library the registry loads are copied whatever
+        // the foreign loader's count.
+        let unbounded = |table, size| Ok::<_, Infallible>(super::loaded_table(table, size));
+        let Ok(lease) = Lease::over(views, parts, true, unbounded);
+        lease
     }
 
     /// One view adopted on its own: what a descriptor read with no
     /// registry behind it holds. Builds no descriptor; nothing serves it.
-    pub(crate) fn alone(mut view: ProviderView) -> ProviderView {
-        Lease::over(core::slice::from_mut(&mut view), None, false);
-        view
+    /// `Err` with the foreign loader's `max_table_copies` when a table needs
+    /// a copy past it.
+    pub(crate) fn alone(mut view: ProviderView) -> Result<ProviderView, usize> {
+        Lease::over(
+            core::slice::from_mut(&mut view),
+            None,
+            false,
+            super::host_table,
+        )?;
+        Ok(view)
     }
 
-    fn over(
+    fn over<E>(
         views: &mut [ProviderView],
         parts: Option<Box<crate::library::kind::LibraryParts>>,
         describe: bool,
-    ) -> Arc<Lease> {
+        host: impl Fn(*const c_void, usize) -> Result<*const c_void, E>,
+    ) -> Result<Arc<Lease>, E> {
         let mut tables = Vec::new();
-        let mut keep = |table: &mut *const c_void, size: usize| {
+        let mut keep = |table: &mut *const c_void, size: usize| -> Result<(), E> {
             // SAFETY: a view's table addresses the bytes its descriptor
-            // declared, as above.
-            if let Some(copy) = unsafe { copy_table(*table, size) } {
+            // declared, as above, and `host` answers it or a copy as long.
+            if let Some(copy) = unsafe { copy_table(*table, size, &host) }? {
                 *table = copy.as_ptr().cast::<c_void>();
                 tables.push(copy);
             }
+            Ok(())
         };
         for view in views.iter_mut() {
-            keep(&mut view.vtable, view.vtable_size);
+            keep(&mut view.vtable, view.vtable_size)?;
             for (_, table, size) in &mut view.tables {
-                keep(table, *size);
+                keep(table, *size)?;
             }
             view.make_callable();
         }
@@ -249,7 +269,7 @@ impl Lease {
         for view in views.iter_mut() {
             view.hold = Hold::Lease(Arc::clone(&lease));
         }
-        lease
+        Ok(lease)
     }
 
     /// The descriptor built for the provider at `at`, for a host's

@@ -20,13 +20,19 @@ use super::elf::Elf;
 use super::error::Error;
 use super::helper::{self, DEFAULT_LD_SO, DEFAULT_NEEDED, VersionNeed};
 
+/// The widest `mark_search`: one small page either side of the thread
+/// pointer, past which nothing says memory is mapped.
+const MARK_SEARCH_MAX: usize = 4096;
+
 /// How the loader starts and behaves. Start from [`Settings::default`] and
 /// change what the host needs.
 ///
 /// A process has one loader, started with the first settings given; a later
 /// [`Foreign::start`](super::Foreign::start) with settings that compare
-/// unequal is [`Error::AlreadyStarted`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// unequal is [`Error::AlreadyStarted`]. Two settings are equal when every
+/// field is, `ld_so` compared by the interpreter it names (`None` is the
+/// architecture's usual path), every other field as written.
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Settings {
     /// The dynamic linker to enter, and the interpreter the program it
@@ -74,8 +80,11 @@ pub struct Settings {
     /// from threads of its own, at once; a call past them waits for one to
     /// finish, as does one when no more threads can be started (with none
     /// running at all, the process aborts). `None`: as many as there are
-    /// such calls waiting. Default 64. Libraries whose threads wait on each
-    /// other through the host (one thread's call blocks until another's is
+    /// such calls waiting. Default 64. A call back into the library from
+    /// such a host thread, and the library's calls into the host it makes
+    /// meanwhile, stay on that one host thread however deep, as for a
+    /// worker. Libraries whose threads wait on each other through the host
+    /// (one thread's call into the host blocks until another thread's is
     /// answered) deadlock once every host thread holds such a call: raise
     /// the bound for them, or choose `None`.
     pub callback_threads: Option<usize>,
@@ -83,18 +92,23 @@ pub struct Settings {
     /// the process: a kind's or an object's table that addresses foreign
     /// code is copied with each such slot made callable from host code, once
     /// per address and contents. Past the bound, a table handed over at run
-    /// time (an object a library returns or passes, a table given to
-    /// [`Remote::from_raw`](crate::library::Remote::from_raw)) is refused as
+    /// time is refused: an object a library returns or passes, or a table
+    /// given to [`Remote::from_raw`](crate::library::Remote::from_raw), as
     /// [`KindMismatch::TableCopies`](crate::library::KindMismatch::TableCopies),
-    /// which a kind's slot answers as `GUATIAO_ERR_WRONG_KIND`; the tables
-    /// of a library the registry loads are copied whatever the count.
-    /// Default 4096.
+    /// which a kind's slot answers as `GUATIAO_ERR_WRONG_KIND`; a descriptor
+    /// read with [`ProviderInfo::view`](crate::library::ProviderInfo::view)
+    /// or answered unpinned by a host's services, as no view. The tables of
+    /// a library the registry loads are copied whatever the count. Default
+    /// 4096.
     pub max_table_copies: usize,
     /// How many bytes either side of a foreign thread's thread pointer the
     /// program looks through for the thread-local mark that tells the
     /// foreign C library's threads from the host's; past it the start is
     /// [`Error::NoMark`]. Default 512, which holds glibc's block on both
-    /// architectures; zero is refused.
+    /// architectures; zero and more than 4096 are refused. The search stops
+    /// at the mark, found within a few words; only when it is missing does
+    /// it read the whole window, and a window wider than the thread's own
+    /// descriptor and static thread-local block may then fault at the start.
     pub mark_search: usize,
     /// How long a call waits for a free worker once every one of the
     /// `max_workers` is busy: past it the call is [`Error::Busy`] and runs
@@ -219,6 +233,12 @@ impl Settings {
                 "the program would look nowhere for the mark: at least one byte",
             );
         }
+        if self.mark_search > MARK_SEARCH_MAX {
+            return refuse(
+                "mark_search",
+                "at most 4096: further from the thread pointer may not be mapped",
+            );
+        }
         if self.worker_idle == Some(Duration::ZERO) {
             return refuse(
                 "worker_idle",
@@ -242,8 +262,12 @@ impl Settings {
         Ok(())
     }
 
-    /// The first field whose value differs between the two, by name.
+    /// The first field whose value differs between the two, by name, as
+    /// equality compares them.
     pub(crate) fn first_difference(&self, other: &Settings) -> Option<&'static str> {
+        if self.interpreter() != other.interpreter() {
+            return Some("ld_so");
+        }
         // Destructured, so a new field cannot be left out of the comparison.
         let Settings {
             ld_so,
@@ -278,8 +302,9 @@ impl Settings {
                 })*
             };
         }
+        // `ld_so` compared above, by the interpreter it names.
+        let _ = ld_so;
         first!(
-            ld_so,
             accept_any_ld_so,
             needed,
             workers,
@@ -306,7 +331,17 @@ impl Settings {
         );
         None
     }
+}
 
+impl PartialEq for Settings {
+    fn eq(&self, other: &Settings) -> bool {
+        self.first_difference(other).is_none()
+    }
+}
+
+impl Eq for Settings {}
+
+impl Settings {
     /// The program `ld.so` would start with these settings, as bytes: what
     /// [`Foreign::start`](super::Foreign::start) maps, here with a
     /// thread-local mark of zeroes.
@@ -678,6 +713,38 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(s.first_difference(&other), Some("fence_program_break"));
+    }
+
+    #[test]
+    fn ld_so_compares_by_the_interpreter_it_names() {
+        let named = Settings {
+            ld_so: Some(DEFAULT_LD_SO.into()),
+            ..Settings::default()
+        };
+        assert_eq!(named, Settings::default());
+        assert_eq!(named.first_difference(&Settings::default()), None);
+        let other = Settings {
+            ld_so: Some("/opt/glibc/lib/ld-linux.so".into()),
+            ..Settings::default()
+        };
+        assert_eq!(other.first_difference(&named), Some("ld_so"));
+    }
+
+    #[test]
+    fn a_mark_search_wider_than_a_page_is_refused() {
+        let wide = |mark_search| Settings {
+            mark_search,
+            ..Settings::default()
+        };
+        assert!(wide(4096).check().is_ok());
+        assert!(matches!(
+            wide(4097).check(),
+            Err(Error::Setting {
+                name: "mark_search",
+                ..
+            })
+        ));
+        assert!(wide(usize::MAX).check().is_err());
     }
 
     #[test]

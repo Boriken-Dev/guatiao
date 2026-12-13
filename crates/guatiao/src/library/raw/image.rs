@@ -455,7 +455,9 @@ impl ProviderInfo<'_> {
     ///
     /// `None` when a check where it enters refuses it: below the floor,
     /// text that is not UTF-8, a pointer that is misaligned or no address
-    /// at all. A host's services answer with views already read
+    /// at all; or when a table addresses a foreign library's code and the
+    /// foreign loader (`static-dlopen`) made as many copies as its
+    /// `max_table_copies` allows. A host's services answer with views already read
     /// ([`Host::get`], [`Host::list`]); this is for a descriptor a library
     /// built itself. Its fields are its producer's contract, as every
     /// descriptor's are.
@@ -475,7 +477,14 @@ impl ProviderInfo<'_> {
         // and the borrow keeps it for the read, which copies all it keeps;
         // the declared size is the limit, and the tables it names passed
         // the read's checks.
-        unsafe { read_provider(raw, self.struct_size as usize, Bounds::ANY) }.map(Lease::alone)
+        let view = unsafe { read_provider(raw, self.struct_size as usize, Bounds::ANY) }?;
+        Lease::alone(view).map_err(|_| {
+            Refusal::new(
+                "a table",
+                "addresses a foreign library's code, and the foreign loader made as many copies \
+                 as its max_table_copies allows",
+            )
+        })
     }
 }
 
@@ -1367,11 +1376,15 @@ unsafe fn open_foreign(
     host: Host,
     settings: Option<&crate::library::foreign::Settings>,
 ) -> Result<Opened, String> {
-    use crate::library::foreign::{Foreign, Settings};
-    let foreign = match (settings, Foreign::get()) {
-        (None, Some(running)) => Ok(running),
-        (None, None) => Foreign::start(&Settings::default()),
-        (Some(settings), _) => Foreign::start(settings),
+    use crate::library::foreign::{Error, Foreign, Settings};
+    let foreign = match settings {
+        Some(settings) => Foreign::start(settings),
+        // Whatever settings it runs with, including those of a start that
+        // won a race with this one.
+        None => Foreign::start(&Settings::default()).or_else(|e| match e {
+            Error::AlreadyStarted { .. } => Foreign::get().ok_or(e),
+            e => Err(e),
+        }),
     }
     .map_err(|e| format!("the foreign loader: {e}"))?;
     let library = foreign.open(path).map_err(|e| e.to_string())?;

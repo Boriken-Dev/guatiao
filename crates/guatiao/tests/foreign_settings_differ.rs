@@ -59,11 +59,18 @@ fn a_second_start_with_other_settings_is_refused_and_the_same_ones_share() {
     );
     assert!(refused.to_string().contains("`workers`"), "{refused}");
 
-    // The same file named by path is still another setting than `None`.
+    // `ld_so` compares by the interpreter it names: the usual one named by
+    // its path is the same setting as `None`, and another path is not.
     let mut named = first.clone();
     named.ld_so = Some(foreign.ld_so().to_path_buf());
+    assert!(
+        Foreign::start(&named).is_ok(),
+        "the interpreter named by path"
+    );
+    let mut other = first.clone();
+    other.ld_so = Some(foreign.ld_so().with_file_name("ld-elsewhere.so"));
     assert!(matches!(
-        Foreign::start(&named),
+        Foreign::start(&other),
         Err(Error::AlreadyStarted { setting: "ld_so" })
     ));
     assert!(Foreign::get().is_some(), "the running loader is unchanged");

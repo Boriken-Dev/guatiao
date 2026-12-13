@@ -536,6 +536,7 @@ pub guatiao::library::foreign::Error::Busy
 pub guatiao::library::foreign::Error::Busy::waited: core::time::Duration
 pub guatiao::library::foreign::Error::Close
 pub guatiao::library::foreign::Error::Close::message: alloc::string::String
+pub guatiao::library::foreign::Error::DeclarationOutsideImage
 pub guatiao::library::foreign::Error::DeclarationPastImage
 pub guatiao::library::foreign::Error::DeclarationPastImage::room: usize
 pub guatiao::library::foreign::Error::DeclarationPastImage::size: u64
@@ -681,12 +682,11 @@ impl core::clone::Clone for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::clone(&self) -> Self
 impl core::cmp::Eq for guatiao::library::foreign::Settings
 impl core::cmp::PartialEq for guatiao::library::foreign::Settings
-pub fn guatiao::library::foreign::Settings::eq(&self, &Self) -> bool
+pub fn guatiao::library::foreign::Settings::eq(&self, &guatiao::library::foreign::Settings) -> bool
 impl core::default::Default for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::default() -> guatiao::library::foreign::Settings
 impl core::fmt::Debug for guatiao::library::foreign::Settings
 pub fn guatiao::library::foreign::Settings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for guatiao::library::foreign::Settings
 pub struct guatiao::library::foreign::SignalSet(_)
 impl guatiao::library::foreign::SignalSet
 pub const guatiao::library::foreign::SignalSet::EMPTY: guatiao::library::foreign::SignalSet

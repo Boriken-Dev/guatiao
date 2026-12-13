@@ -118,15 +118,18 @@ pub enum Error {
         /// The window.
         window: usize,
     },
-    /// A library's declaration, by the size its symbol table gives (or the
-    /// window, when it gives none), runs past the loaded segment holding
-    /// it: reading it would leave the library's image.
+    /// A library's declaration, by the size its symbol table gives, runs
+    /// past the loaded segment holding it: reading it would leave the
+    /// library's image.
     DeclarationPastImage {
-        /// The size that would be read.
+        /// The size the symbol table gives.
         size: u64,
         /// What the segment holds from the declaration's start.
         room: usize,
     },
+    /// A library's declaration lies in no readable segment of the objects
+    /// the foreign dynamic linker holds.
+    DeclarationOutsideImage,
     /// The library's symbol table gives no size for its declaration, and
     /// the settings do not read one without.
     DeclarationSizeUnknown,
@@ -205,6 +208,9 @@ impl fmt::Display for Error {
             Error::DeclarationPastImage { size, room } => write!(
                 f,
                 "the declaration is {size} bytes, past the {room} its library's image holds from it"
+            ),
+            Error::DeclarationOutsideImage => f.write_str(
+                "the declaration lies in no readable segment of a library the foreign linker holds",
             ),
             Error::DeclarationSizeUnknown => f.write_str(
                 "the library's symbol table gives no size for its declaration",

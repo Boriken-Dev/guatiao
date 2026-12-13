@@ -622,8 +622,12 @@ unsafe extern "C" fn main(argc: c_int, argv: *mut *mut c_char, _env: *mut *mut c
     while step <= control.mark_search {
         for offset in [-step, step] {
             let at = tp.wrapping_add_signed(offset) as *const u64;
-            // SAFETY: between the thread pointer and the program's block,
-            // inside the C library's thread block for this thread.
+            // SAFETY: before the mark is found, between the thread pointer
+            // and the program's block, inside the C library's thread block
+            // for this thread. With the mark missing the search reads on to
+            // `mark_search` (at most 4096, checked): the default stays in
+            // glibc's block, and a wider window is the host's choice, its
+            // risk stated on the setting.
             let words = unsafe { [at.read(), at.add(1).read()] };
             if words == control.mark {
                 found = Some(offset);
