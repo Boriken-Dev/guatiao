@@ -52,3 +52,33 @@ guatiao_check_kinds(cpp_kind_check_reads_a_named_kind_past_a_comment
                     HEADER kind_check/named_after_a_comment.hpp
                     DESCRIPTION "${GUATIAO_REPO}/examples/greeter_kind/include/greeter_kind.kinds.json"
                     EXPECT "tally.count: declared void\\(\\), described int64_t\\(\\)")
+
+# Verified loading: the C greeter, and a marker library built twice (the
+# one checked and the one swapped in over it), each initialiser appending
+# its id to one marker file the test reads.
+add_library(verify_c_greeter SHARED "${GUATIAO_REPO}/crates/guatiao/tests/c_consumer/greeter_in_c.c")
+target_include_directories(verify_c_greeter PRIVATE "${GUATIAO_REPO}/crates/guatiao/include"
+                           "${GUATIAO_REPO}/examples/greeter_kind/include")
+set_target_properties(verify_c_greeter PROPERTIES C_STANDARD 11)
+set(verify_marker "${CMAKE_CURRENT_BINARY_DIR}/verify_marker.txt")
+foreach(id verified_checked verified_swapped)
+  add_library(${id} SHARED "${GUATIAO_REPO}/crates/guatiao/tests/c_consumer/ctor_marker.c")
+  target_include_directories(${id} PRIVATE "${GUATIAO_REPO}/crates/guatiao/include")
+  target_compile_definitions(${id} PRIVATE "MARKER_FILE=\"${verify_marker}\"" "MARKER_ID=\"${id}\"")
+  set_target_properties(${id} PROPERTIES C_STANDARD 11)
+  if(WIN32)
+    set_target_properties(${id} PROPERTIES PREFIX "")
+  endif()
+endforeach()
+if(WIN32)
+  set_target_properties(verify_c_greeter PROPERTIES PREFIX "")
+endif()
+guatiao_cpp_test(cpp_verify SOURCES test_verify.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES
+                 DEFINITIONS "GUATIAO_VERIFY_GREETER=\"$<TARGET_FILE:verify_c_greeter>\""
+                             "GUATIAO_VERIFY_CHECKED=\"$<TARGET_FILE:verified_checked>\""
+                             "GUATIAO_VERIFY_SWAPPED=\"$<TARGET_FILE:verified_swapped>\""
+                             "GUATIAO_VERIFY_MARKER=\"${verify_marker}\"")
+foreach(t cpp_verify cpp_verify_noexcept)
+  add_dependencies(${t} verify_c_greeter verified_checked verified_swapped)
+endforeach()
+set_tests_properties(cpp_verify cpp_verify_noexcept PROPERTIES RUN_SERIAL TRUE)

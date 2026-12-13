@@ -12,6 +12,8 @@
 
 #include <guatiao/value.hpp>
 
+#include <functional>
+
 namespace guatiao {
 inline namespace GUATIAO_ABI {
 
@@ -125,6 +127,122 @@ enum class import_search : std::uint32_t {
   /// there. Everything else it imports is found as under `library`.
   path = GUATIAO_IMPORT_SEARCH_PATH,
 };
+
+/// Why a file is shown to a registry's check
+/// (`guatiao_checked`'s `role`).
+enum class verify_role : std::uint32_t {
+  /// A library the registry maps.
+  library = GUATIAO_ROLE_LIBRARY,
+  /// A source file.
+  source = GUATIAO_ROLE_SOURCE,
+  /// A library a file imports that the registry maps first on Windows.
+  import = GUATIAO_ROLE_IMPORT,
+  /// One of a library's own files a source reads.
+  file = GUATIAO_ROLE_FILE,
+};
+
+/// Where a verified file is mapped from (`guatiao_verify`'s `placement`).
+enum class verify_placement : std::uint32_t {
+  /// The file itself, held so nothing replaces it.
+  held = GUATIAO_PLACEMENT_HELD,
+  /// A copy of the checked bytes, kept in `verify_options::dir`.
+  copy = GUATIAO_PLACEMENT_COPY,
+};
+
+/// What a host lets a verified load do without rather than refuse
+/// (`guatiao_verify`'s `allow`); a load that did says so in its report's
+/// `"weakened"`. Combine with `|`.
+enum class weakening : std::uint32_t {
+  none = 0,
+  /// A copy directory another user can write.
+  shared_copy_dir = GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR,
+  /// A file another handle has open for writing.
+  unheld = GUATIAO_VERIFY_ALLOW_UNHELD,
+  /// A copy reopened by its path.
+  copy_by_path = GUATIAO_VERIFY_ALLOW_COPY_BY_PATH,
+  /// A scanned file whose declaration changed inside the check.
+  changed_declaration = GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION,
+};
+
+constexpr weakening operator|(weakening a, weakening b) noexcept {
+  return static_cast<weakening>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+
+/// What a check is shown: the file's path, exactly the bytes that will be
+/// mapped or interpreted, and their SHA-256. Valid for the call.
+struct checked_file {
+  verify_role role;
+  std::string_view path;
+  /// The file's bytes: `size` of them at `data`.
+  const std::uint8_t* data;
+  std::size_t size;
+  /// The 32 bytes of the SHA-256 of the file.
+  const std::uint8_t* sha256;
+
+  /// `"sha256:"` and the hex of `sha256`, as a load report names it.
+  std::string digest() const {
+    static const char hex[] = "0123456789abcdef";
+    std::string out = "sha256:";
+    for (int i = 0; i < 32; ++i) {
+      out.push_back(hex[sha256[i] >> 4]);
+      out.push_back(hex[sha256[i] & 15]);
+    }
+    return out;
+  }
+};
+
+/// A host's check: answer `{}` to accept the file, or an `error` (usually
+/// `status::refused` with the check's words) to refuse it; nothing of a
+/// refused file is mapped or run. It runs on the loading thread and must
+/// not call the registry that is loading. A check that throws refuses.
+using verify_check = std::function<result<void>(const checked_file&)>;
+
+/// How a registry's verified loading is placed and what it allows.
+struct verify_options {
+  verify_placement placement = verify_placement::held;
+  weakening allow = weakening::none;
+  /// The copy directory, for `verify_placement::copy`.
+  std::string dir;
+};
+
+namespace detail {
+
+/// What one `try_set_verify` leaves in the core: the check, freed when the
+/// core releases the setting.
+struct verifying {
+  verify_check check;
+};
+
+inline guatiao_status run_check(void* ctx, const guatiao_checked* c, guatiao_provider_error* err) noexcept {
+  auto refuse = [&](guatiao_status s, std::string_view why) {
+    if (err) {
+      err->status = s;
+      if (!make_string(default_alloc(), why, err->message)) err->message = guatiao_string{};
+    }
+    return s;
+  };
+#if GUATIAO_EXCEPTIONS
+  try {
+#endif
+    checked_file seen{static_cast<verify_role>(c->role),
+                      std::string_view(reinterpret_cast<const char*>(c->path.ptr), c->path.len), c->bytes, c->len,
+                      c->sha256};
+    result<void> answer = static_cast<verifying*>(ctx)->check(seen);
+    if (answer.ok()) return GUATIAO_OK;
+    guatiao_status s = static_cast<guatiao_status>(answer.error().code());
+    return refuse(s == GUATIAO_OK ? GUATIAO_ERR_REFUSED : s, answer.error().message());
+#if GUATIAO_EXCEPTIONS
+  } catch (const std::exception& e) {
+    return refuse(GUATIAO_ERR_REFUSED, e.what());
+  } catch (...) {
+    return refuse(GUATIAO_ERR_REFUSED, "the check threw");
+  }
+#endif
+}
+
+inline void release_check(void* ctx) noexcept { delete static_cast<verifying*>(ctx); }
+
+}  // namespace detail
 
 /// A host's registry: the libraries it loaded or registered, the sources
 /// it keeps, and what they offer. Every answer that is data is a `value`
@@ -330,6 +448,33 @@ class registry {
   guatiao::import_search import_search() const noexcept {
     return static_cast<guatiao::import_search>(guatiao_registry_import_search(r_));
   }
+  /// Shows every file this registry opens from now on to `check` before
+  /// any of it is mapped or run: `load_file`, a scan, a watched directory
+  /// and a source file (`verify_role::library` and `source`; `import` for a
+  /// library a file imports, `file` for a source's own file). A refused
+  /// file maps nothing and its load's report is `{"failed", "digest"}`; an
+  /// accepted library's carries `"verified": {"digest", "weakened",
+  /// "copy"}`. `status::bad_value` for an unknown placement or `allow` bit,
+  /// or a copy with no `dir`; `status::unsupported` for a placement this
+  /// platform lacks. The check is freed when the setting is replaced,
+  /// cleared or the registry is freed; a refused setting changes nothing.
+  result<void> try_set_verify(verify_check check, verify_options options = {}) {
+    if (!check) return detail::error_of(GUATIAO_ERR_NULL, "a verified loading needs a check");
+    auto state = std::make_unique<detail::verifying>(detail::verifying{std::move(check)});
+    guatiao_verify v{};
+    v.struct_size = static_cast<std::uint32_t>(sizeof v);
+    v.placement = static_cast<std::uint32_t>(options.placement);
+    v.allow = static_cast<std::uint32_t>(options.allow);
+    v.dir = detail::str(options.dir);
+    v.ctx = state.get();
+    v.check = &detail::run_check;
+    v.release = &detail::release_check;
+    result<void> done = detail::check(guatiao_registry_set_verify(r_, &v));
+    if (done.ok()) (void)state.release();  // the core holds it now
+    return done;
+  }
+  /// Stops checking.
+  result<void> try_clear_verify() { return detail::check(guatiao_registry_set_verify(r_, nullptr)); }
   /// Files providers under `key_template` (`%id`, `%version`, `%name`,
   /// `%library`, `%source`) instead of `%id`.
   result<void> try_keyed_by(std::string_view key_template) {
@@ -407,6 +552,10 @@ class registry {
   value provider_meta(std::string_view key) const { return try_provider_meta(key).value(); }
   void set_priority(std::string_view id, std::int32_t priority) { try_set_priority(id, priority).value(); }
   void set_import_search(guatiao::import_search search) { try_set_import_search(search).value(); }
+  void set_verify(verify_check check, verify_options options = {}) {
+    try_set_verify(std::move(check), std::move(options)).value();
+  }
+  void clear_verify() { try_clear_verify().value(); }
   void keyed_by(std::string_view key_template) { try_keyed_by(key_template).value(); }
   void libraries_keyed_by(std::string_view key_template) { try_libraries_keyed_by(key_template).value(); }
   instance create(std::string_view key, view config) { return try_create(key, config).value(); }
