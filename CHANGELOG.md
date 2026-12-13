@@ -73,7 +73,12 @@ write now.
   removed only by the host through `library::verified::copies` and
   `remove_copies` (C `guatiao_verified_copies`, `guatiao_verified_remove`);
   `Weakening::SharedCopyDir` admits a unix copy directory another account
-  can write, and `CopyByPath` a copy mapped by its path.
+  can write, and `CopyByPath` a copy mapped by its path. On Windows the
+  libraries a file imports that the registry maps first, from a source
+  file's `import_dirs` or from `PATH` under the import search `path`, are
+  held, shown to the check as `Role::Import` (C `GUATIAO_ROLE_IMPORT`) and
+  mapped where they lie; every one is checked before the first is mapped,
+  and a refused one is `LoadError::Refused` naming it.
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s

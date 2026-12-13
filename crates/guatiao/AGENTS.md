@@ -2369,7 +2369,7 @@ use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
 reg.set_verify(Some(
     Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
         // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
-        // c.role: Role::Library | Role::Source
+        // c.role: Role::Library | Role::Source | Role::Import
         if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
     })
     .allow(Weakening::Unheld),                         // repeatable; strict by default
@@ -2384,6 +2384,20 @@ reg.set_verify(None)?;                                 // off again; never Err
   re-probed from the bytes, then the check, then the bytes are mapped.
   Paid at load, never per call. The check runs on the loading thread and
   must not call the registry that is loading.
+- **Imports mapped first** (Windows, `Role::Import`): each library the
+  registry maps before the file because the narrow search left it missing
+  (from a source file's `import_dirs`, or under `ImportSearch::Path` the
+  wider search, and what such a library forwards to beside it) is held as
+  a held file is, read, hashed and shown to the check where it was found,
+  and mapped by the path its handle names, in place under either placement
+  (never copied: its own neighbours stay beside it), its handle kept with
+  the library's. Every one is read and checked before the first is mapped,
+  so a refusal runs none of them and not the file. One another handle
+  writes is `Unverifiable` unless `Unheld` is allowed (then checked unheld,
+  mapped by its path and reported). What the loader finds by itself
+  (beside the file, beside the host, a directory the process added, the
+  system directory, a module already loaded) is never shown to the check.
+  Elsewhere the platform's loader finds every import itself.
 - **`Placement::Held`**, Windows and Linux only. Windows: the file is
   opened sharing reads only (no write, delete or rename, nor of a
   directory above it), read through that handle, mapped by the path the
@@ -2434,7 +2448,8 @@ reg.set_verify(None)?;                                 // off again; never Err
 - **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
   `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
-  no; nothing mapped, no initialiser ran); `LoadError::Unverifiable { path,
+  no, to the file or to an import mapped first, which `path` names; nothing
+  mapped, no initialiser ran); `LoadError::Unverifiable { path,
   reason }` (a strict check failed, the reason naming the weakening that
   would allow it, or the placement cannot work). For a source file:
   `SourceError::CheckRefused { path, sha256, reason }`,
@@ -2465,7 +2480,7 @@ reg.set_verify(None)?;                                 // off again; never Err
   _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
   `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
   answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
-  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1), path, bytes, len,
+  struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1, _IMPORT 2), path, bytes, len,
   sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
   registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
   placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`

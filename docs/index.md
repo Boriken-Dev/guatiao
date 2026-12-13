@@ -219,8 +219,8 @@ gives it a check: `Registry::set_verify(Some(Verify::new(Placement::Held,
 check)))`, in C `guatiao_registry_set_verify` with a `guatiao_verify`.
 From then on every file it opens (loaded, scanned, watched, or added as a
 source) is read once, hashed with SHA-256 and shown to the check with its
-path, its bytes, the digest and whether it is a library or a source file;
-only if the check accepts are those bytes mapped. A refusal maps nothing,
+path, its bytes, the digest and whether it is a library, a source file or
+an import; only if the check accepts are those bytes mapped. A refusal maps nothing,
 so none of the file's code runs, and is reported with the digest.
 
 | | `Placement::Held`: the file itself, held until it is mapped | `Placement::Copy(dir)`: a copy kept in `dir` |
@@ -240,6 +240,18 @@ any a process still holds (in C `guatiao_verified_copies` and
 user and be writable by no one else; on Windows the host keeps it its own.
 A library that finds its imports beside itself does not find them beside a
 copy.
+
+On Windows, a library the file imports that the registry maps first,
+because the search left it missing (from a source file's `import_dirs`, or
+from `PATH` under the import search `path`, with what it forwards to beside
+it), is checked as well, as an import (`Role::Import`, in C
+`GUATIAO_ROLE_IMPORT`), with the path it was found at: each is held and
+read and checked before the first of them is mapped, then mapped from where
+it lies, never copied, so a refusal of one runs none of them and not the
+file. What the loader finds by itself (beside the file or the host, in a
+directory the process added, in the system directory, a library already
+loaded) is not shown to the check: a host pinning those keeps them where
+only it can write.
 
 Every check is strict. A file that cannot be held (on Windows, one another
 handle has open for writing) is refused unless the host allows `unheld`, and
