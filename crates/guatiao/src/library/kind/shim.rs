@@ -501,11 +501,19 @@ pub unsafe fn object_ret<K: ?Sized + Kind, R: ?Sized>(
 /// the status when it wrote nothing (a slot written by hand may answer a
 /// status alone). Its message is
 /// moved into this side's allocator, as [`value_ret`] moves a value.
-#[doc(hidden)]
 ///
 /// A message that is not UTF-8 is dropped, keeping the status: the shim
 /// wrote the text itself, past the checks a value's doors make.
+#[doc(hidden)]
 pub fn take_err(written: ProviderError, status: Status) -> ProviderError {
+    take_err_in(written, status, Alloc::rust())
+}
+
+/// [`take_err`] with the message moved into `home`: the wiping allocator
+/// for a slot its kind marks sensitive, so the provider's copy is
+/// overwritten and the one the caller holds is wiped when it drops.
+#[doc(hidden)]
+pub fn take_err_in(written: ProviderError, status: Status, home: Alloc) -> ProviderError {
     if written.status == Status::GUATIAO_OK {
         return ProviderError::from(status);
     }
@@ -514,7 +522,7 @@ pub fn take_err(written: ProviderError, status: Status) -> ProviderError {
         return ProviderError::from(written.status);
     }
     let status = written.status;
-    match written.message.into_alloc(Alloc::rust()) {
+    match written.message.into_alloc(home) {
         Ok(message) => ProviderError { status, message },
         Err(_) => ProviderError::from(status),
     }

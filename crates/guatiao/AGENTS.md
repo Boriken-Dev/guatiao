@@ -3063,7 +3063,12 @@ library three ways:
   answer as `Answer::Value` in the wiping allocator. Not hashed: `FLOOR_HASH` is the same with or
   without it. A provider building through `<method>_in`, or one whose
   answer is moved there, leaves no copy behind; what it keeps of its own
-  is its own.
+  is its own. **Its `Err` is a secret too**: the side receiving it
+  (the proxy, a run-time table's caller) moves the `ProviderError`'s
+  message into `Alloc::wiping()` and overwrites the provider's copy, and
+  `Debug` and `Display` print `[sensitive]` for a message living there
+  (the status stays shown; `message()` still reads it). A C provider
+  writes such a message in the allocator the call names for the answer.
 
 ```rust
 fn load(&self) -> Result<Map, ProviderError> { self.load_in(Alloc::rust()) }

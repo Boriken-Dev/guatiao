@@ -1147,3 +1147,29 @@ fn a_borrowed_list_is_read_by_the_slot_and_stays_the_callers() {
     ));
     assert_eq!(items.len(), 3, "the caller's list, as it was");
 }
+
+/// A sensitive slot's refusal keeps its message in the wiping allocator
+/// and prints `[sensitive]` in its place; the same refusal from an
+/// unmarked slot is plain.
+#[test]
+fn a_sensitive_slots_error_is_wiped_and_not_printed() {
+    let mechanism = Direct::default();
+    let serve = Arc::new(Served::default());
+    for (described, sensitive) in [(marked_greeter(), true), (kind("greeter"), false)] {
+        let (greet, _) = described.slot("greet").expect("a slot");
+        let table = ServedTable::new(Arc::clone(&described), |_| true, serve.clone(), &mechanism)
+            .expect("built");
+        let caller = Caller::new(described, &mechanism).expect("prepared");
+        let Err(e) = call_on(&caller, &table, 4, greet, vec![Arg::Str("")]) else {
+            panic!("an empty name is refused");
+        };
+        assert_eq!(e.status, Status::GUATIAO_ERR_BAD_VALUE);
+        assert_eq!(e.message(), "nobody to greet");
+        assert_eq!(e.message.alloc().expect("owned").is_wiping(), sensitive);
+        let shown = [format!("{e:?}"), e.to_string()];
+        for text in &shown {
+            assert_eq!(text.contains("nobody to greet"), !sensitive, "{text}");
+            assert_eq!(text.contains("[sensitive]"), sensitive, "{text}");
+        }
+    }
+}

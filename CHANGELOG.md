@@ -2449,6 +2449,15 @@ write now.
   `foreign::Error::DeclarationOutsideImage`, and an unsized declaration is
   read up to the window or the segment's end.
 
+- **A sensitive slot's refusal no longer leaves its message in plain
+  memory.** The side receiving a `ProviderError` from a `#[sensitive]` slot
+  (a derived proxy, a run-time table's caller) moves the message into
+  `Alloc::wiping()` and overwrites the provider's copy, and `Debug` and
+  `Display` of a `ProviderError` print `[sensitive]` in place of a message
+  living there (the status is still shown, `message()` still reads it). A C
+  provider writes such a message in the allocator the call names for the
+  answer. `ProviderError`'s `Debug` is written by hand, so it prints the
+  message as text rather than as a `Text` struct.
 - **Foreign workers past the starting count end when idle.** A burst of calls
   left up to `max_workers` threads and their stacks for the life of the
   process. `foreign::Settings` gains `worker_idle` (default 60 s): a worker

@@ -2505,7 +2505,19 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
         .then(|| quote! { let mut __err = ::guatiao::library::ProviderError::none(); });
     let err_arg = m.fallible.then(|| quote!(, &mut __err));
 
-    let on_status = if m.fallible {
+    let on_status = if m.fallible && m.sensitive {
+        // A sensitive slot's message may quote the secret: it is moved
+        // into the wiping allocator, as the answer is.
+        quote! {
+            if __status != ::guatiao::Status::GUATIAO_OK {
+                return ::core::result::Result::Err(::guatiao::library::kind::take_err_in(
+                    __err,
+                    __status,
+                    ::guatiao::Alloc::wiping(),
+                ));
+            }
+        }
+    } else if m.fallible {
         quote! {
             if __status != ::guatiao::Status::GUATIAO_OK {
                 return ::core::result::Result::Err(::guatiao::library::kind::take_err(__err, __status));

@@ -372,7 +372,13 @@ releasing it, and a secret built there leaves nothing readable behind.
   `Value`, `Map`, `List` or `Text`, a number, a `bool` or nothing, or a
   `Result` of one; the attribute refuses any other type (`String`,
   `Option<String>`, `Vec<u8>`, a struct of yours), which its caller could
-  not wipe.
+  not wipe. Its refusal is kept the same way: the side that receives a
+  `ProviderError` from such a slot moves its message into the wiping
+  allocator and overwrites the provider's copy, and `Debug` and
+  `Display` print `[sensitive]` in the message's place (the status
+  stays), so a log of the error quotes nothing; `message()` reads it. A C
+  provider writes the message in the allocator the call names for the
+  answer.
 - `Secret<T>` wipes what it holds when dropped, and `Wipe::wipe` (C
   `guatiao_value_wipe`) overwrites a tree in any allocator.
 - What leaves guatiao's containers (a `String` a caller converts to, a

@@ -751,7 +751,11 @@ pub unsafe extern "C" fn guatiao_alloc_default(out: *mut Allocator) -> Status {
 /// so the tree no longer needs `out`. Build a secret here
 /// from its first byte: a node built in another allocator keeps that
 /// allocator when it is stored into a tree that lives here. A slot whose
-/// kind marks it `sensitive` names this allocator in its carrier.
+/// kind marks it `sensitive` names this allocator in its carrier. A
+/// provider writing such a slot's failure (the `ProviderError`'s message)
+/// builds the message in the allocator the call names for the answer: the
+/// side receiving it moves a message into this allocator, overwrites the
+/// provider's copy, and a printer shows `[sensitive]` in its place.
 ///
 /// **Not to be edited**: use `out` as it is filled, or copy it whole. A
 /// struct is taken for this allocator by its `ctx` alone, so one with

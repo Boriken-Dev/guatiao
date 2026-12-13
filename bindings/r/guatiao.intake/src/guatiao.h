@@ -694,6 +694,10 @@ typedef struct guatiao_str {
 
  A shim writes one through an out-pointer; the proxy hands it back as
  the `Err` of the trait method. `message` may be empty.
+
+ A sensitive slot's error carries its message in the wiping allocator
+ (the side receiving it moves it there), and a printer shows
+ `[sensitive]` in its place; in Rust `message()` still reads it.
  */
 typedef struct guatiao_provider_error {
   /*
@@ -3704,7 +3708,11 @@ guatiao_status guatiao_alloc_default(struct guatiao_alloc *out);
  so the tree no longer needs `out`. Build a secret here
  from its first byte: a node built in another allocator keeps that
  allocator when it is stored into a tree that lives here. A slot whose
- kind marks it `sensitive` names this allocator in its carrier.
+ kind marks it `sensitive` names this allocator in its carrier. A
+ provider writing such a slot's failure (the `ProviderError`'s message)
+ builds the message in the allocator the call names for the answer: the
+ side receiving it moves a message into this allocator, overwrites the
+ provider's copy, and a printer shows `[sensitive]` in its place.
 
  **Not to be edited**: use `out` as it is filled, or copy it whole. A
  struct is taken for this allocator by its `ctx` alone, so one with
