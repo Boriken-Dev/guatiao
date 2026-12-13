@@ -48,7 +48,7 @@ GuatiaoIntake`). Every schema, form, value and values argument is a
 `Guatiao.Value`, a view or plain data, built by any guatiao library.
 `at` and `resolve` answer a view borrowed from their argument: read-only,
 found again on every access, `InvalidStateException` once the source is
-closed; `copy` it to keep it. `unflatten` answers `nothing` for "nothing
+closed; `copy` it to keep it. `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text); see `docs/encodings.md`, "A value in a flat store". `unflatten` answers `nothing` for "nothing
 stored" or a key that does not apply; a store that is not text to text is
 an `ArgumentError`. A `Value` answered is built in the core library's
 default allocator; `close` it. A refusal is the status's `GuatiaoError`.

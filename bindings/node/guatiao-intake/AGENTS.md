@@ -57,9 +57,10 @@ intake.unflatten(schema, 'auth', store); // a Value to close, or undefined
 - `forSchema`: a section per distinct `x-section`, ids only, and each
   member's own form. `formFor`: the form for the field at `path`,
   assigned or implied; `undefined` when there is none.
-- The flat store keeps one entry per scalar leaf (a tagged field's
+- The flat store keeps one entry per leaf (a tagged field's
   discriminant under its key and its payload under `key.member`, a list
-  as `agent[0].name`, an open map as `env[PATH]`). `unflatten` answers
+  as `agent[0].name`, an open map as `env[PATH]`). `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text);
+  see `docs/encodings.md`, "A value in a flat store". `unflatten` answers
   `undefined` only for "nothing stored"; a store that is not strings to
   strings (a plain object, a `Map` or a `Ref` onto a map) is a
   `TypeError`.

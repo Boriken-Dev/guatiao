@@ -933,6 +933,40 @@ member `b` of a field `a`. A store written the old way still reads back:
 name too, and the new spelling wins where both are present. A front end
 that builds store keys itself asks `flat::keys` for them.
 
+### A flat store holds every value, and `unflatten` reads typed
+
+`unflatten` used to answer every leaf as text, wrote bytes as lossy UTF-8,
+stored nothing for an empty list and could not hold a union's map arm or an
+open value. It now reads each leaf by its field's kind, in every binding
+(`flatten` and `unflatten` are the same C calls everywhere):
+
+```text
+before   unflatten(schema, "port", {"port": "5900"})  ->  "5900"   (text)
+now      unflatten(schema, "port", {"port": "5900"})  ->  5900     (a number)
+```
+
+- Write what a leaf holds as its field spells it: a number as written,
+  bytes as padded standard base64 (not their UTF-8), an open value as one
+  entry of compact JSON (`"on"` quoted, `{"a":1}` as an object). A text
+  that does not read as its field's kind is left out of the value, and
+  `validate_texts` (`guatiao_intake_validate_texts` in C, `validate_texts`
+  in Python, `validateTexts` in Dart) names it.
+- An empty list is `[]` and an empty object `{}` at its own key, where it
+  used to write nothing; a store that relied on an empty container reading
+  back absent now reads it back empty. A container with entries still never
+  writes its own key.
+- A union keeps the shape of its arm: a map under `owner.member` or
+  `owner[key]`, a list under `owner[0]`. A string exactly `{}` or `[]` is
+  refused (`flatten` answers `false`) where the union also has an object or
+  array alternative.
+- `validate_texts` accepts a required container whose entries sit below its
+  key, and refuses an entry `unflatten` would leave out.
+- A Python caller that compared an integer read back with `"5"` compares it
+  with `5`.
+
+The grammar is "A value in a flat store" in
+[encodings](encodings.md#a-value-in-a-flat-store).
+
 ## The C surface
 
 No function's signature changed; what follows changes what a C caller

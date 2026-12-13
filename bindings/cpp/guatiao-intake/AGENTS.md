@@ -57,7 +57,10 @@ A form is a value: a map of `sections` (a list, in display order) and
 - `flat_keys(schema, key)`: the flat keys a field projects onto
   (`std::vector<std::string>`); WRONG_KIND for a key naming no field.
 - `flatten(schema, key, value, alloc)`: a map of `key -> text`, one entry
-  per scalar leaf; `unflatten(schema, key, flat, alloc)` the value back.
+  per leaf as its field spells it (bytes as base64, an open value as JSON,
+  an empty list `[]`, an empty object `{}`); `unflatten(schema, key, flat,
+  alloc)` the value back, each leaf typed by its field (see
+  `docs/encodings.md`, "A value in a flat store").
   WRONG_KIND when the shape does not fit the field, or nothing is stored
   under it.
 

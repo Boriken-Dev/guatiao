@@ -51,7 +51,7 @@ Every schema, form, value and values argument is a value of `guatiao`, a
 view or R data, built by any guatiao library. `intake_at` and
 `intake_resolve` answer a view of the argument's own node when it is a
 value or view (found again on every access, `guatiao_closed` once it is
-closed), and a copy when it is R data. `intake_unflatten` answers `NULL`
+closed), and a copy when it is R data. `intake_flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `intake_unflatten` reads each leaf typed by its field (an integer is a number, not text); see `docs/encodings.md`, "A value in a flat store". `intake_unflatten` answers `NULL`
 for "nothing stored" or a key that does not apply; its store is a named
 character vector or a named list of strings. A value answered is built in
 `guatiao`'s allocator; close it. A refusal signals the status's

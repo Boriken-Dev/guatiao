@@ -305,7 +305,7 @@ guatiao.intake.unflatten(schema, 'auth', store) % a guatiao.Value, or []
 
 Every argument is a value, a view or MATLAB data. `at` and `resolve`
 answer a view of the argument's own node when it is a value or view, and
-a copy when it is MATLAB data. `unflatten`'s store is a `containers.Map`
+a copy when it is MATLAB data. `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text); see `docs/encodings.md`, "A value in a flat store". `unflatten`'s store is a `containers.Map`
 or a struct of text; `[]` means nothing stored, or a key that does not
 apply.
 

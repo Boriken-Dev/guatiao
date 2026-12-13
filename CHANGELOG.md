@@ -14,6 +14,19 @@ write now.
 
 ### Added
 
+- **One text spelling per kind, and a check for a whole flat store.**
+  `schema::validate::text_for` writes a value as the text its field spells it
+  as (a number as written, bytes as padded standard base64, an open value as
+  compact JSON) and `schema::validate::read_text` reads a text by its field's
+  kind, so the writer, the reader and `validate_text` cannot drift. The C
+  function `guatiao_intake_validate_texts` checks a store of text the way
+  `unflatten` reads it and answers the error map `guatiao_schema_validate`
+  does, keyed by the store key (`agent[1].port`); Python gains
+  `validate_texts` and Dart `validateTexts`. `docs/encodings.md` ("A value as
+  text", "A value in a flat store") states the grammar, and
+  `crates/guatiao-intake/tests/vectors/flat.json` holds the vectors the Rust
+  crate, Python and Dart read.
+
 - **`#[map(default)]` on a struct.** Each field that names no default of its
   own is read from the struct's `Default` when its key is absent, and the
   schema's `default` for it is the same value, so a hand-written `Default` is
@@ -1776,6 +1789,30 @@ write now.
   flags.
 
 ### Changed
+
+- **Breaking: a flat store holds every value, and `unflatten` reads typed.**
+  `guatiao_intake::unflatten` (and `guatiao_intake_unflatten` in every
+  binding) reads each leaf by its field's kind: an integer or real is a
+  number, a boolean a boolean, bytes are decoded from base64 and an open
+  value is read as JSON, where every leaf came back as text; a text that does
+  not read as its kind is left out, and `validate_texts` names it.
+  `flatten` writes bytes as base64 (it wrote lossy UTF-8) and an open value
+  as one entry of compact JSON, an empty list or object is `[]` or `{}` at
+  its key (it wrote nothing), and a union keeps the shape of its arm, so a
+  map or list value of a union is stored under its object or array
+  alternative. `validate_texts` accepts a required container whose entries
+  sit below its key and exactly what `unflatten` reads. See "A flat store
+  holds every value" in the migration page.
+
+- **Breaking: `schema::validate::text_of` writes bytes as base64, and
+  `validate_text` accepts only that spelling for bytes and a JSON document
+  for an open value.** Bytes were spelled as lossy UTF-8, which lost every
+  byte that is not text. A text at an open value whose first non-blank
+  character is `{`, `[` or `"` must be one JSON document.
+
+- **Breaking: core's JSON reader refuses a key repeated in one object**,
+  where the later value replaced the first. It reads kind descriptions, so a
+  description document that repeats a key in one object is now refused.
 
 - **A host scope is advisory for in-process Python libraries.**
   `Registry::scope_source` is a boundary for the JavaScript source (each

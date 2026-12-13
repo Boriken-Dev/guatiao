@@ -679,7 +679,7 @@ form = meta%key(GUATIAO_INTAKE_PROVIDER_FORM_KEY)             ! 'form', in reg%p
 
 A handle `guatiao_intake_at` or `guatiao_intake_resolve` answers is on
 its source's tree, found again on every access, read-only, closed with
-it. A key the schema does not declare is `GUATIAO_ERR_NOT_FOUND`
+it. `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text); see `docs/encodings.md`, "A value in a flat store". A key the schema does not declare is `GUATIAO_ERR_NOT_FOUND`
 (`is_visible`) or `GUATIAO_ERR_WRONG_KIND` (`flat_keys`); a store that is
 not text to text is `GUATIAO_ERR_WRONG_KIND`.
 

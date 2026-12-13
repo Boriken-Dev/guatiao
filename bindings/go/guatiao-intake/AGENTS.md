@@ -92,7 +92,7 @@ Every schema, form, value and values argument is a `*guatiao.Value`, a
 view or plain data `guatiao.NewValue` takes. `At` and `Resolve` take a
 Value or a view and answer a `Ref` borrowed from it: read-only, found
 again on every access, `guatiao.ErrClosed` once the source is closed;
-`Clone()` copies it out. `Unflatten` answers nil only for "nothing
+`Clone()` copies it out. `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text); see `docs/encodings.md`, "A value in a flat store". `Unflatten` answers nil only for "nothing
 stored"; a store that is not strings to strings is
 `guatiao.ErrWrongKind`.
 
