@@ -522,6 +522,7 @@ pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::bounded_by(sel
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::new(W) -> guatiao_source_remote::transport::stream::StreamWriter<W>
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::with_shutdown(W, impl core::ops::function::FnMut() + core::marker::Send + 'static) -> guatiao_source_remote::transport::stream::StreamWriter<W>
 impl<W: core::io::write::Write + core::marker::Send> guatiao_source_remote::transport::FrameWrite for guatiao_source_remote::transport::stream::StreamWriter<W>
+pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::mark_secret(&mut self, bool)
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::set_max_frame(&mut self, usize)
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::set_timeout(&mut self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::shutdown(&mut self)
@@ -718,6 +719,7 @@ pub fn guatiao_source_remote::transport::stream::StreamReader<R>::set_max_frame_
 pub fn guatiao_source_remote::transport::stream::StreamReader<R>::set_read_ahead(&mut self, usize) -> core::io::error::Result<()>
 pub fn guatiao_source_remote::transport::stream::StreamReader<R>::set_timeout(&mut self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub trait guatiao_source_remote::transport::FrameWrite: core::marker::Send
+pub fn guatiao_source_remote::transport::FrameWrite::mark_secret(&mut self, bool)
 pub fn guatiao_source_remote::transport::FrameWrite::set_max_frame(&mut self, usize)
 pub fn guatiao_source_remote::transport::FrameWrite::set_timeout(&mut self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub fn guatiao_source_remote::transport::FrameWrite::shutdown(&mut self)
@@ -725,6 +727,7 @@ pub fn guatiao_source_remote::transport::FrameWrite::write_frame(&mut self, &[u8
 pub fn guatiao_source_remote::transport::FrameWrite::write_frame_parts(&mut self, &[u8], &[u8]) -> core::io::error::Result<()>
 pub fn guatiao_source_remote::transport::FrameWrite::write_frames(&mut self, &[&[u8]]) -> core::io::error::Result<()>
 impl<W: core::io::write::Write + core::marker::Send> guatiao_source_remote::transport::FrameWrite for guatiao_source_remote::transport::stream::StreamWriter<W>
+pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::mark_secret(&mut self, bool)
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::set_max_frame(&mut self, usize)
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::set_timeout(&mut self, core::option::Option<core::time::Duration>) -> core::io::error::Result<()>
 pub fn guatiao_source_remote::transport::stream::StreamWriter<W>::shutdown(&mut self)
