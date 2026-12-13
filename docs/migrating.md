@@ -385,6 +385,15 @@ struct Record {
 }
 ```
 
+### `Kind::values` on a declared object answers for its extra keys
+
+`Kind::values()` answered `Kind::Missing` for every kind but `MapOf`. On a
+`Kind::Map` (an object with `properties`) it now says what a key the object
+does not declare may hold: `additionalProperties` absent or `true` reads as
+`Kind::Unknown` (anything), `false` as `Kind::Missing` (nothing), a schema as
+its kind. Code that treated `Missing` from `values()` as "not an open map"
+matches `Kind::MapOf` instead.
+
 ### Refused where they used to pass
 
 - **A field key declared twice**: `SchemaBuilder::finish`,

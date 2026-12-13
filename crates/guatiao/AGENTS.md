@@ -1188,7 +1188,7 @@ SchemaRef::new(&value) -> Option<SchemaRef>
   .dialect() .title() .description() .fields() .find(key) .extra(key) .extras()
   .as_value()
 FieldRef::new(key, &schema) -> Option<FieldRef>   // answers is_required() false
-FieldRef: .key() .kind() .title() .description() .default() .is_sensitive()
+FieldRef: .key() .kind() .format() .declared_type() .title() .description() .default() .is_sensitive()
            .is_read_only() .is_deprecated() .examples() -> &[Value]
            .is_required() .is_nullable() .extra(key) .extras()
            // a hint this crate does not name is read with .extra(key),
@@ -1201,7 +1201,11 @@ Kind::Enum(schema) / Kind::Null / Kind::Union(anyOf) / Kind::Variant { tag, arms
 Kind: .choices() .alternatives() .arms() .items() .positions() .values() .fields() .name()
       // Map vs MapOf: a declared object vs one whose KEYS ARE DATA.
       // Told apart by having `properties`; `.values()` answers MapOf's
-      // one value kind, as `.items()` answers a list's.
+      // one value kind, as `.items()` answers a list's, and on a Map the
+      // kind of an undeclared key: `additionalProperties` absent or `true`
+      // is Unknown (anything), `false` is Missing (nothing), a schema its kind.
+      // `FieldRef::format()` reads `format` on any kind; `declared_type()` is
+      // the one non-null `type` named, None for `{"enum": [..]}` alone.
 ```
 
 Validation enforces, beside the kinds: `prefixItems` with `items: false`,

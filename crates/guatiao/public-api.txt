@@ -3718,7 +3718,7 @@ impl<'a> core::marker::Copy for guatiao::schema::read::Kind<'a>
 pub struct guatiao::schema::read::ArmRef<'a>
 impl<'a> guatiao::schema::read::ArmRef<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::description(&self) -> &'a str
-pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>>
+pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::title(&self) -> &'a str
 pub fn guatiao::schema::read::ArmRef<'a>::value(&self) -> &'a str
 impl<'a> core::clone::Clone for guatiao::schema::read::ArmRef<'a>
@@ -3738,11 +3738,13 @@ impl<'a> core::marker::Copy for guatiao::schema::read::ChoiceRef<'a>
 pub struct guatiao::schema::read::FieldRef<'a>
 impl<'a> guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::as_value(&self) -> &'a guatiao::value::value::Value
+pub fn guatiao::schema::read::FieldRef<'a>::declared_type(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::default(&self) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::examples(&self) -> &'a [guatiao::value::value::Value]
 pub fn guatiao::schema::read::FieldRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
-pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)>
+pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
+pub fn guatiao::schema::read::FieldRef<'a>::format(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
@@ -3751,7 +3753,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::new(&'a str, &'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
-pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>>
+pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::title(&self) -> &'a str
 impl<'a> core::clone::Clone for guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::clone(&self) -> Self
@@ -3764,8 +3766,8 @@ pub fn guatiao::schema::read::SchemaRef<'a>::as_value(&self) -> &'a guatiao::val
 pub fn guatiao::schema::read::SchemaRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::SchemaRef<'a>::dialect(&self) -> &'a str
 pub fn guatiao::schema::read::SchemaRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
-pub fn guatiao::schema::read::SchemaRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)>
-pub fn guatiao::schema::read::SchemaRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>>
+pub fn guatiao::schema::read::SchemaRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
+pub fn guatiao::schema::read::SchemaRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::SchemaRef<'a>::find(&self, &str) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
 pub fn guatiao::schema::read::SchemaRef<'a>::new(&'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::SchemaRef<'a>>
 pub fn guatiao::schema::read::SchemaRef<'a>::title(&self) -> &'a str
@@ -3936,7 +3938,7 @@ pub fn guatiao::schema::build::ArmBuilder::extra_alloc(&self) -> guatiao::value:
 pub struct guatiao::schema::ArmRef<'a>
 impl<'a> guatiao::schema::read::ArmRef<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::description(&self) -> &'a str
-pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>>
+pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::title(&self) -> &'a str
 pub fn guatiao::schema::read::ArmRef<'a>::value(&self) -> &'a str
 impl<'a> core::clone::Clone for guatiao::schema::read::ArmRef<'a>
@@ -3989,11 +3991,13 @@ pub fn guatiao::schema::build::FieldBuilder::extra_alloc(&self) -> guatiao::valu
 pub struct guatiao::schema::FieldRef<'a>
 impl<'a> guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::as_value(&self) -> &'a guatiao::value::value::Value
+pub fn guatiao::schema::read::FieldRef<'a>::declared_type(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::default(&self) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::examples(&self) -> &'a [guatiao::value::value::Value]
 pub fn guatiao::schema::read::FieldRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
-pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)>
+pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
+pub fn guatiao::schema::read::FieldRef<'a>::format(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
@@ -4002,7 +4006,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::new(&'a str, &'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
-pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>>
+pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::title(&self) -> &'a str
 impl<'a> core::clone::Clone for guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::clone(&self) -> Self
@@ -4143,8 +4147,8 @@ pub fn guatiao::schema::read::SchemaRef<'a>::as_value(&self) -> &'a guatiao::val
 pub fn guatiao::schema::read::SchemaRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::SchemaRef<'a>::dialect(&self) -> &'a str
 pub fn guatiao::schema::read::SchemaRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
-pub fn guatiao::schema::read::SchemaRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)>
-pub fn guatiao::schema::read::SchemaRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>>
+pub fn guatiao::schema::read::SchemaRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
+pub fn guatiao::schema::read::SchemaRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::SchemaRef<'a>::find(&self, &str) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
 pub fn guatiao::schema::read::SchemaRef<'a>::new(&'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::SchemaRef<'a>>
 pub fn guatiao::schema::read::SchemaRef<'a>::title(&self) -> &'a str

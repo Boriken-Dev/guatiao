@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **`FieldRef::format` and `FieldRef::declared_type`.** `format` reads the
+  keyword on any field (an integer, a real or an object, not only a string),
+  and `declared_type` names the one non-null type a field's `type` declares,
+  so `{"enum": [..]}` is told from `{"type": "string", "enum": [..]}`.
+
 - **One text spelling per kind, and a check for a whole flat store.**
   `schema::validate::text_for` writes a value as the text its field spells it
   as (a number as written, bytes as padded standard base64, an open value as
@@ -1798,6 +1803,16 @@ write now.
   flags.
 
 ### Changed
+
+- **`Kind::values` answers for a declared object too.** On a `Kind::Map` it
+  is the kind of a key the object does not declare, read from
+  `additionalProperties` as validation reads it: absent or `true` is
+  `Kind::Unknown`, `false` is `Kind::Missing`, a schema is its kind. It
+  used to answer `Kind::Missing` for every `Map`.
+- **The read views' iterators borrow only the schema.** `SchemaRef::fields`,
+  `SchemaRef::extras`, `FieldRef::suggestions`, `FieldRef::extras` and
+  `ArmRef::fields` return `impl Iterator + use<'a>`, so one built inside a
+  closure (`views.flat_map(|s| s.fields())`) no longer fails with E0515.
 
 - **Breaking: a key repeated in one map is refused in every format.**
   `guatiao-serde` read a JSON object holding a key twice by keeping the last
