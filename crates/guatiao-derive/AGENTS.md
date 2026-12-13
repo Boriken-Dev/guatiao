@@ -51,6 +51,14 @@ On a struct, **`#[map(transparent)]`** makes its value its one field's
 (other fields must be `#[map(skip)]`), and **`#[map(deny_unknown_fields)]`**
 makes the reader refuse a key no field declares (`MapError::BadValue`
 under that key), as the schema already does; not beside a `flatten`.
+**`#[map(default)]`** on a struct with named fields takes each field that
+names no default of its own from the struct's `Default` when its key is
+absent, and the schema's `default` for it is the same value, so a default has
+one home. A field's own `#[map(default)]` or `#[map(default = <expr>)]` wins,
+and so does a `#[schema(default = ..)]` (the field stays required). Left out:
+an `Option<T>` (absent stays `None`, since `None` is written as an absent
+key), a `skip` and a `flatten` field. Refused on an enum, a tuple or unit
+struct and a `transparent` one.
 
 On the struct or enum, **`#[map(rename_all = "...")]`** names every field
 of a struct, or every variant of an enum (its fields are left alone), by

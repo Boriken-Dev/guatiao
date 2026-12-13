@@ -109,7 +109,12 @@ pub(crate) fn for_struct(
         Fields::Named(named) => {
             let mut plan = Vec::new();
             for field in &named.named {
-                plan.push(FieldPlan::read(derive, field, container.rename_all)?);
+                plan.push(FieldPlan::read(
+                    derive,
+                    field,
+                    container.rename_all,
+                    container.self_ty.as_ref(),
+                )?);
             }
             if plan.iter().any(FieldPlan::goes_through_tree) {
                 return Ok(through_tree(derive, name, generics));

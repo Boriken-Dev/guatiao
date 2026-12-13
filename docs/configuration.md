@@ -144,7 +144,7 @@ let document = json::to_string_pretty(&schema, Presentation::new())?;
 | serde | guatiao |
 | --- | --- |
 | `#[serde(rename = "..")]`, `rename_all` | `#[map(rename = "..")]`, `#[map(rename_all = "..")]` |
-| `#[serde(default)]`, `default = ".."` | `#[map(default)]`, `#[map(default = <expr>)]` |
+| `#[serde(default)]`, `default = ".."` | `#[map(default)]`, `#[map(default = <expr>)]`; on a struct, `#[map(default)]` takes each field's default from the struct's `Default` |
 | `#[serde(skip)]`, `skip_serializing_if` | `#[map(skip)]`, `#[map(skip_serializing_if = path)]` |
 | `#[serde(flatten)]`, `transparent`, `deny_unknown_fields` | the same names under `#[map(..)]` |
 | `#[serde(tag = "..")]` | `#[map(tag = "..")]` |

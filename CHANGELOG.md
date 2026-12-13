@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- **`#[map(default)]` on a struct.** Each field that names no default of its
+  own is read from the struct's `Default` when its key is absent, and the
+  schema's `default` for it is the same value, so a hand-written `Default` is
+  the one home of a struct's defaults. A field's own `default` wins; an
+  `Option<T>`, a `skip` and a `flatten` field are left as they were.
+
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
   makes the hosts a registry hands to its libraries answer from `other`'s
   providers too, after its own, under the host's scope, so a script library

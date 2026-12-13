@@ -96,7 +96,12 @@ fn try_expand(derive: Derive, input: TokenStream) -> syn::Result<TokenStream> {
             // The same reader the enum path uses, so a container-level
             // `#[map(...)]` is refused on a struct rather than ignored --
             // ignoring one would change the wire shape silently.
-            let container = ContainerAttrs::read(derive, &ast.attrs, false)?;
+            let mut container = ContainerAttrs::read(derive, &ast.attrs, false)?;
+            if container.default {
+                let name = &ast.ident;
+                let (_, ty_generics, _) = ast.generics.split_for_impl();
+                container.self_ty = Some(syn::parse_quote!(#name #ty_generics));
+            }
             let head = impl_head(derive, &ast.ident, &ast.generics);
             let mut tokens = expand_struct(derive, &ast.ident, &head, &container, &data.fields)?;
             tokens.extend(crate::walk::for_struct(
@@ -161,6 +166,16 @@ fn expand_struct(
             ),
         ));
     }
+    if container.default && !matches!(fields, Fields::Named(_))
+        || container.default && container.transparent
+    {
+        return Err(syn::Error::new_spanned(
+            fields,
+            format!(
+                "{label} reads a struct's `#[map(default)]` only on one with named fields that is not `#[map(transparent)]`: nothing else has keys to be absent."
+            ),
+        ));
+    }
     match fields {
         Fields::Named(named) if container.transparent => {
             let mut kept = Vec::new();
@@ -215,7 +230,12 @@ fn expand_struct(
         Fields::Named(named) => {
             let mut plan: Vec<FieldPlan> = Vec::new();
             for field in &named.named {
-                plan.push(FieldPlan::read(derive, field, container.rename_all)?);
+                plan.push(FieldPlan::read(
+                    derive,
+                    field,
+                    container.rename_all,
+                    container.self_ty.as_ref(),
+                )?);
             }
             reject_duplicate_keys(&plan)?;
             if container.deny_unknown_fields
@@ -311,6 +331,9 @@ pub(crate) enum MapDefault {
     Trait,
     /// An expression of the field's type.
     Expr(syn::Expr),
+    /// `#[map(default)]` on the struct: this field of the struct's own
+    /// `Default`, which is the type named here.
+    Container(Type),
 }
 
 impl FieldPlan {
@@ -319,12 +342,27 @@ impl FieldPlan {
         derive: Derive,
         field: &Field,
         rule: Option<RenameRule>,
+        container_default: Option<&Type>,
     ) -> syn::Result<FieldPlan> {
         let ident = field
             .ident
             .clone()
             .expect("only named fields reach a FieldPlan");
         let attrs = FieldAttrs::read(derive, field)?;
+        // The struct's `Default` supplies a field that names no default of
+        // its own. An `Option<T>` is left out: `None` is written as an
+        // absent key, so a default that is `Some` would not read back.
+        let default = match (attrs.default, container_default) {
+            (None, Some(owner))
+                if !attrs.skip
+                    && !attrs.flatten
+                    && attrs.schema.default.is_none()
+                    && option_inner(&field.ty).is_none() =>
+            {
+                Some(MapDefault::Container(owner.clone()))
+            }
+            (own, _) => own,
+        };
         Ok(FieldPlan {
             key: attrs.rename.unwrap_or_else(|| {
                 let name = ident.unraw().to_string();
@@ -332,7 +370,7 @@ impl FieldPlan {
             }),
             inner: option_inner(&field.ty).cloned(),
             skip: attrs.skip,
-            default: attrs.default,
+            default,
             schema: attrs.schema,
             flatten: attrs.flatten,
             with: attrs.with,
@@ -372,6 +410,15 @@ impl FieldPlan {
                     __default
                 }
             }),
+            MapDefault::Container(owner) => {
+                let ident = &self.ident;
+                Some(quote! {
+                    {
+                        let __owner: #owner = <#owner as ::core::default::Default>::default();
+                        __owner.#ident
+                    }
+                })
+            }
         }
     }
 }
@@ -1407,6 +1454,11 @@ pub(crate) struct ContainerAttrs {
     /// `#[map(deny_unknown_fields)]`, on a struct: reading refuses a key
     /// no field declares, as the schema does.
     pub(crate) deny_unknown_fields: bool,
+    /// `#[map(default)]`, on a struct: a field with no default of its own
+    /// takes it from the struct's `Default`.
+    pub(crate) default: bool,
+    /// The struct's own type, set when `default` is.
+    pub(crate) self_ty: Option<Type>,
     /// `#[map(untagged)]`, on an enum: its variants are told apart by
     /// the kind of value each writes, and no name is stored.
     untagged: bool,
@@ -1433,6 +1485,9 @@ impl ContainerAttrs {
                 } else if meta.path.is_ident("deny_unknown_fields") && !is_enum {
                     out.deny_unknown_fields = true;
                     Ok(())
+                } else if meta.path.is_ident("default") && !is_enum {
+                    out.default = true;
+                    Ok(())
                 } else if meta.path.is_ident("untagged") && is_enum {
                     out.untagged = true;
                     Ok(())
@@ -1458,9 +1513,9 @@ impl ContainerAttrs {
                 } else {
                     Err(meta.error(format!(
                         "unrecognised `#[map(...)]` option on a struct. {label} takes \
-                         `rename_all = \"...\"`, `transparent`, `deny_unknown_fields` and \
-                         `crate = <path>` here: `rename = \"...\"`, `skip` and `default` \
-                         go on a field, and `tag` is an enum's."
+                         `rename_all = \"...\"`, `transparent`, `deny_unknown_fields`, `default` and \
+                         `crate = <path>` here: `rename = \"...\"`, `skip` and a field's \
+                         own `default = <expr>` go on a field, and `tag` is an enum's."
                     )))
                 }
             })?;
@@ -1637,7 +1692,7 @@ impl VariantPlan {
             Fields::Named(named) => {
                 let mut plan = Vec::new();
                 for field in &named.named {
-                    plan.push(FieldPlan::read(derive, field, None)?);
+                    plan.push(FieldPlan::read(derive, field, None, None)?);
                 }
                 reject_duplicate_keys(&plan)?;
                 plan
@@ -2258,6 +2313,14 @@ mod tests {
             struct S { #[map(default, default = 1)] a: u8 }
         });
         assert!(repeated.contains("given twice"), "{repeated}");
+
+        // A struct's `#[map(default)]` needs keys to be absent from.
+        let on_enum = from(quote! { #[map(default)] enum E { A } });
+        assert!(on_enum.contains("on an enum"), "{on_enum}");
+        let on_tuple = from(quote! { #[map(default)] struct S(u8); });
+        assert!(on_tuple.contains("named fields"), "{on_tuple}");
+        let on_transparent = from(quote! { #[map(default, transparent)] struct S { a: u8 } });
+        assert!(on_transparent.contains("named fields"), "{on_transparent}");
 
         // Silent overwrite, refused at compile time.
         let clash = to(quote! {

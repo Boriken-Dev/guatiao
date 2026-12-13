@@ -676,7 +676,8 @@ crosses as is in the table under "Field types" below.
 
 `#[map(rename = "...")]`, `#[map(skip)]`, `#[map(default)]` or
 `#[map(default = <expr>)]` (an absent key reads as it, the field is not
-required, and the schema carries it); `#[schema(title, description,
+required, and the schema carries it; on the struct, `#[map(default)]` does
+that for every field with no default of its own, from the struct's `Default`); `#[schema(title, description,
 sensitive, default, read_only, deprecated, examples(..))]` on the field and
 `#[schema(min_length, max_length, pattern, format, multiple_of, min_items,
 max_items)]` on its kind -- named after the keys they write. The derive also

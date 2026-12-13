@@ -77,7 +77,9 @@
 //! | `#[map(default = <expr>, none = "text")]` | on an `Option<T>`: `None` is written as the text, which reads back as `None`; the schema is `anyOf` the text and `T`'s kind |
 //! | `#[map(skip_serializing_if = path)]` | the key is left out when `path(&field)` is true; needs `default` |
 //!
-//! On a struct, `#[map(transparent)]` and `#[map(deny_unknown_fields)]`.
+//! On a struct, `#[map(transparent)]` and `#[map(deny_unknown_fields)]`; and
+//! `#[map(default)]`, which reads each field that has no default of its own
+//! from the struct's `Default` (and writes that as the schema's `default`).
 //!
 //! On an enum, `#[map(tag = "...")]` names the key a variant's name is
 //! stored under, and `#[map(untagged)]` stores none; on a variant, `#[map(rename = "...")]` changes the name
