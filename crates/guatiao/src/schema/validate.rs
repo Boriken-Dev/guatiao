@@ -178,9 +178,15 @@ fn read_in(
             }
         }
         Kind::Bytes => match crate::value::base64::decode(text) {
-            Some(bytes) => Buffer::new_in(alloc, &bytes)
-                .map(Value::from)
-                .map_err(|_| refused()),
+            Some(mut bytes) => {
+                let built = Buffer::new_in(alloc, &bytes)
+                    .map(Value::from)
+                    .map_err(|_| refused());
+                if alloc.is_wiping() {
+                    crate::value::wipe::Wipe::wipe(&mut bytes);
+                }
+                built
+            }
             None => Err(bad(key, BYTES_EXPECTED)),
         },
         Kind::Unknown(_) => match open_value(text, alloc) {
@@ -240,7 +246,18 @@ fn bad(key: impl Into<String>, expected: impl Into<String>) -> ValidationError {
 /// [`read_text`] reads and [`text_for`] writes. A typed value is checked
 /// by [`validate_value`], which also requires the type the kind names.
 pub fn validate_text(field: FieldRef<'_>, text: &str) -> Result<(), ValidationError> {
-    against(field.as_value(), field.key(), text, 0)
+    validate_text_in(field, text, Alloc::rust())
+}
+
+/// [`validate_text`], reading what it must (an open value's JSON) through
+/// `alloc`: the wiping allocator for a text that is a secret, so no copy of
+/// it is left behind to be freed unwiped.
+pub fn validate_text_in(
+    field: FieldRef<'_>,
+    text: &str,
+    alloc: Alloc,
+) -> Result<(), ValidationError> {
+    against(field.as_value(), field.key(), text, 0, alloc)
 }
 
 /// What a refusal says when a tree is nested too deep to follow.
@@ -267,12 +284,18 @@ fn arm_names(kind: Kind<'_>) -> String {
 ///
 /// `depth` counts the levels already followed, shared with
 /// [`value_against`] because the two recurse into each other.
-fn against(schema: &Value, key: &str, value: &str, depth: u32) -> Result<(), ValidationError> {
+fn against(
+    schema: &Value,
+    key: &str,
+    value: &str,
+    depth: u32,
+    alloc: Alloc,
+) -> Result<(), ValidationError> {
     if depth >= MAX_DEPTH {
         return Err(too_deep(key));
     }
     if let Some(excluded) = excluded(schema)
-        && against(excluded, key, value, depth + 1).is_ok()
+        && against(excluded, key, value, depth + 1, alloc).is_ok()
     {
         return Err(bad(key, other_than(excluded)));
     }
@@ -379,7 +402,7 @@ fn against(schema: &Value, key: &str, value: &str, depth: u32) -> Result<(), Val
                 .map(|list| &list[..])
                 .unwrap_or(&[])
                 .iter()
-                .any(|arm| against(arm, key, value, depth + 1).is_ok())
+                .any(|arm| against(arm, key, value, depth + 1, alloc).is_ok())
             {
                 Ok(())
             } else {
@@ -388,13 +411,15 @@ fn against(schema: &Value, key: &str, value: &str, depth: u32) -> Result<(), Val
         }
         // Bytes are written as padded standard base64, the one spelling
         // [`read_text`] reads.
-        Kind::Bytes => {
-            if crate::value::base64::decode(value).is_some() {
+        Kind::Bytes => match crate::value::base64::decode(value) {
+            Some(mut bytes) => {
+                if alloc.is_wiping() {
+                    crate::value::wipe::Wipe::wipe(&mut bytes);
+                }
                 Ok(())
-            } else {
-                Err(bad(key, BYTES_EXPECTED))
             }
-        }
+            None => Err(bad(key, BYTES_EXPECTED)),
+        },
         // TWO KINDS WITH NO SINGLE-LINE SPELLING: a list needs a
         // separator and an object needs a whole syntax, so there is no
         // rule here to check against, and accepting is the honest answer
@@ -407,7 +432,7 @@ fn against(schema: &Value, key: &str, value: &str, depth: u32) -> Result<(), Val
         // is acceptable, so it does not pretend to, and the provider
         // validates again on entry. The one thing it can say is the text
         // [`read_text`] would refuse: one that starts like JSON and is not.
-        Kind::Unknown(_) => match open_value(value, Alloc::rust()) {
+        Kind::Unknown(_) => match open_value(value, alloc) {
             Some(Err(())) => Err(bad(key, OPEN_EXPECTED)),
             _ => Ok(()),
         },
@@ -700,13 +725,19 @@ fn value_against(
                     },
                 ));
             };
-            return against(schema, key, AsRef::<str>::as_ref(number), depth);
+            return against(
+                schema,
+                key,
+                AsRef::<str>::as_ref(number),
+                depth,
+                Alloc::rust(),
+            );
         }
         Kind::Str { .. } => {
             let Some(text) = TryAsRef::<str>::try_as_ref(value) else {
                 return Err(bad(key, "text"));
             };
-            return against(schema, key, text, depth);
+            return against(schema, key, text, depth, Alloc::rust());
         }
         // Both keywords apply: a member of the `enum` is refused when it
         // is not of the `type` beside it.
@@ -959,7 +990,7 @@ fn names_against(owner: &Value, key: &str, map: &Map, depth: u32) -> Result<(), 
     };
     for entry in map {
         let at = format!("{key}[{}]", entry.key());
-        against(names, &at, entry.key(), depth + 1)
+        against(names, &at, entry.key(), depth + 1, Alloc::rust())
             .map_err(|_| bad(at.clone(), "a key the map's key type can read"))?;
     }
     Ok(())

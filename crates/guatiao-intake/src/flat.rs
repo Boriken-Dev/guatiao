@@ -41,6 +41,26 @@ use guatiao::value::types::{List, Map, Tag, Text, Value};
 /// Between a field's key and one of its payload fields.
 pub const SEPARATOR: char = '.';
 
+/// Overwrites every key and text of `store` with zeros and empties it, for
+/// a store that held a secret.
+///
+/// The strings are overwritten where they stand, so what a store holds
+/// is wiped; one that grew left earlier blocks behind, which is why the
+/// projections here size each text before they write it.
+pub fn wipe(store: &mut BTreeMap<String, String>) {
+    for (mut key, mut text) in core::mem::take(store) {
+        guatiao::Wipe::wipe(&mut key);
+        guatiao::Wipe::wipe(&mut text);
+    }
+}
+
+/// [`wipe`], when `secret`.
+pub(crate) fn wipe_if(secret: bool, store: &mut BTreeMap<String, String>) {
+    if secret {
+        wipe(store);
+    }
+}
+
 /// Writes a value into flat storage, one entry per leaf.
 ///
 /// `{"agent": [{"name": "one"}]}` stores `agent[0].name`. A nested

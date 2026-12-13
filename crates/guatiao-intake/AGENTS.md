@@ -118,6 +118,9 @@ keys(field) -> Vec<String>                       // its own key and its arms' me
 split(key) -> Option<(&str, Cow<str>)>           // (owner key, last segment's name)
 is_sensitive(schema, key) -> bool
 clear_under(&mut store, path)                    // everything AT or UNDER it
+wipe(&mut store)                                 // overwrite every key and text, then empty it
+                       // (the C exports run it on the store they build when the value or the
+                       // caller's allocator is a secret; a Rust caller holding a secret's store calls it)
 SEPARATOR = '.'
 
 // checking a whole store of text

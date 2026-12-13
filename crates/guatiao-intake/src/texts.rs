@@ -19,7 +19,7 @@ use alloc::collections::BTreeMap;
 
 use guatiao::schema::ValidationError;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
-use guatiao::schema::validate::{read_text, validate_text};
+use guatiao::schema::validate::{read_text, validate_text_in};
 use guatiao::value::alloc::Alloc;
 
 use crate::flat::{alternatives, holds, is_array, is_object, resolve_in, root_path};
@@ -40,7 +40,7 @@ fn bad(key: &str, expected: impl Into<String>) -> ValidationError {
 /// **A store is accepted exactly when `unflatten` reads it**: every entry
 /// is declared, its text reads as its field's kind
 /// ([`read_text`](guatiao::schema::validate::read_text)) and passes the
-/// field's rules ([`validate_text`]). A container's own key holds only its
+/// field's rules ([`validate_text`](guatiao::schema::validate::validate_text)). A container's own key holds only its
 /// empty spelling, `[]` or `{}`; its entries are the keys below it. A
 /// refusal names the **store key** (`agent[1].port`), never the text.
 ///
@@ -60,9 +60,20 @@ pub fn validate_texts(
     schema: SchemaRef<'_>,
     values: &BTreeMap<String, String>,
 ) -> Result<(), ValidationError> {
+    validate_texts_in(schema, values, Alloc::rust())
+}
+
+/// [`validate_texts`], reading each text through `alloc`: the wiping
+/// allocator for a store that holds a secret, so no copy of a text is left
+/// behind to be freed unwiped.
+pub fn validate_texts_in(
+    schema: SchemaRef<'_>,
+    values: &BTreeMap<String, String>,
+    alloc: Alloc,
+) -> Result<(), ValidationError> {
     for (key, text) in values {
         let field = resolve_in(schema, key, |k| values.get(k).cloned())?;
-        entry(field, text).map_err(|refusal| match refusal {
+        entry(field, text, alloc).map_err(|refusal| match refusal {
             ValidationError::BadValue { expected, .. } => bad(key, expected),
             other => other,
         })?;
@@ -76,7 +87,7 @@ pub fn validate_texts(
 }
 
 /// One entry: the text at a field's own key.
-fn entry(field: FieldRef<'_>, text: &str) -> Result<(), ValidationError> {
+fn entry(field: FieldRef<'_>, text: &str, alloc: Alloc) -> Result<(), ValidationError> {
     let kind = field.kind();
     let (object, array) = match kind {
         Kind::Map(_) | Kind::MapOf(_) => (true, false),
@@ -95,7 +106,7 @@ fn entry(field: FieldRef<'_>, text: &str) -> Result<(), ValidationError> {
     }
     match kind {
         // The discriminant, checked against the arms.
-        Kind::Variant { .. } => validate_text(field, text),
+        Kind::Variant { .. } => validate_text_in(field, text, alloc),
         Kind::Map(_) | Kind::MapOf(_) => Err(bad(
             field.key(),
             "an object written {} when empty (its members are keyed below it)",
@@ -105,8 +116,8 @@ fn entry(field: FieldRef<'_>, text: &str) -> Result<(), ValidationError> {
             "a list written [] when empty (its items are keyed [0], [1], ...)",
         )),
         _ => {
-            read_text(field, text, Alloc::rust())?;
-            validate_text(field, text)
+            read_text(field, text, alloc)?;
+            validate_text_in(field, text, alloc)
         }
     }
 }

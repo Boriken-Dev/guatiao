@@ -275,6 +275,12 @@ guatiao_status guatiao_intake_flat_keys(const guatiao_value *schema,
  arm its value is of: a scalar is its text at the field's key, a map its
  members or keys below it, a list its positions below it.
 
+ **A secret leaves no copy of its own.** When `alloc` is the wiping
+ allocator, or the value holds anything that lives there, the store the
+ call builds is overwritten before it is freed, and the texts written for
+ bytes and open values are sized before they are written. `unflatten` and
+ `validate_texts` do the same for a store that holds a secret.
+
  `GUATIAO_ERR_WRONG_KIND` when the key names no field, or the value's
  shape contradicts the field's kind at the top (a list where an object
  is declared, a tag naming no arm, a scalar field given a container, a
