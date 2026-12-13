@@ -71,8 +71,10 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   services and the C exports check first; from a worker they run on the
   host thread whose call it is running, and a call back into the library
   from there goes to the same worker; from a thread the library started,
-  on a host thread kept for that (`Settings::callback_threads`, unbounded
-  by default). A host function given to a library any other way (an
+  on a host thread kept for that (`Settings::callback_threads`, default 64:
+  a call past them waits for one, so libraries whose threads wait on each
+  other through the host can deadlock at the bound; `None` is unbounded). A
+  host function given to a library any other way (an
   allocator or table a C host fills in itself) runs on the foreign thread
   and must touch no thread-local state.
 - **Settings refuse what cannot be meant**: `Settings` is `PartialEq`, and a
@@ -90,14 +92,21 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   entry holding a NUL is refused.
 - **Every bound is a setting** (`Settings`: `ld_so`, `needed`, `workers`,
   `max_workers`, `worker_wait`, `worker_idle`, the stacks and their alignment, `spin`,
-  `stack_arguments`, `callback_threads`, `blocked_signals`, `environment`,
-  `start_timeout`, `error_capacity`, `declaration_window`), and every check a
+  `stack_arguments`, `callback_threads`, `max_table_copies`, `mark_search`,
+  `blocked_signals`, `environment`, `start_timeout`, `error_capacity`,
+  `declaration_window`), and every check a
   strict default the host may weaken (`accept_any_ld_so`, `read_unsized_declaration`,
   `open_flags` `NOW | LOCAL`, `allow_reserved_signal_handlers`,
   `fence_program_break`). Refused as unworkable: no workers, fewer
   `max_workers` than `workers`, a stack alignment not a power of two of at
   least 16, `stack_arguments` not a multiple of 16, no callback threads, a
-  relative `ld_so`, an `Exact` environment entry holding a NUL.
+  `mark_search` of zero, a relative `ld_so`, an `Exact` environment entry
+  holding a NUL. Past `max_table_copies` (default 4096) a table handed over
+  at run time that needs a copy (an object, a table given to
+  `Remote::from_raw`) is `KindMismatch::TableCopies { limit }`, answered by a
+  slot as `GUATIAO_ERR_WRONG_KIND`; a loaded library's own tables are copied
+  whatever the count. `Library::declaration` reads within the loaded segment
+  holding it: a size past it is `Error::DeclarationPastImage`.
 - **Gotchas**: one foreign C library per process (the first start's
   settings hold, and a start with others is refused); a start that fails after `ld.so` was entered
   (`StartTimedOut`, `Layout`, `NoMark`, `Spawn`) is final, and every later
@@ -2119,7 +2128,9 @@ drop(s);                                                             // the libr
   or the header; a header declaring 0 included), `HashMismatch { expected, found }`,
   `NullRequiredSlot(name)`, `ObjectKind`, `Misaligned` (the table's
   address is not aligned for the kind's table type), `Unreadable(reason)`
-  (`ProviderInfo::{as_kind, offer}` over a descriptor the checks refuse).
+  (`ProviderInfo::{as_kind, offer}` over a descriptor the checks refuse),
+  `TableCopies { limit }` (the foreign loader made `max_table_copies`
+  copies already).
   A `floor_hash` of `0` passes only through `from_raw`.
 - **`InstantiateError`** (`#[non_exhaustive]`): `Invalid(ValidationError)`,
   the configuration does not fit `config_schema()` and the provider was

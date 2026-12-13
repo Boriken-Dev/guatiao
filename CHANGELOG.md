@@ -2424,6 +2424,22 @@ write now.
   tunables and the rest of its list), several of which name a file the foreign
   C library reads or maps; `Environment::Inherit` keeps them.
 
+- **Every bound of the foreign loader has a default.** `callback_threads`
+  defaults to 64 host threads for calls a library makes from threads of its
+  own; a call past them, or one for which no thread can be started, waits for
+  a running one instead of starting another or aborting (the process aborts
+  only when no such thread runs at all), and a call queued as one went idle is
+  no longer missed. `foreign::Settings` gains `max_table_copies` (default
+  4096): a table handed over at run time that needs a copy past it is refused
+  as the new `KindMismatch::TableCopies { limit }`, which a slot answers as
+  `GUATIAO_ERR_WRONG_KIND`, rather than growing host memory for the life of
+  the process; a loaded library's own tables are copied whatever the count.
+  `mark_search` (default 512, zero refused) replaces the fixed window the
+  program searched for its thread-local mark. `Library::declaration` reads no
+  further than the loaded segment holding the declaration: a symbol size that
+  runs past it is the new `foreign::Error::DeclarationPastImage`, and an
+  unsized declaration is read up to the window or the segment's end.
+
 - **Foreign workers past the starting count end when idle.** A burst of calls
   left up to `max_workers` threads and their stacks for the life of the
   process. `foreign::Settings` gains `worker_idle` (default 60 s): a worker
