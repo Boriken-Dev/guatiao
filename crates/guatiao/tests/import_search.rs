@@ -28,9 +28,12 @@
 //! ran (`marks=`) and what its check was shown (`checked=`) before its
 //! answer.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[path = "support/c_compiler.rs"]
 mod c_compiler;
