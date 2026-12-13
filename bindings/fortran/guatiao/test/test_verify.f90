@@ -64,8 +64,8 @@ program test_verify
 
   call setup()
   call a_refusing_check_over_the_c_greeter_loads_nothing()
-  call an_accepting_check_over_the_c_greeter_loads_it_and_the_report_says_so()
-  call the_race_probe_the_check_replaces_the_file_and_the_checked_bytes_map()
+  call an_accepting_check_loads_the_c_greeter_and_says_so()
+  call the_race_probe_maps_the_bytes_checked_not_the_replacement()
   call the_same_swap_with_no_check_maps_the_replacement()
   call a_refused_library_never_runs_and_an_accepted_one_does()
   call a_setting_the_core_cannot_take_is_refused_and_changes_nothing()
@@ -140,7 +140,7 @@ contains
     call reg%close()
   end subroutine
 
-  subroutine an_accepting_check_over_the_c_greeter_loads_it_and_the_report_says_so()
+  subroutine an_accepting_check_loads_the_c_greeter_and_says_so()
     type(guatiao_registry) :: reg
     type(guatiao_value) :: answer, loaded, verified, weakened, providers
     type(probe), target :: seen
@@ -166,7 +166,7 @@ contains
     call reg%close()
   end subroutine
 
-  subroutine the_race_probe_the_check_replaces_the_file_and_the_checked_bytes_map()
+  subroutine the_race_probe_maps_the_bytes_checked_not_the_replacement()
     type(guatiao_registry) :: reg
     type(guatiao_value) :: answer
     type(probe), target :: seen
