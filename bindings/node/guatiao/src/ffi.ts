@@ -66,6 +66,7 @@ export {
   u32,
   u64,
   u8,
+  withView,
 } from './native.js';
 export { jsToWire, wireToJS } from './documents.js';
 export { MAX_DEPTH } from './tape.js';

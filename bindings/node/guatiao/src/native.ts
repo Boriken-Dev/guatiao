@@ -49,26 +49,38 @@ export function koffi(): Koffi {
 }
 
 // ---- memory -------------------------------------------------------------
+//
+// Scalars cross through koffi.decode and koffi.encode. A koffi.view is an
+// ArrayBuffer over foreign memory, which Node releases by posting to its
+// event loop from whichever thread frees it; one freed by V8's background
+// sweeper while the process exits aborts Node on Windows (libuv asserts on
+// the handle being closed). So a view exists only inside `withView`, which
+// detaches it, releasing it on this thread before it returns.
 
-/** A byte view of `len` bytes at `ptr`. */
-export function view(ptr: bigint, len: number): DataView {
-  return new DataView(koffi().view(ptr, len));
+/** Runs `use` over the `len` bytes at `ptr`, which it must not keep. */
+export function withView<T>(ptr: bigint, len: number, use: (bytes: Uint8Array) => T): T {
+  const buffer = koffi().view(ptr, len);
+  try {
+    return use(new Uint8Array(buffer));
+  } finally {
+    buffer.transfer(0);
+  }
 }
 
 export function u8(ptr: bigint, at = 0): number {
-  return view(ptr + BigInt(at), 1).getUint8(0);
+  return koffi().decode.uint8(ptr + BigInt(at));
 }
 export function u32(ptr: bigint, at = 0): number {
-  return view(ptr + BigInt(at), 4).getUint32(0, true);
+  return koffi().decode.uint32le(ptr + BigInt(at));
 }
 export function i32(ptr: bigint, at = 0): number {
-  return view(ptr + BigInt(at), 4).getInt32(0, true);
+  return koffi().decode.int32le(ptr + BigInt(at));
 }
 export function u64(ptr: bigint, at = 0): bigint {
-  return view(ptr + BigInt(at), 8).getBigUint64(0, true);
+  return BigInt.asUintN(64, BigInt(koffi().decode.uint64le(ptr + BigInt(at))));
 }
 export function i64(ptr: bigint, at = 0): bigint {
-  return view(ptr + BigInt(at), 8).getBigInt64(0, true);
+  return BigInt.asIntN(64, BigInt(koffi().decode.int64le(ptr + BigInt(at))));
 }
 /** A pointer field, a word wide; `0n` for null. */
 export function ptrAt(ptr: bigint, at = 0): bigint {
@@ -78,28 +90,24 @@ export function ptrAt(ptr: bigint, at = 0): bigint {
 export function size(ptr: bigint, at = 0): number {
   return WORD === 8 ? Number(u64(ptr, at)) : u32(ptr, at);
 }
-/** A pointer at `at` in a byte view, a word wide. */
-export function wordIn(view: DataView, at: number): bigint {
-  return WORD === 8 ? view.getBigUint64(at, true) : BigInt(view.getUint32(at, true));
-}
 /** A pointer at `at` in a buffer a call wrote, a word wide. */
 export function wordOf(buf: Buffer, at = 0): bigint {
   return WORD === 8 ? buf.readBigUInt64LE(at) : BigInt(buf.readUInt32LE(at));
 }
 export function setU8(ptr: bigint, at: number, value: number): void {
-  view(ptr + BigInt(at), 1).setUint8(0, value);
+  koffi().encode(ptr, at, 'uint8_t', value);
 }
 export function setU32(ptr: bigint, at: number, value: number): void {
-  view(ptr + BigInt(at), 4).setUint32(0, value, true);
+  koffi().encode(ptr, at, 'uint32_le_t', value);
 }
 export function setI32(ptr: bigint, at: number, value: number): void {
-  view(ptr + BigInt(at), 4).setInt32(0, value, true);
+  koffi().encode(ptr, at, 'int32_le_t', value);
 }
 export function setU64(ptr: bigint, at: number, value: bigint): void {
-  view(ptr + BigInt(at), 8).setBigUint64(0, value, true);
+  koffi().encode(ptr, at, 'uint64_le_t', value);
 }
 export function setI64(ptr: bigint, at: number, value: bigint): void {
-  view(ptr + BigInt(at), 8).setBigInt64(0, value, true);
+  koffi().encode(ptr, at, 'int64_le_t', value);
 }
 export function setPtr(ptr: bigint, at: number, value: bigint | null): void {
   if (WORD === 8) setU64(ptr, at, value ?? 0n);
@@ -114,24 +122,24 @@ export function setSize(ptr: bigint, at: number, value: number): void {
 /** `len` bytes at `ptr`, copied out. */
 export function bytesAt(ptr: bigint, len: number): Uint8Array {
   if (len === 0 || ptr === 0n) return new Uint8Array(0);
-  return new Uint8Array(koffi().view(ptr, len)).slice();
+  return withView(ptr, len, (bytes) => bytes.slice());
 }
 
 /** Copies `data` to `ptr`. */
 export function write(ptr: bigint, data: Uint8Array): void {
   if (data.length === 0) return;
-  new Uint8Array(koffi().view(ptr, data.length)).set(data);
+  withView(ptr, data.length, (bytes) => bytes.set(data));
 }
 
 /** Copies `len` bytes from `src` to `dst`; the two must not overlap. */
 export function copy(dst: bigint, src: bigint, len: number): void {
   if (len === 0) return;
-  const k = koffi();
-  new Uint8Array(k.view(dst, len)).set(new Uint8Array(k.view(src, len)));
+  withView(src, len, (from) => withView(dst, len, (to) => to.set(from)));
 }
 
 export function zero(ptr: bigint, len: number): void {
-  new Uint8Array(koffi().view(ptr, len)).fill(0);
+  if (len === 0) return;
+  withView(ptr, len, (bytes) => bytes.fill(0));
 }
 
 /** `len` zeroed bytes that stay where they are until `release`. */
@@ -150,7 +158,7 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 /** UTF-8 text at `ptr`, a leading U+FEFF kept; `TypeError` for bytes that are not UTF-8. */
 export function textAt(ptr: bigint, len: number): string {
   if (len === 0 || ptr === 0n) return '';
-  return UTF8.decode(new Uint8Array(koffi().view(ptr, len)));
+  return withView(ptr, len, (bytes) => UTF8.decode(bytes));
 }
 
 /** `text` as UTF-8, refusing a lone surrogate rather than replacing it. */

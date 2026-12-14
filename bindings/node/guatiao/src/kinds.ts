@@ -582,13 +582,15 @@ class Scalar extends ShapeImpl {
     return scope.block(8);
   }
   override answer(out: bigint): unknown {
-    return this.#normal(this.#width.read(n.view(out, this.#width.size)));
+    return this.#normal(this.#width.read(new DataView(n.bytesAt(out, this.#width.size).buffer)));
   }
   override receive(arg: unknown): unknown {
     return this.#normal(arg);
   }
   override write(out: bigint, result: unknown): void {
-    this.#width.write(n.view(out, this.#width.size), this.#checked(result));
+    const scalar = new DataView(new ArrayBuffer(this.#width.size));
+    this.#width.write(scalar, this.#checked(result));
+    n.write(out, new Uint8Array(scalar.buffer));
   }
 }
 

@@ -74,9 +74,10 @@ function listAt(node: bigint | null, index: number): bigint | null {
 function sameBytes(ptr: bigint, len: number, key: Uint8Array): boolean {
   if (len !== key.length) return false;
   if (len === 0) return true;
-  const there = new Uint8Array(n.koffi().view(ptr, len));
-  for (let i = 0; i < len; i++) if (there[i] !== key[i]) return false;
-  return true;
+  return n.withView(ptr, len, (there) => {
+    for (let i = 0; i < len; i++) if (there[i] !== key[i]) return false;
+    return true;
+  });
 }
 
 /** The address of the value under `key`, or null. Keys compare as bytes. */
@@ -85,12 +86,11 @@ function mapFind(node: bigint | null, key: Uint8Array): bigint | null {
   const len = ownedLen(node);
   if (len === 0) return null;
   const entries = n.ptrAt(payload(node), OWNED.ptr);
-  const table = n.view(entries, len * SIZE.entry);
   for (let i = 0; i < len; i++) {
     const at = i * SIZE.entry + ENTRY.key;
-    const keyPtr = n.wordIn(table, at + OWNED.ptr);
-    const keyLen = Number(n.wordIn(table, at + OWNED.len));
-    if (sameBytes(keyPtr, keyLen, key)) return entries + BigInt(i * SIZE.entry + ENTRY.value);
+    if (sameBytes(n.ptrAt(entries, at + OWNED.ptr), n.size(entries, at + OWNED.len), key)) {
+      return entries + BigInt(i * SIZE.entry + ENTRY.value);
+    }
   }
   return null;
 }

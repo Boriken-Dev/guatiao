@@ -297,8 +297,8 @@ export function parse<T = unknown>(text: string, options: ParseOptions = {}): T 
     const at = out + BigInt(VALUE.payload);
     const len = n.u32(out, VALUE.tag) === Tag.BYTES ? n.size(at, OWNED.len) : 0;
     // Read in place: the bytes stay the library's until the node is freed.
-    const tape = len === 0 ? new Uint8Array(0) : new Uint8Array(n.koffi().view(n.ptrAt(at, OWNED.ptr), len));
-    return wireToJS<T>(tape, options);
+    if (len === 0) return wireToJS<T>(new Uint8Array(0), options);
+    return n.withView(n.ptrAt(at, OWNED.ptr), len, (tape) => wireToJS<T>(tape, options));
   } finally {
     n.freeNode(out);
     n.release(out);
