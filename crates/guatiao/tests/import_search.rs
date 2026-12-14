@@ -303,6 +303,10 @@ struct Fixtures {
     /// Windows, where the linker writes forwarders: a library forwarding
     /// the dependency's export, and a plugin importing it from there.
     forwarding: Option<(PathBuf, PathBuf)>,
+    /// Windows: `import_dep` again, importing `import_dep2` itself.
+    chain_dep: Option<PathBuf>,
+    /// Windows: a file named for a system library the plugin imports.
+    fake_system: Option<PathBuf>,
     /// Unix: the plugin whose run path is its own directory (`$ORIGIN`,
     /// `@loader_path` on macOS).
     origin_plugin: Option<PathBuf>,
@@ -391,6 +395,8 @@ impl Fixtures {
                 plugin_two: None,
                 plugin_unloads: None,
                 forwarding: None,
+                chain_dep: None,
+                fake_system: None,
                 origin_plugin: Some(out),
             };
         }
@@ -417,6 +423,18 @@ impl Fixtures {
             "import_plugin.c",
             &["-DIMPORT_PLUGIN_LIBRARY", &link_to(&dep)],
         );
+        let dir = build.join("chain");
+        std::fs::create_dir_all(&dir).unwrap();
+        let chain_dep = dir.join(dll("import_dep"));
+        compile(
+            &chain_dep,
+            "import_dep.c",
+            &["-DIMPORT_DEP_CHAIN", &link_to(&second_dep)],
+        );
+        let dir = build.join("system");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_system = dir.join("kernel32.dll");
+        std::fs::copy(&dep, &fake_system).unwrap();
         let forwarding_dep = build.join(dll("import_fwd"));
         let dir = build.join("forwarded");
         std::fs::create_dir_all(&dir).unwrap();
@@ -445,6 +463,8 @@ impl Fixtures {
             plugin_two: Some(plugin_two),
             plugin_unloads: Some(plugin_unloads),
             forwarding,
+            chain_dep: Some(chain_dep),
+            fake_system: Some(fake_system),
             origin_plugin: None,
         }
     }
@@ -1007,6 +1027,191 @@ fn windows_verified_cases<'a>(
             &mut failures,
         );
     }
+
+    // What the narrow search takes from the plugin's own directory is
+    // shown too, before the plugin is mapped, under either placement.
+    let beside = Case {
+        beside: &[dep],
+        verify: &held,
+        ..case("verified_beside")
+    };
+    beside.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &shown(
+            &["import_dep", "import_plugin"],
+            &["import:plugin/import_dep.dll"],
+        ),
+        &mut failures,
+    );
+    let beside_copied = Case {
+        verify: &["verify=copy:{case}/copies"],
+        ..case("verified_beside_copy")
+    };
+    let beside_copied = Case {
+        beside: &[dep],
+        ..beside_copied
+    };
+    beside_copied.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &shown(
+            &["import_dep", "import_plugin"],
+            &["import:plugin/import_dep.dll"],
+        ),
+        &mut failures,
+    );
+    // Refused, nothing of it or the plugin ran, and the reason names it.
+    for (name, verify) in [
+        (
+            "verified_beside_refused",
+            ["verify=held", "refuse=import_dep.dll"],
+        ),
+        (
+            "verified_beside_copy_refused",
+            ["verify=copy:{case}/copies", "refuse=import_dep.dll"],
+        ),
+    ] {
+        let refused = Case {
+            beside: &[dep],
+            verify: &verify,
+            ..case(name)
+        };
+        refused.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            false,
+            "import_dep.dll is not pinned",
+            &shown(&[], &["import:plugin/import_dep.dll"]),
+            &mut failures,
+        );
+    }
+    // An import's own import beside it is shown, and mapped first.
+    let chain: &Path = f.chain_dep.as_deref().expect("built on Windows");
+    let chained = Case {
+        beside: &[chain, second],
+        verify: &held,
+        ..case("verified_beside_chain")
+    };
+    let both_checked = [
+        "import:plugin/import_dep.dll",
+        "import:plugin/import_dep2.dll",
+    ];
+    chained.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &shown(
+            &["import_dep2", "import_dep", "import_plugin"],
+            &both_checked,
+        ),
+        &mut failures,
+    );
+    let chain_refused = Case {
+        verify: &["verify=held", "refuse=import_dep2.dll"],
+        ..case("verified_beside_chain_refused")
+    };
+    let chain_refused = Case {
+        beside: &[chain, second],
+        ..chain_refused
+    };
+    chain_refused.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        false,
+        "import_dep2.dll is not pinned",
+        &shown(&[], &both_checked),
+        &mut failures,
+    );
+    // What an import beside it forwards to, beside it too.
+    if let Some((forwarding, plugin)) = &f.forwarding {
+        let forwarded = Case {
+            plugin,
+            beside: &[forwarding, dep],
+            verify: &["verify=held", "refuse=import_dep.dll"],
+            ..case("verified_beside_forward_refused")
+        };
+        let both_checked = [
+            "import:plugin/import_fwd.dll",
+            "import:plugin/import_dep.dll",
+        ];
+        forwarded.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            false,
+            "import_dep.dll is not pinned",
+            &shown(&[], &both_checked),
+            &mut failures,
+        );
+        let accepted = Case {
+            verify: &held,
+            name: "verified_beside_forward",
+            ..forwarded
+        };
+        accepted.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            true,
+            "",
+            &shown(
+                &["import_dep", "import_fwd", "import_plugin"],
+                &both_checked,
+            ),
+            &mut failures,
+        );
+    }
+    // A library the host already loaded answers for its name: the file
+    // beside the plugin is not shown, and not mapped.
+    let loaded = Case {
+        beside: &[dep],
+        preload: Some(dep),
+        verify: &held,
+        ..case("verified_beside_loaded")
+    };
+    loaded.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &shown(&["import_dep", "import_plugin"], &[]),
+        &mut failures,
+    );
+    // A file named for a system library, which is loaded already, is not
+    // what the plugin binds to, so it is not shown either.
+    let system = Case {
+        beside: &[f.fake_system.as_deref().expect("built on Windows")],
+        verify: &held,
+        ..case("verified_beside_system")
+    };
+    let system = Case {
+        on_path: &[dep],
+        ..system
+    };
+    system.expect_verified(
+        &f.root,
+        "path",
+        &both,
+        true,
+        "",
+        &shown(
+            &["import_dep", "import_plugin"],
+            &["import:path/import_dep.dll"],
+        ),
+        &mut failures,
+    );
 
     // An import another handle writes cannot be held: strictly the load is
     // unverifiable before the import is shown; with `unheld` it is read,

@@ -18,6 +18,9 @@
  * `import_fwd`, whose `import_dep_mark` forwards to `import_dep`'s, as the
  * stable ABI's `python3.dll` forwards to `python3XX.dll`.
  *
+ * With IMPORT_DEP_CHAIN (Windows) it is `import_dep` again, its export
+ * calling `import_dep2`'s: a library that itself imports one.
+ *
  * When the variable GUATIAO_IMPORT_MARKER names a file, its initialiser
  * appends its name and a newline to it, so a test can tell what ran.
  */
@@ -39,6 +42,10 @@ EXPORT int import_fwd_own(void) { return 0; }
 #elif defined(IMPORT_DEP_SECOND)
 EXPORT int import_dep_second_mark(void) { return 7; }
 #define MARK_NAME "import_dep2"
+#elif defined(IMPORT_DEP_CHAIN)
+__declspec(dllimport) int import_dep_second_mark(void);
+EXPORT int import_dep_mark(void) { return import_dep_second_mark(); }
+#define MARK_NAME "import_dep"
 #else
 EXPORT int import_dep_mark(void) { return 7; }
 #define MARK_NAME "import_dep"

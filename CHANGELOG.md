@@ -2491,7 +2491,16 @@ write now.
   host.** They used to read the file themselves, so a registry's check never
   saw what they ran; now each is shown to the check as a file, and a refusal
   fails the call. `package`'s searchers and `package.loadlib` are removed.
-
+- **On Windows, a checked library's imports beside it are checked too.**
+  With a registry check set, the imports the loader takes from the
+  library's own directory (a direct import not already loaded, not an API
+  set and not a known DLL, present there as a file), their own imports
+  found there and the libraries their exports forward to are now read,
+  shown to the check as `Role::Import`, held in place and mapped by their
+  paths before the library, under either placement; a refusal of any maps
+  none of them and not the library, and the reason names the file. Before,
+  anyone who could write into a plugin's directory could add a DLL it
+  imports and have it run unchecked. Without a check nothing changes.
 - **A source serves the highest-numbered manifest of a library id, not
   the first in path order**: of `greeter.guatiao.1`, `.2` and `.10` over
   one id, `.10` is served (numerically; an unversioned name is lowest, and

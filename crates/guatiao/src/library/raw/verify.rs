@@ -257,7 +257,7 @@ pub(crate) unsafe fn map_read(
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
 ) -> Result<(libloading::Library, Hold, Placed), MapError> {
-    let mut imports = Imports::new(verify);
+    let mut imports = Imports::new(verify).beside(path);
     let (library, mut hold, mut placed) = if let Placement::Copy(dir) = verify.placement() {
         let copying = Copying {
             dir,
@@ -336,6 +336,11 @@ pub(crate) struct Imports<'a> {
     /// Whether an import was read with no hold, `unheld` allowing it.
     #[cfg_attr(not(windows), allow(dead_code))]
     unheld: bool,
+    /// The directory the library came from, whose files the narrow search
+    /// takes for its imports; those are read, checked and mapped first as
+    /// well, even when the library itself is mapped from a copy.
+    #[cfg(windows)]
+    own_dir: Option<PathBuf>,
 }
 
 impl<'a> Imports<'a> {
@@ -347,7 +352,20 @@ impl<'a> Imports<'a> {
             #[cfg(windows)]
             held: Vec::new(),
             unheld: false,
+            #[cfg(windows)]
+            own_dir: None,
         }
+    }
+
+    /// Takes the imports the loader finds beside the library at `path`.
+    #[cfg_attr(not(windows), allow(unused_variables, unused_mut))]
+    fn beside(mut self, path: &Path) -> Imports<'a> {
+        #[cfg(windows)]
+        {
+            let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+            self.own_dir = absolute.parent().map(Path::to_path_buf);
+        }
+        self
     }
 
     /// Keeps the imports' handles with the library's `hold`, and reports an
@@ -365,6 +383,10 @@ impl<'a> Imports<'a> {
 
 #[cfg(windows)]
 impl super::imports::Preloader for Imports<'_> {
+    fn beside(&self) -> Option<&Path> {
+        self.own_dir.as_deref()
+    }
+
     fn read(&mut self, file: &Path) -> Result<Vec<u8>, super::imports::Preload> {
         use super::imports::Preload;
         let (mut opened, hold) =

@@ -47,11 +47,16 @@ fn system_path(call: unsafe extern "system" fn(*mut u16, u32) -> u32) -> Option<
 /// Delay-loaded imports are not there, and none for a file that does not
 /// parse.
 fn direct_imports(file: &Path) -> Vec<String> {
+    match std::fs::read(file) {
+        Ok(data) => imports_in(&data),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// [`direct_imports`] of a file holding `data`.
+fn imports_in(data: &[u8]) -> Vec<String> {
     use object::Object;
-    let Ok(data) = std::fs::read(file) else {
-        return Vec::new();
-    };
-    let Ok(parsed) = object::File::parse(&*data) else {
+    let Ok(parsed) = object::File::parse(data) else {
         return Vec::new();
     };
     let Ok(imports) = parsed.imports() else {
@@ -131,6 +136,98 @@ fn loaded_from(name: &str) -> Option<PathBuf> {
 /// where the search goes.
 fn plain(name: &str) -> bool {
     !name.is_empty() && !name.contains(['\\', '/', ':'])
+}
+
+/// The names under `HKLM\SYSTEM\CurrentControlSet\Control\Session
+/// Manager\KnownDLLs`, which the loader answers from the system's own
+/// sections before it looks in any directory. Empty when the key cannot be
+/// read, so more is shown to a check, never less.
+fn known_dlls() -> Vec<String> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            key: isize,
+            sub: *const u16,
+            options: u32,
+            sam: u32,
+            out: *mut isize,
+        ) -> i32;
+        fn RegEnumValueW(
+            key: isize,
+            index: u32,
+            name: *mut u16,
+            name_len: *mut u32,
+            reserved: *mut u32,
+            kind: *mut u32,
+            data: *mut u8,
+            data_len: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(key: isize) -> i32;
+    }
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
+    const KEY_READ: u32 = 0x2_0019;
+    const REG_SZ: u32 = 1;
+    const ERROR_NO_MORE_ITEMS: i32 = 259;
+    let sub: Vec<u16> = r"SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs"
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let mut key = 0isize;
+    // SAFETY: a NUL-terminated name and a writable out pointer.
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+        return Vec::new();
+    }
+    let mut names = Vec::new();
+    for index in 0..4096 {
+        let mut name = [0u16; 256];
+        let mut name_len = name.len() as u32;
+        let mut data = [0u8; 1024];
+        let mut data_len = data.len() as u32;
+        let mut kind = 0u32;
+        // SAFETY: writable buffers of the lengths given.
+        let status = unsafe {
+            RegEnumValueW(
+                key,
+                index,
+                name.as_mut_ptr(),
+                &mut name_len,
+                core::ptr::null_mut(),
+                &mut kind,
+                data.as_mut_ptr(),
+                &mut data_len,
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if status != 0 || kind != REG_SZ {
+            continue;
+        }
+        let units: Vec<u16> = data[..(data_len as usize).min(data.len())]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .take_while(|&u| u != 0)
+            .collect();
+        names.push(String::from_utf16_lossy(&units));
+    }
+    // SAFETY: the key opened above, closed once.
+    unsafe { RegCloseKey(key) };
+    names
+}
+
+/// The file `name` names beside the library, in `dir`, when the narrow
+/// search takes it from there: it is a bare file name there, and neither
+/// a library already loaded, an API set nor a known DLL answers for it
+/// first. The directory is searched before the system's, so a system
+/// library's name that is not one of those is taken from it too.
+fn beside(dir: &Path, name: &str, known: &[String]) -> Option<PathBuf> {
+    if !plain(name) || answered(name) || known.iter().any(|k| k.eq_ignore_ascii_case(name)) {
+        return None;
+    }
+    let file = dir.join(name);
+    file.is_file().then_some(file)
 }
 
 /// Whether a library of this name is already loaded, or is an API set the
@@ -213,6 +310,13 @@ pub(super) enum Preload {
 /// How each file mapped first is read and mapped: plainly, or held and
 /// shown to the registry's check.
 pub(super) trait Preloader {
+    /// The directory the library being mapped came from, when what the
+    /// narrow search takes from it is to be read and mapped through this
+    /// preloader too (a check is set); none otherwise.
+    fn beside(&self) -> Option<&Path> {
+        None
+    }
+
     /// The bytes of `file`, which is mapped once every file is read; an
     /// error stops the load before anything is mapped.
     fn read(&mut self, file: &Path) -> Result<Vec<u8>, Preload>;
@@ -319,6 +423,76 @@ pub(super) unsafe fn preload(
         mapped.push(unsafe { preloader.map(file)? });
     }
     Ok(mapped)
+}
+
+/// How deep a chain of imports beside the library is followed; a longer
+/// one is refused rather than left to the loader.
+const MAX_DEPTH: usize = 64;
+
+/// Maps what the narrow search would take from `dir`, beside the library
+/// `root`, for each of its imports and, in turn, theirs and the libraries
+/// their exports forward to: each read through `preloader` as it is
+/// found, so every one is read (and checked) before the first is mapped,
+/// then mapped by its full path, what a file needs before it. A library
+/// already loaded, an API set and a known DLL answer for themselves and
+/// are not followed. The handles answered keep them mapped.
+///
+/// # Safety
+///
+/// As [`preload`].
+pub(super) unsafe fn preload_beside(
+    root: &Path,
+    dir: &Path,
+    preloader: &mut dyn Preloader,
+) -> Result<Vec<Library>, Preload> {
+    let Ok(bytes) = std::fs::read(root) else {
+        return Ok(Vec::new());
+    };
+    let known = known_dlls();
+    let mut seen: Vec<String> = Vec::new();
+    let mut order: Vec<PathBuf> = Vec::new();
+    collect(
+        dir, &bytes, &known, preloader, &mut seen, &mut order, MAX_DEPTH,
+    )?;
+    let mut mapped = Vec::new();
+    for file in &order {
+        // SAFETY: the caller's contract.
+        mapped.push(unsafe { preloader.map(file)? });
+    }
+    Ok(mapped)
+}
+
+/// The files beside `dir` that `bytes` needs, each read once through
+/// `preloader`, in the order each can be mapped: what a file needs first.
+fn collect(
+    dir: &Path,
+    bytes: &[u8],
+    known: &[String],
+    preloader: &mut dyn Preloader,
+    seen: &mut Vec<String>,
+    order: &mut Vec<PathBuf>,
+    depth: usize,
+) -> Result<(), Preload> {
+    for name in imports_in(bytes).into_iter().chain(forwarded(bytes)) {
+        let Some(file) = beside(dir, &name, known) else {
+            continue;
+        };
+        let key = file.to_string_lossy().to_lowercase();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        if depth == 0 {
+            return Err(Preload::Refused(format!(
+                "{}: imports beside the library are nested more than {MAX_DEPTH} deep",
+                file.display()
+            )));
+        }
+        let read = preloader.read(&file)?;
+        collect(dir, &read, known, preloader, seen, order, depth - 1)?;
+        order.push(file);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
