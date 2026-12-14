@@ -113,6 +113,7 @@ pub const guatiao::exports::library::GUATIAO_VERIFY_SAME_THREAD: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_import_search(*mut guatiao::exports::library::HostRegistry, u32) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_priority(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, i32) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_set_verify(*mut guatiao::exports::library::HostRegistry, *const guatiao::exports::library::VerifySettings<'_>) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_source_file_settings(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_unload_unchecked(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_watch_dir(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, guatiao::value::types::text::Str<'_>) -> guatiao::value::status::Status
@@ -138,6 +139,7 @@ pub mod guatiao::exports::schema
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_differences(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_redact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_validate(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_weakened(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub unsafe fn guatiao::exports::schema::schema_export<T: guatiao::schema::describe::Schema>(*const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::span
 #[repr(C)] pub struct guatiao::exports::span::SpanFields
@@ -1515,6 +1517,8 @@ impl core::marker::Send for guatiao::library::raw::ProviderView
 impl core::marker::Sync for guatiao::library::raw::ProviderView
 pub const guatiao::library::raw::DECLARES_SYMBOL: &[u8]
 pub const guatiao::library::raw::ENTRY_SYMBOL: &[u8]
+pub const guatiao::library::raw::SOURCE_SETTINGS_MAX: usize
+pub const guatiao::library::raw::SOURCE_SETTINGS_SYMBOL: &[u8]
 pub const guatiao::library::raw::SOURCE_SYMBOL: &[u8]
 pub fn guatiao::library::raw::answer(impl core::ops::function::FnOnce() -> core::option::Option<&'static guatiao::library::desc::LibraryInfo<'static>>) -> *const guatiao::library::desc::LibraryInfo<'static>
 pub unsafe fn guatiao::library::raw::read_host(*const guatiao::library::desc::HostInfo<'_>) -> core::option::Option<guatiao::library::desc::HostInfo<'_>>
@@ -1729,6 +1733,7 @@ pub fn guatiao::library::registry::Registry::add_source_file(&mut self, &std::pa
 pub fn guatiao::library::registry::Registry::add_source_table(&mut self, &str, &guatiao::library::desc::SourceInfo) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::refresh(&mut self) -> guatiao::library::source::Refreshed
 pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&str]) -> core::result::Result<(), guatiao::library::source::SourceError>
+pub fn guatiao::library::registry::Registry::source_file_settings(&self, &std::path::Path) -> core::result::Result<guatiao::value::value::Value, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
 impl guatiao::library::registry::Registry
@@ -1877,6 +1882,9 @@ pub guatiao::library::source::SourceError::Config::path: std::path::PathBuf
 pub guatiao::library::source::SourceError::Config::why: alloc::string::String
 pub guatiao::library::source::SourceError::Duplicate
 pub guatiao::library::source::SourceError::Duplicate::name: alloc::string::String
+pub guatiao::library::source::SourceError::Invalid
+pub guatiao::library::source::SourceError::Invalid::error: guatiao::schema::ValidationError
+pub guatiao::library::source::SourceError::Invalid::path: std::path::PathBuf
 pub guatiao::library::source::SourceError::Malformed
 pub guatiao::library::source::SourceError::Malformed::name: alloc::string::String
 pub guatiao::library::source::SourceError::Malformed::reason: alloc::string::String
@@ -1889,6 +1897,9 @@ pub guatiao::library::source::SourceError::Refused
 pub guatiao::library::source::SourceError::Refused::message: alloc::string::String
 pub guatiao::library::source::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::source::SourceError::Refused::status: guatiao::value::status::Status
+pub guatiao::library::source::SourceError::Settings
+pub guatiao::library::source::SourceError::Settings::path: std::path::PathBuf
+pub guatiao::library::source::SourceError::Settings::why: alloc::string::String
 pub guatiao::library::source::SourceError::Unknown
 pub guatiao::library::source::SourceError::Unknown::name: alloc::string::String
 pub guatiao::library::source::SourceError::Unverifiable
@@ -2326,6 +2337,9 @@ pub guatiao::library::SourceError::Config::path: std::path::PathBuf
 pub guatiao::library::SourceError::Config::why: alloc::string::String
 pub guatiao::library::SourceError::Duplicate
 pub guatiao::library::SourceError::Duplicate::name: alloc::string::String
+pub guatiao::library::SourceError::Invalid
+pub guatiao::library::SourceError::Invalid::error: guatiao::schema::ValidationError
+pub guatiao::library::SourceError::Invalid::path: std::path::PathBuf
 pub guatiao::library::SourceError::Malformed
 pub guatiao::library::SourceError::Malformed::name: alloc::string::String
 pub guatiao::library::SourceError::Malformed::reason: alloc::string::String
@@ -2338,6 +2352,9 @@ pub guatiao::library::SourceError::Refused
 pub guatiao::library::SourceError::Refused::message: alloc::string::String
 pub guatiao::library::SourceError::Refused::name: alloc::string::String
 pub guatiao::library::SourceError::Refused::status: guatiao::value::status::Status
+pub guatiao::library::SourceError::Settings
+pub guatiao::library::SourceError::Settings::path: std::path::PathBuf
+pub guatiao::library::SourceError::Settings::why: alloc::string::String
 pub guatiao::library::SourceError::Unknown
 pub guatiao::library::SourceError::Unknown::name: alloc::string::String
 pub guatiao::library::SourceError::Unverifiable
@@ -2983,6 +3000,7 @@ pub fn guatiao::library::registry::Registry::add_source_file(&mut self, &std::pa
 pub fn guatiao::library::registry::Registry::add_source_table(&mut self, &str, &guatiao::library::desc::SourceInfo) -> core::result::Result<(), guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::refresh(&mut self) -> guatiao::library::source::Refreshed
 pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&str]) -> core::result::Result<(), guatiao::library::source::SourceError>
+pub fn guatiao::library::registry::Registry::source_file_settings(&self, &std::path::Path) -> core::result::Result<guatiao::value::value::Value, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
 impl guatiao::library::registry::Registry
@@ -3134,6 +3152,8 @@ pub fn guatiao::library::verify::Verify::fmt(&self, &mut core::fmt::Formatter<'_
 pub const guatiao::library::ABI_VERSION: u32
 pub const guatiao::library::DECLARES_SYMBOL: &[u8]
 pub const guatiao::library::ENTRY_SYMBOL: &[u8]
+pub const guatiao::library::SOURCE_SETTINGS_MAX: usize
+pub const guatiao::library::SOURCE_SETTINGS_SYMBOL: &[u8]
 pub const guatiao::library::SOURCE_SYMBOL: &[u8]
 pub trait guatiao::library::Kind: 'static
 pub type guatiao::library::Kind::Vtable: 'static
@@ -3194,6 +3214,7 @@ pub fn guatiao::schema::build::FieldBuilder::read_only(self) -> guatiao::schema:
 pub fn guatiao::schema::build::FieldBuilder::required(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::sensitive(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::title(self, &str) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::weakens(self, guatiao::schema::Weakens) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::write_only(self) -> guatiao::schema::build::FieldBuilder
 impl core::fmt::Debug for guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -3800,6 +3821,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read
 pub fn guatiao::schema::read::FieldRef<'a>::new(&'a str, &'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
 pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::title(&self) -> &'a str
+pub fn guatiao::schema::read::FieldRef<'a>::weakens(&self) -> core::option::Option<guatiao::schema::WeakensRef<'a>>
 impl<'a> core::clone::Clone for guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::FieldRef<'a>
@@ -3883,6 +3905,7 @@ pub const guatiao::schema::vocab::WRITE_ONLY: &str
 pub const guatiao::schema::vocab::X_ENUM_LABELS: &str
 pub const guatiao::schema::vocab::X_SENSITIVE: &str
 pub const guatiao::schema::vocab::X_VARIANT_TAG: &str
+pub const guatiao::schema::vocab::X_WEAKENS: &str
 pub fn guatiao::schema::vocab::known(&str) -> bool
 #[non_exhaustive] pub enum guatiao::schema::DocError
 pub guatiao::schema::DocError::NotASchema
@@ -4028,6 +4051,7 @@ pub fn guatiao::schema::build::FieldBuilder::read_only(self) -> guatiao::schema:
 pub fn guatiao::schema::build::FieldBuilder::required(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::sensitive(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::title(self, &str) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::weakens(self, guatiao::schema::Weakens) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::write_only(self) -> guatiao::schema::build::FieldBuilder
 impl core::fmt::Debug for guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -4054,6 +4078,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read
 pub fn guatiao::schema::read::FieldRef<'a>::new(&'a str, &'a guatiao::value::value::Value) -> core::option::Option<guatiao::schema::read::FieldRef<'a>>
 pub fn guatiao::schema::read::FieldRef<'a>::suggestions(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::ChoiceRef<'a>> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::title(&self) -> &'a str
+pub fn guatiao::schema::read::FieldRef<'a>::weakens(&self) -> core::option::Option<guatiao::schema::WeakensRef<'a>>
 impl<'a> core::clone::Clone for guatiao::schema::read::FieldRef<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::FieldRef<'a>
@@ -4208,6 +4233,45 @@ pub fn guatiao::schema::read::SchemaRef<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::SchemaRef<'a>
 pub fn guatiao::schema::read::SchemaRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for guatiao::schema::read::SchemaRef<'a>
+pub struct guatiao::schema::Weakened
+pub guatiao::schema::Weakened::path: alloc::vec::Vec<alloc::string::String>
+pub guatiao::schema::Weakened::text: alloc::string::String
+impl guatiao::schema::Weakened
+pub fn guatiao::schema::Weakened::key(&self) -> alloc::string::String
+impl core::clone::Clone for guatiao::schema::Weakened
+pub fn guatiao::schema::Weakened::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::Weakened
+impl core::cmp::PartialEq for guatiao::schema::Weakened
+pub fn guatiao::schema::Weakened::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::Weakened
+pub fn guatiao::schema::Weakened::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::schema::Weakened
+pub struct guatiao::schema::Weakens
+impl guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::new(&str) -> guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::when(self, guatiao::value::value::Value) -> guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::when_above(self, impl core::convert::Into<guatiao::value::value::Value>) -> guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::when_below(self, impl core::convert::Into<guatiao::value::value::Value>) -> guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::when_equals(self, impl core::convert::Into<guatiao::value::value::Value>) -> guatiao::schema::Weakens
+impl core::clone::Clone for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::clone(&self) -> Self
+impl core::cmp::PartialEq for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::schema::Weakens
+impl guatiao::value::convert::ToValue for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::Weakens::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub struct guatiao::schema::WeakensRef<'a>
+impl<'a> guatiao::schema::WeakensRef<'a>
+pub fn guatiao::schema::WeakensRef<'a>::text(&self) -> &'a str
+pub fn guatiao::schema::WeakensRef<'a>::when(&self) -> core::option::Option<&'a guatiao::value::value::Value>
+impl<'a> core::clone::Clone for guatiao::schema::WeakensRef<'a>
+pub fn guatiao::schema::WeakensRef<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for guatiao::schema::WeakensRef<'a>
+pub fn guatiao::schema::WeakensRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for guatiao::schema::WeakensRef<'a>
 pub const guatiao::schema::PATTERNS_ENFORCED: bool
 pub trait guatiao::schema::Extras: core::marker::Sized
 pub fn guatiao::schema::Extras::extra(self, &str, core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>) -> Self
@@ -4559,6 +4623,8 @@ pub fn guatiao::schema::redact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao
 pub fn guatiao::schema::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_text(guatiao::schema::read::FieldRef<'_>, &str) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_value(guatiao::schema::read::FieldRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
+pub fn guatiao::schema::weakened(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<guatiao::schema::Weakened>, guatiao::value::error::ValueError>
+pub fn guatiao::schema::weakened_value_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub mod guatiao::value
 pub mod guatiao::value::alloc
 #[non_exhaustive] pub enum guatiao::value::alloc::AllocError
@@ -5191,6 +5257,9 @@ pub fn guatiao::Timestamp::to_value_in(&self, guatiao::value::alloc::Alloc) -> c
 impl guatiao::value::convert::ToValue for guatiao::library::kind::KindDescription
 pub fn guatiao::library::kind::KindDescription::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::library::kind::KindDescription::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::convert::ToValue for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::Weakens::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 impl guatiao::value::convert::ToValue for guatiao::value::convert::Bytes
 pub fn guatiao::value::convert::Bytes::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::value::convert::Bytes::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
@@ -9923,6 +9992,9 @@ pub fn guatiao::Timestamp::to_value_in(&self, guatiao::value::alloc::Alloc) -> c
 impl guatiao::value::convert::ToValue for guatiao::library::kind::KindDescription
 pub fn guatiao::library::kind::KindDescription::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::library::kind::KindDescription::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::convert::ToValue for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::Weakens::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 impl guatiao::value::convert::ToValue for guatiao::value::convert::Bytes
 pub fn guatiao::value::convert::Bytes::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::value::convert::Bytes::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
@@ -12399,6 +12471,9 @@ pub fn guatiao::Timestamp::to_value_in(&self, guatiao::value::alloc::Alloc) -> c
 impl guatiao::value::convert::ToValue for guatiao::library::kind::KindDescription
 pub fn guatiao::library::kind::KindDescription::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::library::kind::KindDescription::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::convert::ToValue for guatiao::schema::Weakens
+pub fn guatiao::schema::Weakens::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::Weakens::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 impl guatiao::value::convert::ToValue for guatiao::value::convert::Bytes
 pub fn guatiao::value::convert::Bytes::to_value(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::value::convert::Bytes::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>

@@ -224,13 +224,37 @@ impl core::fmt::Debug for guatiao_bridge::ThreadModel
 pub fn guatiao_bridge::ThreadModel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for guatiao_bridge::ThreadModel
 impl core::marker::StructuralPartialEq for guatiao_bridge::ThreadModel
+pub struct guatiao_bridge::BridgeSettings<S>
+pub guatiao_bridge::BridgeSettings::dirs: alloc::vec::Vec<alloc::string::String>
+pub guatiao_bridge::BridgeSettings::engine: S
+pub guatiao_bridge::BridgeSettings::kinds: alloc::vec::Vec<alloc::string::String>
+pub guatiao_bridge::BridgeSettings::limits: guatiao_bridge::LimitsSettings
+pub guatiao_bridge::BridgeSettings::manifests: alloc::vec::Vec<alloc::string::String>
+impl<S: guatiao::schema::describe::Schema + guatiao::value::convert::FromValue> guatiao_bridge::BridgeSettings<S>
+pub fn guatiao_bridge::BridgeSettings<S>::from_map(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::BridgeSettings<S>, guatiao_bridge::BridgeError>
+impl<S: core::clone::Clone> core::clone::Clone for guatiao_bridge::BridgeSettings<S>
+pub fn guatiao_bridge::BridgeSettings<S>::clone(&self) -> Self
+impl<S: core::cmp::PartialEq> core::cmp::PartialEq for guatiao_bridge::BridgeSettings<S>
+pub fn guatiao_bridge::BridgeSettings<S>::eq(&self, &Self) -> bool
+impl<S: core::cmp::PartialEq> core::marker::StructuralPartialEq for guatiao_bridge::BridgeSettings<S>
+impl<S: core::default::Default> core::default::Default for guatiao_bridge::BridgeSettings<S>
+pub fn guatiao_bridge::BridgeSettings<S>::default() -> Self
+impl<S: core::fmt::Debug> core::fmt::Debug for guatiao_bridge::BridgeSettings<S>
+pub fn guatiao_bridge::BridgeSettings<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<S> guatiao::schema::describe::Schema for guatiao_bridge::BridgeSettings<S> where S: guatiao::schema::describe::Schema
+pub fn guatiao_bridge::BridgeSettings<S>::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl<S> guatiao::value::convert::FromValue for guatiao_bridge::BridgeSettings<S> where S: guatiao::value::convert::FromValue
+pub const guatiao_bridge::BridgeSettings<S>::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_bridge::BridgeSettings<S>::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl<S> guatiao::value::visit::FromWalk for guatiao_bridge::BridgeSettings<S> where S: guatiao::value::convert::FromValue
+pub fn guatiao_bridge::BridgeSettings<S>::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
 pub struct guatiao_bridge::BridgeSource<E: guatiao_bridge::Engine>
 impl<E: guatiao_bridge::Engine> guatiao_bridge::BridgeSource<E>
-pub fn guatiao_bridge::BridgeSource<E>::config(&self) -> &guatiao_bridge::Config
+pub fn guatiao_bridge::BridgeSource<E>::config(&self) -> &guatiao_bridge::Config<<E as guatiao_bridge::Engine>::Settings>
 pub fn guatiao_bridge::BridgeSource<E>::kinds(&self) -> &guatiao_bridge::Kinds
-pub fn guatiao_bridge::BridgeSource<E>::pinned(guatiao::library::raw::host::Host, &guatiao::value::types::map::Map, &str) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError>
+pub fn guatiao_bridge::BridgeSource<E>::pinned(guatiao::library::raw::host::Host, guatiao_bridge::BridgeSettings<<E as guatiao_bridge::Engine>::Settings>, &str) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::BridgeSource<E>::run<T: core::marker::Send + 'static>(&self, impl core::ops::function::FnOnce(&E) -> T + core::marker::Send + 'static) -> core::result::Result<T, guatiao_bridge::BridgeError>
-pub fn guatiao_bridge::BridgeSource<E>::shared(guatiao::library::raw::host::Host, &guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError> where E: core::marker::Send + core::marker::Sync
+pub fn guatiao_bridge::BridgeSource<E>::shared(guatiao::library::raw::host::Host, guatiao_bridge::BridgeSettings<<E as guatiao_bridge::Engine>::Settings>) -> core::result::Result<guatiao_bridge::BridgeSource<E>, guatiao_bridge::BridgeError> where E: core::marker::Send + core::marker::Sync
 pub fn guatiao_bridge::BridgeSource<E>::threads(&self) -> guatiao_bridge::ThreadModel
 pub fn guatiao_bridge::BridgeSource<E>::with_mechanism(self, alloc::sync::Arc<dyn guatiao::library::kind::runtime::Mechanism>) -> guatiao_bridge::BridgeSource<E>
 impl<E: guatiao_bridge::Engine> core::fmt::Debug for guatiao_bridge::BridgeSource<E>
@@ -259,20 +283,20 @@ pub fn guatiao_bridge::Call::slot_description(&self) -> &guatiao::library::kind:
 pub fn guatiao_bridge::Call::target(&self) -> &guatiao_bridge::Target
 impl core::fmt::Debug for guatiao_bridge::Call
 pub fn guatiao_bridge::Call::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct guatiao_bridge::Config
-impl guatiao_bridge::Config
-pub fn guatiao_bridge::Config::dirs(&self) -> &[std::path::PathBuf]
-pub fn guatiao_bridge::Config::from_map(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::Config, guatiao_bridge::BridgeError>
-pub fn guatiao_bridge::Config::host(&self) -> core::option::Option<guatiao::library::raw::host::Host>
-pub fn guatiao_bridge::Config::kinds(&self) -> &[std::path::PathBuf]
-pub fn guatiao_bridge::Config::limits(&self) -> &guatiao_bridge::Limits
-pub fn guatiao_bridge::Config::manifests(&self) -> &[std::path::PathBuf]
-pub fn guatiao_bridge::Config::map(&self) -> &guatiao::value::types::map::Map
-pub fn guatiao_bridge::Config::reading_through(self, guatiao::library::raw::host::Host) -> guatiao_bridge::Config
-impl core::clone::Clone for guatiao_bridge::Config
-pub fn guatiao_bridge::Config::clone(&self) -> Self
-impl core::fmt::Debug for guatiao_bridge::Config
-pub fn guatiao_bridge::Config::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guatiao_bridge::Config<S>
+impl<S> guatiao_bridge::Config<S>
+pub fn guatiao_bridge::Config<S>::dirs(&self) -> &[std::path::PathBuf]
+pub fn guatiao_bridge::Config<S>::engine(&self) -> &S
+pub fn guatiao_bridge::Config<S>::from_settings(guatiao_bridge::BridgeSettings<S>) -> guatiao_bridge::Config<S>
+pub fn guatiao_bridge::Config<S>::host(&self) -> core::option::Option<guatiao::library::raw::host::Host>
+pub fn guatiao_bridge::Config<S>::kinds(&self) -> &[std::path::PathBuf]
+pub fn guatiao_bridge::Config<S>::limits(&self) -> &guatiao_bridge::Limits
+pub fn guatiao_bridge::Config<S>::manifests(&self) -> &[std::path::PathBuf]
+pub fn guatiao_bridge::Config<S>::reading_through(self, guatiao::library::raw::host::Host) -> guatiao_bridge::Config<S>
+impl<S: core::clone::Clone> core::clone::Clone for guatiao_bridge::Config<S>
+pub fn guatiao_bridge::Config<S>::clone(&self) -> Self
+impl<S: core::fmt::Debug> core::fmt::Debug for guatiao_bridge::Config<S>
+pub fn guatiao_bridge::Config<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao_bridge::Kinds
 impl guatiao_bridge::Kinds
 pub fn guatiao_bridge::Kinds::add(&mut self, guatiao::library::kind::description::KindDescription) -> core::result::Result<(), guatiao_bridge::BridgeError>
@@ -297,18 +321,50 @@ pub guatiao_bridge::Limits::time: core::option::Option<core::time::Duration>
 impl guatiao_bridge::Limits
 pub const guatiao_bridge::Limits::KEY: &'static str
 pub fn guatiao_bridge::Limits::budget(&self) -> guatiao_bridge::Budget
-pub fn guatiao_bridge::Limits::from_config(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_bridge::Limits, guatiao_bridge::BridgeError>
 impl core::clone::Clone for guatiao_bridge::Limits
 pub fn guatiao_bridge::Limits::clone(&self) -> Self
 impl core::cmp::Eq for guatiao_bridge::Limits
 impl core::cmp::PartialEq for guatiao_bridge::Limits
 pub fn guatiao_bridge::Limits::eq(&self, &Self) -> bool
+impl core::convert::From<&guatiao_bridge::LimitsSettings> for guatiao_bridge::Limits
+pub fn guatiao_bridge::Limits::from(&guatiao_bridge::LimitsSettings) -> guatiao_bridge::Limits
 impl core::default::Default for guatiao_bridge::Limits
 pub fn guatiao_bridge::Limits::default() -> Self
 impl core::fmt::Debug for guatiao_bridge::Limits
 pub fn guatiao_bridge::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for guatiao_bridge::Limits
 impl core::marker::StructuralPartialEq for guatiao_bridge::Limits
+pub struct guatiao_bridge::LimitsSettings
+pub guatiao_bridge::LimitsSettings::depth: core::option::Option<u64>
+pub guatiao_bridge::LimitsSettings::memory: core::option::Option<u64>
+pub guatiao_bridge::LimitsSettings::operations: core::option::Option<u64>
+pub guatiao_bridge::LimitsSettings::time_ms: core::option::Option<u64>
+impl core::clone::Clone for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_bridge::LimitsSettings
+impl core::cmp::PartialEq for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::eq(&self, &Self) -> bool
+impl core::convert::From<&guatiao_bridge::LimitsSettings> for guatiao_bridge::Limits
+pub fn guatiao_bridge::Limits::from(&guatiao_bridge::LimitsSettings) -> guatiao_bridge::Limits
+impl core::default::Default for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::default() -> Self
+impl core::fmt::Debug for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for guatiao_bridge::LimitsSettings
+impl core::marker::StructuralPartialEq for guatiao_bridge::LimitsSettings
+impl guatiao::schema::describe::Schema for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_bridge::LimitsSettings
+pub const guatiao_bridge::LimitsSettings::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_bridge::LimitsSettings::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::convert::ToValue for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::visit::FromWalk for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::Walk for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
+impl guatiao::value::visit::glue::MapRead for guatiao_bridge::LimitsSettings
+pub fn guatiao_bridge::LimitsSettings::read_map<__M: guatiao::value::visit::MapWalker>(__M) -> core::result::Result<Self, guatiao::value::convert::MapError>
 pub struct guatiao_bridge::Manifest
 impl guatiao_bridge::manifest::Manifest
 pub fn guatiao_bridge::manifest::Manifest::id(&self) -> &str
@@ -337,6 +393,26 @@ impl core::fmt::Debug for guatiao_bridge::manifest::ManifestFormat
 pub fn guatiao_bridge::manifest::ManifestFormat::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for guatiao_bridge::manifest::ManifestFormat
 impl core::marker::StructuralPartialEq for guatiao_bridge::manifest::ManifestFormat
+pub struct guatiao_bridge::NoSettings
+impl core::clone::Clone for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_bridge::NoSettings
+impl core::cmp::PartialEq for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::eq(&self, &Self) -> bool
+impl core::default::Default for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::default() -> Self
+impl core::fmt::Debug for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_bridge::NoSettings
+impl guatiao::schema::describe::Schema for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_bridge::NoSettings
+pub const guatiao_bridge::NoSettings::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_bridge::NoSettings::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::FromWalk for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::glue::MapRead for guatiao_bridge::NoSettings
+pub fn guatiao_bridge::NoSettings::read_map<__M: guatiao::value::visit::MapWalker>(__M) -> core::result::Result<Self, guatiao::value::convert::MapError>
 pub struct guatiao_bridge::PreparedArgs<T, B, O: guatiao_bridge::ObjectHome>(_)
 impl<T, B, O: guatiao_bridge::ObjectHome> guatiao_bridge::PreparedArgs<T, B, O>
 pub fn guatiao_bridge::PreparedArgs<T, B, O>::push(&mut self, guatiao_bridge::PreparedArg<T, B, O>)
@@ -377,6 +453,7 @@ pub fn guatiao_bridge::Convert::to_native<'a>(&'a self, &guatiao::value::value::
 pub fn guatiao_bridge::Convert::to_value<'a>(&'a self, Self::Native) -> core::result::Result<guatiao::value::value::Value, Self::Error>
 pub trait guatiao_bridge::Engine: 'static
 pub type guatiao_bridge::Engine::Library: core::clone::Clone + core::marker::Send + core::marker::Sync + 'static
+pub type guatiao_bridge::Engine::Settings: guatiao::schema::describe::Schema + guatiao::value::convert::FromValue + core::clone::Clone + core::marker::Send + core::marker::Sync + 'static
 pub const guatiao_bridge::Engine::MANIFESTS: guatiao_bridge::manifest::ManifestFormat
 pub const guatiao_bridge::Engine::THREADS: guatiao_bridge::ThreadModel
 pub fn guatiao_bridge::Engine::available(&self, &Self::Library, &str) -> core::result::Result<(), alloc::string::String>
@@ -388,8 +465,8 @@ pub fn guatiao_bridge::Engine::host(&self, guatiao::library::raw::host::Host)
 pub fn guatiao_bridge::Engine::notes(&self) -> alloc::vec::Vec<guatiao::library::serving::Note>
 pub fn guatiao_bridge::Engine::open(&self, &guatiao_bridge::manifest::Manifest, &str) -> core::result::Result<guatiao_bridge::Opened<Self::Library>, guatiao_bridge::BridgeError>
 pub fn guatiao_bridge::Engine::release(&self, &Self::Library, u64)
-pub fn guatiao_bridge::Engine::stack_size(&guatiao_bridge::Config) -> core::option::Option<usize> where Self: core::marker::Sized
-pub fn guatiao_bridge::Engine::start(&guatiao_bridge::Config) -> core::result::Result<Self, guatiao_bridge::BridgeError> where Self: core::marker::Sized
+pub fn guatiao_bridge::Engine::stack_size(&guatiao_bridge::Config<Self::Settings>) -> core::option::Option<usize> where Self: core::marker::Sized
+pub fn guatiao_bridge::Engine::start(&guatiao_bridge::Config<Self::Settings>) -> core::result::Result<Self, guatiao_bridge::BridgeError> where Self: core::marker::Sized
 pub fn guatiao_bridge::Engine::version_of(&self, &guatiao_bridge::manifest::Manifest) -> core::result::Result<alloc::string::String, guatiao_bridge::BridgeError>
 pub trait guatiao_bridge::ObjectHome
 pub fn guatiao_bridge::ObjectHome::give_back(self, guatiao::library::kind::runtime::RawObject)

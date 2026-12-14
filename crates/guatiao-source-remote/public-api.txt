@@ -5,7 +5,7 @@ pub mod guatiao_source_remote::client
 pub struct guatiao_source_remote::client::RemoteSource
 impl guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::disconnect(&self)
-pub fn guatiao_source_remote::client::RemoteSource::from_config(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_source_remote::client::RemoteSource, guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::client::RemoteSource::from_settings(guatiao_source_remote::config::RemoteSettings) -> core::result::Result<guatiao_source_remote::client::RemoteSource, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::link(&self) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::new(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::objects_out(&self) -> usize
@@ -39,6 +39,79 @@ impl core::hash::Hash for guatiao_source_remote::config::Security
 pub fn guatiao_source_remote::config::Security::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for guatiao_source_remote::config::Security
 impl core::marker::StructuralPartialEq for guatiao_source_remote::config::Security
+impl guatiao::schema::describe::Schema for guatiao_source_remote::config::Security
+pub fn guatiao_source_remote::config::Security::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_source_remote::config::Security
+pub const guatiao_source_remote::config::Security::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_source_remote::config::Security::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::convert::ToValue for guatiao_source_remote::config::Security
+pub fn guatiao_source_remote::config::Security::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::visit::FromWalk for guatiao_source_remote::config::Security
+pub fn guatiao_source_remote::config::Security::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::Walk for guatiao_source_remote::config::Security
+pub fn guatiao_source_remote::config::Security::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
+pub struct guatiao_source_remote::config::Fingerprint(pub alloc::string::String)
+impl core::clone::Clone for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_source_remote::config::Fingerprint
+impl core::cmp::PartialEq for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_source_remote::config::Fingerprint
+impl guatiao::schema::describe::Schema for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_source_remote::config::Fingerprint
+pub const guatiao_source_remote::config::Fingerprint::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_source_remote::config::Fingerprint::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::convert::ToValue for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::visit::FromWalk for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::Walk for guatiao_source_remote::config::Fingerprint
+pub fn guatiao_source_remote::config::Fingerprint::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
+#[non_exhaustive] pub struct guatiao_source_remote::config::RemoteSettings
+pub guatiao_source_remote::config::RemoteSettings::child: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::config::RemoteSettings::connect: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::dirs: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::config::RemoteSettings::identity_file: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::key: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::key_file: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::manifests: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::config::RemoteSettings::max_calls: core::option::Option<u64>
+pub guatiao_source_remote::config::RemoteSettings::max_frame: core::option::Option<u64>
+pub guatiao_source_remote::config::RemoteSettings::pins: core::option::Option<alloc::vec::Vec<guatiao_source_remote::config::Fingerprint>>
+pub guatiao_source_remote::config::RemoteSettings::plain_beyond_loopback: core::option::Option<bool>
+pub guatiao_source_remote::config::RemoteSettings::policy: core::option::Option<guatiao::value::types::map::Map>
+pub guatiao_source_remote::config::RemoteSettings::rdma_device: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::roots: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::security: core::option::Option<guatiao_source_remote::config::Security>
+pub guatiao_source_remote::config::RemoteSettings::state_dir: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::timeout_ms: core::option::Option<u64>
+pub guatiao_source_remote::config::RemoteSettings::token: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::config::RemoteSettings::token_file: core::option::Option<alloc::string::String>
+impl core::clone::Clone for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::clone(&self) -> Self
+impl core::cmp::PartialEq for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::eq(&self, &Self) -> bool
+impl core::default::Default for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::default() -> Self
+impl core::fmt::Debug for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_source_remote::config::RemoteSettings
+impl guatiao::schema::describe::Schema for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_source_remote::config::RemoteSettings
+pub const guatiao_source_remote::config::RemoteSettings::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_source_remote::config::RemoteSettings::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::convert::ToValue for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::visit::FromWalk for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::Walk for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
+impl guatiao::value::visit::glue::MapRead for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::read_map<__M: guatiao::value::visit::MapWalker>(__M) -> core::result::Result<Self, guatiao::value::convert::MapError>
 pub fn guatiao_source_remote::config::acl_of(&guatiao::value::value::Value) -> core::result::Result<coqui_net_acl::Acl, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::config::client_of(&guatiao::value::types::map::Map) -> core::result::Result<(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::config::options_of(&guatiao::value::types::map::Map, guatiao_source_remote::protocol::Trust) -> core::result::Result<guatiao_source_remote::link::LinkOptions, guatiao::library::kind::ProviderError>
@@ -818,10 +891,52 @@ impl core::clone::Clone for guatiao_source_remote::link::LinkOptions
 pub fn guatiao_source_remote::link::LinkOptions::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_source_remote::link::LinkOptions
 pub fn guatiao_source_remote::link::LinkOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct guatiao_source_remote::RemoteSettings
+pub guatiao_source_remote::RemoteSettings::child: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::RemoteSettings::connect: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::dirs: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::RemoteSettings::identity_file: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::key: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::key_file: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::manifests: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub guatiao_source_remote::RemoteSettings::max_calls: core::option::Option<u64>
+pub guatiao_source_remote::RemoteSettings::max_frame: core::option::Option<u64>
+pub guatiao_source_remote::RemoteSettings::pins: core::option::Option<alloc::vec::Vec<guatiao_source_remote::config::Fingerprint>>
+pub guatiao_source_remote::RemoteSettings::plain_beyond_loopback: core::option::Option<bool>
+pub guatiao_source_remote::RemoteSettings::policy: core::option::Option<guatiao::value::types::map::Map>
+pub guatiao_source_remote::RemoteSettings::rdma_device: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::roots: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::security: core::option::Option<guatiao_source_remote::config::Security>
+pub guatiao_source_remote::RemoteSettings::state_dir: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::timeout_ms: core::option::Option<u64>
+pub guatiao_source_remote::RemoteSettings::token: core::option::Option<alloc::string::String>
+pub guatiao_source_remote::RemoteSettings::token_file: core::option::Option<alloc::string::String>
+impl core::clone::Clone for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::clone(&self) -> Self
+impl core::cmp::PartialEq for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::eq(&self, &Self) -> bool
+impl core::default::Default for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::default() -> Self
+impl core::fmt::Debug for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_source_remote::config::RemoteSettings
+impl guatiao::schema::describe::Schema for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
+impl guatiao::value::convert::FromValue for guatiao_source_remote::config::RemoteSettings
+pub const guatiao_source_remote::config::RemoteSettings::KINDS: guatiao::value::convert::kinds::Kinds
+pub fn guatiao_source_remote::config::RemoteSettings::from_value(&guatiao::value::value::Value) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::convert::ToValue for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::to_value_in(&self, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+impl guatiao::value::visit::FromWalk for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::from_walk<__W: guatiao::value::visit::Walker>(__W) -> core::result::Result<Self, guatiao::value::convert::MapError>
+impl guatiao::value::visit::Walk for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
+impl guatiao::value::visit::glue::MapRead for guatiao_source_remote::config::RemoteSettings
+pub fn guatiao_source_remote::config::RemoteSettings::read_map<__M: guatiao::value::visit::MapWalker>(__M) -> core::result::Result<Self, guatiao::value::convert::MapError>
 pub struct guatiao_source_remote::RemoteSource
 impl guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::disconnect(&self)
-pub fn guatiao_source_remote::client::RemoteSource::from_config(&guatiao::value::types::map::Map) -> core::result::Result<guatiao_source_remote::client::RemoteSource, guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::client::RemoteSource::from_settings(guatiao_source_remote::config::RemoteSettings) -> core::result::Result<guatiao_source_remote::client::RemoteSource, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::link(&self) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::new(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::objects_out(&self) -> usize
