@@ -151,7 +151,7 @@ fn checking(
 /// A scratch directory, removed when it drops so a failing test leaves nothing.
 struct Scratch(PathBuf);
 
-impl std::ops::Deref for Scratch {
+impl core::ops::Deref for Scratch {
     type Target = PathBuf;
     fn deref(&self) -> &PathBuf {
         &self.0
