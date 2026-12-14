@@ -283,6 +283,8 @@ none of them built, with `reg.catalog()` (plain objects, best first: what
 Sources work as in every binding: `reg.addSourceFile(path, config)` adds
 a source such as the guatiao-source-py bridge, and `reg.refresh()` loads what it
 serves. A Node host calls greeters written in Python that way.
+`reg.sourceFileSettings(path)` answers, as plain data, the JSON Schema the
+file declares for its configuration, without mapping it.
 
 ## As a provider
 

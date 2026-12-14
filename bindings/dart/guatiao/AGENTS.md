@@ -356,7 +356,11 @@ the library is used again, after an unload or a collect that closed it.
 it answers for `config` (a map or `Value`); the file is never unmapped
 and is not a library. Throws with the source's words: `NotFound` (cannot
 map), `WrongKind` (no source), `BadValue` (refused table, or already
-added), or the source's own status. `watchDir(directory, rules: ...)`:
+added), or the source's own status. `sourceFileSettings(path) -> Map`
+answers the JSON Schema a source file declares for its configuration
+(with the registry's `import_dirs`) as plain data, without mapping it:
+`NotFound` (unreadable), `WrongKind` (no source), `BadValue` (malformed
+declaration); native only. `watchDir(directory, rules: ...)`:
 each refresh loads a library file that appeared, retires one that
 vanished, reloads one that changed. `refresh() -> Map`: `loaded` and
 `retired` (`{source, id, stamp, key}`), `skipped` (`{source, id,
@@ -771,6 +775,10 @@ await link.close();
 ```dart
 final shown = redact(schema, value, placeholder: '[redacted]');  // close it
 ```
+
+`weakened(schema, config) -> Value` lists, as `{path, key, text}`, the
+fields of `config` that give up a protection the schema marks
+(`x-weakens`); close it.
 
 `schema` and `value` are `Ref`s, `Value`s or plain data. Every field a
 schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and

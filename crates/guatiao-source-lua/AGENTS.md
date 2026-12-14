@@ -126,6 +126,10 @@ pub fn module(lua: &Lua) -> LuaResult<LuaTable>    // helpers + `registry`: what
 
 `reg:load_file(path)` → `{id, version, key, providers}` or `nil, why`;
 `reg:add_source_file(path [, config])` → the source's name;
+`reg:source_file_settings(path)` → the JSON Schema a source file declares
+for its configuration (with the registry's `import_dirs`) as a table,
+without mapping it, or `nil, err` (`err.status` `not_found`, `wrong_kind`
+or `bad_value`);
 `reg:refresh()` → `{loaded, retired, skipped, refused}` (each a list of
 `{source, id, stamp, key}`, `{source, id, why}`, `{source, id, reason}`),
 and `notes` (`{source, subject, text, detail}` each) only when a source

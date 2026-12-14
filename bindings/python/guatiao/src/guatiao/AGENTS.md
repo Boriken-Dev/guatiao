@@ -193,7 +193,12 @@ changed = reg.refresh()   # {"loaded": [...], "retired": [...], "skipped": [...]
 it answers for `config`; the file is never unmapped and is not a library.
 Raises with the source's words: `NotFound` (cannot map), `WrongKind` (no
 source), `BadValue` (refused table, or already added), or the source's
-own status. `watch_dir(directory, *, rules=None)`: each refresh loads a
+own status. `source_file_settings(path) -> Value` answers the JSON Schema a source
+file declares for its configuration (with the registry's `import_dirs`)
+without mapping it; close it. `NotFound` (unreadable), `WrongKind` (no
+source), `BadValue` (malformed declaration); `add_source_file` checks its
+configuration against it first, so a misfit is `BadValue` in its words.
+`watch_dir(directory, *, rules=None)`: each refresh loads a
 library file that appeared (by `rules`), retires one that vanished, and
 reloads one that changed. `refresh() -> dict`: `loaded` and `retired`
 (`{source, id, stamp, key}`), `skipped` (`{source, id, skipped, ...}`),
@@ -610,6 +615,10 @@ from guatiao import redact
 
 shown = redact(schema, value, placeholder="[redacted]")   # a new Value; close it
 ```
+
+`weakened(schema, config) -> Value` lists, as `{path, key, text}`, the
+fields of `config` that give up a protection the schema marks
+(`x-weakens`); close it.
 
 `schema` and `value` are `Value`s, `Ref`s or plain data. Every field a
 schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and

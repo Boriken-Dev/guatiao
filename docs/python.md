@@ -107,6 +107,7 @@ A **source** serves libraries that come and go while the host runs:
 ```python
 reg.add_source_file("/opt/myapp/libguatiao_source_py.so", {"dirs": ["/opt/myapp/python"]})
 reg.watch_dir("/opt/myapp/plugins", rules="kind=greeter")
+schema = reg.source_file_settings("/opt/myapp/libguatiao_source_py.so")  # what it accepts, unmapped; close it
 changed = reg.refresh()     # {"loaded": [...], "retired": [...], "skipped": [...], "refused": [...]}
 for note in changed.get("notes", []):
     print(f"{note['source']}: {note['text']}")

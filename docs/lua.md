@@ -185,6 +185,9 @@ for _, p in ipairs(registry:providers("greeter")) do
 end
 ```
 
+- `registry:source_file_settings(path)` answers the JSON Schema a source
+  file declares for its configuration, without mapping it, or `nil, err`
+  (`err.status` is `not_found`, `wrong_kind` or `bad_value`).
 - A slot that can fail answers `nil, err` (`err.status`, `err.message`),
   one that cannot raises; a slot left out answers `unsupported`.
 - An object argument is a handle, or a Lua table of the kind's methods.

@@ -14,6 +14,13 @@ write now.
 
 ### Added
 
+- **The Python, Node, Dart, C++ and Lua bindings read a source file's
+  settings schema.** `Registry.source_file_settings(path)` (Python),
+  `sourceFileSettings(path)` (Node, Dart), `source_file_settings(path)`
+  (C++, Lua) answer the schema a source file declares, with the registry's
+  `import_dirs`, without mapping the file; a refusal maps as the binding
+  maps the status. Python, Node, Dart and C++ also wrap
+  `guatiao_schema_weakened` (`weakened`, `try_weakened`).
 - **A schema says where a setting weakens something.** A field marked
   `x-weakens` (`{"text": .., "when": <schema>?}`) names what the value it
   is given gives up; `schema::weakened` in Rust and

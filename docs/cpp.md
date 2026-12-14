@@ -61,7 +61,7 @@ the `try_` forms exist, so `-fno-exceptions` code uses the same headers.
 The text forms ([Encodings](encodings.md)) are `date`, `time_of_day`,
 `date_time`, `timestamp`, `span` and `length`, each read and written by
 the library's own functions; `to_wire`/`from_wire` and a `receiver` carry
-values and channels; `validate`, `redact` and `merge` act on schemas.
+values and channels; `validate`, `redact`, `weakened` and `merge` act on schemas.
 `guatiao::serde::parse`/`emit` read and write JSON, TOML and YAML;
 `guatiao::intake` checks forms, lays them out and stores values flat.
 
@@ -72,6 +72,7 @@ guatiao::registry reg("my-host", "1.0");
 reg.watch_dir("/opt/plugins", guatiao::rules({"kind=greeter"}));
 reg.set_import_search(guatiao::import_search::path);  // Windows: the bridge's python3.dll is on PATH
 reg.add_source_file(bridge, guatiao::make(guatiao::item::map({{"dirs", guatiao::item::list({"py"})}})));
+guatiao::value settings = reg.source_file_settings(bridge);  // what the file accepts, unmapped
 guatiao::value changed = reg.refresh();       // {"loaded", "retired", "skipped", "refused"}
 
 auto g = greeter_kind::greeter::bind(reg, "derived_greeter_hello");

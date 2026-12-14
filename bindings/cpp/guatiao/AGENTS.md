@@ -178,6 +178,9 @@ receiver keeps. One caller at a time.
 known, message}`, never the refused value. `redact(schema, value,
 placeholder, alloc)`: a copy with every secret (`x-sensitive`,
 `writeOnly`) and everything the schema does not describe replaced.
+`weakened(schema, config, alloc)` (`try_weakened`): a list of `{path, key,
+text}` for the fields of `config` that give up a protection the schema
+marks (`x-weakens`).
 `merge(merge_mode::{simple, deep, substitute}, earlier, later,
 merge_options{merge_lists, overrides}, alloc)`: a new tree, later winning;
 a disagreement's detail is the map describing it.
@@ -205,7 +208,10 @@ nothing. Not safe to call from two threads at once. Each method has its
   `scan_path(spec, rules, descending)`; `rules({...})` joins `[!]KEY=VALUE`
   lines. Each answers the report map. Mapping a file runs its static
   initialisers.
-- sources: `watch_dir(dir, rules)`, `add_source_file(path, config)` (a
+- sources: `source_file_settings(path)` (`try_source_file_settings`: the
+  JSON Schema a source file declares for its configuration, with the
+  registry's `import_dirs`, as a `value`, without mapping it; `not_found`,
+  `wrong_kind`, `bad_value`), `watch_dir(dir, rules)`, `add_source_file(path, config)` (a
   file exporting `guatiao_source`, kept for the registry's life; a
   refusal carries the source's words), `add_source(name, table)`,
   `refresh()`: `notes` (`{source, subject, text, detail}` each) is there
