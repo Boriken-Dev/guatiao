@@ -71,6 +71,8 @@ module guatiao_host
     type(gt_hold) :: hold
     type(c_ptr) :: alloc = c_null_ptr
   contains
+    procedure, private :: reg_assign
+    generic :: assignment(=) => reg_assign
     procedure :: close => reg_close
     procedure :: is_closed => reg_is_closed
     procedure :: host => reg_host
@@ -114,6 +116,8 @@ module guatiao_host
   type :: guatiao_instance
     type(gt_hold) :: hold
   contains
+    procedure, private :: inst_assign
+    generic :: assignment(=) => inst_assign
     procedure :: close => inst_close
     procedure :: is_closed => inst_is_closed
   end type
@@ -196,6 +200,22 @@ contains
       if (i > 1) text = text // new_line('a')
       text = text // trim(rules(i))
     end do
+  end subroutine
+
+  !> A copy shares the registry. Defined here, rather than left to the
+  !> intrinsic assignment, so that the old registry is let go once: a
+  !> compiler finalizes the variable and then assigns a stale copy of it.
+  recursive subroutine reg_assign(lhs, rhs)
+    class(guatiao_registry), intent(inout) :: lhs
+    type(guatiao_registry), intent(in) :: rhs
+    lhs%hold = rhs%hold
+    lhs%alloc = rhs%alloc
+  end subroutine
+
+  recursive subroutine inst_assign(lhs, rhs)
+    class(guatiao_instance), intent(inout) :: lhs
+    type(guatiao_instance), intent(in) :: rhs
+    lhs%hold = rhs%hold
   end subroutine
 
   recursive subroutine reg_close(self)

@@ -94,6 +94,8 @@ module guatiao_kinds
     type(c_ptr) :: alloc = c_null_ptr   ! what answers are built in: the registry's
     type(gt_hold) :: hold
   contains
+    procedure, private :: remote_assign
+    generic :: assignment(=) => remote_assign
     procedure :: slot => remote_slot
     procedure :: has => remote_has
     procedure :: is_closed => remote_is_closed
@@ -236,6 +238,18 @@ contains
     remote_is_closed = .not. c_associated(self%table)
     if (associated(self%hold%box)) remote_is_closed = remote_is_closed .or. self%hold%is_closed()
   end function
+
+  !> A copy shares what the hold counts; see `reg_assign` for why the
+  !> assignment is written out.
+  recursive subroutine remote_assign(lhs, rhs)
+    class(guatiao_remote), intent(inout) :: lhs
+    type(guatiao_remote), intent(in) :: rhs
+    lhs%table = rhs%table
+    lhs%size = rhs%size
+    lhs%ctx = rhs%ctx
+    lhs%alloc = rhs%alloc
+    lhs%hold = rhs%hold
+  end subroutine
 
   !> Destroys an object this side owns, once; nothing for a provider's
   !> table or a lent object.

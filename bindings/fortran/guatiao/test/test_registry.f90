@@ -25,6 +25,7 @@ program test_registry
   call a_source_refuses_with_its_own_words()
   call a_sources_note_is_told_once()
   call a_closed_registry_refuses_use()
+  call a_registry_variable_takes_a_second_registry()
   call answers_in_the_registrys_allocator()
   call the_catalog_lists_every_provider_of_a_directory_and_builds_none()
   call a_catalog_names_why_a_library_has_no_digest()
@@ -281,6 +282,25 @@ contains
     call reg%close()
     call copy%providers('greeter', providers, st)
     call check_status(st, GUATIAO_STAT_CLOSED, 'every copy of a closed registry refuses')
+    call reg%close()
+  end subroutine
+
+  subroutine a_registry_variable_takes_a_second_registry()
+    type(guatiao_registry) :: reg, same
+    type(guatiao_value) :: providers
+    integer :: st
+    reg = scanned()
+    reg = scanned()
+    call reg%providers('greeter', providers, st)
+    call check_status(st, GUATIAO_OK, 'a registry variable assigned twice still answers')
+    call reg%close()
+    reg = scanned()
+    call reg%providers('greeter', providers, st)
+    call check_status(st, GUATIAO_OK, 'a closed registry variable takes a new registry')
+    same = reg
+    reg = same
+    call reg%providers('greeter', providers, st)
+    call check_status(st, GUATIAO_OK, 'a variable assigned its own copy keeps its registry')
     call reg%close()
   end subroutine
 
