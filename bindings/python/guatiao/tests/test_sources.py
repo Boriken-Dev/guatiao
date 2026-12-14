@@ -102,12 +102,12 @@ def test_the_same_library_from_two_sources_is_kept_apart_by_its_source(tmp_path,
         assert reg.bind(f"{two}/shelf_a_counter", Counter).count() == 1
 
 
-def test_a_source_refuses_with_its_own_words(shelf):
+def test_a_source_refuses_in_the_words_of_its_settings(shelf):
     path, _ = shelf
     with Registry("py-sources", "0.1") as reg:
         with pytest.raises(BadValue) as refused:
             reg.add_source_file(path, {})
-        assert "`ids`" in refused.value.message
+        assert "'ids'" in refused.value.message
         reg.add_source_file(path, {"ids": []})
         with pytest.raises(BadValue, match="already added"):
             reg.add_source_file(path, {"ids": []})

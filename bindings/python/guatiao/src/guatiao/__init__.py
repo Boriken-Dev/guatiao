@@ -27,7 +27,7 @@ from .errors import (
 )
 from ._lib import LibraryNotFound, MissingSymbol, use_library
 from .registry import Checked, ImportSearch, Instance, Placement, Registry, Role, Weakening
-from .schema import differences, redact
+from .schema import differences, redact, weakened
 from .value import ABSENT, List, Map, Ref, Value, wiping_alloc
 from . import wire
 
@@ -49,6 +49,7 @@ __all__ = [
     "Instance",
     "differences",
     "redact",
+    "weakened",
     "wiping_alloc",
     "wire",
     "GuatiaoError",

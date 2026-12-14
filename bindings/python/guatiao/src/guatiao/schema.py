@@ -14,7 +14,7 @@ from . import _abi, _lib
 from .errors import check
 from .value import Ref, Value, _make_str, _reading
 
-__all__ = ["differences", "redact"]
+__all__ = ["differences", "redact", "weakened"]
 
 
 def redact(
@@ -53,6 +53,44 @@ def redact(
         check(
             lib.guatiao_schema_redact(
                 pointers[0], pointers[1], view, ctypes.byref(alloc_struct), ctypes.byref(out)
+            )
+        )
+        return Value(_raw=out, alloc=alloc_struct)
+    finally:
+        reads.close()
+        for built in owned:
+            built.close()
+
+
+def weakened(
+    schema: Any,
+    config: Any,
+    *,
+    alloc: "_abi.Alloc | None" = None,
+) -> Value:
+    """The settings of `config` that give up a protection the schema marks.
+
+    A list of maps `{"path": [segments], "key": "tls.verify", "text": ..}`
+    for each field `config` gives and the schema marks as weakening;
+    `text` is what the setting gives up. The caller closes the `Value`.
+    Raises `WrongKind` for a schema that is not a map."""
+    lib = _lib.core()
+    alloc_struct = alloc if alloc is not None else lib.alloc
+    owned = []
+    reads = contextlib.ExitStack()
+    try:
+        pointers = []
+        for item in (schema, config):
+            if isinstance(item, Ref):
+                pointers.append(reads.enter_context(_reading(item)))
+            else:
+                built = Value(item)
+                owned.append(built)
+                pointers.append(ctypes.byref(built._raw))
+        out = _abi.Value()
+        check(
+            lib.guatiao_schema_weakened(
+                pointers[0], pointers[1], ctypes.byref(alloc_struct), ctypes.byref(out)
             )
         )
         return Value(_raw=out, alloc=alloc_struct)

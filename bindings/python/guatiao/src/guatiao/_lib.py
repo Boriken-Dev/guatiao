@@ -218,6 +218,11 @@ _CORE_EXPORTS: dict[str, tuple[list[Any], Any, str | None]] = {
         c_uint32,
         "load",
     ),
+    "guatiao_registry_source_file_settings": (
+        [c_void_p, Str, _P(Alloc), _P(Value), _P(ProviderError)],
+        c_uint32,
+        "load",
+    ),
     "guatiao_registry_watch_dir": ([c_void_p, Str, Str], c_uint32, "load"),
     "guatiao_registry_refresh": ([c_void_p, _P(Alloc), _P(Value)], c_uint32, "load"),
     "guatiao_registry_free": ([c_void_p], None, "load"),
@@ -345,6 +350,11 @@ _CORE_EXPORTS: dict[str, tuple[list[Any], Any, str | None]] = {
     ),
     "guatiao_schema_redact": (
         [_P(Value), _P(Value), Str, _P(Alloc), _P(Value)],
+        c_uint32,
+        None,
+    ),
+    "guatiao_schema_weakened": (
+        [_P(Value), _P(Value), _P(Alloc), _P(Value)],
         c_uint32,
         None,
     ),

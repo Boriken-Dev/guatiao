@@ -685,6 +685,22 @@ class Registry:
                 value.close()
         return name
 
+    def source_file_settings(self, path: Any) -> Value:
+        """What a source file accepts as its configuration: a JSON Schema
+        `Value` (the caller closes it) read as data from the file, with this
+        registry's `import_dirs` added. Nothing is mapped or run. `NotFound`
+        when the file cannot be read, `WrongKind` when it is no source,
+        `BadValue` for a declaration that cannot be used."""
+        self._check_open()
+        view, _buf = _make_str(str(path).encode("utf-8"))
+        out = _abi.Value()
+        err = _abi.ProviderError()
+        status = _lib.core().guatiao_registry_source_file_settings(
+            self._handle, view, ctypes.byref(self._alloc), ctypes.byref(out), ctypes.byref(err)
+        )
+        check(status, err)
+        return Value(_raw=out, alloc=self._alloc)
+
     def watch_dir(self, directory: Any, *, rules: "str | None" = None) -> None:
         """Watches a directory: each `refresh()` loads a library file that
         appeared there (filtered by `rules`, one `[!]KEY=VALUE` per line, as
