@@ -370,6 +370,15 @@ pub const X_ENUM_LABELS: &str = "x-enum-labels";
 /// discriminant lands at the field's own key and each payload field at
 /// `<key>.<field>`.
 pub const X_VARIANT_TAG: &str = "x-variant-tag";
+/// What setting this field gives up: `{"text": .., "when": <schema>?}`.
+///
+/// **Acted on**, which is why it is here: [`weakened`](super::weakened)
+/// lists the marked fields a configuration gives a matching value, so a
+/// host can tell its user which protection a setting loosens. `text` is
+/// the author's sentence, reported as written; `when` is a schema the
+/// given value is checked against, and without it any given value
+/// matches.
+pub const X_WEAKENS: &str = "x-weakens";
 
 // --- the types --------------------------------------------------------
 
@@ -446,7 +455,7 @@ pub const KEYWORDS: &[&str] = &[
 ];
 
 /// Every key **this crate** invented, all of them `x-` prefixed.
-pub const EXTENSIONS: &[&str] = &[X_SENSITIVE, X_ENUM_LABELS, X_VARIANT_TAG];
+pub const EXTENSIONS: &[&str] = &[X_SENSITIVE, X_ENUM_LABELS, X_VARIANT_TAG, X_WEAKENS];
 
 /// Every key that has a meaning at all: [`KEYWORDS`] and [`EXTENSIONS`].
 ///

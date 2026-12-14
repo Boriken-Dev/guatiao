@@ -14,6 +14,13 @@ write now.
 
 ### Added
 
+- **A schema says where a setting weakens something.** A field marked
+  `x-weakens` (`{"text": .., "when": <schema>?}`) names what the value it
+  is given gives up; `schema::weakened` in Rust and
+  `guatiao_schema_weakened` in C list the marked fields a configuration
+  gives a matching value, as `{path, key, text}`, without quoting any
+  value. `Weakens` and `FieldBuilder::weakens` write the mark and
+  `FieldRef::weakens` reads it. `docs/encodings.md` states it.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new

@@ -260,6 +260,61 @@ pub unsafe extern "C" fn guatiao_schema_differences(
     })
 }
 
+/// The settings `config` gives that `schema` marks `x-weakens`, written to
+/// `out` as a list through `alloc`.
+///
+/// Each element is a map `{path: [text...], key: text, text: text}`: `path`
+/// the key segments from the root, `key` the same as one line in the path
+/// grammar of `guatiao-intake`, and `text` what the setting gives up, as
+/// the schema wrote it. The value is never quoted. A field is listed when
+/// `config` gives it and its `when` schema (any value, when it has none)
+/// accepts the given value; a field `config` leaves out is never listed.
+/// The list is in the order of the path segments, compared as text. Local
+/// `$ref`s are followed first.
+///
+/// `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
+/// `GUATIAO_ERR_BAD_VALUE` for a tree nested past `GUATIAO_MAX_DEPTH`,
+/// `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
+/// ABSENT first.
+///
+/// # Safety
+///
+/// Every non-null pointer addresses what its type says, and `out`
+/// addresses writable storage for one value.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_schema_weakened(
+    schema: *const Value,
+    config: *const Value,
+    alloc: *const Allocator,
+    out: *mut Value,
+) -> Status {
+    out!(out);
+    entry!(schema, config, out => {
+        // SAFETY: the caller's contract.
+        let (schema, config) = unsafe { (&*schema, &*config) };
+        // SAFETY: the caller's contract on `alloc`.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        if SchemaRef::new(schema).is_none() {
+            return Status::GUATIAO_ERR_WRONG_KIND;
+        }
+        let inlined = match crate::schema::inline_refs(schema) {
+            Ok(inlined) => inlined,
+            Err(e) => return e.into(),
+        };
+        let Some(schema) = SchemaRef::new(&inlined) else {
+            return Status::GUATIAO_ERR_WRONG_KIND;
+        };
+        match crate::schema::weakened_value_in(schema, config, alloc) {
+            // SAFETY: `out` is writable by contract and holds ABSENT; the
+            // tree, built through `alloc`, moves into it.
+            Ok(found) => { unsafe { ptr::write(out, found) }; Status::GUATIAO_OK }
+            Err(e) => e.into(),
+        }
+    })
+}
+
 // --- exporting a type's own schema --------------------------------------
 
 /// The body every arm of [`export_schema`](crate::export_schema) expands

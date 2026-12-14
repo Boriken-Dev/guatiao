@@ -721,6 +721,40 @@ reported. A secret is compared as it is and reported as the placeholder
 on each side that has a value, and a key the schema does not declare is
 reported the same way. Local `$ref`s are followed.
 
+## Where a setting weakens
+
+A field whose value gives up a protection says so in its schema with
+`x-weakens`, an annotation validation ignores:
+
+```json
+{"type": "string", "enum": ["shipped", "inherit"],
+ "x-weakens": {"text": "shares the host's interpreter",
+               "when": {"const": "inherit"}}}
+```
+
+- `text`: what the setting gives up, in the words a person reads.
+- `when` (optional): a schema the **given** value is checked against;
+  the mark applies when it accepts. Without it any given value applies.
+  `{"const": true}`, `{"type": "number", "exclusiveMinimum": 64}` and any other schema
+  work.
+
+`guatiao_schema_weakened(schema, config, alloc, out)` in C and
+`schema::weakened` in Rust walk a configuration with its schema and
+answer a **list of maps**, one per marked field the configuration gives
+a matching value, in the order of the path segments compared as text:
+
+```json
+[{"path": ["isolation"], "key": "isolation",
+  "text": "shares the host's interpreter"}]
+```
+
+`path` and `key` are as in "Where a value differs"; the value is never
+quoted. A field the configuration leaves out is never listed, whatever
+its default. The walk covers an object's declared fields, an open map's
+entries and the fields of a variant's selected arm; a list's elements
+are not walked. Local `$ref`s are followed. In Rust, `Weakens` writes the
+mark (`FieldBuilder::weakens`) and `FieldRef::weakens` reads it.
+
 ## A value's display text
 
 `guatiao_value_display` in C, `Display` for `Value` in Rust, `str(ref)` in

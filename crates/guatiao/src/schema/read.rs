@@ -319,6 +319,11 @@ impl<'a> FieldRef<'a> {
         self.flag(vocab::X_SENSITIVE)
     }
 
+    /// What setting this field gives up (`x-weakens`), or `None`.
+    pub fn weakens(&self) -> Option<super::WeakensRef<'a>> {
+        super::WeakensRef::read(self.schema)
+    }
+
     /// JSON Schema's `readOnly`: shown, never edited. Validation does not
     /// refuse a value for it; a renderer disables the control.
     pub fn is_read_only(&self) -> bool {

@@ -110,6 +110,7 @@ mod redact;
 mod refs;
 pub mod validate;
 pub mod vocab;
+mod weakened;
 
 pub use build::{ArmBuilder, Extras, FieldBuilder, KindBuilder, SchemaBuilder};
 pub use describe::Schema;
@@ -121,6 +122,7 @@ pub use read::{ArmRef, ChoiceRef, FieldRef, Kind as KindRef, SchemaRef};
 pub use redact::{redact, redact_in};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
+pub use weakened::{Weakened, Weakens, WeakensRef, weakened, weakened_value_in};
 
 /// Whether this build enforces a schema's `pattern`: `true` only with the
 /// `regex` feature.
