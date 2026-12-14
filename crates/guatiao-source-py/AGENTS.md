@@ -188,23 +188,35 @@ every call.
 
 While a library is open, a finder first on `sys.meta_path` serves every
 module found under that library's own `paths` from the bytes the host's
-`read_file` answers (`Host::read_file`), compiled from those bytes: the
-file is not opened again and no `.pyc` is read or written for it. Under
-the host registry's verified loading each module is shown to its check
-as a file (`Role::File`) before it runs, the bytes accepted are the
-bytes executed, and a refused module is never executed: the library stays
-unloaded and the refresh reports the check's words
+`read_file` answers (`Host::read_file`): source compiled from those bytes,
+a sourceless `.pyc` unmarshalled from them (its magic must be this
+Python's). The file is not opened again and no `.pyc` is written for it.
+A module is the library's by the `paths` entry it was found through, not
+where it resolves, so a link there to a file elsewhere is the library's
+too. Under the host registry's verified loading each module is shown to
+its check as a file (`Role::File`) before it runs, the bytes accepted are
+the bytes executed, and a refused module is never executed: the library
+stays unloaded and the refresh reports the check's words
 (`GUATIAO_ERR_REFUSED`). A manifest with no `version` has its module's
 source read at listing too (for the literal `__version__`), through the
 host as well. With no check set the read is the host's plain read of the
-file (no `.pyc` is used for a library's modules either way).
+file (no `.pyc` is written for a library's modules either way).
+
+What Python runs by path and not from bytes, found under the library's
+own `paths` (a compiled extension module, which the interpreter would take
+before a `.py` of the same name; a module in a zip), is refused with an
+`ImportError` naming it while the host checks the files it reads
+(`Host::checks_files`, asked as each module is found); with no check set it
+imports as ever. A module imported later, from a provider call, is read
+and checked then, on that call's thread.
 
 Not covered, because they are the interpreter's installation and not the
-library's: the standard library, site-packages, a compiled extension module,
-and a directory named in the source's `paths` (where `guatiao` and the kind
-modules live) unless it is also under the library's own `paths`. The
-check sees every module the library imports from its own directories, and
-can refuse one it does not know.
+library's: the standard library, site-packages, and a directory named in
+the source's `paths` (where `guatiao` and the kind modules live) unless it
+is also under the library's own `paths`; nor anything the library's code
+opens or runs itself (`open`, `exec`, `runpy`, `ctypes`, `importlib` by
+hand). The check sees every module the library imports from its own
+directories, and can refuse one it does not know.
 
 `tests/reads_through_host.rs` keeps `src/` free of any other read of a
 library's file.

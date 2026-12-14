@@ -91,7 +91,12 @@ impl Engine for Python {
     fn open(&self, manifest: &Manifest, version: &str) -> Result<Opened<i64>, BridgeError> {
         let host = *self.host.lock().unwrap_or_else(PoisonError::into_inner);
         let refused: Arc<Mutex<Option<BridgeError>>> = Arc::default();
-        let read = host.map(|host| reader(host, Arc::clone(&refused)));
+        let read = host.map(|host| {
+            let checking: crate::bridge::Checking =
+                // A host that cannot say is taken as one that checks.
+                Box::new(move || host.checks_files().unwrap_or(true));
+            (reader(host, Arc::clone(&refused)), checking)
+        });
         let (address, library) = crate::bridge::open(
             manifest.id(),
             version,

@@ -74,39 +74,62 @@ pub(crate) fn literal_version(origin: &str, source: &[u8]) -> Result<String, Str
 /// A file of the library's own, read whole: its bytes, or why not.
 pub(crate) type Reader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync + 'static>;
 
+/// Whether the host checks the files it reads, asked when a module is found.
+pub(crate) type Checking = Box<dyn Fn() -> bool + Send + Sync + 'static>;
+
 /// Imports `module` from `paths` as the library a manifest describes: the
 /// address of its descriptor, and the handle [`close`] takes. `host` is
 /// the address of the host's description of itself, which the library's
 /// code reaches through `guatiao.host`. With a `read`, the modules under
-/// `paths` are read through it while the library is open.
+/// `paths` are read through it while the library is open, and while
+/// `checking` answers yes, a module there that cannot be run from the
+/// bytes read is refused.
 pub(crate) fn open(
     module: &str,
     version: &str,
     kinds: &[String],
     paths: &[String],
     host: usize,
-    read: Option<Reader>,
+    read: Option<(Reader, Checking)>,
 ) -> Result<(usize, i64), String> {
     Python::attach(|py| -> PyResult<(usize, i64)> {
         crate::stack::fit(py);
-        let read = match read {
-            Some(read) => Some(PyCFunction::new_closure(
-                py,
-                Some(c"read"),
-                None,
-                move |args: &Bound<'_, PyTuple>,
-                      _: Option<&Bound<'_, PyDict>>|
-                      -> PyResult<Py<PyBytes>> {
-                    let path: String = args.get_item(0)?.extract()?;
-                    let bytes = read(&path).map_err(PyImportError::new_err)?;
-                    Ok(PyBytes::new(args.py(), &bytes).unbind())
-                },
-            )?),
-            None => None,
+        let (read, checking) = match read {
+            Some((read, checking)) => (
+                Some(PyCFunction::new_closure(
+                    py,
+                    Some(c"read"),
+                    None,
+                    move |args: &Bound<'_, PyTuple>,
+                          _: Option<&Bound<'_, PyDict>>|
+                          -> PyResult<Py<PyBytes>> {
+                        let path: String = args.get_item(0)?.extract()?;
+                        let bytes = read(&path).map_err(PyImportError::new_err)?;
+                        Ok(PyBytes::new(args.py(), &bytes).unbind())
+                    },
+                )?),
+                Some(PyCFunction::new_closure(
+                    py,
+                    Some(c"checking"),
+                    None,
+                    move |_: &Bound<'_, PyTuple>, _: Option<&Bound<'_, PyDict>>| -> bool {
+                        checking()
+                    },
+                )?),
+            ),
+            None => (None, None),
         };
         bridge(py)?
             .getattr("open_library")?
-            .call1((module, version, kinds.to_vec(), paths.to_vec(), host, read))?
+            .call1((
+                module,
+                version,
+                kinds.to_vec(),
+                paths.to_vec(),
+                host,
+                read,
+                checking,
+            ))?
             .extract()
     })
     .map_err(|e| e.to_string())

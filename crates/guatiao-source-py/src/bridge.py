@@ -18,15 +18,17 @@ _path_users = {}
 _next = [1]
 
 
-def _real(path):
-    return os.path.normcase(os.path.realpath(path))
+def _abs(path):
+    # Not resolved: what is under a library's paths is decided by where it
+    # was found, so a link there to a file elsewhere is still the library's.
+    return os.path.normcase(os.path.abspath(path))
 
 
 def _under(file, roots):
     if not file:
         return False
-    real = _real(file)
-    return any(real == root or real.startswith(root + os.sep) for root in roots)
+    at = _abs(file)
+    return any(at == root or at.startswith(root.rstrip(os.sep) + os.sep) for root in roots)
 
 
 def _use_paths(paths):
@@ -118,17 +120,19 @@ def literal_version(origin, source):
 
 class _HostSource:
     """Loads a module under a library's own directories from the bytes the
-    host's `read_file` answers, compiled from those bytes: the file is not
-    opened again and no `.pyc` is read or written for it."""
+    host's `read_file` answers: source compiled from those bytes, or a
+    sourceless `.pyc` unmarshalled from them. The file is not opened again
+    and no `.pyc` is written for it."""
 
-    def __init__(self, origin, read, package):
+    def __init__(self, origin, read, package, bytecode):
         self.origin = origin
         self._read = read
         self._package = package
+        self._bytecode = bytecode
         self._bytes = None
 
     def _data(self):
-        # Read once: the bytes compiled are the bytes a traceback shows.
+        # Read once: the bytes run are the bytes a traceback shows.
         if self._bytes is None:
             self._bytes = bytes(self._read(self.origin))
         return self._bytes
@@ -140,13 +144,30 @@ class _HostSource:
         return None
 
     def get_source(self, fullname):
+        if self._bytecode:
+            return None
         return self._data().decode("utf-8", "replace")
 
     def get_filename(self, fullname):
         return self.origin
 
     def get_code(self, fullname):
-        return compile(self._data(), self.origin, "exec", dont_inherit=True)
+        data = self._data()
+        if not self._bytecode:
+            return compile(data, self.origin, "exec", dont_inherit=True)
+        import marshal
+        from importlib.util import MAGIC_NUMBER
+
+        # A `.pyc` is a 16-byte header (magic, flags, and the source's
+        # stamp or hash, which a sourceless file has nothing to match),
+        # then the marshalled code.
+        if data[:4] != MAGIC_NUMBER:
+            raise ImportError(
+                f"{self.origin} is bytecode for another version of Python",
+                name=fullname,
+                path=self.origin,
+            )
+        return marshal.loads(data[16:])
 
     def exec_module(self, module):
         exec(self.get_code(module.__name__), module.__dict__)
@@ -154,36 +175,54 @@ class _HostSource:
 
 class _HostFinder:
     """First on `sys.meta_path` while a library is open: a module found
-    under the library's own directories is served through `_HostSource`.
-    The standard library, site-packages and every other directory are the
-    interpreter's installation, not the library's, and import as ever."""
+    under the library's own directories is served through `_HostSource`, as
+    source or as a sourceless `.pyc`. Anything else found there (a compiled
+    extension module, a module inside a zip) cannot be run from the bytes
+    read, so it is refused while the host checks the files it reads, and
+    imports as ever when it does not. The standard library, site-packages
+    and every other directory are the interpreter's installation, not the
+    library's, and import as ever."""
 
-    def __init__(self, roots, paths, read):
+    def __init__(self, roots, paths, read, checking):
         self.roots = roots
         self.paths = list(paths)
         self.read = read
+        self.checking = checking
 
     def find_spec(self, fullname, path=None, target=None):
-        from importlib.machinery import PathFinder
+        from importlib.machinery import PathFinder, SourceFileLoader, SourcelessFileLoader
         from importlib.util import spec_from_file_location
 
-        spec = PathFinder.find_spec(fullname, self.paths if path is None else list(path))
-        origin = getattr(spec, "origin", None) if spec is not None else None
-        if (
-            spec is None
-            or not spec.has_location
-            or not origin
-            or not origin.endswith(".py")
-            or not _under(origin, self.roots)
-        ):
+        search = self.paths if path is None else [p for p in path if _under(p, self.roots)]
+        if not search:
             return None
-        package = os.path.basename(origin) == "__init__.py"
-        return spec_from_file_location(
-            fullname,
-            origin,
-            loader=_HostSource(origin, self.read, package),
-            submodule_search_locations=[os.path.dirname(origin)] if package else None,
-        )
+        spec = PathFinder.find_spec(fullname, search)
+        if spec is None:
+            return None
+        if spec.loader is None or (spec.origin is None and spec.submodule_search_locations):
+            # A namespace package: its modules come back here one by one.
+            return None
+        origin = spec.origin if spec.has_location else None
+        if origin and _under(origin, self.roots):
+            bytecode = isinstance(spec.loader, SourcelessFileLoader)
+            if bytecode or isinstance(spec.loader, SourceFileLoader):
+                package = os.path.splitext(os.path.basename(origin))[0] == "__init__"
+                return spec_from_file_location(
+                    fullname,
+                    origin,
+                    loader=_HostSource(origin, self.read, package, bytecode),
+                    submodule_search_locations=[os.path.dirname(origin)] if package else None,
+                )
+        if self.checking is not None and self.checking():
+            what = type(spec.loader).__name__
+            raise ImportError(
+                f"`{fullname}` ({origin or 'no file'}) is under the library's own paths and "
+                f"is loaded by {what}, which runs a file by its path and not the bytes the "
+                "host's check is shown: refused while the host checks the files it reads",
+                name=fullname,
+                path=origin,
+            )
+        return None
 
 
 def _unhook(finder):
@@ -198,16 +237,17 @@ def _forget_host(scope):
         host_module.detach(scope)
 
 
-def open_library(module_name, version, kinds, paths, host, read):
+def open_library(module_name, version, kinds, paths, host, read, checking):
     """Imports `module_name` afresh from `paths`, the module being the
     library, and answers the address of its library descriptor and a
     handle that `close_library` takes. `read` is the host's file read (None
     for none): while the library is open, the modules under `paths` are read
-    through it. `host` is the address of the
+    through it. `checking` answers whether the host checks what it reads
+    (None for never). `host` is the address of the
     `guatiao_host_info` of the host loading it (0 for none): code under
     `paths` reaches that host through `guatiao.host`, while the module
     loads and afterwards."""
-    roots = [_real(p) for p in paths]
+    roots = [_abs(p) for p in paths]
     top = module_name.split(".")[0]
     held = sys.modules.get(top)
     if held is not None:
@@ -226,7 +266,7 @@ def open_library(module_name, version, kinds, paths, host, read):
     finder = None
     try:
         if read is not None:
-            finder = _HostFinder(roots, paths, read)
+            finder = _HostFinder(roots, paths, read, checking)
             sys.meta_path.insert(0, finder)
         if host:
             from guatiao import host as host_module

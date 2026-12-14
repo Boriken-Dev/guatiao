@@ -257,6 +257,164 @@ fn a_module_the_check_refuses_never_runs() {
     }
 }
 
+/// A compiled extension module planted beside a checked module, which the
+/// interpreter would take first, is refused while a check is set: it runs
+/// by its path, never as the bytes a check is shown.
+#[test]
+fn a_compiled_module_under_the_library_is_refused_while_checking() {
+    let _turn = turn();
+    let dir = scratch("extension");
+    let id = "vl_ext";
+    put(&dir, id, true);
+    let suffix = if cfg!(windows) { "pyd" } else { "so" };
+    let planted = format!("{id}_words.{suffix}");
+    std::fs::write(dir.join(&planted), b"not a real extension").unwrap();
+    let (check, seen) = checking("", "");
+    let Some(mut registry) = host(&dir, id, Some(check)) else {
+        println!("skipped: the bridge is not built beside this test; `cargo build` first");
+        return;
+    };
+    let changed = registry.refresh();
+    assert!(changed.loaded.is_empty(), "{changed:?}");
+    assert!(
+        changed.refused.iter().any(|r| r.reason.contains(&planted)
+            && r.reason
+                .contains("refused while the host checks the files it reads")),
+        "{changed:?}"
+    );
+    assert!(
+        !ran(&dir, id, "words"),
+        "the checked module was not imported either"
+    );
+    assert!(
+        !seen.lock().unwrap().iter().any(|s| s.ends_with(&planted)),
+        "a file that cannot be served from its bytes is not shown as if it could"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A sourceless `.pyc` under the library is read through the host: the
+/// check is shown it and the bytes it accepts are the ones that run; one it
+/// refuses never runs.
+#[test]
+fn a_sourceless_module_is_shown_to_the_check() {
+    let _turn = turn();
+    let Some(python) = python_program() else {
+        println!("skipped: no Python program to compile the bytecode with");
+        return;
+    };
+    for refuse in [false, true] {
+        let dir = scratch(&format!("pyc-{refuse}"));
+        let id = if refuse { "vl_pycr" } else { "vl_pyc" };
+        put(&dir, id, true);
+        let source = dir.join(format!("{id}_words.py"));
+        let compiled = dir.join(format!("{id}_words.pyc"));
+        let made = std::process::Command::new(&python)
+            .args(["-I", "-c", "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)"])
+            .arg(&source)
+            .arg(&compiled)
+            .status()
+            .expect("Python runs");
+        assert!(made.success(), "py_compile");
+        std::fs::remove_file(&source).unwrap();
+        let words = format!("{id}_words.pyc");
+        let refused: &'static str = if refuse {
+            Box::leak(words.clone().into_boxed_str())
+        } else {
+            ""
+        };
+        let (check, seen) = checking("", refused);
+        let Some(mut registry) = host(&dir, id, Some(check)) else {
+            println!("skipped: the bridge is not built beside this test; `cargo build` first");
+            return;
+        };
+        let changed = registry.refresh();
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|s| *s == format!("file:{words}")),
+            "refuse {refuse}: {:?}",
+            seen.lock().unwrap()
+        );
+        if refuse {
+            assert!(changed.loaded.is_empty(), "{changed:?}");
+            assert!(
+                changed
+                    .refused
+                    .iter()
+                    .any(|r| r.reason.contains(&format!("{words} is not pinned"))),
+                "{changed:?}"
+            );
+            assert!(!ran(&dir, id, "words"), "the refused bytecode ran");
+        } else {
+            assert!(changed.refused.is_empty(), "{changed:?}");
+            assert_eq!(greeting(&registry, "vl_pyc_checked"), "checked ana");
+            assert!(ran(&dir, id, "words"));
+        }
+        drop(registry);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A module under the library that is a link to a file elsewhere is the
+/// library's: read through the host and shown to the check, never imported
+/// past it.
+#[test]
+fn a_linked_module_is_shown_to_the_check() {
+    let _turn = turn();
+    let dir = scratch("linked");
+    let id = "vl_link";
+    put(&dir, id, true);
+    let outside = scratch("linked-outside");
+    let words = format!("{id}_words.py");
+    std::fs::rename(dir.join(&words), outside.join(&words)).unwrap();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(outside.join(&words), dir.join(&words));
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(outside.join(&words), dir.join(&words));
+    if let Err(e) = linked {
+        println!("skipped: this account cannot make a symbolic link here ({e})");
+        return;
+    }
+    let (check, seen) = checking("", "vl_link_words.py");
+    let Some(mut registry) = host(&dir, id, Some(check)) else {
+        println!("skipped: the bridge is not built beside this test; `cargo build` first");
+        return;
+    };
+    let changed = registry.refresh();
+    assert!(changed.loaded.is_empty(), "{changed:?}");
+    assert!(
+        changed
+            .refused
+            .iter()
+            .any(|r| r.reason.contains("vl_link_words.py is not pinned")),
+        "{changed:?}"
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|s| s == "file:vl_link_words.py")
+    );
+    assert!(!ran(&dir, id, "words"), "the linked module ran unchecked");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+/// The Python program of the installation the bridge runs: beside
+/// `python3.dll` on Windows, `PYO3_PYTHON` or `python3` elsewhere.
+fn python_program() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return python_home().map(|home| home.join("python.exe"));
+    }
+    Some(
+        std::env::var_os("PYO3_PYTHON")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("python3")),
+    )
+}
+
 /// With no check set the library loads and runs as it always did.
 #[test]
 fn without_a_check_the_library_imports_as_ever() {
