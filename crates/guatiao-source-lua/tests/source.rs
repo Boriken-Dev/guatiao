@@ -41,14 +41,6 @@ fn kinds_file() -> String {
         .to_string()
 }
 
-fn library_name(base: &str) -> String {
-    format!(
-        "{}{base}{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    )
-}
-
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 

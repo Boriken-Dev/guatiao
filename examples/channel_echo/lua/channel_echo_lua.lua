@@ -22,9 +22,10 @@ function Channel:finish(status, reason)
   local sink = self.sink
   self.sink = nil
   sink:closed(status, reason)
-  -- The handle is released when it is collected: let the sink go now.
+  -- The handle is released when it is collected: let the sink go now
+  -- (Luau, sandboxed, refuses a forced collection: the pcall leaves it to the collector).
   sink = nil
-  collectgarbage()
+  pcall(collectgarbage, "collect")
 end
 
 function Channel:send(bytes)

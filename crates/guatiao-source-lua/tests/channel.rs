@@ -75,7 +75,34 @@ fn the_lua_echo_keeps_every_inline_rule() {
         .expect("as the trait")
         .shared()
         .expect("an instance");
-    rules::hold_every_inline_rule("the Lua echo", &|config: &Map, sink| {
-        echo.start(config, sink)
-    });
+    let start = |config: &Map, sink| echo.start(config, sink);
+    if cfg!(feature = "luau") {
+        hold_inline_rules_except(&start, &LUAU_CANNOT_KEEP);
+    } else {
+        rules::hold_every_inline_rule("the Lua echo", &start);
+    }
+}
+
+/// The rules that need a handle released as soon as it is let go. Luau's
+/// sandbox refuses a collection forced from a script and its tables have no
+/// `__gc`, so its echo's sink and channel are released when the collector
+/// gets to them.
+const LUAU_CANNOT_KEEP: [&str; 3] = ["order_is_kept", "back_pressure_waits", "dropping_closes"];
+
+/// Every inline rule but `skip`.
+fn hold_inline_rules_except(start: &rules::Start, skip: &[&str]) {
+    let broken: Vec<String> = rules::RULES
+        .iter()
+        .filter(|(name, _)| !rules::NEEDS_A_THREAD.contains(name) && !skip.contains(name))
+        .filter_map(|(name, rule)| {
+            rule(start, rules::PATIENCE)
+                .err()
+                .map(|why| format!("  {name}: {why}"))
+        })
+        .collect();
+    assert!(
+        broken.is_empty(),
+        "the Lua echo broke:\n{}",
+        broken.join("\n")
+    );
 }
