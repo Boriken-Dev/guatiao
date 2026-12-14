@@ -1322,6 +1322,33 @@ object whose kind has no `close` slot closes as before. A module written
 with a renamed slot (`close_`) keeps working; writing it again names the
 slot `close`.
 
+### Dart and MATLAB: an object handle ends with `destroy()`
+
+A kind may have a slot named `close` (or, in Dart, `isClosed`), as Python's
+and Node's may. The handle on an object of an object kind ends the object
+with `destroy()`, once; a Dart handle says `isDestroyed` where it said
+`isClosed`. In MATLAB and Octave a provider class's own hook for the end
+of an object it was handed, and of an instance built from a
+configuration, is `destroy()` too. A slot named `destroy` is refused
+where `close` was.
+
+Before (Dart):
+
+```text
+conversation.close();
+if (conversation.isClosed) {}
+```
+
+Now:
+
+```text
+conversation.destroy();
+if (conversation.isDestroyed) {}
+```
+
+Before (MATLAB): `chat.close()`, and `function close(self)` in a class
+serving an object kind. Now: `chat.destroy()` and `function destroy(self)`.
+
 ### `create` checks the configuration first
 
 `Registry.create` validates the configuration against the provider's

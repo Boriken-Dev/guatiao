@@ -66,7 +66,8 @@ end
 A map, list or value is borrowed by default; `guatiao.lent` makes it the
 caller's tree for the call, changed in place; `guatiao.taken` hands it
 over, as Rust's arguments by value do. An object kind (`'Object', true`)
-is passed lent or taken, and its `destroy` slot is `close()`. The
+is passed lent or taken, and its remote ends with `destroy()`, which leaves
+`close` to a slot of the kind's own. The
 description is a constant named after the class (`GreeterKind`), so a
 class inheriting two kinds inherits two names. The example kinds are
 `examples/greeter_kind/matlab/+greeterkind`.
@@ -87,7 +88,7 @@ answer.close();
 
 chat = g.start(my_listener);        % an object of a class implementing Listener
 chat.say('hi');
-chat.close();                       % destroy: the greeter lets the listener go
+chat.destroy();                     % the greeter lets the listener go
 reg.close();
 ```
 

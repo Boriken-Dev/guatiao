@@ -1883,6 +1883,13 @@ write now.
 
 ### Changed
 
+- **Breaking: a Dart or MATLAB object handle ends with `destroy()`, so a
+  kind may have a slot named `close`.** The Dart `KindRemote.close()` and
+  `isClosed` are `destroy()` and `isDestroyed`, and `close`, `isClosed` leave
+  the reserved slot names for `destroy`, `isDestroyed`. `guatiao.Kind`'s
+  `close()` in MATLAB and Octave is `destroy()`, and so is the hook a
+  provider class defines to hear its object or instance destroyed.
+  *Migration:* rename the calls and the hook.
 - **Breaking: a call on a C registry handle while another call changes it
   answers `GUATIAO_ERR_BUSY`.** A load, a scan, a refresh, a setting or
   `guatiao_registry_free` holds the handle for the whole call; a call on it

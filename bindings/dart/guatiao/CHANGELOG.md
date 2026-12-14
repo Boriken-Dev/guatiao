@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking: an object handle ends with `destroy()`.** `KindRemote.close()`
+  and `isClosed` are `destroy()` and `isDestroyed`, so a kind may have
+  slots named `close` and `isClosed`; those two leave the names a slot may
+  not take, `destroy` and `isDestroyed` join them. *Migration:* rename the
+  calls.
 - **Breaking: Dart 3.10 or newer** (Flutter 3.38), the first with build
   hooks; the package asked for 3.6. *Migration:* raise the application's
   `sdk:` constraint to `^3.10.0`.
