@@ -984,7 +984,8 @@ address rules that sends a junk PROOF and then large messages makes the
 server hold at most one message of `max_frame` behind the PROOF, plus
 what lies below whole messages: under 128 KiB the WebSocket has read past
 it (under 16 KiB on WebTransport), what TLS has decrypted, and the
-system's TCP receive buffer or QUIC's stream window. It holds that until
+system's TCP receive buffer, QUIC's stream window and, over QUIC, the
+datagram receive buffer (1 MiB; quinn's own default is 1.25 MB). It holds that until
 it has checked the PROOF and closed the channel, in milliseconds, or at
 most the handshake timeout if the thread serving the link stalls; a
 smaller `LinkOptions::max_frame` shrinks the one message. The client's

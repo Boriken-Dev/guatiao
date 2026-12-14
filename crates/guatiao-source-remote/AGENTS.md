@@ -469,8 +469,8 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   address rules that sends a junk PROOF and then large messages makes this
   side hold one message of `max_frame` behind the PROOF, plus coqui-web-channel's
   buffers below whole messages (under 128 KiB on a WebSocket, under 16 KiB
-  on WebTransport, TLS's, and the TCP receive buffer or QUIC stream
-  window), until the link checks the PROOF and closes the channel
+  on WebTransport, TLS's, the TCP receive buffer, the QUIC stream window
+  and the QUIC datagram receive buffer, 1 MiB), until the link checks the PROOF and closes the channel
   (milliseconds; at most the handshake timeout if the serving thread
   stalls); its sends wait meanwhile. A stream never holds more than the
   handshake's bound before the proof) and what it sends
