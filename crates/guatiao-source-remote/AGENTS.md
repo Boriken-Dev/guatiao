@@ -84,6 +84,19 @@ source.weakened() -> Vec<(String, Weakening)>      // `tls`: the configured poli
   tables serve and every object kind they reach), so
   `Provider::kind_descriptions()` answers on the host as it would for the
   peer's own provider.
+- **A provider the peer builds from a configuration** (the catalog's
+  `create`, with its schema as `config`) is a provider here with `create`
+  and `destroy` slots, so its offer's `builds_instances()` is true and
+  `Offer::instantiate(&config)` checks the configuration against the peer's
+  schema, then sends INSTANTIATE: the peer builds one instance and holds an
+  object of it for each kind the provider serves, and every call of the
+  instance goes to its object. Dropping the instance releases the objects
+  and the peer destroys it, once. A provider the catalog marks
+  `only_instances` has no default instance (`default_instance()` is
+  `None`). `link.instantiate(table, &config) -> Vec<(table, object)>` and
+  `link.release(object)` are the same, by number, for a caller that drives
+  the protocol itself. The peer checks the configuration too, and answers
+  `GUATIAO_ERR_BAD_VALUE` in the schema's words.
 - **close** sends CLOSE when the link that opened it still lives.
 - A provider whose link has ended answers `GUATIAO_ERR_GONE` until a
   refresh opens it anew.
@@ -181,7 +194,12 @@ LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
   take or answer) has a sensitive slot. No protocol change; `FrameWrite::mark_secret(bool)` (default
   does nothing) tells a writer whether the frames it is handed carry a
   secret, and `transport::memory` overwrites those it queued as they are
-  read. A transport's own buffers are its own.
+  read. A transport's own buffers are its own. An INSTANTIATE is treated
+  alike: a configuration whose tree `is_sensitive()` is encoded into one
+  block and sent as a secret; the server cannot tell, so it decodes every
+  configuration into the wiping allocator, overwrites the frame and the
+  reader's span at once, and sends a refusal (which may quote it) as a
+  secret.
 - **Dropping a `Link` ends it.** Calls waiting answer `GONE`; objects held
   for the peer are dropped.
 - **Polling adapts.** A thread waiting for an answer, or an idle pool
@@ -569,7 +587,8 @@ token, identity and CA bundle files: an edited one is a new peer.
 ## The protocol (`protocol`)
 
 `Frame::{decode(&[u8], Alloc), encode(&mut Vec<u8>, max)}`, `start`,
-`finish`, `start_call`, `start_reply`, `refusal`; `args::{encode_args,
+`finish`, `start_call`, `start_reply`, `refusal`, `start_instantiate`,
+`put_instances`, `instances_of` (INSTANTIATE and its answer); `args::{encode_args,
 decode_args, encode_answer, decode_answer, encode_writebacks, Decoded,
 ObjectRef}`; `catalog::Catalog`. No I/O. The frames, fields and argument
 forms are in `docs/remote.md`; `tests/vectors/remote.json` has them as

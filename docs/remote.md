@@ -944,6 +944,7 @@ ends the link. A body is a type byte and its fields:
 | `0x04` | LIST | call: uint |
 | `0x05` | OPEN | call: uint, library: text, stamp: text |
 | `0x06` | CLOSE | library: text, stamp: text |
+| `0x07` | INSTANTIATE | call: uint, table: uint, config: value |
 | `0x10` | CALL | call: uint, parent: uint, target: uint, slot: uint, then the arguments |
 | `0x11` | REPLY | call: uint, status: uint, then the answer (status 0) or message: text |
 | `0x12` | CANCEL | call: uint |
@@ -1016,6 +1017,8 @@ LIST is answered by a REPLY whose body is a value:
 {"kinds": [<kind description>, …],
  "libraries": [{"id": "…", "version": "…", "stamp": "…",
                 "providers": [{"id": "…", "name": "…", "meta": {…},
+                               "create": true, "config": {…schema…},
+                               "only_instances": true,
                                "tables": [{"kind": "greeter", "table": 1,
                                            "slots": ["greet", "start"]}]}]}]}
 ```
@@ -1026,6 +1029,33 @@ LIST is answered by a REPLY whose body is a value:
 for the others. `stamp` changes whenever the library does. OPEN holds a
 library's providers for the link until CLOSE or the link's end, and is
 answered by a REPLY with no body.
+
+A provider built from a configuration lists `"create": true`, the schema of
+that configuration as `config` when it has one, and `"only_instances": true`
+when it keeps no default instance: its tables are then called only through
+an instance. All three are left out when false or absent.
+
+### Instances
+
+INSTANTIATE names a `table` of a provider of a library the link opened (any
+one of the provider's tables) and a `config`, a value. The server checks
+`config` against the provider's schema, builds one instance, and answers a
+REPLY whose body is a uint count and then, for each of the provider's
+tables, the table's number (uint) and the object the instance is held as
+for it (uint, `id << 1`: the server's numbering): one instance, one object
+a kind it serves, so every kind of the provider reaches the same instance.
+A call on one of them is a CALL with `target` `id << 1 | 1`, as for any
+object the receiver holds, and RELEASE lets it go; the instance is
+destroyed, once, when the last of its objects is released or the link
+ends. A refusal is a REPLY with the status and words of the schema or the
+provider (`GUATIAO_ERR_BAD_VALUE` for a configuration that does not fit, a
+field named and never its value; `GUATIAO_ERR_NULL` for a provider that
+builds none; `GUATIAO_ERR_NOT_FOUND` for a table the link did not open). A
+configuration may carry a secret: the server decodes it into the wiping
+allocator, overwrites the frame it came in and sends a refusal's words as
+a secret, and a client overwrites the frame it built when the tree it sends
+is sensitive. A peer that serves no providers refuses INSTANTIATE with
+`GUATIAO_ERR_UNSUPPORTED`.
 
 ### Calls
 

@@ -14,6 +14,25 @@ write now.
 
 ### Added
 
+- **A provider served over a remote link is built from a configuration.**
+  The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
+  the provider and a configuration), answered by the objects the new
+  instance is held as, one for each kind the provider serves. The server
+  checks the configuration against the provider's schema, builds one
+  instance, and destroys it, once, when its last object is released or the
+  link ends; the catalog says whether a provider builds instances (`create`,
+  `config`, `only_instances`). On the host, a `RemoteSource` offer of such a
+  provider answers `builds_instances()` truly and `Offer::instantiate` sends
+  the frame (a `Link` also offers `instantiate` and `release` by number).
+  A configuration that carries a secret is encoded in one block and
+  overwritten once written, decoded on the server into the wiping allocator
+  with its frame overwritten, and a refusal quoting it is sent as a secret.
+  The Rust, C test, Dart and TypeScript codecs encode and decode the frame
+  against shared vectors; the Dart and TypeScript clients do not build
+  instances yet. The protocol's version byte stays 1: nothing has been
+  published that speaks the earlier one. `DescribedRemote::sibling` serves
+  another kind of an instance a provider built, and
+  `ProviderView::has_default_instance` is public.
 - **A secret written to a document, or read from one, leaves no unwiped
   copy of its own.** `guatiao-serde`'s `text::{json,toml,yaml}::to_text`
   (and `to_text_of`, `to_text_pretty*` for JSON) write a document into a

@@ -176,3 +176,8 @@ key proof (a transport whose ends are already trusted).
   A URL that disagrees with `security`, or nothing to prove with, is a
   `TypeError` before anything opens.
 - A text WebSocket message ends the link: frames are binary.
+- **INSTANTIATE** (`0x07`, a provider built from a configuration) is in the
+  codec (`Instantiate`) and passes the shared vectors, but the typed client
+  does not build instances yet: `list()`'s catalog ignores a provider's
+  `create`, `config` and `only_instances`, and an INSTANTIATE a peer sends this
+  side is refused `Unsupported`.
