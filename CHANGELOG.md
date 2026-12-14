@@ -14,6 +14,10 @@ write now.
 
 ### Added
 
+- **`Kind::describe` is public and documented as the way to write a kind
+  description document.** `kind_document(&[<dyn K as Kind>::describe, ..])`
+  lists a crate's own kinds and adds every object kind they reach, from any
+  crate, each once; a hand list of foreign kinds is not needed.
 - **The Python, Node, Dart, C++ and Lua bindings read a source file's
   settings schema.** `Registry.source_file_settings(path)` (Python),
   `sourceFileSettings(path)` (Node, Dart), `source_file_settings(path)`

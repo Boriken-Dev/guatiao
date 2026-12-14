@@ -971,8 +971,11 @@ a file beside the header (`include/<crate>.kinds.json`):
 A `kind` an argument or answer names is found in the same document, or
 among kinds the reader already holds. A description is written by
 `#[guatiao::kind]` (`<Trait>Vtable::description()`, one kind as compact
-JSON); a kind crate writes its document with the same switch that writes
-its header, and a test compares the committed copy with a fresh one. A
+JSON); a Rust crate writes its document as `kind_document` of its own kinds
+(`&[<dyn Greeter as Kind>::describe, ..]`), which adds every object kind they
+reach, from any crate, each once, so the document is self-contained. A kind
+crate writes it with the same switch that writes its header, and a test
+compares the committed copy with a fresh one. A
 kind that has no trait is written by the language that declares it: Node
 reads TypeScript interfaces (`guatiao-kind`, `describeInterfaces`) and
 JavaScript classes (`describeKinds`), Python `KindProtocol` classes
