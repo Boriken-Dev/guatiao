@@ -471,6 +471,22 @@ SEXP C_registry_add_source_file(SEXP x, SEXP path, SEXP config) {
   return R_NilValue;
 }
 
+SEXP C_registry_source_file_settings(SEXP x, SEXP path) {
+  guatiao_registry *reg = reg_of(x);
+  guatiao_str p = gt_str_arg(path, "the path");
+  guatiao_value out;
+  set_absent(&out);
+  guatiao_provider_error err;
+  memset(&err, 0, sizeof err);
+  guatiao_status st = GT_CORE_FN(guatiao_registry_source_file_settings)(reg, p, &gt_binding_alloc, &out, &err);
+  if (st) {
+    gt_free(&out);
+    gt_raise_err(st, &err, "the source file's settings were refused");
+  }
+  gt_raise_err_free(&err);
+  return gt_read_and_free(&out, 0);
+}
+
 SEXP C_registry_watch_dir(SEXP x, SEXP dir, SEXP rules) {
   guatiao_registry *reg = reg_of(x);
   guatiao_status st = GT_CORE_FN(guatiao_registry_watch_dir)(reg, gt_str_arg(dir, "the directory"), gt_str_arg(rules, "the rules"));

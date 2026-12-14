@@ -255,13 +255,32 @@ case("refuses with the source's own words, and a file that is no source", with_e
   } else {
     reg <- registry("r-sources", "0.1")
     e <- expect_error(reg$add_source_file(shelf, list()), "guatiao_error")
-    expect_true(grepl("`ids`", e$message, fixed = TRUE))
+    expect_true(grepl("'ids'", e$message, fixed = TRUE))
     reg$add_source_file(shelf, list(ids = list()))
     e <- expect_error(reg$add_source_file(shelf, list(ids = list())), "guatiao_error")
     expect_true(grepl("already added", e$message))
     e <- expect_error(reg$add_source_file(workspace_library("derived_greeter")), "guatiao_error")
     expect_equal(e$status, "WrongKind")
     e <- expect_error(reg$add_source_file(file.path(LIBRARY_DIR, "no-such-file")), "guatiao_error")
+    expect_equal(e$status, "NotFound")
+    reg$close()
+  }
+}))
+
+case("answers a source file's settings before mapping it", with_examples({
+  shelf <- build_c_source("r_shelf_c")
+  if (is.null(shelf)) {
+    absent_greeter("c_source", "no C compiler: the source written in C is not built")
+  } else {
+    reg <- registry("r-sources", "0.1")
+    schema <- reg$source_file_settings(shelf)
+    expect_true(!is.null(schema$properties$ids) && !is.null(schema$properties$import_dirs))
+    e <- expect_error(reg$add_source_file(shelf, list()), "guatiao_error")
+    expect_equal(e$status, "BadValue")
+    expect_true(grepl("'ids'", e$message, fixed = TRUE))
+    e <- expect_error(reg$source_file_settings(workspace_library("derived_greeter")), "guatiao_error")
+    expect_equal(e$status, "WrongKind")
+    e <- expect_error(reg$source_file_settings(file.path(LIBRARY_DIR, "no-such-file")), "guatiao_error")
     expect_equal(e$status, "NotFound")
     reg$close()
   }

@@ -87,6 +87,14 @@ every answer that is data is plain R data. A remote checks its registry
 or instance on every call; a refusal signals a `guatiao_error` carrying
 the provider's status and words.
 
+A source file may declare the settings it accepts.
+`reg$source_file_settings(path)` answers that JSON Schema as R data without
+mapping the file (the registry's `import_dirs` property is added), and
+`reg$add_source_file()` refuses a configuration that does not fit it with
+`BadValue`, in the schema's words, before running any of the file's code.
+`weakened(schema, config)` lists the settings a configuration gives that the
+schema marks `x-weakens`.
+
 A settings screen lists every provider of every loaded library at once,
 none of them built, with `reg$catalog()` (a list of lists, best first: what
 `reg$providers()` holds plus availability, `config`, `meta`, the library's

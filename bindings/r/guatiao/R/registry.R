@@ -168,6 +168,10 @@
       if (is.list(config) && length(config) == 0L) config <- structure(list(), names = character())
       invisible(.Call(C_registry_add_source_file, .gt_reg(.self), path.expand(path), config))
     },
+    source_file_settings = function(path) {
+      "The JSON Schema of the settings a source file accepts, as R data, without mapping it; the registry's import_dirs is added."
+      .Call(C_registry_source_file_settings, .gt_reg(.self), path.expand(path))
+    },
     watch_dir = function(dir, rules = "") {
       "Watches a directory: each refresh loads what appeared and retires what vanished."
       invisible(.Call(C_registry_watch_dir, .gt_reg(.self), path.expand(dir), rules))

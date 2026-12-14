@@ -47,6 +47,8 @@ SEXP C_number_read(SEXP);
 SEXP C_open_library(SEXP, SEXP);
 SEXP C_pending_destroys(void);
 SEXP C_redact(SEXP, SEXP, SEXP, SEXP);
+SEXP C_weakened(SEXP, SEXP, SEXP);
+SEXP C_registry_source_file_settings(SEXP, SEXP);
 SEXP C_registry_add_source_file(SEXP, SEXP, SEXP);
 SEXP C_registry_collect(SEXP);
 SEXP C_registry_create(SEXP, SEXP, SEXP);
@@ -142,6 +144,8 @@ static const R_CallMethodDef calls[] = {
     {"C_open_library", (DL_FUNC)(void (*)(void)) & C_open_library, 2},
     {"C_pending_destroys", (DL_FUNC)(void (*)(void)) & C_pending_destroys, 0},
     {"C_redact", (DL_FUNC)(void (*)(void)) & C_redact, 4},
+    {"C_weakened", (DL_FUNC)(void (*)(void)) & C_weakened, 3},
+    {"C_registry_source_file_settings", (DL_FUNC)(void (*)(void)) & C_registry_source_file_settings, 2},
     {"C_registry_add_source_file", (DL_FUNC)(void (*)(void)) & C_registry_add_source_file, 3},
     {"C_registry_collect", (DL_FUNC)(void (*)(void)) & C_registry_collect, 1},
     {"C_registry_create", (DL_FUNC)(void (*)(void)) & C_registry_create, 3},

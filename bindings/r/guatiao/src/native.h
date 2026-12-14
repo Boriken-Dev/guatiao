@@ -72,6 +72,10 @@
     (const guatiao_value *schema, const guatiao_value *value, guatiao_str placeholder,          \
      const guatiao_alloc *alloc, guatiao_value *out),                                           \
     (schema, value, placeholder, alloc, out), "")                                               \
+  X(guatiao_status, guatiao_schema_weakened,                                                   \
+    (const guatiao_value *schema, const guatiao_value *config, const guatiao_alloc *alloc,      \
+     guatiao_value *out),                                                                       \
+    (schema, config, alloc, out), "")                                                           \
   GT_TEXT_FORMS(X, date)                                                                        \
   GT_TEXT_FORMS(X, time)                                                                        \
   GT_TEXT_FORMS(X, datetime)                                                                    \
@@ -119,6 +123,10 @@
   X(guatiao_status, guatiao_registry_add_source_file,                                          \
     (guatiao_registry *reg, guatiao_str path, const guatiao_value *config, guatiao_provider_error *err), \
     (reg, path, config, err), "load")                                                           \
+  X(guatiao_status, guatiao_registry_source_file_settings,                                     \
+    (const guatiao_registry *reg, guatiao_str path, const guatiao_alloc *alloc, guatiao_value *out, \
+     guatiao_provider_error *err),                                                              \
+    (reg, path, alloc, out, err), "load")                                                       \
   X(guatiao_status, guatiao_registry_watch_dir, (guatiao_registry *reg, guatiao_str dir, guatiao_str rules), \
     (reg, dir, rules), "load")                                                                  \
   X(guatiao_status, guatiao_registry_refresh,                                                  \

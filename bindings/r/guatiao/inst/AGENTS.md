@@ -18,7 +18,7 @@ library: one is opened at run time.
 | --- | --- |
 | library | `use_library`, `has_export` |
 | values | `value`, `absent`, `number`, `is_open`, `tag`, `is_absent`, `is_null`, `value_data`, `node_path`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` |
-| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact` |
+| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact`, `weakened` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
 | kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
@@ -217,6 +217,12 @@ answers a new value with every field the schema marks (`x-sensitive` or
 describe hidden too. Local `$ref`s are followed. `WrongKind` for a
 schema that is not a map.
 
+`weakened(schema, config, alloc = NULL)` answers a new value listing the
+settings `config` gives that the schema marks `x-weakens`: one
+`list(path, key, text)` each (`key` in the path grammar, `text` what the
+setting gives up), in the order of the path segments. `WrongKind` for a
+schema that is not a map.
+
 ## Values as bytes, and channels
 
 `to_wire(x)` (a value, a view or R data) answers a raw vector in the wire
@@ -390,7 +396,11 @@ ctx or remote taken from it is used again.
 
 **Sources**: `add_source_file(path, config)` maps a file exporting
 `guatiao_source` (a bridge to another language) and adds the source it
-answers, refusing with its own words; `watch_dir(dir, rules = "")`
+answers, refusing with its own words (a configuration that does not fit
+the file's declared settings is `BadValue`, before anything is mapped);
+`source_file_settings(path)` answers that settings schema as R data
+without mapping the file (`NotFound` unreadable, `WrongKind` not a
+source), the registry's `import_dirs` property added; `watch_dir(dir, rules = "")`
 watches a directory; `refresh()` makes the registry agree with every
 source, answering `list(loaded, retired, skipped, refused)`, and `notes`
 (`list(source, subject, text, detail)` each) only when a source said

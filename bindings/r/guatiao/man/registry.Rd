@@ -67,6 +67,13 @@ instance never closed is closed by the garbage collector.}
 library out (by its library key): retired libraries stay mapped until nothing
 uses them; \code{unload} answers \code{Busy}, \code{Unsupported}, \code{WrongKind}
 (linked, not mapped) or \code{NotFound} when it cannot unmap.}
+\item{\code{source_file_settings(path)}}{The JSON Schema of the configuration the
+source file at \code{path} accepts, as R data, without mapping the file (the
+registry's \code{import_dirs} property is added; a file that declares none answers
+a schema holding \code{import_dirs} alone). \code{NotFound} for a file that cannot
+be read, \code{WrongKind} for one that is not a source, \code{BadValue} for a
+malformed declaration. \code{add_source_file} refuses a configuration that does
+not fit it with \code{BadValue}, before mapping anything.}
 \item{\code{add_source_file(path, config)}, \code{watch_dir(dir, rules = "")},
 \code{refresh()}}{Sources of libraries that come and go: \code{refresh()} makes the
 registry agree with every source, answering \code{list(loaded, retired, skipped,
