@@ -502,6 +502,17 @@ fn tcp_counters(peer: &str) -> Option<(u64, u64, u64, u64)> {
     ))
 }
 
+/// Waits for every thread; one that panicked fails the run, so no
+/// result is printed from a run some of whose calls failed.
+fn join_all(threads: Vec<std::thread::JoinHandle<()>>) -> Result<(), String> {
+    let total = threads.len();
+    let panicked = threads.into_iter().map(|t| t.join()).filter(Result::is_err).count();
+    if panicked > 0 {
+        return Err(format!("{panicked} of {total} calling threads panicked"));
+    }
+    Ok(())
+}
+
 fn pct(v: &mut [u64], p: f64) -> f64 {
     v.sort_unstable();
     v[((v.len() - 1) as f64 * p).round() as usize] as f64 / 1000.0
@@ -555,9 +566,7 @@ fn links_rate(scheme: &str, address: &str, a: &Args) -> Result<Option<f64>, Stri
             })
         })
         .collect();
-    for t in threads {
-        let _ = t.join();
-    }
+    join_all(threads)?;
     let rate = *done.lock().unwrap() as f64 / started.elapsed().as_secs_f64();
     drop(counters);
     drop(held);
@@ -653,9 +662,7 @@ fn run(a: &Args) -> Result<(), String> {
             })
         })
         .collect();
-    for t in threads {
-        let _ = t.join();
-    }
+    join_all(threads)?;
     let rate = *done.lock().unwrap() as f64 / started.elapsed().as_secs_f64();
 
     // 3: a 4 MiB argument, answered back.
