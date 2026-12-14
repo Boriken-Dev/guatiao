@@ -189,10 +189,19 @@ fn a_c_host_adds_a_source_written_in_rust() {
         println!("skipped: no C compiler found");
         return;
     };
-    let Some((dir, core)) = beside("guatiao") else {
-        println!("skipped: the guatiao shared library is not beside this test binary");
+    let Some(core) = artifacts::library_exporting(
+        "guatiao",
+        &[
+            "guatiao_registry_new",
+            "guatiao_registry_add_source_file",
+            "guatiao_registry_refresh",
+            "guatiao_registry_provider_table",
+        ],
+    ) else {
+        println!("skipped: no guatiao shared library beside this test binary has the registry");
         return;
     };
+    let dir = core.parent().expect("in a directory").to_path_buf();
     let (_, source) = beside("source_library").expect("built as a dev-dependency");
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = dir.join(if cfg!(windows) {

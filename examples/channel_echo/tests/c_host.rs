@@ -37,7 +37,11 @@ fn a_c_host_starts_a_channel_on_the_echo() {
         skip("no C compiler found");
         return;
     };
-    let Some(core) = shared_library("guatiao") else {
+    let Some(core) = artifacts::staged_exporting(
+        "guatiao",
+        &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries"),
+        &["guatiao_registry_new", "guatiao_registry_load_file"],
+    ) else {
         skip(
             "the guatiao shared library is not beside this test binary; \
              run `cargo build --workspace --all-features` first",

@@ -158,7 +158,15 @@ fn a_c_host_calls_a_remote_rust_and_a_remote_c_greeter() {
     };
     let (Some(remote), Some(guatiao)) = (
         procs::library("guatiao_source_remote"),
-        procs::library("guatiao"),
+        procs::library_exporting(
+            "guatiao",
+            &[
+                "guatiao_registry_new",
+                "guatiao_registry_add_source_file",
+                "guatiao_registry_refresh",
+                "guatiao_registry_provider_table",
+            ],
+        ),
     ) else {
         println!("skipped: guatiao or guatiao_source_remote's library is not built");
         return;

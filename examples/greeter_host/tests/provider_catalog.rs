@@ -40,6 +40,23 @@ fn shared_library(stem: &str) -> Option<PathBuf> {
     )
 }
 
+/// The registry exports the C catalog program calls: a build of the core without them is not the one to link.
+const CORE_EXPORTS: &[&str] = &[
+    "guatiao_registry_new",
+    "guatiao_registry_catalog",
+    "guatiao_registry_scan_dir",
+    "guatiao_registry_provider_create",
+];
+
+/// The newest build of `stem` exporting `names`, staged where the C program finds it.
+fn shared_library_exporting(stem: &str, names: &[&str]) -> Option<PathBuf> {
+    artifacts::staged_exporting(
+        stem,
+        &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries"),
+        names,
+    )
+}
+
 /// A directory of its own holding `derived_greeter` and the C catalog
 /// library, or `None` without a C compiler.
 fn plugins(name: &str) -> Option<PathBuf> {
@@ -379,8 +396,10 @@ fn a_c_host_lists_every_provider_and_its_form_and_builds_none() {
         println!("skipped: no C compiler found.");
         return;
     };
-    let (Some(core), Some(intake)) = (shared_library("guatiao"), shared_library("guatiao_intake"))
-    else {
+    let (Some(core), Some(intake)) = (
+        shared_library_exporting("guatiao", CORE_EXPORTS),
+        shared_library("guatiao_intake"),
+    ) else {
         println!(
             "skipped: guatiao and guatiao_intake are not beside this test binary; \
              run `cargo build --workspace --all-features` first."

@@ -109,6 +109,12 @@ pub fn library(base: &str) -> Option<PathBuf> {
     artifacts::library(base)
 }
 
+/// The newest build of the shared library `base` whose file exports every one of `names`: Cargo keeps one build per
+/// feature set, and the newest can be one without the registry.
+pub fn library_exporting(base: &str, names: &[&str]) -> Option<PathBuf> {
+    artifacts::library_exporting(base, names)
+}
+
 /// Builds the C greeter of the core's tests into a shared library in
 /// `dir`.
 pub fn c_greeter(cc: &Path, dir: &Path) -> PathBuf {

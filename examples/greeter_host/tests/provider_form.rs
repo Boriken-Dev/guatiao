@@ -34,6 +34,22 @@ fn shared_library(stem: &str) -> Option<PathBuf> {
     )
 }
 
+/// The registry exports the C form program calls: a build of the core without them is not the one to link.
+const CORE_EXPORTS: &[&str] = &[
+    "guatiao_registry_new",
+    "guatiao_registry_load_file",
+    "guatiao_registry_provider_config",
+];
+
+/// The newest build of `stem` exporting `names`, staged where the C program finds it.
+fn shared_library_exporting(stem: &str, names: &[&str]) -> Option<PathBuf> {
+    artifacts::staged_exporting(
+        stem,
+        &PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries"),
+        names,
+    )
+}
+
 /// The example library, which cargo builds as a dev-dependency.
 fn derived_greeter() -> PathBuf {
     shared_library("derived_greeter")
@@ -113,8 +129,10 @@ fn a_c_host_reads_a_provider_s_form_and_checks_it() {
         );
         return;
     };
-    let (Some(core), Some(intake)) = (shared_library("guatiao"), shared_library("guatiao_intake"))
-    else {
+    let (Some(core), Some(intake)) = (
+        shared_library_exporting("guatiao", CORE_EXPORTS),
+        shared_library("guatiao_intake"),
+    ) else {
         println!(
             "skipped: guatiao and guatiao_intake are not beside this test binary; \
              run `cargo build --workspace --all-features` first."
