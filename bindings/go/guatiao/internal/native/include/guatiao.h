@@ -3176,6 +3176,34 @@ guatiao_status guatiao_schema_differences(const struct guatiao_value *schema,
                                           struct guatiao_value *out);
 
 /*
+ The settings `config` gives that `schema` marks `x-weakens`, written to
+ `out` as a list through `alloc`.
+
+ Each element is a map `{path: [text...], key: text, text: text}`: `path`
+ the key segments from the root, `key` the same as one line in the path
+ grammar of `guatiao-intake`, and `text` what the setting gives up, as
+ the schema wrote it. The value is never quoted. A field is listed when
+ `config` gives it and its `when` schema (any value, when it has none)
+ accepts the given value; a field `config` leaves out is never listed.
+ The list is in the order of the path segments, compared as text. Local
+ `$ref`s are followed first.
+
+ `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
+ `GUATIAO_ERR_BAD_VALUE` for a tree nested past `GUATIAO_MAX_DEPTH`,
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
+ ABSENT first.
+
+ # Safety
+
+ Every non-null pointer addresses what its type says, and `out`
+ addresses writable storage for one value.
+ */
+guatiao_status guatiao_schema_weakened(const struct guatiao_value *schema,
+                                       const struct guatiao_value *config,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
+
+/*
  Reads a span into `out`: an ISO 8601 duration (`P1Y2M3W4DT5H6M7.5S`,
  `-P1D`, designators in either case, a fraction on the seconds only) or
  the friendly form (`1y 2mo 3w 4d 5h 6m 7s 500ms 1us 1ns`, lowercase,
@@ -4362,6 +4390,7 @@ static inline double guatiao_float_or(const guatiao_value *v, double fallback) {
 #define GUATIAO_KEY_X_SENSITIVE "x-sensitive"
 #define GUATIAO_KEY_X_ENUM_LABELS "x-enum-labels"
 #define GUATIAO_KEY_X_VARIANT_TAG "x-variant-tag"
+#define GUATIAO_KEY_X_WEAKENS "x-weakens"
 #define GUATIAO_KEY_TYPE_NULL "null"
 #define GUATIAO_KEY_TYPE_BOOLEAN "boolean"
 #define GUATIAO_KEY_TYPE_INTEGER "integer"

@@ -1833,6 +1833,36 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_schema_weakened(
+    ffi.Pointer<guatiao_value> schema,
+    ffi.Pointer<guatiao_value> config,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_schema_weakened(schema, config, alloc, out);
+  }
+
+  late final _guatiao_schema_weakenedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_schema_weakened');
+  late final _guatiao_schema_weakened = _guatiao_schema_weakenedPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
   int guatiao_span_format(
     ffi.Pointer<guatiao_alloc> alloc,
     ffi.Pointer<guatiao_span> span,
@@ -2903,6 +2933,8 @@ const String GUATIAO_KEY_X_ENUM_LABELS = 'x-enum-labels';
 const String GUATIAO_KEY_X_SENSITIVE = 'x-sensitive';
 
 const String GUATIAO_KEY_X_VARIANT_TAG = 'x-variant-tag';
+
+const String GUATIAO_KEY_X_WEAKENS = 'x-weakens';
 
 const int GUATIAO_LEN_UNKNOWN = -1;
 
