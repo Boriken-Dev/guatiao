@@ -482,6 +482,35 @@ export class Registry implements Disposable {
     return path;
   }
 
+  /**
+   * What a source file accepts as its configuration: a JSON Schema, read as
+   * data from the file with this registry's `import_dirs` added. Nothing is
+   * mapped or run. `NotFound` when the file cannot be read, `WrongKind`
+   * when it is no source, `BadValue` for a declaration that cannot be used.
+   */
+  sourceFileSettings(path: string): Record<string, unknown> {
+    const handle = this.#open();
+    const out = n.alloc(SIZE.value);
+    const err = n.alloc(SIZE.providerError);
+    let status: number;
+    try {
+      status = n.core().fn.guatiao_registry_source_file_settings!(handle, n.str(path), this.#alloc, out, err) as number;
+    } catch (e) {
+      n.freeNode(out);
+      n.release(out);
+      n.release(err);
+      throw e;
+    }
+    const value = adopt(out, this.#alloc);
+    try {
+      n.check(status, err);
+      return value.toJS() as Record<string, unknown>;
+    } finally {
+      n.release(err);
+      value.close();
+    }
+  }
+
   /** Watches a directory: each `refresh()` loads, retires and reloads its libraries as they change. */
   watchDir(dir: string, options: { rules?: string } = {}): void {
     raiseForStatus(

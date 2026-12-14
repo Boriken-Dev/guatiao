@@ -6,12 +6,12 @@
 // instances, retire, collect and unload, and sources.
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { BadValue, Busy, NotFound, Registry, Tag, WrongKind } from '../src/index.js';
+import { BadValue, Busy, NotFound, Registry, Tag, WrongKind, weakened } from '../src/index.js';
 import { type Remote, kindsOf } from '../src/kinds.js';
 import * as n from '../src/native.js';
 import { Counter, Greeter } from '../../../../examples/greeter_kind/node/greeter_kind.js';
@@ -262,11 +262,35 @@ describe('sources', () => {
     const shelf = cLibraries()?.shelfB;
     if (shelf === undefined) return ctx.skip('no C compiler: the source written in C is not built');
     using reg = new Registry('node-sources', '0.1');
-    expect(() => reg.addSourceFile(shelf, {})).toThrow(/`ids`/);
+    expect(() => reg.addSourceFile(shelf, {})).toThrow(/'ids'/);
     reg.addSourceFile(shelf, { ids: [] });
     expect(() => reg.addSourceFile(shelf, { ids: [] })).toThrow(/already added/);
     expect(() => reg.addSourceFile(workspaceLibrary('derived_greeter'))).toThrow(WrongKind);
     expect(() => reg.addSourceFile(path.join(TARGET, 'no-such-file'))).toThrow(NotFound);
+  });
+
+  it('answers the settings a source file declares, and refuses what does not fit them', (ctx) => {
+    const file = workspaceLibrary('source_library');
+    if (!existsSync(file)) return ctx.skip('source_library is not built');
+    using reg = new Registry('node-settings', '0.1');
+    const schema = reg.sourceFileSettings(file) as { properties: Record<string, unknown> };
+    expect(Object.keys(schema.properties)).toEqual(expect.arrayContaining(['greetings', 'import_dirs']));
+    expect(reg.libraries()).toEqual([]);
+    expect(() => reg.addSourceFile(file, {})).toThrow(BadValue);
+    expect(() => reg.addSourceFile(file, {})).toThrow(/greetings/);
+    expect(() => reg.sourceFileSettings(workspaceLibrary('hello_library'))).toThrow(WrongKind);
+    expect(() => reg.sourceFileSettings(path.join(TARGET, 'no-such-file'))).toThrow(NotFound);
+  });
+
+  it('lists the settings that give up a protection', () => {
+    const schema = {
+      type: 'object',
+      properties: { loose: { type: 'boolean', 'x-weakens': { text: 'checks are skipped', when: { const: true } } } },
+    };
+    using found = weakened(schema, { loose: true });
+    expect(found.toJS()).toEqual([{ path: ['loose'], key: 'loose', text: 'checks are skipped' }]);
+    using none = weakened(schema, { loose: false });
+    expect(none.toJS()).toEqual([]);
   });
 
   it('tells a source note once', (ctx) => {

@@ -333,6 +333,7 @@ const CORE: readonly Declared[] = [
   ['uint32_t guatiao_wire_receiver_accept(void *recv, guatiao_bytes frame, void *event)'],
   ['void guatiao_wire_receiver_free(void *recv)'],
   ['uint32_t guatiao_schema_redact(void *schema, void *value, guatiao_str placeholder, void *alloc, void *out)'],
+  ['uint32_t guatiao_schema_weakened(void *schema, void *config, void *alloc, void *out)'],
   ['uint32_t guatiao_date_add_span(void *date, void *span, void *out)'],
   ['uint32_t guatiao_datetime_add_span(void *at, void *span, void *out)'],
   ['uint32_t guatiao_duration_read(void *value, void *seconds, void *nanoseconds)'],
@@ -383,6 +384,7 @@ const CORE: readonly Declared[] = [
   ['uint32_t guatiao_registry_unload_unchecked(void *reg, guatiao_str key)', 'load'],
   ['uint32_t guatiao_registry_collect(void *reg, void *alloc, void *out)', 'load'],
   ['uint32_t guatiao_registry_add_source_file(void *reg, guatiao_str path, void *config, void *err)', 'load'],
+  ['uint32_t guatiao_registry_source_file_settings(void *reg, guatiao_str path, void *alloc, void *out, void *err)', 'load'],
   ['uint32_t guatiao_registry_watch_dir(void *reg, guatiao_str dir, guatiao_str rules)', 'load'],
   ['uint32_t guatiao_registry_refresh(void *reg, void *alloc, void *out)', 'load'],
 ];
