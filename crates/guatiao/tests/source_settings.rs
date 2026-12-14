@@ -269,7 +269,7 @@ fn a_declaration_that_cannot_be_used_is_refused_with_nothing_mapped() {
 }
 
 #[test]
-fn a_file_that_declares_no_settings_is_still_accepted() {
+fn a_file_that_declares_no_settings_is_refused_with_nothing_mapped() {
     let cc = compiler!();
     let (path, marker) = build(
         &cc,
@@ -280,12 +280,18 @@ fn a_file_that_declares_no_settings_is_still_accepted() {
         },
     );
     let mut registry = Registry::new("source-settings", "1.0");
-    let schema = registry.source_file_settings(&path).expect("a schema");
-    assert_eq!(property_names(&schema), ["import_dirs"]);
-    registry
-        .add_source_file(&path, &config(&[("anything", Value::from(1))]))
-        .expect("nothing to check it against");
-    assert_eq!(marks(&marker), ["mapped", "entered"]);
+    let read = registry.source_file_settings(&path);
+    let added = registry.add_source_file(&path, &Map::new());
+    for refused in [read.map(drop), added.map(drop)] {
+        match refused {
+            Err(e @ SourceError::Settings { .. }) => {
+                assert!(e.to_string().contains("declares no settings"), "{e}");
+                assert_eq!(e.status(), guatiao::Status::GUATIAO_ERR_BAD_VALUE);
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+    assert!(marks(&marker).is_empty(), "nothing of it ran");
 }
 
 #[test]

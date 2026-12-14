@@ -123,6 +123,9 @@ EXPORT const guatiao_library_info *guatiao_library_entry(const guatiao_host_info
 #endif
 }
 
+/* A host refuses a source file that declares no settings. */
+EXPORT const char guatiao_source_settings[] = "{\"type\":\"object\"}";
+
 EXPORT guatiao_status guatiao_source(const guatiao_host_info *host, const guatiao_value *config,
                                      const guatiao_source_info **out,
                                      guatiao_provider_error *err) {

@@ -178,8 +178,8 @@ pub enum SourceError {
     },
     /// The settings the source file declares cannot be used: the bytes are
     /// not terminated, not UTF-8 or past 64 KiB, the text is not JSON or
-    /// not a JSON Schema object, or the schema declares `import_dirs`,
-    /// which is the registry's.
+    /// not a JSON Schema object, the schema declares `import_dirs`, which is
+    /// the registry's, or the file exports no `guatiao_source_settings`.
     Settings {
         /// The file.
         path: PathBuf,
@@ -292,14 +292,14 @@ fn import_dirs(config: &mut Map) -> Result<Vec<PathBuf>, &'static str> {
 }
 
 /// The schema a source file declares for its settings, parsed and checked:
-/// `None` when it declares none.
-fn declared_settings(path: &Path, found: Found) -> Result<Option<Value>, SourceError> {
+/// refused when it declares none.
+fn declared_settings(path: &Path, found: Found) -> Result<Value, SourceError> {
     let settings = |why: String| SourceError::Settings {
         path: path.to_path_buf(),
         why,
     };
     let Some(text) = found.settings.map_err(|why| settings(why.to_string()))? else {
-        return Ok(None);
+        return Err(settings("declares no settings".to_string()));
     };
     let schema = crate::json::read(&text, crate::Alloc::rust()).map_err(|(at, why)| {
         settings(format!(
@@ -316,7 +316,7 @@ fn declared_settings(path: &Path, found: Found) -> Result<Option<Value>, SourceE
             "the settings declaration declares `{IMPORT_DIRS}`, which is the registry's"
         )));
     }
-    Ok(Some(schema))
+    Ok(schema)
 }
 
 /// The registry's `import_dirs` setting, as a property of a settings schema.
@@ -340,18 +340,10 @@ fn import_dirs_property() -> Result<Value, crate::value::error::ValueError> {
 }
 
 /// What a source file accepts as its configuration: its declared schema
-/// (an object that constrains nothing when it declares none) with the
-/// registry's `import_dirs` added.
-fn served_settings(declared: Option<Value>) -> Result<Value, String> {
+/// with the registry's `import_dirs` added.
+fn served_settings(declared: Value) -> Result<Value, String> {
     use crate::value::convert::TryAsMut;
-    let mut schema = match declared {
-        Some(schema) => schema,
-        None => {
-            let mut root = Map::new();
-            root.set("type", "object");
-            root.into()
-        }
-    };
+    let mut schema = declared;
     let property = import_dirs_property().map_err(|e| e.to_string())?;
     let root = TryAsMut::<Map>::try_as_mut(&mut schema).ok_or("not a map")?;
     if root.get("properties").is_none() {
@@ -367,9 +359,8 @@ fn served_settings(declared: Option<Value>) -> Result<Value, String> {
 
 /// Checks `config` (without `import_dirs`) against the settings a source
 /// file declares, and answers a note for each setting it gives that the
-/// schema marks `x-weakens`. A file that cannot be read as an object file,
-/// or that declares nothing, passes: mapping reports the first, and the
-/// second is a source from before settings.
+/// schema marks `x-weakens`. A file that cannot be read as an object file
+/// passes: mapping reports it. A file that declares no settings is refused.
 fn check_settings(
     path: &Path,
     found: Result<Found, std::io::Error>,
@@ -378,9 +369,7 @@ fn check_settings(
     let Ok(found) = found else {
         return Ok(Vec::new());
     };
-    let Some(schema) = declared_settings(path, found)? else {
-        return Ok(Vec::new());
-    };
+    let schema = declared_settings(path, found)?;
     let settings = |why: String| SourceError::Settings {
         path: path.to_path_buf(),
         why,
