@@ -202,7 +202,16 @@ function p = run_path(suffix)
         end
         pause(1);
       end
-      if exist(root, 'dir') == 7
+      if exist(root, 'dir') == 7 && ispc()
+        % This process still maps libraries the tests loaded: a shell
+        % that outlives it removes the folder once they are unmapped.
+        cmd = ['cmd /c "ping -n 6 127.0.0.1 >nul & rmdir /s /q "' root '""'];
+        if exist('OCTAVE_VERSION', 'builtin')
+          system(cmd, false, 'async');
+        else
+          system([cmd ' &']);
+        end
+      elseif exist(root, 'dir') == 7
         fprintf('left in %s: a library is still mapped\n', root);
       end
     end

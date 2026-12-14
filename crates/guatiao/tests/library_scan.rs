@@ -60,7 +60,7 @@ struct Scratch {
     shown: PathBuf,
 }
 
-impl std::ops::Deref for Scratch {
+impl core::ops::Deref for Scratch {
     type Target = Path;
     fn deref(&self) -> &Path {
         &self.shown
@@ -80,8 +80,8 @@ impl Drop for Scratch {
 }
 
 fn scratch(name: &str) -> Scratch {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let unique = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+    let unique = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("{name}-{}-{unique}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
