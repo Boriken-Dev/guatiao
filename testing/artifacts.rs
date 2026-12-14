@@ -70,21 +70,54 @@ pub fn program(stem: &str) -> Option<PathBuf> {
     find(&format!("{stem}{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// The library for `stem` copied into `dir` (with its import library on Windows), so that programs linked
-/// against several of them find each beside the program. A copy already there with the same length is kept:
-/// tests in one process stage the same files.
+/// The newest shared library for `stem` whose file holds every one of `names`. An export's name appears as bytes in
+/// a `.dll`'s export table, a `.so`'s dynamic symbol table and a `.dylib`'s symbol table, so a byte search tells a
+/// build with a feature on from one without it (this cargo keeps one build per feature set).
+pub fn library_exporting(stem: &str, names: &[&str]) -> Option<PathBuf> {
+    let file = format!(
+        "{}{stem}{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    find_all(&file)
+        .into_iter()
+        .find(|path| file_holds_all(path, names))
+}
+
+/// Whether the file at `path` contains every one of `names` as bytes.
+pub fn file_holds_all(path: &Path, names: &[&str]) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    names.iter().all(|name| {
+        let name = name.as_bytes();
+        !name.is_empty() && bytes.windows(name.len()).any(|w| w == name)
+    })
+}
+
+/// `library(stem)` copied into `dir` (with its import library on Windows), so that programs linked against several
+/// of them find each beside the program. A copy already there with the same contents is kept: tests in one process
+/// stage the same files.
 pub fn staged(stem: &str, dir: &Path) -> Option<PathBuf> {
-    let source = library(stem)?;
+    stage(library(stem)?, dir)
+}
+
+/// Like `staged`, of the newest build exporting every one of `names`; `None` when no build does.
+pub fn staged_exporting(stem: &str, dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    stage(library_exporting(stem, names)?, dir)
+}
+
+fn stage(source: PathBuf, dir: &Path) -> Option<PathBuf> {
     std::fs::create_dir_all(dir).ok()?;
     let mut files = vec![source.clone()];
     files.push(source.with_extension("dll.lib"));
     for file in files.into_iter().filter(|f| f.is_file()) {
         let target = dir.join(file.file_name()?);
-        let same = target
-            .metadata()
-            .ok()
-            .zip(file.metadata().ok())
-            .is_some_and(|(a, b)| a.len() == b.len());
+        let same = target.is_file()
+            && matches!(
+                (std::fs::read(&target), std::fs::read(&file)),
+                (Ok(a), Ok(b)) if a == b
+            );
         if !same {
             let unique = format!(
                 "{}.{:?}.tmp",

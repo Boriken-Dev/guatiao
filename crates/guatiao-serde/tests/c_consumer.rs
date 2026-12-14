@@ -27,14 +27,26 @@ mod c_compiler;
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 
+/// What the C program calls from the serde library: this cargo keeps a build per feature set, and only one with
+/// every format has them all.
+const SERDE_EXPORTS: &[&str] = &[
+    "guatiao_json_emit",
+    "guatiao_json_parse_ex",
+    "guatiao_toml_emit",
+    "guatiao_toml_parse_ex",
+    "guatiao_yaml_emit",
+    "guatiao_yaml_parse",
+    "guatiao_yaml_parse_ex",
+];
+
 /// The directory holding a built shared library, and that library.
 ///
 /// `cargo test` does not build a cdylib for the package under test, so
 /// this answers `None` rather than panicking and the caller states the
 /// skip.
-fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
+fn shared_library(stem: &str, names: &[&str]) -> Option<(PathBuf, PathBuf)> {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries");
-    let path = artifacts::staged(stem, &dir)?;
+    let path = artifacts::staged_exporting(stem, &dir, names)?;
     Some((dir, path))
 }
 
@@ -111,12 +123,13 @@ fn compile_and_run(source: &str, exe: &str) {
     };
     // Two libraries: the value model's and this crate's. The header
     // includes `guatiao.h`, so both include directories are needed too.
-    let (Some((dir, ours)), Some((_, core))) =
-        (shared_library("guatiao_serde"), shared_library("guatiao"))
-    else {
+    let (Some((dir, ours)), Some((_, core))) = (
+        shared_library("guatiao_serde", SERDE_EXPORTS),
+        shared_library("guatiao", &[]),
+    ) else {
         println!(
-            "skipped: the shared libraries are not beside this test binary. \
-             `cargo test` does not build a cdylib for the package under test; \
+            "skipped: no shared library beside this test binary exports what the C program \
+             calls. `cargo test` does not build a cdylib for the package under test; \
              run `cargo build --workspace --all-features` first."
         );
         return;
@@ -184,4 +197,22 @@ fn compile_and_run(source: &str, exe: &str) {
         "the consumer exited 0 without reporting success.\nstdout:\n{stdout}"
     );
     println!("{}", stdout.trim());
+}
+
+/// The name search wants every name, not some.
+#[test]
+fn the_name_search_wants_every_name() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("name_search");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("exports.bin");
+    std::fs::write(&file, b"\0guatiao_json_emit\0guatiao_toml_emit\0").unwrap();
+    assert!(artifacts::file_holds_all(&file, &["guatiao_json_emit"]));
+    assert!(artifacts::file_holds_all(
+        &file,
+        &["guatiao_json_emit", "guatiao_toml_emit"]
+    ));
+    assert!(!artifacts::file_holds_all(
+        &file,
+        &["guatiao_json_emit", "guatiao_yaml_emit"]
+    ));
 }
