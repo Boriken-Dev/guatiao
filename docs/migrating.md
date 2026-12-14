@@ -1592,6 +1592,36 @@ A test that builds a source over a `Registry` creates the registry first and
 passes `registry.host()`. `BridgeError` has a `Refused` variant
 (`GUATIAO_ERR_REFUSED`) for a file the host's check refused.
 
+### A bridge's settings are typed, and its source refuses an unknown key
+
+`Engine` gains `type Settings`: the keys the engine reads beside the ones
+every bridge shares, a type that derives `Schema` and `FromValue`
+(`NoSettings` for none). `Engine::start` and `stack_size` take
+`&Config<Self::Settings>`, whose `engine()` is those settings and replaces
+`map()`; `Config::from_map` is `Config::from_settings`, and
+`Limits::from_config` is `LimitsSettings`, which the settings hold under
+`limits`. `BridgeSource::shared` and `pinned` take a
+`BridgeSettings<E::Settings>` where they took a `Map`, and `source!` names
+it, with the schema committed as `include/<serves>.settings.json` (start it
+as `{}`, run the crate's tests with `GUATIAO_WRITE_HEADER=1`):
+
+```rust,ignore
+fn start(host: Host, settings: BridgeSettings<NoSettings>)
+    -> Result<BridgeSource<MyEngine>, ProviderError>
+{
+    Ok(BridgeSource::pinned(host, settings, "my-engine")?)
+}
+guatiao::source!(serves = "mylang", settings = BridgeSettings<NoSettings>, make = start);
+// in Engine::start: config.engine() is the engine's own settings
+```
+
+A Rust host that starts a `BridgeSource` itself reads a map with
+`BridgeSettings::from_map(&map)?`. A host adding the JavaScript, Lua, Rhai,
+WebAssembly or Python source now has a configuration naming a key the
+source does not declare refused, where it was passed through: drop the key.
+The reasons for a wrong value come in the schema's words (a `limits` key
+that is not a limit, an `isolation` that is not a mode).
+
 ## Needs nothing from you
 
 - **A required method may follow one with a default body** in

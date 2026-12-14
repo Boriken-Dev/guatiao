@@ -18,7 +18,7 @@ Pass `&Libffi` where guatiao takes a `&dyn Mechanism`, or
 ```rust
 ServedTable::new(kind, implemented, serve, &Libffi)?;   // a table of the kind, every slot a closure
 Caller::new(kind, &Libffi)?;                            // calls any table of the kind
-BridgeSource::pinned(config, "lua")?.with_mechanism(Arc::new(Libffi)); // guatiao-bridge
+BridgeSource::pinned(host, settings, "lua")?.with_mechanism(Arc::new(Libffi)); // guatiao-bridge
 ```
 
 What it does with each `CSignature`: one libffi call interface, `u32`

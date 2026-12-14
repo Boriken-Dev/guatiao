@@ -43,6 +43,16 @@ write now.
   The macro writes a test that fails when the committed file is not `T`'s
   schema; `GUATIAO_WRITE_HEADER=1` writes it. The form with no `settings`
   and a `&Map` stays. `examples/source_library` declares `ShelfSettings`.
+- **Each bridge source declares its settings.** The JavaScript, Lua, Rhai,
+  WebAssembly and Python sources export their settings as a schema a host
+  reads before it maps the file (`include/<serves>.settings.json`, each
+  with a test that it is current): `dirs`, `manifests`, `kinds` and
+  `limits`, and for Python `paths`, `isolation` and `home`. Where a setting
+  gives something up it is marked `x-weakens`: `dirs`, `manifests`, and
+  Python's `paths`, `home` and `isolation` when `inherit`; the registry
+  tells a host that sets one. `guatiao-bridge` gains `BridgeSettings<S>`
+  (the shared keys with the engine's own `S` beside them), `LimitsSettings`,
+  `NoSettings` and `BridgeSettings::from_map`.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new
@@ -1931,6 +1941,21 @@ write now.
 
 ### Changed
 
+- **Breaking: the bridge sources refuse a setting they do not declare, and
+  a bridge's `Engine` has typed settings.** The JavaScript, Lua, Rhai,
+  WebAssembly and Python sources used to pass an unknown key through; a
+  configuration naming one is now refused before the file is mapped
+  (`GUATIAO_ERR_BAD_VALUE`), as is a wrong type for a declared key, in the
+  schema's words instead of the bridge's (`limits` names a key that is not
+  a limit, `isolation` a mode that is not one). In `guatiao-bridge`,
+  `Engine` gains `type Settings` (`NoSettings` for none), `Config` becomes
+  `Config<S>` with `engine()` in place of `map()` and `from_settings` in
+  place of `from_map`, `Limits::from_config` is `LimitsSettings`, and
+  `BridgeSource::shared` and `pinned` take a `BridgeSettings<E::Settings>`
+  instead of a `Map` (`BridgeSettings::from_map` reads one). A source built
+  on `source!` names `settings = BridgeSettings<..>`. Python's note
+  `isolation` is told only for a joined interpreter: a configuration that
+  sets `inherit` is told by the setting's own mark.
 - **Breaking: a Dart, MATLAB, Go, R or Fortran object handle ends with
   `destroy()`, so a kind may have a slot named `close`.** The Dart
   `KindRemote.close()` and `isClosed` are `destroy()` and `isDestroyed`, and

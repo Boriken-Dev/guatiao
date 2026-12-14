@@ -32,13 +32,14 @@ engine with limits.
 ```rust
 use guatiao::library::{Host, ProviderError};
 use guatiao::Map;
-use guatiao_bridge::{BridgeError, BridgeSource, Call, CallArg, Config, Engine, Manifest,
-                     ManifestFormat, Opened, Provided, Reply, ThreadModel};
+use guatiao_bridge::{BridgeError, BridgeSettings, BridgeSource, Call, CallArg, Config, Engine,
+                     Manifest, ManifestFormat, NoSettings, Opened, Provided, Reply, ThreadModel};
 
 struct Toy { /* the runtime */ }
 
 impl Engine for Toy {
     type Library = u64;                         // the engine's key for an open library
+    type Settings = NoSettings;                 // the keys it reads beside the shared ones
     const THREADS: ThreadModel = ThreadModel::Pinned;
     const MANIFESTS: ManifestFormat = ManifestFormat {
         serves: "toy",                          // type = "toy" in greeters.guatiao
@@ -47,7 +48,7 @@ impl Engine for Toy {
         skip_dirs: &[],
     };
 
-    fn start(config: &Config) -> Result<Toy, BridgeError> { /* .. */ }
+    fn start(config: &Config<NoSettings>) -> Result<Toy, BridgeError> { /* .. */ }
 
     fn open(&self, manifest: &Manifest, version: &str) -> Result<Opened<u64>, BridgeError> {
         // Read the module through the host, never by its path, run it,
@@ -75,11 +76,21 @@ The bridge's file exports it with core's macro, which writes the
 `guatiao_source` entry any host adds:
 
 ```rust
-fn start(host: Host, config: &Map) -> Result<BridgeSource<Toy>, ProviderError> {
-    Ok(BridgeSource::pinned(host, config, "toy")?)
+fn start(host: Host, settings: BridgeSettings<NoSettings>)
+    -> Result<BridgeSource<Toy>, ProviderError>
+{
+    Ok(BridgeSource::pinned(host, settings, "toy")?)
 }
-guatiao::source!(serves = "toy", make = start);
+guatiao::source!(serves = "toy", settings = BridgeSettings<NoSettings>, make = start);
 ```
+
+The settings are a type, `BridgeSettings<S>`: the keys every bridge shares
+and the engine's own `S` (`Engine::Settings`) beside them. The file
+declares their schema, committed as `include/toy.settings.json` (start it as
+`{}` and run the crate's tests with `GUATIAO_WRITE_HEADER=1` to write it),
+so a host reads the keys before it maps the file and refuses a
+configuration that does not fit, a key the schema does not declare
+included.
 
 `guatiao::source!` serves any `Source`, not only a bridge's:
 [`examples/source_library`](https://github.com/Boriken-Dev/guatiao/tree/main/examples/source_library)
@@ -115,15 +126,23 @@ kinds = ["greeter"]              # every kind its providers serve
 paths = ["."]                    # where its code is, relative to this file
 ```
 
-The host's configuration names where they are:
+The host's configuration names where they are. The table is the shared
+part of the schema the source declares (`Registry::source_file_settings`
+answers the whole of it):
 
-| key | holds |
-| --- | --- |
-| `dirs` | directories whose manifests, and those of their immediate subdirectories, are libraries |
-| `manifests` | manifest files |
-| `kinds` | kind description documents |
-| `limits` | `{"operations": n, "memory": bytes, "time_ms": n, "depth": n}` |
-| anything else | the engine's own (`guatiao-source-py`'s `paths`) |
+| key | holds | `x-weakens` |
+| --- | --- | --- |
+| `dirs` | directories whose manifests, and those of their immediate subdirectories, are libraries | yes |
+| `manifests` | manifest files | yes |
+| `kinds` | kind description documents | no |
+| `limits` | `{"operations": n, "memory": bytes, "time_ms": n, "depth": n}`, each optional | no |
+| the engine's own | `Engine::Settings` (`guatiao-source-py`'s `paths`) | as the engine marks them |
+
+`dirs` and `manifests` are marked `x-weakens` because what is found there
+runs as code in the source; the registry tells a host that sets either
+with a note on the source's first refresh, and `schema::weakened` lists
+them for a host that refuses them under its own profile. `limits` has no
+default and setting one only tightens, so it carries no mark.
 
 A source lists the manifests of its own type and passes over those of
 guatiao's sources (`manifest::TYPES`: `python`, `js`, `lua`, `wasm`,
@@ -157,7 +176,8 @@ config.set("dirs", List::from_iter(["/opt/myapp/scripts"]));
 config.set("kinds", List::from_iter(["/opt/myapp/greeter_kind.kinds.json"]));
 registry.add_source_file(Path::new("guatiao_source_js.so"), &config)?;
 // or, for an engine the program links, a source of its own:
-//   let source = BridgeSource::<JsEngine>::pinned(&config, "guatiao-source-js")?
+//   let settings = BridgeSettings::from_map(&config)?;
+//   let source = BridgeSource::<JsEngine>::pinned(host, settings, "guatiao-source-js")?
 //       .with_mechanism(Arc::new(Libffi));
 //   registry.add_source("scripts", source)?;
 for refused in registry.refresh().refused {
@@ -346,7 +366,7 @@ learns at run time, so the closures come from a mechanism the source is
 given, `guatiao-libffi`'s `Libffi` over libffi:
 
 ```rust,ignore
-BridgeSource::pinned(host, config, "lua")?.with_mechanism(Arc::new(Libffi))
+BridgeSource::pinned(host, settings, "lua")?.with_mechanism(Arc::new(Libffi))
 ```
 
 Without one, a described library is refused when opened. What the

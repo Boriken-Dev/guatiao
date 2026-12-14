@@ -23,24 +23,28 @@ A language crate implements `Engine` and `Convert`, and exports the
 source with core's macro:
 
 ```rust
-fn start(host: Host, config: &Map) -> Result<BridgeSource<MyEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(host, config, "my-engine")?)   // or ::shared for Any/Locked
+fn start(host: Host, settings: BridgeSettings<MySettings>) -> Result<BridgeSource<MyEngine>, ProviderError> {
+    Ok(BridgeSource::pinned(host, settings, "my-engine")?)   // or ::shared for Any/Locked
 }
-guatiao::source!(serves = "mylang", make = start);
+guatiao::source!(serves = "mylang", settings = BridgeSettings<MySettings>, make = start);
 ```
 
 `guatiao::source!` writes `unsafe extern "C"` code, so the crate calling
-it cannot `forbid(unsafe_code)` at its root.
+it cannot `forbid(unsafe_code)` at its root. It also declares the schema
+of the settings, committed as `include/<serves>.settings.json` (start it as
+`{}`, run the crate's tests with `GUATIAO_WRITE_HEADER=1` to write it); an
+engine with no settings of its own names `NoSettings`.
 
 ## `Engine`
 
 ```rust
 pub trait Engine: 'static {
     type Library: Clone + Send + Sync + 'static;     // the engine's key for an opened library
+    type Settings: Schema + FromValue + Clone + Send + Sync + 'static; // its own keys; NoSettings for none
     const THREADS: ThreadModel;                       // Any | Locked | Pinned
     const MANIFESTS: ManifestFormat;
-    fn start(config: &Config) -> Result<Self, BridgeError>;            // on the thread it is called from
-    fn stack_size(config: &Config) -> Option<usize>;                   // Pinned thread's stack; default: None
+    fn start(config: &Config<Self::Settings>) -> Result<Self, BridgeError>;            // on the thread it is called from
+    fn stack_size(config: &Config<Self::Settings>) -> Option<usize>;                // Pinned thread's stack; default: None
     fn version_of(&self, m: &Manifest) -> Result<String, BridgeError>; // default: refused
     fn host(&self, host: Host);                                         // default: ignored; told just before each open; may be scoped (`Registry::scope_source`), so keep it per library, never replaced by a later open's
     fn open(&self, m: &Manifest, version: &str) -> Result<Opened<Self::Library>, BridgeError>;
@@ -66,7 +70,7 @@ Provided::new(id).name(n).serves(kind, ["slot", ..]).meta(map)
 - **`ThreadModel`**: `Any` (thread-safe, called at once), `Locked` (the
   engine serialises itself, as CPython's GIL), both through
   `BridgeSource::shared` (needs `E: Send + Sync`); `Pinned` through
-  `BridgeSource::pinned(host, config, thread_name)`, which starts `E::start` on a
+  `BridgeSource::pinned(host, settings, thread_name)`, which starts `E::start` on a
   thread it owns for the life of the source: calls from other threads
   are queued and waited for; a call made **on** that thread (the engine
   calling one of its own providers through the host) runs there and then.
@@ -148,7 +152,8 @@ before.
 
 ## `BridgeSource<E>`
 
-`impl Source`. `shared(host, config)`, `pinned(host, config, thread)` (`host`
+`impl Source`. `shared(host, settings)`, `pinned(host, settings, thread)` (`settings` a
+`BridgeSettings<E::Settings>`; `host`
 the one `make` was given: the kind documents are read through it),
 `with_mechanism(Arc<dyn Mechanism>)` (serve `Opened::Described`; without
 one such a library is refused, `Unavailable`), `config()`, `kinds()`,
@@ -178,14 +183,26 @@ one such a library is refused, `Unavailable`), `config()`, `kinds()`,
   each time; a refresh tells each the first time it appears. An engine
   that cannot be reached is a refusal.
 
-## Configuration (`Config::from_map`)
+## Settings (`BridgeSettings<S>`)
 
-| key | holds |
-| --- | --- |
-| `dirs`, `manifests` | lists of paths |
-| `kinds` | kind description documents to load (`Kinds::load`, through `config.host()`) |
-| `limits` | `{"operations", "memory", "time_ms", "depth"}`, whole numbers; any other key is refused |
-| anything else | the engine's (`config.map()`) |
+The source declares one schema: the keys every bridge shares, with the
+engine's own `S` (`Engine::Settings`, `#[map(flatten)]`) beside them. A host
+reads it before the file is mapped; a configuration that does not fit, a key
+no one declares included, is refused before the source runs. The table is
+rendered from the schema, not written by hand: read it with
+`Registry::source_file_settings`.
+
+| key | holds | `x-weakens` |
+| --- | --- | --- |
+| `dirs`, `manifests` | lists of paths | yes: the source reads libraries from there and runs their code |
+| `kinds` | kind description documents to load (`Kinds::load`, through `config.host()`) | no |
+| `limits` | `LimitsSettings`: `operations`, `memory`, `time_ms`, `depth`, whole numbers, each optional | no: there is no default, and setting one only tightens |
+| the engine's | `S`'s fields | as `S` marks them |
+
+`Config<S>` is `BridgeSettings<S>` read into paths and `Limits`, with the
+engine's own settings under `config.engine()`. `BridgeSettings::from_map(&map)`
+reads a map as a registry does (checked against the schema, then decoded),
+for a Rust host that starts a `BridgeSource` itself.
 
 `kinds` here is a list of **paths** of description documents, read when the
 source starts (an unreadable one refuses the source); a manifest's `kinds`
@@ -196,12 +213,12 @@ can refuse a library, and what the configuration's `kinds` does are written
 up in `docs/language-bridges.md`, "Many providers from one source"
 (<https://github.com/Boriken-Dev/guatiao/blob/main/docs/language-bridges.md>).
 
-A key holding anything but a list of text is `` `dirs` is not a list of
-text `` (`GUATIAO_ERR_BAD_VALUE`). `text_list(&map, key)` is that reader:
-the list under `key`, empty when absent, `BridgeError::Config` otherwise.
+A key holding anything but a list of text, or one the schema does not
+declare, is `GUATIAO_ERR_BAD_VALUE`. `text_list(&map, key)` reads a list of
+text out of a map, for what an engine reads from a manifest.
 `Config::reading_through(host)` is the same configuration reading through
 `host` (what `BridgeSource` does); `config.host()` answers it, `None` for one
-read with `from_map` alone. An engine's `start` loads its kinds with
+built with `from_settings` alone. An engine's `start` loads its kinds with
 `kinds.load(path, config.host())`.
 
 ## Manifests (`manifest`)

@@ -54,7 +54,7 @@ A bridge hands it to its source, so the providers an engine declares are
 served:
 
 ```rust,ignore
-let source = BridgeSource::pinned(config, "lua")?.with_mechanism(Arc::new(Libffi));
+let source = BridgeSource::pinned(host, settings, "lua")?.with_mechanism(Arc::new(Libffi));
 ```
 
 ## License

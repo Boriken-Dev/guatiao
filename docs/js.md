@@ -110,6 +110,11 @@ registry.add_source_file(Path::new("/opt/myapp/libguatiao_source_js.so"), &confi
 let changed = registry.refresh();
 ```
 
+The source declares its settings (`dirs`, `manifests`, `kinds`, `limits`):
+a host reads the schema before it maps the file, and a key it does not
+declare is refused. `dirs` and `manifests` are marked `x-weakens` (what is
+found there runs as code in the source); `limits` is not.
+
 ```python
 reg.add_source_file("libguatiao_source_js.so", {"dirs": ["js"], "kinds": ["greeter_kind.kinds.json"]})
 reg.refresh()
