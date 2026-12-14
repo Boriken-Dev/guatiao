@@ -65,7 +65,7 @@ class _Hold:
     """One hold on a pinned descriptor, given back when this is dropped."""
 
     def __init__(self, services: "HostServices", desc: int) -> None:
-        self._finalizer: Optional[weakref.finalize] = None
+        self._finalizer: "Optional[weakref.finalize[..., _Hold]]" = None
         if services._pinned:
             self._finalizer = weakref.finalize(
                 self, _unpin, services._st.unpin, services._st.ctx, desc
@@ -320,7 +320,7 @@ def services() -> HostServices:
     """The services of the host that loaded the library whose code is
     calling: the nearest calling frame that belongs to one."""
     frame: Optional[types.FrameType] = sys._getframe(1)
-    scopes = _snapshot()
+    scopes: "list[_Scope]" = _snapshot()
     while frame is not None:
         namespace = frame.f_globals
         file = namespace.get("__file__")
