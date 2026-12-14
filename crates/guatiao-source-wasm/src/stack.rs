@@ -10,9 +10,10 @@
 //! unmaking one on every call cost ten times the call on a thread of 1 MiB
 //! or less.
 
+use core::any::Any;
 use core::cell::{Cell, RefCell};
-use std::any::Any;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use core::panic::AssertUnwindSafe;
+use std::panic::{catch_unwind, resume_unwind};
 
 /// The deepest a guest's own frames go: wasmtime's `max_wasm_stack`.
 pub(crate) const WASM_STACK: usize = 512 << 10;
