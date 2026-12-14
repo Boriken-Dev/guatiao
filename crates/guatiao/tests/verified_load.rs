@@ -2287,7 +2287,9 @@ fn a_windows_copy_directory_is_judged_with_every_directory_above_it() {
         );
     };
 
-    // Adding to the parent replaces nothing.
+    // OWNER RIGHTS is the parent's owner, which is this account; and adding
+    // to the parent replaces nothing.
+    grant("*S-1-3-4:(OI)(CI)F");
     grant("*S-1-5-32-545:(W)");
     let mut adding = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
     let loaded = adding.load_file(&p.library).unwrap().loaded().unwrap();

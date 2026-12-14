@@ -1024,12 +1024,15 @@ mod acl {
         let trusted = |sid: *mut c_void| {
             // SAFETY: SIDs the system handed over, valid while their
             // descriptor and the token buffer live.
-            unsafe {
+            let known = unsafe {
                 EqualSid(sid, me) != 0
                     || IsWellKnownSid(sid, WIN_LOCAL_SYSTEM_SID) != 0
                     || IsWellKnownSid(sid, WIN_BUILTIN_ADMINISTRATORS_SID) != 0
                     || (ancestor && is_installer(sid))
-            }
+            };
+            // OWNER RIGHTS grants to whoever owns the directory, which is
+            // judged before any entry is.
+            known || named(sid) == "S-1-3-4"
         };
         let changes = if ancestor { REPLACES } else { CHANGES };
         let mut wide: Vec<u16> = dir.as_os_str().encode_wide().collect();
