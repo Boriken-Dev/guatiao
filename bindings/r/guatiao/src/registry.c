@@ -285,6 +285,9 @@ SEXP C_registry_set_verify(SEXP x, SEXP fn, SEXP placement, SEXP allow, SEXP dir
   s.ctx = v;
   s.check = verify_check;
   s.release = verify_release;
+  /* R code runs on R's thread only: the core calls the check there and, with
+   * it, releases the setting there, which keeps verify_live single-threaded. */
+  s.flags = GUATIAO_VERIFY_SAME_THREAD;
   verify_live++;
   guatiao_status st = GT_CORE_FN(guatiao_registry_set_verify)(reg, &s);
   if (st) {

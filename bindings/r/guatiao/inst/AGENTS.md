@@ -333,10 +333,15 @@ as an R host adding a Python bridge needs; unix ignores it),
 (verified loading: every file the registry opens from now on is shown to
 `check(file)`, `file` a list of `role` (`"library"`, `"source"`, `"import"`,
 `"file"`), `path`, `data` (the exact bytes, raw), `sha256` (raw) and `digest`
-(`"sha256:"` and its hex); returning (`NULL` or `TRUE`) accepts, `stop()` or
-`FALSE` refuses and nothing of the file is mapped or run, a `guatiao_error`
-keeping its status and anything else `CheckRefused` with its words. The
-check runs on R's main thread inside a protected evaluation. `"held"` maps
+(`"sha256:"` and its hex); only returning exactly `TRUE` accepts: `stop()`, or
+any other answer (`NULL`, `FALSE`, `1`), refuses and nothing of the file is
+mapped or run, a `guatiao_error` keeping its status and anything else
+`CheckRefused` with its words (an answer's words name it). The check is bound
+to the host's thread: it runs on R's main thread inside a protected
+evaluation, and a file read on another thread (a library written in
+JavaScript, Lua or Rhai is read on its source's own thread) is refused with
+"own thread" before the check is called, so such a library cannot load under
+a check. A check that calls its own registry is answered `Busy`. `"held"` maps
 the file itself, held; `"copy"` maps a copy kept in `dir`; `allow` names
 `"unheld"`, `"shared_copy_dir"`, `"copy_by_path"`, `"changed_declaration"`. A
 load's answer is `list(failed, digest)` when refused and carries

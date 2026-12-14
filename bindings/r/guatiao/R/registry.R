@@ -103,7 +103,7 @@
       .Call(C_registry_import_search, .gt_reg(.self))
     },
     set_verify = function(check, placement = "held", allow = character(), dir = NULL) {
-      "Shows every file opened from now on to check(file) before any of it is mapped or run. file is list(role, path, data, sha256, digest): role is \"library\", \"source\", \"import\" or \"file\", data the exact bytes (raw), sha256 their hash (raw), digest \"sha256:\" and its hex. check accepts by returning (NULL or TRUE) and refuses by stop() or returning FALSE; a refused file maps nothing, and its load's report is list(failed, digest). placement is \"held\" or \"copy\" (kept in dir); allow names the weakenings a load may use rather than refuse (\"shared_copy_dir\", \"unheld\", \"copy_by_path\", \"changed_declaration\"). NULL stops checking. A bad setting raises, and changes nothing."
+      "Shows every file opened from now on to check(file) before any of it is mapped or run. file is list(role, path, data, sha256, digest): role is \"library\", \"source\", \"import\" or \"file\", data the exact bytes (raw), sha256 their hash (raw), digest \"sha256:\" and its hex. check accepts only by returning exactly TRUE; stop(), or any other answer (NULL, FALSE, 1, \"yes\"), refuses, and the refusal names the answer; a refused file maps nothing, and its load's report is list(failed, digest). placement is \"held\" or \"copy\" (kept in dir); allow names the weakenings a load may use rather than refuse (\"shared_copy_dir\", \"unheld\", \"copy_by_path\", \"changed_declaration\"). NULL stops checking. A bad setting raises, and changes nothing."
       if (is.null(check)) return(invisible(.Call(C_registry_set_verify, .gt_reg(.self), NULL, 0L, 0L, NULL)))
       if (!is.function(check)) stop("check is a function or NULL", call. = FALSE)
       code <- match(placement, c("held", "copy")) - 1L
@@ -247,13 +247,19 @@ registry <- function(id, version, alloc = NULL) {
 
 # The check as the C glue calls it: its answer is list(status, words), so no R
 # condition crosses into the loader. A guatiao_error keeps its status; any
-# other error, or an answer of FALSE, is the status of a refusal.
+# other error, or any answer but exactly TRUE, is the status of a refusal.
 .gt_verify_wrap <- function(check) {
   force(check)
   function(file) {
     tryCatch({
       answer <- check(file)
-      if (identical(answer, FALSE)) list(15L, "the host's check refused it") else list(0L, "")
+      if (isTRUE(identical(answer, TRUE))) {
+        list(0L, "")
+      } else {
+        what <- paste(deparse(answer, nlines = 1L), collapse = " ")
+        if (nchar(what) > 60L) what <- paste0(substr(what, 1L, 57L), "...")
+        list(15L, paste0("the host's check answered ", what, ", not TRUE"))
+      }
     }, guatiao_error = function(e) list(as.integer(e$code), e$message),
     error = function(e) list(15L, conditionMessage(e)))
   }
