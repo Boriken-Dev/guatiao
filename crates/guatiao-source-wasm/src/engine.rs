@@ -912,7 +912,7 @@ impl WasmEngine {
         if status != 0 {
             return Err(instance::refused(&lib.id, status, answer));
         }
-        for (i, value) in core::mem::take(&mut state.written) {
+        for (i, value, _) in core::mem::take(&mut state.written) {
             match &mut call.args[i] {
                 CallArg::Lent(v) => *v = value,
                 CallArg::Buffer(b) => {

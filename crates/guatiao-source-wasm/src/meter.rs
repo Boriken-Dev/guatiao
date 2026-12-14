@@ -93,6 +93,8 @@ struct Meter {
     bulk_type: u32,
     has_imports: bool,
     imported: bool,
+    /// A function index the shift would carry past `u32`.
+    overflowed: bool,
 }
 
 impl Meter {
@@ -111,7 +113,10 @@ impl Reencode for Meter {
 
     fn function_index(&mut self, func: u32) -> Result<u32, reencode::Error> {
         Ok(if func >= self.imported_functions {
-            func + 1
+            func.checked_add(1).unwrap_or_else(|| {
+                self.overflowed = true;
+                func
+            })
         } else {
             func
         })
@@ -197,11 +202,15 @@ pub(crate) fn metered(bytes: &[u8]) -> Result<Vec<u8>, String> {
         bulk_type: survey.types,
         has_imports: survey.has_imports,
         imported: false,
+        overflowed: false,
     };
     let mut module = Module::new();
     meter
         .parse_core_module(&mut module, Parser::new(0), bytes)
         .map_err(|e| e.to_string())?;
+    if meter.overflowed {
+        return Err("it names a function index past the largest there is".to_string());
+    }
     Ok(module.finish())
 }
 
@@ -306,5 +315,18 @@ mod tests {
         )
         .expect("parses");
         assert!(metered(&bytes).unwrap_err().contains("host's own"));
+    }
+
+    #[test]
+    fn a_function_index_past_the_largest_is_refused_not_wrapped() {
+        // Not valid, and not validated before the rewrite.
+        let bytes = wat::parse_str(
+            r#"(module (memory 1)
+                 (func (export "f")
+                   (memory.fill (i32.const 0) (i32.const 0) (i32.const 10))
+                   (call 4294967295)))"#,
+        )
+        .expect("parses");
+        assert!(metered(&bytes).unwrap_err().contains("past the largest"));
     }
 }

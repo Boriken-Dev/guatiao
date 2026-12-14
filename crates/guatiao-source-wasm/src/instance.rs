@@ -123,7 +123,9 @@ pub(crate) struct State {
     pub(crate) answer: Option<Vec<u8>>,
     result: Vec<u8>,
     pub(crate) writable: Vec<Writable>,
-    pub(crate) written: Vec<(usize, Value)>,
+    /// Each written-back argument with what decoding it cost the host,
+    /// which every later one of the call is charged against too.
+    pub(crate) written: Vec<(usize, Value, u64)>,
     /// The host's objects the guest holds, by handle. Shared only while a
     /// call into one of them is prepared: its arguments' [`Home`]s.
     pub(crate) handles: RefCell<BTreeMap<u64, HostObject>>,
@@ -314,17 +316,21 @@ fn bytes_at(caller: &mut Caller<'_, State>, ptr: i32, len: i32) -> wasmtime::Res
     Ok(bytes)
 }
 
-/// Bytes a guest handed over, decoded within the budget and charged for.
+/// Bytes a guest handed over, decoded within `budget` and charged for,
+/// with what the tree costs the host.
 fn decoded(
     caller: &mut Caller<'_, State>,
     bytes: &[u8],
-) -> wasmtime::Result<Result<Value, Undecoded>> {
-    let budget = caller.data().budget;
-    match budget::check(bytes, budget) {
-        Ok(fuel) => charge(caller, fuel)?,
+    budget: u64,
+) -> wasmtime::Result<Result<(Value, u64), Undecoded>> {
+    let fuel = match budget::check(bytes, budget) {
+        Ok(fuel) => fuel,
         Err(refused) => return Ok(Err(Undecoded::Refused(refused))),
-    }
-    let value = wire::decode(bytes).map_err(Undecoded::Malformed);
+    };
+    charge(caller, fuel)?;
+    let value = wire::decode(bytes)
+        .map(|v| (v, budget::cost(bytes.len() as u64, fuel)))
+        .map_err(Undecoded::Malformed);
     in_time(caller)?;
     Ok(value)
 }
@@ -346,8 +352,18 @@ fn write_back(
     else {
         return Ok(code(Status::GUATIAO_ERR_NOT_FOUND));
     };
-    let value = match decoded(caller, &bytes)? {
-        Ok(value) => value,
+    // What the call's other write-backs hold (this index's last one is
+    // replaced) is not available to this one: the call holds one budget.
+    let held: u64 = caller
+        .data()
+        .written
+        .iter()
+        .filter(|(i, _, _)| *i as i32 != index)
+        .map(|(_, _, cost)| *cost)
+        .sum();
+    let left = caller.data().budget.saturating_sub(held);
+    let (value, cost) = match decoded(caller, &bytes, left)? {
+        Ok(taken) => taken,
         Err(Undecoded::Refused(_)) => return Ok(code(Refused::STATUS)),
         Err(Undecoded::Malformed(_)) => return Ok(code(Status::GUATIAO_ERR_BAD_VALUE)),
     };
@@ -361,8 +377,8 @@ fn write_back(
         return Ok(code(Status::GUATIAO_ERR_WRONG_KIND));
     }
     let index = index as usize;
-    state.written.retain(|(i, _)| *i != index);
-    state.written.push((index, value));
+    state.written.retain(|(i, _, _)| *i != index);
+    state.written.push((index, value, cost));
     Ok(0)
 }
 
@@ -595,7 +611,8 @@ pub(crate) fn add_imports(linker: &mut Linker<State>) -> wasmtime::Result<()> {
         import::OBJECT_CALL,
         |mut caller: Caller<'_, State>, handle: i64, ptr: i32, len: i32| -> wasmtime::Result<i32> {
             let bytes = bytes_at(&mut caller, ptr, len)?;
-            let request = decoded(&mut caller, &bytes)?;
+            let budget = caller.data().budget;
+            let request = decoded(&mut caller, &bytes, budget)?.map(|(value, _)| value);
             let state = caller.data_mut();
             let outcome = call_object(state, handle as u64, request);
             Ok(match outcome {
@@ -977,9 +994,10 @@ pub(crate) fn stopped(
 /// A refusal a guest answered: its status (internal for one guatiao does
 /// not define) and its words.
 pub(crate) fn refused(id: &str, status: i32, words: Option<Vec<u8>>) -> ProviderError {
+    // Cut before decoding: a guest's words may be as long as it likes.
     let words = words
         .map(|w| {
-            String::from_utf8_lossy(&w)
+            String::from_utf8_lossy(&w[..w.len().min(4 * 1000)])
                 .chars()
                 .take(1000)
                 .collect::<String>()
@@ -997,4 +1015,24 @@ pub(crate) fn refused(id: &str, status: i32, words: Option<Vec<u8>>) -> Provider
 /// The bytes of a buffer argument, as a guest receives them.
 pub(crate) fn buffer_value(bytes: &[u8]) -> Value {
     Value::from(Buffer::from(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusals_words_are_cut_before_they_are_decoded() {
+        // 64 MiB that is not UTF-8: decoded whole, 192 MiB of replacements.
+        let words = vec![0xffu8; 64 << 20];
+        let started = Instant::now();
+        let error = refused("g", code(Status::GUATIAO_ERR_BAD_VALUE), Some(words));
+        assert!(started.elapsed() < core::time::Duration::from_secs(1));
+        assert_eq!(error.status, Status::GUATIAO_ERR_BAD_VALUE);
+        assert!(
+            error.message().chars().count() <= 1000,
+            "{}",
+            error.message()
+        );
+    }
 }

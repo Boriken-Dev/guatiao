@@ -147,8 +147,11 @@ guatiao::source!(serves = "wasm", make = start);
   inside a call of any of this crate's libraries (a host object a guest
   called, calling a library) does not wait: a library busy then answers
   `GUATIAO_ERR_BUSY`, since two such threads waiting on each other's
-  libraries would wait forever. An object destroyed then is released at
-  the library's next call.
+  libraries would wait forever. The count is of this crate's calls on the
+  thread alone: a cycle through another source's engine thread (a QuickJS
+  or Lua library calling back into a wasm library that is waiting on it)
+  is not seen, and deadlocks. An object destroyed then is released at the
+  library's next call.
 - **A trap or a limit discards the instance**: the call answers the error,
   and the next call makes the library afresh from its compiled module.
   What the instance held goes with it: its state, the objects it answered

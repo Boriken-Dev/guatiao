@@ -16,6 +16,12 @@ pub const UNLIMITED: u64 = 64 << 20;
 /// What one decoded node costs the host, at most, beyond its bytes.
 const NODE_COST: u64 = 96;
 
+/// What a tree of `nodes` decoded from `len` bytes costs the host, the
+/// figure [`check`] holds against its budget.
+pub(crate) fn cost(len: u64, nodes: u64) -> u64 {
+    nodes.saturating_mul(NODE_COST).saturating_add(len)
+}
+
 /// The bytes the host takes from one guest at once: its memory limit, or
 /// [`UNLIMITED`].
 pub(crate) fn of(limits: &Limits) -> u64 {
@@ -87,7 +93,7 @@ pub(crate) fn check(bytes: &[u8], budget: u64) -> Result<u64, Refused> {
         };
         at += 1;
         nodes += 1;
-        if nodes.saturating_mul(NODE_COST).saturating_add(len) > budget {
+        if cost(len, nodes) > budget {
             return Err(Refused { budget });
         }
         match tag {

@@ -846,3 +846,177 @@ fn a_module_the_check_refuses_is_never_compiled() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// --- what a call may write back, and the order a call takes its objects ----------
+
+/// What the guest serves: two lent trees, and an object with a tree.
+#[guatiao::kind]
+pub trait Pair: Send + Sync {
+    /// Writes both maps back.
+    fn both(&self, a: &mut Map, b: &mut Map) -> Result<(), ProviderError>;
+    /// Takes both objects over, with `tree` lent.
+    fn two(
+        &self,
+        held: Object<dyn Echo>,
+        other: Object<dyn Stranger>,
+        tree: &mut List,
+    ) -> Result<(), ProviderError>;
+}
+
+/// An object kind the source is not given a description of.
+#[guatiao::kind(object)]
+pub trait Stranger: Send {
+    /// Does nothing.
+    fn nothing(&mut self) -> Result<(), ProviderError>;
+}
+
+struct Unknown;
+
+impl Stranger for Unknown {
+    fn nothing(&mut self) -> Result<(), ProviderError> {
+        Ok(())
+    }
+}
+
+/// A map of `keys` null values, encoded by hand (building one key by key is
+/// quadratic).
+fn keyed_map(keys: usize) -> Vec<u8> {
+    let mut out = vec![7u8];
+    let mut n = keys;
+    while n >= 0x80 {
+        out.push((n as u8 & 0x7f) | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+    for i in 0..keys {
+        let key = format!("k{i:06}");
+        out.push(key.len() as u8);
+        out.extend_from_slice(key.as_bytes());
+        out.push(1);
+    }
+    out
+}
+
+/// A guest serving `pair`, writing argument 0 and then 1 back as the same
+/// map of 3 000 keys, and answering the first refusal's status.
+fn pairing_guest() -> String {
+    let mut serves = Map::new();
+    serves.set("pair", texts(&["both", "two"]));
+    let mut provider = Map::new();
+    provider.set("id", "pair");
+    provider.set("serves", serves);
+    let mut providers = List::new();
+    providers.push(provider);
+    let mut declared = Map::new();
+    declared.set("providers", providers);
+    let declared = wire::to_bytes(&Value::from(declared)).expect("encoded");
+    let tree = keyed_map(3000);
+    format!(
+        r#"(module
+  (import "guatiao" "answer" (func $answer (param i32 i32)))
+  (import "guatiao" "write_back" (func $write_back (param i32 i32 i32) (result i32)))
+  (memory (export "memory") 2)
+  (data (i32.const 1024) "{declared}")
+  (data (i32.const 4096) "why")
+  (data (i32.const 16384) "{tree}")
+  (func (export "guatiao_guest_abi") (result i32) (i32.const 1))
+  (func (export "guatiao_guest_alloc") (param i32) (result i32) (i32.const 8192))
+  (func (export "guatiao_guest_declare") (result i32)
+    (call $answer (i32.const 1024) (i32.const {declared_len}))
+    (i32.const 0))
+  (func (export "guatiao_guest_call") (param i32 i64 i32 i32) (result i32)
+    (local $s i32)
+    (local.set $s (call $write_back (i32.const 0) (i32.const 16384) (i32.const {tree_len})))
+    (if (local.get $s) (then (call $answer (i32.const 4096) (i32.const 3)) (return (local.get $s))))
+    (local.set $s (call $write_back (i32.const 1) (i32.const 16384) (i32.const {tree_len})))
+    (if (local.get $s) (then (call $answer (i32.const 4096) (i32.const 3)) (return (local.get $s))))
+    (i32.const 0))
+)"#,
+        declared = escaped(&declared),
+        declared_len = declared.len(),
+        tree = escaped(&tree),
+        tree_len = tree.len(),
+    )
+}
+
+/// The `pairing` guest served under `limits`, its directory removed once
+/// `run` is done.
+fn with_pair(name: &str, limits: Option<Map>, run: impl FnOnce(&alloc::sync::Arc<dyn Pair>)) {
+    let dir = scratch(name);
+    let kinds = dir.join("pair.kinds.json");
+    std::fs::write(
+        &kinds,
+        format!(
+            "{{\"kinds\":[{},{}]}}",
+            EchoVtable::description(),
+            PairVtable::description()
+        ),
+    )
+    .expect("written");
+    std::fs::write(
+        dir.join("pairing.wasm"),
+        wat::parse_str(pairing_guest()).expect("the guest parses"),
+    )
+    .expect("written");
+    std::fs::write(
+        dir.join("pairing.guatiao"),
+        format!("type = \"wasm\"\nmodule = \"pairing\"\nkinds = [\"pair\"]\n{VERSION}"),
+    )
+    .expect("written");
+    let mut config = config(&[&dir], limits);
+    config.set("kinds", texts(&[&kinds.display().to_string()]));
+    let mut registry = serving(&config);
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let pair: alloc::sync::Arc<dyn Pair> = registry
+        .offer::<dyn Pair>("pairing_pair")
+        .expect("served")
+        .expect("as the trait")
+        .shared()
+        .expect("an instance");
+    run(&pair);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_calls_write_backs_share_one_budget() {
+    // One tree decodes to about 315 000 bytes on the host: each fits 500 000
+    // alone, the two together do not.
+    with_pair(
+        "pair-budget",
+        Some(limits(&[("memory", 500_000)])),
+        |pair| {
+            let (mut a, mut b) = (Map::new(), Map::new());
+            let refused = pair
+                .both(&mut a, &mut b)
+                .expect_err("two trees past the budget");
+            assert_eq!(refused.status, Status::GUATIAO_ERR_ALLOC, "{refused:?}");
+            assert_eq!(a.len(), 0, "a refused call settles nothing back");
+        },
+    );
+    with_pair("pair-unlimited", None, |pair| {
+        let (mut a, mut b) = (Map::new(), Map::new());
+        pair.both(&mut a, &mut b).expect("both within 64 MiB");
+        assert_eq!((a.len(), b.len()), (3000, 3000));
+    });
+}
+
+#[test]
+fn a_call_refused_before_it_runs_leaves_no_object_in_the_guest() {
+    with_pair("pair-order", None, |pair| {
+        let seen = alloc::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let held = Parrot(alloc::sync::Arc::clone(&seen)).into_object();
+        let mut tree = List::new();
+        // The second object's kind is one the source was not given: the
+        // call is refused while the first is still the host's.
+        let refused = pair
+            .two(held, Unknown.into_object(), &mut tree)
+            .expect_err("a kind the source does not know");
+        assert!(!refused.message().is_empty(), "{refused:?}");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["<destroyed>"],
+            "the object went with the refused call, not into the guest's handles"
+        );
+    });
+}
