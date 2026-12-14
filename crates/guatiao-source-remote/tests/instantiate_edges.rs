@@ -252,6 +252,10 @@ fn a_provider_with_no_default_instance_answers_no_call_of_its_tables() {
             args: &[3, b'a', b'n', b'a'],
         },
     );
-    let (status, _) = reply(&mut host);
+    let (status, body) = reply(&mut host);
     assert_eq!(status, u32::from(Status::GUATIAO_ERR_NULL));
+    // A derived shim refuses a null instance with the same status: the words
+    // show the server refused before the table was reached.
+    let words = protocol::refusal_words(&body).expect("words");
+    assert!(words.contains("build one with INSTANTIATE"), "{words}");
 }
