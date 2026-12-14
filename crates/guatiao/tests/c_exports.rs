@@ -52,6 +52,13 @@ fn shared_library() -> Option<(PathBuf, PathBuf)> {
     Some((path.parent()?.to_path_buf(), path))
 }
 
+/// The newest build of the library that exports `names`: a default-features build of the same crate, which this
+/// cargo keeps beside the others, has no registry.
+fn shared_library_exporting(names: &[&str]) -> Option<(PathBuf, PathBuf)> {
+    let path = artifacts::library_exporting("guatiao", names)?;
+    Some((path.parent()?.to_path_buf(), path))
+}
+
 /// Where cargo put the example library, found the way `library_load` does.
 fn example_library() -> Option<PathBuf> {
     artifacts::library("hello_library")
@@ -83,10 +90,12 @@ fn a_c_program_is_a_host() {
         println!("skipped: no C compiler found. See the other test here for why that is a skip.");
         return;
     };
-    let Some((dir, dll)) = shared_library() else {
+    let Some((dir, dll)) =
+        shared_library_exporting(&["guatiao_registry_new", "guatiao_registry_load_file"])
+    else {
         println!(
-            "skipped: the guatiao shared library is not beside this test \
-             binary. Run `cargo build -p guatiao --all-features` first — and \
+            "skipped: no guatiao shared library beside this test \
+             binary has the registry. Run `cargo build -p guatiao --all-features` first — and \
              note that the registry exports need the `load` feature, so a \
              default build of the artifact does not have them."
         );

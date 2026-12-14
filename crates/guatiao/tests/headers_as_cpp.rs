@@ -239,9 +239,9 @@ fn every_header_compiles_as_cpp_alone_and_together() {
 mod artifacts;
 
 /// The directory holding a built shared library, and that library.
-fn shared_library(stem: &str) -> Option<(PathBuf, PathBuf)> {
+fn shared_library(stem: &str, names: &[&str]) -> Option<(PathBuf, PathBuf)> {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("libraries");
-    let path = artifacts::staged(stem, &dir)?;
+    let path = artifacts::staged_exporting(stem, &dir, names)?;
     Some((dir, path))
 }
 
@@ -259,9 +259,9 @@ fn a_cpp_program_calls_each_header_and_links() {
         return;
     };
     let (Some((dir, core)), Some((_, serde)), Some((_, intake))) = (
-        shared_library("guatiao"),
-        shared_library("guatiao_serde"),
-        shared_library("guatiao_intake"),
+        shared_library("guatiao", &[]),
+        shared_library("guatiao_serde", &["guatiao_json_parse"]),
+        shared_library("guatiao_intake", &[]),
     ) else {
         println!(
             "skipped: the three shared libraries are not beside this test \
