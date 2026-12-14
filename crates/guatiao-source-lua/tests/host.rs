@@ -213,6 +213,51 @@ fn a_lua_host_is_told_a_sources_note_once() {
     assert_eq!(said, "the shelf is dusty, says Rust");
 }
 
+/// A Lua host reads the settings a source file declares without mapping
+/// it, and a configuration that does not fit them is refused in their
+/// words; a file that is no source answers `wrong_kind`.
+#[test]
+fn a_lua_host_reads_the_settings_a_source_file_declares() {
+    let dir = std::env::var_os("GUATIAO_LIBRARY").map(PathBuf::from);
+    let found = |base: &str| {
+        dir.as_ref()
+            .map(|d| d.join(library_name(base)))
+            .filter(|file| file.is_file())
+    };
+    let (Some(source), Some(plain)) = (found("source_library"), found("hello_library")) else {
+        println!(
+            "skipped: GUATIAO_LIBRARY names no directory holding source_library and hello_library (build the workspace)"
+        );
+        return;
+    };
+    let lua = Lua::new();
+    let module = guatiao_source_lua::module(&lua).expect("the module");
+    lua.globals().set("guatiao", module).expect("set");
+    lua.globals()
+        .set("source", source.display().to_string())
+        .expect("set");
+    lua.globals()
+        .set("plain", plain.display().to_string())
+        .expect("set");
+    lua.load(
+        r#"
+        local reg = guatiao.registry("lua-settings", "0.1")
+        local schema = assert(reg:source_file_settings(source))
+        assert(schema.properties.greetings, "the file's own setting")
+        assert(schema.properties.import_dirs, "the registry's setting")
+        local ok, err = pcall(reg.add_source_file, reg, source, {})
+        assert(not ok and tostring(err):find("greetings"), tostring(err))
+        local none, why = reg:source_file_settings(plain)
+        assert(none == nil and why.status == "wrong_kind", "no source")
+        local gone, missing = reg:source_file_settings(plain .. ".missing")
+        assert(gone == nil and missing.status == "not_found", "no file")
+        reg:close()
+        "#,
+    )
+    .exec()
+    .unwrap_or_else(|e| panic!("{e}"));
+}
+
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 

@@ -140,7 +140,8 @@ fn all_kinds(lua: &Lua) -> LuaResult<LuaTable> {
 /// The helpers and a registry: what a Lua host requires as `guatiao`.
 ///
 /// `registry(id, version)` answers a registry whose methods are
-/// `load_file(path)`, `add_source_file(path, config)`, `refresh()`,
+/// `load_file(path)`, `add_source_file(path, config)`,
+/// `source_file_settings(path)`, `refresh()`,
 /// `providers([kind])`, `bind(key, kind)`, `create(key, kind, config)`,
 /// `available(key)`, `retire(key)`, `collect()`,
 /// `set_import_search("library" | "path")`, `import_search()`,
@@ -365,6 +366,20 @@ impl UserData for RegistryView {
                     .map_err(|e| LuaError::runtime(e.to_string()))
             },
         );
+        methods.add_method_mut("source_file_settings", |lua, this, path: String| {
+            let mut out = LuaMultiValue::new();
+            match this.get()?.source_file_settings(Path::new(&path)) {
+                Ok(schema) => out.push_back(values::to_lua(lua, &schema)?),
+                Err(e) => {
+                    out.push_back(LuaValue::Nil);
+                    out.push_back(LuaValue::UserData(lua.create_userdata(Refusal {
+                        status: e.status(),
+                        message: e.to_string(),
+                    })?));
+                }
+            }
+            Ok(out)
+        });
         methods.add_method_mut("refresh", |lua, this, ()| {
             let r = this.get()?.refresh();
             refreshed(lua, &r)
