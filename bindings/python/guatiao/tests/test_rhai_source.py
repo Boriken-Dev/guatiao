@@ -160,3 +160,44 @@ let down = #{ kinds: ["greeter"], available: || "the device is unplugged", greet
         reg.create("rhai_tuned_tuned", {})
     assert reg.provider_available("rhai_tuned_tuned") == (True, None)
     assert reg.provider_available("rhai_tuned_down") == (False, "the device is unplugged")
+
+
+def test_a_check_is_called_on_the_engines_own_thread_and_its_answer_holds(tmp_path):
+    """A Python check may run on any thread: the Rhai source reads its
+    library's script on its engine's own thread, and the check, called
+    there, is obeyed both ways."""
+    import threading
+
+    from guatiao import Placement, Role
+
+    main = threading.get_ident()
+    for refuse in (False, True):
+        seen: "list[tuple[Role, str, int]]" = []
+
+        def check(checked, refuse=refuse, seen=seen):
+            name = Path(checked.path).name
+            seen.append((checked.role, name, threading.get_ident()))
+            if refuse and name == "rhai_greeter.rhai":
+                raise PermissionError("rhai_greeter.rhai is not pinned")
+            return True
+
+        registry = Registry("rhai-verified", "0.1")
+        try:
+            registry.set_verify(check, placement=Placement.COPY, dir=str(tmp_path / "copies"))
+            registry.add_source_file(_SOURCE, {"dirs": [str(_EXAMPLES)], "kinds": [_KINDS]})
+            changed = registry.refresh()
+            script = [s for s in seen if s[1] == "rhai_greeter.rhai"]
+            assert script and all(role == Role.FILE for role, _, _ in script), seen
+            assert any(thread != main for _, _, thread in script), "read on the engine's thread"
+            if refuse:
+                assert changed["loaded"] == [], changed
+                assert any("rhai_greeter.rhai is not pinned" in r["why"] for r in changed["refused"]), changed
+            else:
+                assert [s["id"] for s in changed["loaded"]] == ["rhai_greeter"], changed
+                hello = registry.bind("rhai_greeter_hello", Greeter)
+                assert hello.greet("ana").to_python() == {"greeting": "hello, ana"}
+                for library in registry.libraries():
+                    registry.retire(library["key"])
+                registry.collect()
+        finally:
+            registry.close()

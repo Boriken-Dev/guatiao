@@ -89,10 +89,11 @@ def test_the_race_probe_the_check_replaces_the_file_and_the_checked_bytes_map(tm
     checked_bytes = library.read_bytes()
     seen: "list[bytes]" = []
 
-    def check(checked: Checked) -> None:
+    def check(checked: Checked) -> bool:
         seen.append(checked.data)
         # A copy is never held, so the swap succeeds on every platform.
         Path(checked.path).write_bytes(replacement.read_bytes())
+        return True
 
     with Registry("verify-race", "1.0") as reg:
         reg.set_verify(check, placement=Placement.COPY, dir=str(tmp_path / "copies"))
@@ -122,7 +123,7 @@ def test_a_refused_library_never_runs_and_an_accepted_one_does(tmp_path):
         report = reg.load_file(str(library))
         assert "failed" in report
         assert _ran(marker) == [], "no initialiser ran"
-        reg.set_verify(lambda checked: None)
+        reg.set_verify(lambda checked: True)
         assert reg.load_file(str(library))["loaded"]["id"] == "verified_checked"
         assert _ran(marker) == ["verified_checked"]
         reg.set_verify(None)
@@ -164,16 +165,114 @@ def test_every_weakening_is_a_bit_the_header_names():
 
 
 def test_releasing_the_registry_frees_the_callback_state(tmp_path):
+    from guatiao import registry as registry_module
+
     reg = Registry("verify-release", "1.0")
-    reg.set_verify(lambda c: None)
+    reg.set_verify(lambda c: True)
     first = reg._verifying
-    reg.set_verify(lambda c: None)
+    reg.set_verify(lambda c: True)
     assert first.released == 1, "replacing the setting released the first"
+    assert first not in registry_module._HELD
     second = reg._verifying
     assert second.released == 0
+    assert second in registry_module._HELD
     reg.close()
     assert second.released == 1, "freeing the registry released the second"
     assert reg._verifying is None
+    assert second not in registry_module._HELD
+
+
+def test_only_true_accepts_and_any_other_answer_refuses_naming_it(tmp_path):
+    library, _replacement, marker = _marker_pair(tmp_path)
+    with Registry("verify-answers", "1.0") as reg:
+        for answer in (None, 0, 1, "", "looks fine", {"ok": True}):
+            reg.set_verify(lambda checked, answer=answer: answer)  # type: ignore[misc]
+            report = reg.load_file(str(library))
+            assert f"answered {answer!r}, not True" in report.get("failed", ""), report
+        assert _ran(marker) == [], "no answer but True ran anything"
+        reg.set_verify(lambda checked: True)
+        assert reg.load_file(str(library))["loaded"]["id"] == "verified_checked"
+
+
+def _read_through_host(reg: Registry, path: Path) -> "tuple[int, str]":
+    """Reads `path` through `reg`'s host block, as a source does on a thread
+    of its own: the status and the words."""
+    import ctypes
+
+    from guatiao import _abi
+    from guatiao.registry import _make_str
+
+    info = _abi.HostInfo.from_address(reg.host())
+    services = _abi.HostServices.from_address(info.services)
+    view, _keep = _make_str(str(path).encode("utf-8"))
+    out = _abi.Value()
+    err = _abi.ProviderError()
+    status = services.read_file(
+        services.ctx, view, ctypes.byref(reg._alloc), ctypes.byref(out), ctypes.byref(err)
+    )
+    words = ctypes.string_at(err.message.ptr, err.message.len).decode() if err.message.len else ""
+    if status == 0:
+        _lib.core().guatiao_value_free(ctypes.byref(out))
+    return status, words
+
+
+def test_the_callbacks_live_until_the_core_releases_them_after_a_late_read(tmp_path):
+    import gc
+    import threading
+
+    from guatiao import registry as registry_module
+
+    script = tmp_path / "lib.script"
+    script.write_bytes(b"script")
+    inside, let_go = threading.Event(), threading.Event()
+    threads: "list[int]" = []
+
+    def check(checked: Checked) -> bool:
+        threads.append(threading.get_ident())
+        inside.set()
+        assert let_go.wait(20)
+        return True
+
+    reg = Registry("verify-late-read", "1.0")
+    reg.set_verify(check, placement=Placement.COPY, dir=str(tmp_path / "copies"))
+    state = reg._verifying
+    answers: "list[tuple[int, str]]" = []
+    reader = threading.Thread(target=lambda: answers.append(_read_through_host(reg, script)))
+    reader.start()
+    assert inside.wait(20), "the check was called"
+    reg.set_verify(None)
+    del check
+    gc.collect()
+    assert state.released == 0, "a read still holds the setting"
+    assert state in registry_module._HELD, "its callbacks are kept for it"
+    let_go.set()
+    reader.join(20)
+    assert answers == [(0, "")]
+    assert threads == [reader.ident], "called on the reading thread"
+    assert state.released == 1, "released once the read let go"
+    assert state not in registry_module._HELD
+    reg.close()
+
+
+def test_a_check_calling_its_own_registry_is_answered_busy(tmp_path):
+    built = native.build_c_greeter(tmp_path / "c-greeter")
+    if built is None:
+        pytest.skip("no C compiler to build the C greeter with")
+    file = built / native.library_name("c_greeter")
+    seen: "list[str]" = []
+    with Registry("verify-busy", "1.0") as reg:
+
+        def check(checked: Checked) -> bool:
+            try:
+                reg.libraries()
+                seen.append("answered")
+            except errors.Busy:
+                seen.append("busy")
+            return True
+
+        reg.set_verify(check)
+        assert "loaded" in reg.load_file(str(file))
+    assert seen == ["busy"]
 
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "add_dll_directory"), reason="Windows only")
@@ -182,12 +281,13 @@ def test_a_file_open_for_writing_loads_only_when_unheld_is_allowed(tmp_path):
     writer = open(library, "ab")
     try:
         with Registry("verify-unheld-strict", "1.0") as reg:
-            reg.set_verify(lambda c: None)
+            reg.set_verify(lambda c: True)
             report = reg.load_file(str(library))
             assert "unheld" in report["failed"], report
 
-        def release_writer(checked: Checked) -> None:
+        def release_writer(checked: Checked) -> bool:
             writer.close()
+            return True
 
         with Registry("verify-unheld-allowed", "1.0") as reg:
             reg.set_verify(release_writer, allow=Weakening.UNHELD)

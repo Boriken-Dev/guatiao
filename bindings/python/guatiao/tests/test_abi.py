@@ -96,6 +96,7 @@ _MIRRORS = {
     "guatiao_providers": _abi.Providers,
     "guatiao_library_info": _abi.LibraryInfo,
     "guatiao_host_info": _abi.HostInfo,
+    "guatiao_host_services": _abi.HostServices,
     "guatiao_checked": _abi.Checked,
     "guatiao_verify": _abi.Verify,
 }

@@ -90,14 +90,21 @@ class Checked:
         return f"Checked({self.role.name}, {self.path!r}, {len(self.data)} bytes)"
 
 
-#: A host's check: refuses by raising (a `GuatiaoError` keeps its status,
-#: anything else is `CheckRefused` with its words) or by answering `False`.
-CheckFn = Callable[[Checked], Optional[bool]]
+#: A host's check: accepts by answering `True`; refuses by raising (a
+#: `GuatiaoError` keeps its status, anything else is `CheckRefused` with its
+#: words) or by answering anything else.
+CheckFn = Callable[[Checked], bool]
+
+#: Every setting the core still holds: its callbacks stay alive here until
+#: the core's `release`, which may come after `set_verify` or `close`
+#: returned, on the thread of a source's last read.
+_HELD: "set[_Verifying]" = set()
 
 
 class _Verifying:
-    """The callbacks of one `set_verify`, alive while the registry keeps the
-    setting; `release` runs once when it is replaced, cleared or freed."""
+    """The callbacks of one `set_verify`, alive until the core releases the
+    setting: after it is replaced, cleared or freed, and after the last read
+    that still held it."""
 
     def __init__(self, check: CheckFn) -> None:
         self.check = check
@@ -122,13 +129,21 @@ class _Verifying:
                 words = str(exc) or type(exc).__name__
             write_err(err, status, words)
             return status
-        if answer is False:
-            write_err(err, int(_abi.Status.ERR_REFUSED), "the host's check refused it")
-            return int(_abi.Status.ERR_REFUSED)
-        return int(_abi.Status.OK)
+        if answer is True:
+            return int(_abi.Status.OK)
+        # Only `True` accepts: a lookup that found nothing (`None`), a
+        # count, or a reason must not read as acceptance.
+        words = (
+            "the host's check refused it"
+            if answer is False
+            else f"the host's check answered {answer!r}, not True"
+        )
+        write_err(err, int(_abi.Status.ERR_REFUSED), words)
+        return int(_abi.Status.ERR_REFUSED)
 
     def _release(self, _ctx: Any) -> None:
         self.released += 1
+        _HELD.discard(self)
 
 
 #: A `guatiao_library_entry`-shaped callback for `Registry.register_entry`:
@@ -260,7 +275,7 @@ class Registry:
             _lib.core().guatiao_registry_free(self._handle)
         finally:
             self._closed = True
-            # `release` has run: the callbacks may go.
+            # `_HELD` keeps the callbacks until the core releases them.
             self._verifying = None
 
     def __del__(self) -> None:
@@ -423,17 +438,23 @@ class Registry:
         directory and a source file (`Role.LIBRARY`, `SOURCE`; a library a
         file imports is `IMPORT` and a source's own file `FILE`). `check`
         takes a `Checked` (the path, the exact bytes, their SHA-256) and
-        accepts by returning, `True` or `None`, and refuses by raising or
-        answering `False`: nothing of a refused file is mapped or run, and
-        the load reports `{"failed": ...}` with the digest. `None` stops
-        checking. `placement` says where the checked bytes are mapped
-        from; `Placement.COPY` needs `dir`. `allow` lists the weakenings a
-        load may use rather than refuse; a load reports what it used in
-        `"verified"["weakened"]`. Raises `BadValue` for a bad setting and
-        `Unsupported` for a placement this platform does not offer; the
-        callback state lives until the setting is replaced or the registry
-        is closed. `check` runs on the loading thread and must not call
-        this registry."""
+        accepts by answering `True`; it refuses by raising or by answering
+        anything else (`False`, `None`, a reason): nothing of a refused
+        file is mapped or run, and the load reports `{"failed": ...}` with
+        the digest. `None` stops checking. `placement` says where the
+        checked bytes are mapped from; `Placement.COPY` needs `dir`.
+        `allow` lists the weakenings a load may use rather than refuse; a
+        load reports what it used in `"verified"["weakened"]`. Raises
+        `BadValue` for a bad setting and `Unsupported` for a placement this
+        platform does not offer.
+
+        `check` is called on whichever thread reads a file: this one for a
+        library or a source file, a source's own thread for the files it
+        reads (a script engine's), or the thread calling a provider for a
+        module imported then; two calls may come at once, each holding the
+        GIL in turn. It must not call this registry (it is answered
+        `Busy`). The callback state lives until the core releases the
+        setting, which can be after `set_verify` or `close` returned."""
         self._check_open()
         lib = _lib.core()
         if check is None:
@@ -451,11 +472,14 @@ class Registry:
             ctx=None,
             check=state._check_fn,
             release=state._release_fn,
+            flags=0,
         )
+        _HELD.add(state)
         status = lib.guatiao_registry_set_verify(self._handle, ctypes.byref(setting))
+        if status != int(_abi.Status.OK):
+            # Nothing was kept, and nothing will be released.
+            _HELD.discard(state)
         check_error(status)
-        # The registry copied the setting; the callbacks it keeps stay alive
-        # here. Dropping the old state is safe now: its `release` has run.
         self._verifying = state
 
     # ---- a provider's table and configuration ------------------------

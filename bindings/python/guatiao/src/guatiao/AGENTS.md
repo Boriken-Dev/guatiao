@@ -124,18 +124,24 @@ host adding a Python bridge needs; unix ignores it),
 source file, a library's import or a source's own file, is first shown to
 `check(Checked)` as `Checked.role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`,
 `FILE`), `path`, the exact `data` bytes that will be mapped or interpreted,
-and their `sha256`/`digest`; the check accepts by returning (`None` or
-`True`) and refuses by raising (`CheckRefused` with its words; a
-`GuatiaoError` keeps its own status) or answering `False`, and nothing of a
-refused file is mapped or run. `Placement.HELD` maps the file itself,
+and their `sha256`/`digest`; the check accepts only by answering `True`
+and refuses by raising (`CheckRefused` with its words; a `GuatiaoError`
+keeps its own status) or by answering anything else (`False`, `None`, a
+number, a reason: the refusal names it), and nothing of a refused file is
+mapped or run. `Placement.HELD` maps the file itself,
 held; `Placement.COPY` maps a copy kept in `dir`. `allow` is the
 `Weakening` bits the host lets a load use rather than refuse, and a
 load's report says which it used: `report["loaded"]["verified"]` is
 `{"digest", "weakened": [...], "copy"?}`, a refusal's report `{"failed",
 "digest"}`. `None` stops checking; a bad setting raises `BadValue`, a
-placement the platform lacks `Unsupported`, and the registry keeps the
-callbacks alive until the setting is replaced or it is closed. The check
-runs on the loading thread and must not call the registry),
+placement the platform lacks `Unsupported`. The check is called on
+whichever thread reads a file: the calling thread for a library or a
+source file, a script source's own thread for the files it reads (a Rhai,
+JavaScript or Lua library's script), the thread calling a provider for a
+Python module imported then; two may run at once, taking the GIL in turn.
+A check calling its own registry is answered `Busy`. The binding keeps the
+callbacks alive until the core releases them, which may be after
+`set_verify` or `close` returned, on the thread of a source's last read),
 `provider_config(key)` (a borrowed, read-only `Ref` onto the schema --
 writing through it raises `TypeError`, and it is never `.close()`d),
 `provider_meta(key)` (a copy of the provider's `meta` as a `Value` you

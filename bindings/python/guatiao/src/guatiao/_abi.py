@@ -212,7 +212,12 @@ class Verify(ctypes.Structure):
         ("ctx", c_void_p),
         ("check", CheckFn),
         ("release", ReleaseFn),
+        ("flags", c_uint32),
     ]
+
+
+#: `guatiao_verify`'s `flags` bit: call the check on the host's thread only.
+VERIFY_SAME_THREAD = 1
 
 
 class DateFields(ctypes.Structure):
@@ -413,6 +418,14 @@ ListFn = ctypes.CFUNCTYPE(
 )
 AllocOfFn = ctypes.CFUNCTYPE(c_void_p, c_void_p)
 PinFn = ctypes.CFUNCTYPE(None, c_void_p, c_void_p)
+ReadFileFn = ctypes.CFUNCTYPE(
+    c_uint32,
+    c_void_p,
+    Str,
+    ctypes.POINTER(Alloc),
+    ctypes.POINTER(Value),
+    ctypes.POINTER(ProviderError),
+)
 
 
 class HostServices(ctypes.Structure):
@@ -430,6 +443,7 @@ class HostServices(ctypes.Structure):
         ("list_pinned", ListFn),
         ("pin", PinFn),
         ("unpin", PinFn),
+        ("read_file", ReadFileFn),
     ]
 
 
@@ -488,4 +502,4 @@ assert _offset(ProviderInfo, "kind_descriptions") == 8 + 18 * _W
 assert ctypes.sizeof(LibraryInfo) == 8 + 9 * _W
 assert _offset(LibraryInfo, "unload") == 8 + 8 * _W
 assert ctypes.sizeof(HostInfo) == 8 + 7 * _W
-assert ctypes.sizeof(HostServices) == 9 * _W
+assert ctypes.sizeof(HostServices) == 10 * _W
