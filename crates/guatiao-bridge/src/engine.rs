@@ -47,6 +47,12 @@ pub trait Engine: 'static {
     /// state, which crosses to and from its thread.
     type Library: Clone + Send + Sync + 'static;
 
+    /// The settings the engine reads beside the ones every bridge shares
+    /// ([`BridgeSettings`](crate::BridgeSettings)): [`NoSettings`](crate::NoSettings)
+    /// for an engine with none. A source declares them as part of its
+    /// schema, so a host reads and checks them before the engine starts.
+    type Settings: guatiao::Schema + guatiao::FromValue + Clone + Send + Sync + 'static;
+
     /// Where it may be called from.
     const THREADS: ThreadModel;
 
@@ -55,7 +61,7 @@ pub trait Engine: 'static {
 
     /// Starts the engine for a source's configuration, on the thread it
     /// will be called from. `Unavailable` when it cannot run here.
-    fn start(config: &Config) -> Result<Self, BridgeError>
+    fn start(config: &Config<Self::Settings>) -> Result<Self, BridgeError>
     where
         Self: Sized;
 
@@ -64,7 +70,7 @@ pub trait Engine: 'static {
     /// platform's. The size is reserved, and memory is used only as the
     /// stack grows into it; a size the system will not reserve refuses the
     /// source as `Unavailable`. Not asked of other thread models.
-    fn stack_size(config: &Config) -> Option<usize>
+    fn stack_size(config: &Config<Self::Settings>) -> Option<usize>
     where
         Self: Sized,
     {

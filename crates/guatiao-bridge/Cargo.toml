@@ -26,7 +26,7 @@ json = []
 yaml = ["guatiao-serde/yaml"]
 
 [dependencies]
-guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1" }
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["derive"] }
 # TOML for manifests, JSON for kind descriptions and the shared vectors.
 guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default-features = false, features = [
     "json",

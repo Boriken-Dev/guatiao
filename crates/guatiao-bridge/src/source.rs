@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use guatiao::library::kind::Mechanism;
 use guatiao::library::{Candidate, Host, LocalLibrary, Note, ProviderError, Source};
 
-use crate::config::Config;
+use crate::config::{BridgeSettings, Config};
 use crate::engine::{Engine, Opened, ThreadModel};
 use crate::error::BridgeError;
 use crate::kinds::Kinds;
@@ -36,7 +36,7 @@ use crate::thread::Runner;
 /// such a library is refused.
 pub struct BridgeSource<E: Engine> {
     runner: Runner<E>,
-    config: Config,
+    config: Config<E::Settings>,
     kinds: Arc<Kinds>,
     mechanism: Option<Arc<dyn Mechanism>>,
     /// The stamp each id was last listed under: what the registry names an
@@ -60,7 +60,7 @@ impl<E: Engine> core::fmt::Debug for BridgeSource<E> {
     }
 }
 
-fn kinds_of(config: &Config) -> Result<Kinds, BridgeError> {
+fn kinds_of<S>(config: &Config<S>) -> Result<Kinds, BridgeError> {
     let mut kinds = Kinds::new();
     for path in config.kinds() {
         kinds.load(path, config.host())?;
@@ -76,7 +76,10 @@ impl<E: Engine> BridgeSource<E> {
     /// that lists or opens it ([`Manifest::read_file`]).
     ///
     /// [`Manifest::read_file`]: crate::Manifest::read_file
-    pub fn shared(host: Host, config: &guatiao::Map) -> Result<BridgeSource<E>, BridgeError>
+    pub fn shared(
+        host: Host,
+        settings: BridgeSettings<E::Settings>,
+    ) -> Result<BridgeSource<E>, BridgeError>
     where
         E: Send + Sync,
     {
@@ -85,7 +88,7 @@ impl<E: Engine> BridgeSource<E> {
                 "this engine is pinned to a thread of its own: start it with `pinned`".to_string(),
             ));
         }
-        let config = Config::from_map(config)?.reading_through(host);
+        let config = Config::from_settings(settings).reading_through(host);
         let kinds = kinds_of(&config)?;
         let engine = E::start(&config)?;
         Ok(BridgeSource {
@@ -104,10 +107,10 @@ impl<E: Engine> BridgeSource<E> {
     /// `host` is read through as [`shared`](Self::shared) says.
     pub fn pinned(
         host: Host,
-        config: &guatiao::Map,
+        settings: BridgeSettings<E::Settings>,
         thread: &str,
     ) -> Result<BridgeSource<E>, BridgeError> {
-        let config = Config::from_map(config)?.reading_through(host);
+        let config = Config::from_settings(settings).reading_through(host);
         let kinds = kinds_of(&config)?;
         let on_thread = config.clone();
         let runner = Runner::pinned(thread, E::stack_size(&config), move || E::start(&on_thread))?;
@@ -130,7 +133,7 @@ impl<E: Engine> BridgeSource<E> {
     }
 
     /// Its configuration.
-    pub fn config(&self) -> &Config {
+    pub fn config(&self) -> &Config<E::Settings> {
         &self.config
     }
 

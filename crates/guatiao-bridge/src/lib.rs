@@ -32,10 +32,10 @@
 //! exports the source with `guatiao::source!`:
 //!
 //! ```ignore
-//! fn start(host: Host, config: &Map) -> Result<BridgeSource<Lua>, ProviderError> {
-//!     Ok(BridgeSource::pinned(host, config, "lua")?)
+//! fn start(host: Host, settings: BridgeSettings<NoSettings>) -> Result<BridgeSource<Lua>, ProviderError> {
+//!     Ok(BridgeSource::pinned(host, settings, "lua")?)
 //! }
-//! guatiao::source!(serves = "lua", make = start);
+//! guatiao::source!(serves = "lua", settings = BridgeSettings<NoSettings>, make = start);
 //! ```
 
 #![forbid(unsafe_code)]
@@ -55,7 +55,7 @@ mod source;
 mod thread;
 
 pub use calling::{Held, ObjectHome, PreparedArg, PreparedArgs, Reading};
-pub use config::{Budget, Config, Limits, text_list};
+pub use config::{BridgeSettings, Budget, Config, Limits, LimitsSettings, NoSettings, text_list};
 pub use convert::{Convert, conformance};
 pub use engine::{Call, CallArg, Engine, Opened, Provided, Reply, Target, ThreadModel};
 pub use error::{BridgeError, Limit};

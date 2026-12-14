@@ -2,14 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The configuration a host hands a bridge's source, and the limits in it.
+//! The settings a host hands a bridge's source, and the limits in them.
 
 use core::time::Duration;
 use std::path::PathBuf;
 use std::time::Instant;
 
 use guatiao::Map;
-use guatiao::value::convert::{FromValue, TryAsRef};
+use guatiao::schema::Weakens;
+use guatiao::value::convert::TryAsRef;
+use guatiao::{FromValue, Schema, ToValue};
 
 use crate::error::{BridgeError, Limit};
 
@@ -29,19 +31,79 @@ pub fn text_list(map: &Map, key: &str) -> Result<Vec<String>, BridgeError> {
         .collect()
 }
 
-/// What a bridge's source is configured with: where its libraries'
-/// manifests are, which kind descriptions it serves through, its limits,
-/// and the whole map, for the keys only its engine reads.
+/// The settings of an engine that reads none of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Schema, FromValue)]
+pub struct NoSettings {}
+
+fn reads_libraries(what: &str) -> Weakens {
+    Weakens::new(&format!(
+        "the source reads libraries from these {what} and runs their code"
+    ))
+}
+
+/// What a bridge's source is configured with: the keys every bridge
+/// shares, and the engine's own beside them.
+///
+/// A source declares this as the schema of its settings, so a host reads
+/// the keys, checks a configuration against them and shows a form before
+/// the source runs; a key no one declares is refused.
 ///
 /// | key | holds |
 /// | --- | --- |
 /// | `dirs` | directories whose manifests, and those of their immediate subdirectories, are libraries |
 /// | `manifests` | manifest files, listed as well |
 /// | `kinds` | kind description documents (`<crate>.kinds.json`) |
-/// | `limits` | [`Limits`] |
+/// | `limits` | [`LimitsSettings`] |
+///
+/// `dirs` and `manifests` are marked `x-weakens`: what is found there runs
+/// as code in the source.
+#[derive(Debug, Clone, Default, PartialEq, Schema, FromValue)]
+pub struct BridgeSettings<S> {
+    /// Directories whose manifests, and those of their immediate
+    /// subdirectories, are libraries this source serves.
+    #[map(default)]
+    #[schema(annotate("x-weakens", reads_libraries("directories")))]
+    pub dirs: Vec<String>,
+    /// Manifest files, listed as well.
+    #[map(default)]
+    #[schema(annotate("x-weakens", reads_libraries("files")))]
+    pub manifests: Vec<String>,
+    /// Kind description documents (`<crate>.kinds.json`) the source serves
+    /// providers through.
+    #[map(default)]
+    pub kinds: Vec<String>,
+    /// What a library's code may use; each limit is off until set.
+    #[map(default)]
+    pub limits: LimitsSettings,
+    /// The engine's own settings, beside these.
+    #[map(flatten)]
+    pub engine: S,
+}
+
+impl<S: Schema + FromValue> BridgeSettings<S> {
+    /// Reads settings from a configuration map as a host's registry does:
+    /// checked against the schema first (a key it does not declare is
+    /// refused), then decoded.
+    pub fn from_map(map: &Map) -> Result<BridgeSettings<S>, BridgeError> {
+        let does_not_fit = |why: &dyn core::fmt::Display| {
+            BridgeError::config("configuration", format!("does not fit: {why}"))
+        };
+        let schema = Self::schema().map_err(|e| does_not_fit(&e))?;
+        let inlined = guatiao::schema::inline_refs(&schema).map_err(|e| does_not_fit(&e))?;
+        let root = guatiao::schema::SchemaRef::new(&inlined)
+            .ok_or_else(|| does_not_fit(&"the schema is not an object"))?;
+        let value = guatiao::Value::from(map.clone());
+        guatiao::schema::validate_map(root, &value).map_err(|e| does_not_fit(&e))?;
+        Self::from_value(&value).map_err(|e| does_not_fit(&e))
+    }
+}
+
+/// What a bridge's source is running with: [`BridgeSettings`] read into
+/// paths and limits, the engine's own settings, and the host the source
+/// was started for.
 #[derive(Debug, Clone)]
-pub struct Config {
-    map: Map,
+pub struct Config<S = NoSettings> {
+    engine: S,
     dirs: Vec<PathBuf>,
     manifests: Vec<PathBuf>,
     kinds: Vec<PathBuf>,
@@ -49,23 +111,18 @@ pub struct Config {
     host: Option<guatiao::library::Host>,
 }
 
-impl Config {
-    /// Reads the keys every bridge shares; any other key is the engine's.
-    pub fn from_map(map: &Map) -> Result<Config, BridgeError> {
-        let paths = |key| -> Result<Vec<PathBuf>, BridgeError> {
-            Ok(text_list(map, key)?
-                .into_iter()
-                .map(PathBuf::from)
-                .collect())
-        };
-        Ok(Config {
-            dirs: paths("dirs")?,
-            manifests: paths("manifests")?,
-            kinds: paths("kinds")?,
-            limits: Limits::from_config(map)?,
-            map: map.clone(),
+impl<S> Config<S> {
+    /// The configuration `settings` say.
+    pub fn from_settings(settings: BridgeSettings<S>) -> Config<S> {
+        let paths = |list: Vec<String>| list.into_iter().map(PathBuf::from).collect();
+        Config {
+            dirs: paths(settings.dirs),
+            manifests: paths(settings.manifests),
+            kinds: paths(settings.kinds),
+            limits: Limits::from(&settings.limits),
+            engine: settings.engine,
             host: None,
-        })
+        }
     }
 
     /// The same, reading the kind documents and the libraries' own files
@@ -73,7 +130,7 @@ impl Config {
     ///
     /// [`BridgeSource`]: crate::BridgeSource
     #[must_use]
-    pub fn reading_through(mut self, host: guatiao::library::Host) -> Config {
+    pub fn reading_through(mut self, host: guatiao::library::Host) -> Config<S> {
         self.host = Some(host);
         self
     }
@@ -85,9 +142,9 @@ impl Config {
         self.host
     }
 
-    /// The whole configuration.
-    pub fn map(&self) -> &Map {
-        &self.map
+    /// The engine's own settings.
+    pub fn engine(&self) -> &S {
+        &self.engine
     }
 
     /// Directories of manifests.
@@ -111,11 +168,25 @@ impl Config {
     }
 }
 
-/// What a library's code may use, from the configuration's `limits` map:
-/// `{"operations": n, "memory": bytes, "time_ms": n, "depth": n}`, each
-/// optional. The engine enforces what it can and says which it cannot;
-/// a limit hit is a [`BridgeError::Limit`], `GUATIAO_ERR_ALLOC` for memory
-/// and `GUATIAO_ERR_INTERNAL` for the rest, named in the error's words.
+/// The `limits` key: what a library's code may use, each limit optional
+/// and off until set. Setting one only tightens, so none is marked
+/// `x-weakens`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Schema, FromValue, ToValue)]
+pub struct LimitsSettings {
+    /// Operations per call.
+    pub operations: Option<u64>,
+    /// Memory, in bytes.
+    pub memory: Option<u64>,
+    /// Time per call, in milliseconds.
+    pub time_ms: Option<u64>,
+    /// How deep calls nest.
+    pub depth: Option<u64>,
+}
+
+/// What a library's code may use, from the settings' `limits`. The engine
+/// enforces what it can and says which it cannot; a limit hit is a
+/// [`BridgeError::Limit`], `GUATIAO_ERR_ALLOC` for memory and
+/// `GUATIAO_ERR_INTERNAL` for the rest, named in the error's words.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Limits {
     /// Operations per call.
@@ -128,50 +199,20 @@ pub struct Limits {
     pub depth: Option<u64>,
 }
 
-impl Limits {
-    /// The key a configuration holds them under.
-    pub const KEY: &'static str = "limits";
-
-    /// Reads `limits` from a configuration; none when it is absent. A key
-    /// that is not a limit is refused, so a misspelled one does not go
-    /// unenforced.
-    pub fn from_config(config: &Map) -> Result<Limits, BridgeError> {
-        let Some(value) = config.get(Self::KEY) else {
-            return Ok(Limits::default());
-        };
-        let map: &Map = TryAsRef::try_as_ref(value)
-            .ok_or_else(|| BridgeError::config(Self::KEY, "is not a map"))?;
-        let mut limits = Limits::default();
-        for entry in map.iter() {
-            let limit = match entry.key() {
-                "operations" => Limit::Operations,
-                "memory" => Limit::Memory,
-                "time_ms" => Limit::Time,
-                "depth" => Limit::Depth,
-                other => {
-                    return Err(BridgeError::config(
-                        Self::KEY,
-                        format!(
-                            "names `{other}`, which is not a limit (operations, memory, time_ms, depth)"
-                        ),
-                    ));
-                }
-            };
-            let n = u64::from_value(entry.value()).map_err(|_| {
-                BridgeError::config(
-                    Self::KEY,
-                    format!("`{}` is not a whole number", limit.name()),
-                )
-            })?;
-            match limit {
-                Limit::Operations => limits.operations = Some(n),
-                Limit::Memory => limits.memory = Some(n),
-                Limit::Time => limits.time = Some(Duration::from_millis(n)),
-                Limit::Depth => limits.depth = Some(n),
-            }
+impl From<&LimitsSettings> for Limits {
+    fn from(settings: &LimitsSettings) -> Limits {
+        Limits {
+            operations: settings.operations,
+            memory: settings.memory,
+            time: settings.time_ms.map(Duration::from_millis),
+            depth: settings.depth,
         }
-        Ok(limits)
     }
+}
+
+impl Limits {
+    /// The key the settings hold them under.
+    pub const KEY: &'static str = "limits";
 
     /// A budget for one call: counts operations and the time spent against
     /// these limits, for an engine that keeps its own count.
@@ -236,26 +277,58 @@ mod tests {
         limits.set("operations", 10u64);
         limits.set("time_ms", 50u64);
         map.set("limits", limits);
-        let config = Config::from_map(&map).expect("read");
+        let settings = BridgeSettings::<NoSettings>::from_map(&map).expect("read");
+        let config = Config::from_settings(settings);
         assert_eq!(config.dirs(), [PathBuf::from("libs")]);
         assert_eq!(config.limits().operations, Some(10));
         assert_eq!(config.limits().time, Some(Duration::from_millis(50)));
 
         let mut wrong = Map::new();
         wrong.set("dirs", "libs");
-        let e = Config::from_map(&wrong).unwrap_err();
-        assert_eq!(e.to_string(), "`dirs` is not a list of text");
+        let e = BridgeSettings::<NoSettings>::from_map(&wrong).unwrap_err();
+        assert!(e.to_string().contains("dirs"), "{e}");
 
         let mut misspelled = Map::new();
         let mut limits = Map::new();
         limits.set("operation", 10u64);
         misspelled.set("limits", limits);
         assert!(
-            Config::from_map(&misspelled)
+            BridgeSettings::<NoSettings>::from_map(&misspelled)
                 .unwrap_err()
                 .to_string()
-                .contains("`operation`")
+                .contains("operation")
         );
+
+        let mut stray = Map::new();
+        stray.set("loud", true);
+        assert!(
+            BridgeSettings::<NoSettings>::from_map(&stray)
+                .unwrap_err()
+                .to_string()
+                .contains("loud")
+        );
+    }
+
+    #[test]
+    fn what_a_source_reads_libraries_from_is_marked_and_defaults_are_not() {
+        let schema = BridgeSettings::<NoSettings>::schema().expect("a schema");
+        let inlined = guatiao::schema::inline_refs(&schema).expect("inlined");
+        let root = guatiao::schema::SchemaRef::new(&inlined).expect("an object");
+        assert!(
+            guatiao::schema::weakened(root, &Map::new().into())
+                .expect("walked")
+                .is_empty()
+        );
+        let mut map = Map::new();
+        let mut dirs = guatiao::List::new();
+        dirs.push("libs");
+        map.set("dirs", dirs);
+        let mut limits = Map::new();
+        limits.set("operations", 10u64);
+        map.set("limits", limits);
+        let marked = guatiao::schema::weakened(root, &map.into()).expect("walked");
+        let keys: Vec<String> = marked.iter().map(|w| w.key()).collect();
+        assert_eq!(keys, ["dirs"], "limits never weaken");
     }
 
     #[test]

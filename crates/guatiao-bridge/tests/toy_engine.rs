@@ -26,8 +26,8 @@ use guatiao::library::{Candidate, Host, LocalLibrary, Note, ProviderError, Regis
 use guatiao::value::convert::TryAsRef;
 use guatiao::{List, Map, Status, Value};
 use guatiao_bridge::{
-    BridgeError, BridgeSource, Call, CallArg, Config, Engine, Kinds, Limits, Manifest,
-    ManifestFormat, Opened, Provided, Reply, Target, ThreadModel,
+    BridgeError, BridgeSettings, BridgeSource, Call, CallArg, Config, Engine, Kinds, Limits,
+    Manifest, ManifestFormat, Opened, Provided, Reply, Target, ThreadModel,
 };
 use guatiao_libffi::Libffi;
 
@@ -42,6 +42,13 @@ struct Lib {
     instances: RefCell<BTreeMap<u64, String>>,
     unplugged: bool,
     panicky: bool,
+}
+
+/// What the toy engine reads beside the settings every bridge shares.
+#[derive(Clone, guatiao::Schema, guatiao::FromValue)]
+struct ToySettings {
+    /// Words the engine tells its host as a note.
+    note: Option<String>,
 }
 
 /// The engine: not `Send` (its state is in `Rc`s and `RefCell`s).
@@ -98,6 +105,7 @@ impl Toy {
 
 impl Engine for Toy {
     type Library = u64;
+    type Settings = ToySettings;
     const THREADS: ThreadModel = ThreadModel::Pinned;
     const MANIFESTS: ManifestFormat = ManifestFormat {
         serves: "toy",
@@ -106,7 +114,7 @@ impl Engine for Toy {
         skip_dirs: &[],
     };
 
-    fn start(config: &Config) -> Result<Toy, BridgeError> {
+    fn start(config: &Config<ToySettings>) -> Result<Toy, BridgeError> {
         let mut kinds = Kinds::new();
         for path in config.kinds() {
             kinds.load(path, config.host())?;
@@ -125,11 +133,7 @@ impl Engine for Toy {
             closed: Cell::new(0),
             created: Cell::new(0),
             destroyed: RefCell::new(Vec::new()),
-            note: config
-                .map()
-                .get("note")
-                .and_then(TryAsRef::<str>::try_as_ref)
-                .map(str::to_string),
+            note: config.engine().note.clone(),
         })
     }
 
@@ -423,6 +427,16 @@ fn config(dir: &Path, limits: Option<u64>) -> Map {
     config
 }
 
+/// A configuration map read as a host's registry reads it: checked, then
+/// decoded.
+fn read(map: &Map) -> BridgeSettings<ToySettings> {
+    BridgeSettings::from_map(map).expect("settings the schema accepts")
+}
+
+fn settings(dir: &Path, limits: Option<u64>) -> BridgeSettings<ToySettings> {
+    read(&config(dir, limits))
+}
+
 fn serving(dir: &Path, limits: Option<u64>) -> (Registry, Arc<BridgeSource<Toy>>) {
     serving_in(Registry::new("toy-host", "1.0"), dir, limits)
 }
@@ -434,7 +448,7 @@ fn serving_in(
     limits: Option<u64>,
 ) -> (Registry, Arc<BridgeSource<Toy>>) {
     let source = Arc::new(
-        BridgeSource::<Toy>::pinned(registry.host(), &config(dir, limits), "toy-engine")
+        BridgeSource::<Toy>::pinned(registry.host(), settings(dir, limits), "toy-engine")
             .expect("the engine starts")
             .with_mechanism(Arc::new(Libffi)),
     );
@@ -468,7 +482,7 @@ fn what_the_engine_tells_reaches_the_host_once() {
     let mut said = config(&dir, None);
     said.set("note", "the toy is loud");
     let mut registry = Registry::new("toy-host", "1.0");
-    let source = BridgeSource::<Toy>::pinned(registry.host(), &said, "toy-engine")
+    let source = BridgeSource::<Toy>::pinned(registry.host(), read(&said), "toy-engine")
         .expect("the engine starts")
         .with_mechanism(Arc::new(Libffi));
     registry.add_source("toy", source).expect("added");
@@ -589,7 +603,7 @@ fn a_described_library_is_refused_by_a_source_with_no_mechanism() {
     let dir = scratch("no-mechanism");
     put(&dir, "toy_hello", "version = \"1.0.0\"\n", "word = hello\n");
     let mut registry = Registry::new("toy-host", "1.0");
-    let source = BridgeSource::<Toy>::pinned(registry.host(), &config(&dir, None), "toy-engine")
+    let source = BridgeSource::<Toy>::pinned(registry.host(), settings(&dir, None), "toy-engine")
         .expect("the engine starts");
     registry.add_source("toy", source).expect("added");
     let changed = registry.refresh();
@@ -1017,7 +1031,7 @@ fn a_file_the_check_refuses_leaves_the_toy_unloaded_in_its_words() {
         .expect("a kind document");
     let refuse: &'static str = Box::leak(document.into_boxed_str());
     let (mut registry, _) = checking(&dir, Some(refuse));
-    let Err(e) = BridgeSource::<Toy>::pinned(registry.host(), &settings, "toy-engine") else {
+    let Err(e) = BridgeSource::<Toy>::pinned(registry.host(), read(&settings), "toy-engine") else {
         panic!("a refused kind document starts no source");
     };
     assert_eq!(e.status(), Status::GUATIAO_ERR_REFUSED, "{e}");

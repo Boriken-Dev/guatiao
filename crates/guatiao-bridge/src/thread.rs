@@ -296,6 +296,7 @@ mod tests {
 
     impl Engine for Local {
         type Library = u64;
+        type Settings = crate::NoSettings;
         const THREADS: ThreadModel = ThreadModel::Pinned;
         const MANIFESTS: ManifestFormat = ManifestFormat {
             serves: "local",
@@ -303,7 +304,7 @@ mod tests {
             code_extensions: &[],
             skip_dirs: &[],
         };
-        fn start(_: &Config) -> Result<Local, BridgeError> {
+        fn start(_: &Config<crate::NoSettings>) -> Result<Local, BridgeError> {
             Ok(Local {
                 on: thread::current().id(),
                 _not_send: Rc::new(()),
@@ -316,7 +317,7 @@ mod tests {
     }
 
     fn pinned() -> Runner<Local> {
-        let config = Config::from_map(&guatiao::Map::new()).expect("empty");
+        let config = Config::<crate::NoSettings>::from_settings(crate::BridgeSettings::default());
         Runner::pinned("bridge-test", None, move || Local::start(&config)).expect("started")
     }
 
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn a_pinned_engine_runs_on_the_stack_it_asked_for() {
         // Far past any platform's default thread stack, which would abort.
-        let config = Config::from_map(&guatiao::Map::new()).expect("empty");
+        let config = Config::<crate::NoSettings>::from_settings(crate::BridgeSettings::default());
         let runner: Runner<Local> = Runner::pinned("bridge-stack", Some(256 << 20), move || {
             Local::start(&config)
         })
