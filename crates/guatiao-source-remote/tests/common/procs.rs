@@ -25,10 +25,20 @@ pub const DEADLINE: Duration = Duration::from_secs(60);
 pub fn start(cmd: &mut Command) -> (Child, Receiver<String>) {
     let mut child = {
         let _one = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-        cmd.stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the program starts")
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        // A loaded machine at its process limit answers EAGAIN (`WouldBlock`):
+        // the program starts when a slot frees.
+        let mut tries = 0;
+        loop {
+            match cmd.spawn() {
+                Ok(child) => break child,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && tries < 100 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => panic!("the program starts: {e}"),
+            }
+        }
     };
     let (tx, lines) = channel::<String>();
     let out = child.stdout.take().unwrap();

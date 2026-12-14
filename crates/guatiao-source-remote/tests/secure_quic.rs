@@ -83,7 +83,11 @@ fn secure_server() -> Server {
 
 fn source(address: &str, config: &TlsConfig) -> RemoteSource {
     RemoteSource::new(
-        Box::new(QuicConnect::new(address, config).unwrap()),
+        Box::new(
+            QuicConnect::new(address, config)
+                .unwrap()
+                .timeout(procs::DEADLINE),
+        ),
         LinkOptions::new(Trust::Secure),
     )
 }
@@ -757,11 +761,15 @@ fn a_refused_client_hears_its_certificate_was_refused() {
     let address = listen(&server, secure_server());
     let client_id = Identity::generate().unwrap();
     let client = TlsConfig::new(client_id.clone()).pins([server.fingerprint()]);
-    let e = match QuicConnect::new(&address, &client).unwrap().connect() {
+    let e = match QuicConnect::new(&address, &client)
+        .unwrap()
+        .timeout(procs::DEADLINE)
+        .connect()
+    {
         Err(e) => e,
         Ok(mut conn) => {
             conn.reader
-                .set_timeout(Some(Duration::from_secs(10)))
+                .set_timeout(Some(procs::DEADLINE))
                 .unwrap();
             let mut buf = Vec::new();
             conn.reader.read_frame(&mut buf, 1 << 10).unwrap_err()
