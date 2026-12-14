@@ -62,9 +62,14 @@ fn the_lua_echo_keeps_every_inline_rule() {
     config.set("kinds", kinds);
     let mut registry = Registry::new("lua-channel-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(registry.host(), &config, "lua-channel-test")
-            .expect("Lua starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<LuaEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "lua-channel-test",
+        )
+        .expect("Lua starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("lua", Held(source)).expect("added");
     let changed = registry.refresh();

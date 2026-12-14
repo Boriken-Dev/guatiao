@@ -555,7 +555,10 @@ fn a_limit_wasm_cannot_keep_is_refused_at_start() {
     let mut config = Map::new();
     config.set("limits", limits(&[("depth", 100)]));
     let mut registry = guatiao::library::Registry::new("wasm-test-host", "1.0");
-    let Err(refused) = BridgeSource::<WasmEngine>::shared(registry.host(), &config) else {
+    let Err(refused) = BridgeSource::<WasmEngine>::shared(
+        registry.host(),
+        guatiao_bridge::BridgeSettings::from_map(&config).expect("settings the source declares"),
+    ) else {
         panic!("a source with a `depth` limit started");
     };
     assert!(refused.to_string().contains("`depth`"), "{refused}");

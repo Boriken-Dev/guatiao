@@ -309,9 +309,14 @@ fn registry(dir: &Path, limits: Option<Map>) -> Registry {
     }
     let mut registry = Registry::new("js-handles", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-handles")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "js-handles",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("js", Held(source)).expect("added");
     let changed = registry.refresh();

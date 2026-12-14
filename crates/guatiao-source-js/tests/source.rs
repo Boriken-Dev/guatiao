@@ -104,9 +104,13 @@ fn serving(config: &Map) -> Registry {
 /// [`serving`] in a registry the test set up.
 fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), config, "js-test")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(config).expect("settings the source declares"),
+            "js-test",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("js", Held(source)).expect("added");
     registry
@@ -440,9 +444,14 @@ fn many_edits_leave_no_memory_behind() {
     let file = copy_greeter(&dir, "js_leaky");
     let mut registry = Registry::new("js-leak-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config(&dir, None), "js-leak-test")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config(&dir, None))
+                .expect("settings the source declares"),
+            "js-leak-test",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry
         .add_source("js", Held(Arc::clone(&source)))

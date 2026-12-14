@@ -505,6 +505,7 @@ impl WasmEngine {
 
 impl Engine for WasmEngine {
     type Library = Arc<WasmLibrary>;
+    type Settings = guatiao_bridge::NoSettings;
 
     /// Thread-safe: each library is a store behind its own lock, called
     /// on the caller's thread.

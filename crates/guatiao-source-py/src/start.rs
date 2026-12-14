@@ -22,35 +22,7 @@ use std::sync::Mutex;
 use pyo3::Python;
 use pyo3::types::PyAnyMethods;
 
-/// How much of the environment the interpreter takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Isolation {
-    /// What is shipped with the program, nothing from the environment.
-    Shipped,
-    /// The environment as well, as a `python` started there would.
-    Inherit,
-    /// Only the configuration's `home` and `paths`.
-    Isolated,
-}
-
-impl Isolation {
-    pub(crate) fn parse(text: &str) -> Option<Isolation> {
-        match text {
-            "shipped" => Some(Isolation::Shipped),
-            "inherit" => Some(Isolation::Inherit),
-            "isolated" => Some(Isolation::Isolated),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Isolation::Shipped => "shipped",
-            Isolation::Inherit => "inherit",
-            Isolation::Isolated => "isolated",
-        }
-    }
-}
+use crate::settings::Isolation;
 
 /// What an interpreter this file starts is started with.
 #[derive(Clone, Debug)]

@@ -7,20 +7,26 @@
 
 use core::ffi::c_void;
 
-use guatiao::Map;
 use guatiao::library::{Host, LibraryInfo, LocalLibrary, ProviderError};
-use guatiao_bridge::{BridgeError, BridgeSource};
+use guatiao_bridge::{BridgeError, BridgeSettings, BridgeSource};
 
 use crate::engine::Python;
+use crate::settings::PySettings;
 
-/// Reads `{"dirs": [..], "manifests": [..], "paths": [..]}` and starts or
-/// joins the interpreter.
-fn start(host: Host, config: &Map) -> Result<BridgeSource<Python>, ProviderError> {
+/// Starts or joins the interpreter.
+fn start(
+    host: Host,
+    settings: BridgeSettings<PySettings>,
+) -> Result<BridgeSource<Python>, ProviderError> {
     os::share_python_symbols();
-    Ok(BridgeSource::shared(host, config)?)
+    Ok(BridgeSource::shared(host, settings)?)
 }
 
-guatiao::source!(serves = "python", make = start);
+guatiao::source!(
+    serves = "python",
+    settings = BridgeSettings<PySettings>,
+    make = start
+);
 
 /// The library descriptor at `address`: what `guatiao.provide` built with
 /// ctypes for the library `bridge.py` opened.

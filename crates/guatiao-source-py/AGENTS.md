@@ -29,6 +29,16 @@ over the one interpreter.
 
 ## Configuration
 
+The file declares its settings as `guatiao_source_settings`
+(`include/python.settings.json`, the schema of `BridgeSettings<PySettings>`),
+which a host reads before it maps the file, so the table below is rendered
+from the schema (`Registry::source_file_settings`) and a configuration that
+does not fit, a key it does not declare included, is `GUATIAO_ERR_BAD_VALUE`
+and starts no interpreter. `dirs`, `manifests`, `paths` and `home` are marked
+`x-weakens` (the interpreter imports and runs what it finds there), and so
+is `isolation` when it is `inherit`; the registry tells a host that sets one
+with a note on the first refresh. `limits` has no mark.
+
 | key | holds | default |
 | --- | --- | --- |
 | `dirs` | directories whose `*.guatiao` files of type `python`, and those of their immediate subdirectories, are libraries | none |
@@ -38,9 +48,9 @@ over the one interpreter.
 | `home` | the Python installation that interpreter runs from (`sys.base_prefix`): an existing directory, relative to this file's; not taken under `inherit`. It does not decide where `python3.dll` comes from: that is mapped before this file runs (`import_dirs`) | CPython's own answer; under `isolated`, libpython's directory (Windows) or the one above its `lib` |
 | `import_dirs` | the registry's, not this file's: on Windows, where `python3.dll` (and the `python3XX.dll` it forwards to) is found when it is not beside the file or the host, as `[sys.base_prefix]`; on Linux and FreeBSD, where `libpython3.X.so.1.0` is found when the dynamic loader does not find it (the Python's `lib` directory); relative to this file's directory | none |
 
-A list key holding anything but a list of text, `isolation` naming no
-mode, or `home` under `inherit` or naming no directory is
-`GUATIAO_ERR_BAD_VALUE`; a configuration that is not a map,
+`home` under `inherit` or naming no directory is `GUATIAO_ERR_BAD_VALUE`
+(the one rule between fields, checked when the interpreter starts); a
+configuration that is not a map,
 `GUATIAO_ERR_WRONG_KIND`; an interpreter that cannot start,
 `GUATIAO_ERR_UNSUPPORTED`.
 
@@ -57,14 +67,15 @@ code a library runs:
 | `isolated` | exactly the standard library of `home` (else of libpython's own installation) and `paths`: the module search path is set to it, `site` is not run, and from 3.14 CPython is told the executable is the installation's own | everything beside the host's executable, the installation's site-packages, the environment |
 
 `inherit` and the import search `path` (the registry's) are the weaker
-settings. The source tells its host when the environment reaches the
-interpreter, as the refresh's notes (every binding's `refresh` hands them
-over; `docs/encodings.md`, "A source's note"), the first refresh after it
-was added:
+settings. A configuration that sets `inherit` is told by the settings' own
+mark, before the source runs. What only the source knows it tells as the
+refresh's notes (every binding's `refresh` hands them over;
+`docs/encodings.md`, "A source's note"), the first refresh after it was
+added:
 
 | subject | when | detail |
 | --- | --- | --- |
-| `isolation` | this file started the interpreter under `inherit`, or joined one whose `sys.flags.ignore_environment` is 0 | `{"effective": "inherit", "configured": "<the configuration's isolation, shipped when unnamed>", "joined": bool}` |
+| `isolation` | this file joined an interpreter whose `sys.flags.ignore_environment` is 0 | `{"effective": "inherit", "configured": "<the configuration's isolation, shipped when unnamed>", "joined": true}` |
 | `home` | `home` was named and the interpreter was joined, so it is not applied | `{"home": "<as named, made absolute>"}` |
 
 The import search and `import_dirs` are the registry's, set by the host

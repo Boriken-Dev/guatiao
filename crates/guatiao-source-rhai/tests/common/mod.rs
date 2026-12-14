@@ -77,9 +77,13 @@ pub fn serving(config: &Map) -> Registry {
 /// [`serving`] in a registry the test set up.
 pub fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<RhaiEngine>::pinned(registry.host(), config, "rhai-test")
-            .expect("Rhai starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<RhaiEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(config).expect("settings the source declares"),
+            "rhai-test",
+        )
+        .expect("Rhai starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("rhai", Held(source)).expect("added");
     registry

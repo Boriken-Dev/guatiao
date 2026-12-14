@@ -135,10 +135,12 @@ Arc<WasmLibrary>`, manifests `*.guatiao` of type `wasm`, `id_key = "module"`,
 code extension `wasm`, `Opened::Described`.
 
 ```rust
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<WasmEngine>, ProviderError> {
-    Ok(BridgeSource::shared(config)?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, settings: BridgeSettings<NoSettings>)
+    -> Result<BridgeSource<WasmEngine>, ProviderError>
+{
+    Ok(BridgeSource::shared(host, settings)?.with_mechanism(Arc::new(Libffi)))
 }
-guatiao::source!(serves = "wasm", make = start);
+guatiao::source!(serves = "wasm", settings = BridgeSettings<NoSettings>, make = start);
 ```
 
 - **Each opened library is one instance in a store of its own**, behind
@@ -231,9 +233,16 @@ guatiao_status guatiao_source(const guatiao_host_info *host,
 
 As `guatiao.h` declares any source's entry. The file declares
 `source=wasm`, so a scan reports it as a source and never maps it as a
-library. A configuration that is not a map is `GUATIAO_ERR_WRONG_KIND`; a
-key that is not a list of text, a misspelled limit or `depth`,
-`GUATIAO_ERR_BAD_VALUE`.
+library. A configuration that is not a map is `GUATIAO_ERR_WRONG_KIND`;
+`limits.depth` is refused at start (`GUATIAO_ERR_BAD_VALUE`), as the engine
+cannot enforce it.
+The file declares its settings as `guatiao_source_settings`
+(`include/wasm.settings.json`, the schema of the bridge's `BridgeSettings`:
+`dirs`, `manifests`, `kinds` and `limits`), which a host reads before it
+maps the file: a configuration that does not fit, a key the schema does
+not declare included, is `GUATIAO_ERR_BAD_VALUE` and runs none of the
+file's code. `dirs` and `manifests` are marked `x-weakens`; `limits` is
+not.
 
 ## Gotchas
 

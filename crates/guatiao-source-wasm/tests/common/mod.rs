@@ -83,9 +83,12 @@ pub fn serving(config: &Map) -> Registry {
 /// [`serving`] in a registry the test set up.
 pub fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<WasmEngine>::shared(registry.host(), config)
-            .expect("wasmtime starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<WasmEngine>::shared(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(config).expect("settings the source declares"),
+        )
+        .expect("wasmtime starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("wasm", Held(source)).expect("added");
     registry

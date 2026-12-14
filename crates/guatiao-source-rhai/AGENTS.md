@@ -162,10 +162,12 @@ not `Send`, on the bridge's thread), manifests `*.guatiao` of type `rhai` with
 provider of a library shares the library's one compiled script.
 
 ```rust
-fn start(_host: Host, config: &Map) -> Result<BridgeSource<RhaiEngine>, ProviderError> {
-    Ok(BridgeSource::pinned(config, "guatiao-source-rhai")?.with_mechanism(Arc::new(Libffi)))
+fn start(host: Host, settings: BridgeSettings<NoSettings>)
+    -> Result<BridgeSource<RhaiEngine>, ProviderError>
+{
+    Ok(BridgeSource::pinned(host, settings, "guatiao-source-rhai")?.with_mechanism(Arc::new(Libffi)))
 }
-guatiao::source!(serves = "rhai", make = start);
+guatiao::source!(serves = "rhai", settings = BridgeSettings<NoSettings>, make = start);
 ```
 
 ## Limits
@@ -257,8 +259,15 @@ guatiao_status guatiao_source(const guatiao_host_info *host,
 As `guatiao.h` declares any source's entry. The file declares
 `source=rhai`, so a scan reports it as a source and never maps it as a
 library. A configuration that is not a map is `GUATIAO_ERR_WRONG_KIND`; a
-key that is not a list of text, a misspelled limit, a `depth` above 8192
-or `operations` above 16 777 216, `GUATIAO_ERR_BAD_VALUE`.
+`depth` above 8192 or `operations` above 16 777 216 is
+`GUATIAO_ERR_BAD_VALUE`.
+The file declares its settings as `guatiao_source_settings`
+(`include/rhai.settings.json`, the schema of the bridge's `BridgeSettings`:
+`dirs`, `manifests`, `kinds` and `limits`), which a host reads before it
+maps the file: a configuration that does not fit, a key the schema does
+not declare included, is `GUATIAO_ERR_BAD_VALUE` and runs none of the
+file's code. `dirs` and `manifests` are marked `x-weakens`; `limits` is
+not.
 
 ## Gotchas
 

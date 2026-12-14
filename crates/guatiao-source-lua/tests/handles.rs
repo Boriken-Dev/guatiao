@@ -175,9 +175,14 @@ fn registry(dir: &Path) -> Registry {
     config.set("kinds", texts(&[&kinds]));
     let mut registry = Registry::new("lua-handles-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(registry.host(), &config, "lua-handles")
-            .expect("Lua starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<LuaEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "lua-handles",
+        )
+        .expect("Lua starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("lua", Held(source)).expect("added");
     let changed = registry.refresh();

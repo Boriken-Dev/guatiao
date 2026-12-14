@@ -126,7 +126,7 @@ fn main() {
         );
         // The host is told when the environment reaches the interpreter.
         let told = if runs {
-            "isolation effective=inherit configured=inherit joined=false"
+            "isolation effective= configured= joined=false"
         } else {
             ""
         };
@@ -594,9 +594,12 @@ fn child(args: &[String]) {
     if !changed.refused.is_empty() {
         println!("refused: {:?}", changed.refused);
     }
+    // The settings' own marks (`paths`, `isolation`) are told by the
+    // registry; this reads the one about `isolation`.
     let notes: Vec<String> = changed
         .notes
         .iter()
+        .filter(|(_, note)| note.subject() == "isolation")
         .map(|(_, note)| {
             let text = |key: &str| {
                 note.detail()
@@ -707,10 +710,17 @@ fn refusals(bridge: &Path) {
         }
         config
     };
-    refused(
-        &with(&[("isolation", "sealed")]),
-        "not `shipped`, `inherit` or `isolated`",
-    );
+    // Checked against the declared settings before the file is mapped.
+    let invalid = |config: &Map, key: &str| match Registry::new("refusals", "1.0")
+        .add_source_file(bridge, config)
+    {
+        Err(SourceError::Invalid { error, .. }) if error.to_string().contains(key) => {}
+        other => panic!("expected the declared settings to refuse `{key}`, got {other:?}"),
+    };
+    invalid(&with(&[("isolation", "sealed")]), "isolation");
+    let mut stray = with(&[]);
+    stray.set("loud", true);
+    invalid(&stray, "loud");
     let here = std::env::current_dir().unwrap();
     let home = here.display().to_string();
     refused(

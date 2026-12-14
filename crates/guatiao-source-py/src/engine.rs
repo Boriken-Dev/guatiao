@@ -9,15 +9,13 @@
 
 use alloc::sync::Arc;
 use guatiao::library::{Host, Note};
-use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
-use guatiao_bridge::{
-    BridgeError, Config, Engine, Manifest, ManifestFormat, Opened, ThreadModel, text_list,
-};
+use guatiao_bridge::{BridgeError, Config, Engine, Manifest, ManifestFormat, Opened, ThreadModel};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use crate::start::{Got, Isolation, Settings, StartError};
+use crate::settings::{Isolation, PySettings};
+use crate::start::{Got, Settings, StartError};
 
 /// The one interpreter this file keeps for the program: started (or
 /// joined, in a Python host) when the source is added, never finalised.
@@ -32,6 +30,8 @@ impl Engine for Python {
     /// The handle `bridge.py` answers for an open library.
     type Library = i64;
 
+    type Settings = PySettings;
+
     /// Called from any thread; every call takes the GIL.
     const THREADS: ThreadModel = ThreadModel::Locked;
 
@@ -45,9 +45,9 @@ impl Engine for Python {
     /// Starts the interpreter under the configuration's `isolation` and
     /// `home` (or joins a Python host's), puts its `paths` first on
     /// `sys.path` and points the binding at this file's own exports.
-    fn start(config: &Config) -> Result<Python, BridgeError> {
-        let settings = settings(config.map())?;
-        let paths = text_list(config.map(), "paths")?;
+    fn start(config: &Config<PySettings>) -> Result<Python, BridgeError> {
+        let settings = settings(config.engine())?;
+        let paths = &config.engine().paths;
         let got = crate::start::start(&settings).map_err(|e| match e {
             StartError::Started(why) => BridgeError::Config {
                 key: "isolation".to_string(),
@@ -55,7 +55,7 @@ impl Engine for Python {
             },
             StartError::Failed(why) => BridgeError::Unavailable(why),
         })?;
-        crate::bridge::start(&paths, crate::exports::own_path().as_deref())
+        crate::bridge::start(paths, crate::exports::own_path().as_deref())
             .map_err(BridgeError::Unavailable)?;
         Ok(Python {
             host: Mutex::new(None),
@@ -160,34 +160,30 @@ fn reader(host: Host, refused: Arc<Mutex<Option<BridgeError>>>) -> crate::bridge
     })
 }
 
-/// A note `isolation` while the environment reaches the interpreter
-/// (`inherit` here, or one joined that does not ignore it), and a note
-/// `home` when `home` was named and the interpreter was joined.
+/// A note `isolation` when the interpreter was joined and its environment
+/// reaches it, and a note `home` when `home` was named and the interpreter
+/// was joined. A configuration that sets `inherit` is told by the settings'
+/// own mark, before the source runs.
 fn notes(settings: &Settings, got: Got) -> Vec<Note> {
     let mut notes = Vec::new();
-    let joined = matches!(got, Got::Joined { .. });
-    let environment = match got {
-        Got::Started => settings.isolation == Isolation::Inherit,
-        Got::Joined { environment } => environment,
-    };
-    if environment {
+    if let Got::Joined { environment: true } = got {
         // In effect, beside what the configuration asked: a joined
         // interpreter runs as it is, whatever that was.
         let mut detail = Map::new();
         detail.set("effective", "inherit");
         detail.set("configured", settings.isolation.name());
-        detail.set("joined", joined);
-        let words = if joined {
-            "the interpreter already running in this process is used as it is, and its \
-             environment reaches it: PYTHONPATH, PYTHONHOME, the other PYTHON* variables \
-             and user site-packages"
-        } else {
-            "the interpreter takes its environment (isolation `inherit`): PYTHONPATH, \
-             PYTHONHOME, the other PYTHON* variables and user site-packages"
-        };
-        notes.push(Note::new("isolation", words).with_detail(detail));
+        detail.set("joined", true);
+        notes.push(
+            Note::new(
+                "isolation",
+                "the interpreter already running in this process is used as it is, and its \
+                 environment reaches it: PYTHONPATH, PYTHONHOME, the other PYTHON* variables \
+                 and user site-packages",
+            )
+            .with_detail(detail),
+        );
     }
-    if let (true, Some(home)) = (joined, &settings.home) {
+    if let (Got::Joined { .. }, Some(home)) = (got, &settings.home) {
         let mut detail = Map::new();
         detail.set("home", home.as_str());
         notes.push(
@@ -204,31 +200,15 @@ fn notes(settings: &Settings, got: Got) -> Vec<Note> {
     notes
 }
 
-/// `isolation` (`shipped` unless given) and `home`, which `inherit` does
-/// not take: there the environment's `PYTHONHOME` decides.
-fn settings(map: &Map) -> Result<Settings, BridgeError> {
-    let text = |key: &str| -> Result<Option<&str>, BridgeError> {
-        map.get(key)
-            .map(|v| {
-                TryAsRef::<str>::try_as_ref(v)
-                    .ok_or_else(|| BridgeError::config(key, "is not text"))
-            })
-            .transpose()
-    };
-    let asked = text("isolation")?;
-    let isolation = match asked {
-        None => Isolation::Shipped,
-        Some(name) => Isolation::parse(name).ok_or_else(|| {
-            BridgeError::config(
-                "isolation",
-                format!("is `{name}`, not `shipped`, `inherit` or `isolated`"),
-            )
-        })?,
-    };
+/// The interpreter's settings from the declared ones: `isolation`
+/// (`shipped` unless given) and `home`, which `inherit` does not take:
+/// there the environment's `PYTHONHOME` decides.
+fn settings(declared: &PySettings) -> Result<Settings, BridgeError> {
+    let isolation = declared.isolation.unwrap_or(Isolation::Shipped);
     // A relative `home` is this file's: where the program ships it.
     let beside = crate::exports::own_path()
         .and_then(|own| std::path::Path::new(&own).parent().map(|d| d.to_path_buf()));
-    let home = text("home")?.map(|home| match &beside {
+    let home = declared.home.as_deref().map(|home| match &beside {
         Some(beside) if std::path::Path::new(home).is_relative() => {
             beside.join(home).display().to_string()
         }
@@ -250,7 +230,7 @@ fn settings(map: &Map) -> Result<Settings, BridgeError> {
     }
     Ok(Settings {
         isolation,
-        asked: asked.is_some(),
+        asked: declared.isolation.is_some(),
         home,
     })
 }

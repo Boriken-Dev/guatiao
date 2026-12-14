@@ -89,9 +89,13 @@ fn serving(config: &Map) -> Registry {
 /// [`serving`] in a registry the test set up.
 fn serving_in(mut registry: Registry, config: &Map) -> Registry {
     let source = Arc::new(
-        BridgeSource::<LuaEngine>::pinned(registry.host(), config, "lua-test")
-            .expect("Lua starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<LuaEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(config).expect("settings the source declares"),
+            "lua-test",
+        )
+        .expect("Lua starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("lua", Held(source)).expect("added");
     registry

@@ -60,9 +60,14 @@ fn the_js_echo_keeps_every_inline_rule() {
     config.set("kinds", kinds);
     let mut registry = Registry::new("js-channel-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-channel-test")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "js-channel-test",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("js", Held(source)).expect("added");
     let changed = registry.refresh();
@@ -170,9 +175,14 @@ fn close_on_a_handle_reaches_the_provider_with_its_status_and_reason() {
     config.set("kinds", kinds);
     let mut registry = Registry::new("js-closer-host", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-closer-test")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "js-closer-test",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("js", Held(source)).expect("added");
     let changed = registry.refresh();

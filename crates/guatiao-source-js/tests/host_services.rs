@@ -183,9 +183,14 @@ fn host_with_source(name: &str) -> (Registry, Scratch) {
     config.set("kinds", files);
     let mut registry = Registry::new(name, "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-host-services")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "js-host-services",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     registry.add_source("js", Held(source)).expect("added");
     (registry, dir)
@@ -386,9 +391,14 @@ fn a_library_keeps_the_host_it_opened_with_whatever_opens_after_it() {
     config.set("kinds", files);
     let mut registry = Registry::new("mixed", "1.0");
     let source = Arc::new(
-        BridgeSource::<JsEngine>::pinned(registry.host(), &config, "js-host-services-mixed")
-            .expect("QuickJS starts")
-            .with_mechanism(Arc::new(Libffi)),
+        BridgeSource::<JsEngine>::pinned(
+            registry.host(),
+            guatiao_bridge::BridgeSettings::from_map(&config)
+                .expect("settings the source declares"),
+            "js-host-services-mixed",
+        )
+        .expect("QuickJS starts")
+        .with_mechanism(Arc::new(Libffi)),
     );
     let narrow = registry.host_scoped(&["relay"]);
     registry

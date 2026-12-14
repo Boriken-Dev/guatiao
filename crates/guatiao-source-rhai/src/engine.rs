@@ -495,6 +495,7 @@ impl RhaiEngine {
 
 impl Engine for RhaiEngine {
     type Library = u64;
+    type Settings = guatiao_bridge::NoSettings;
 
     /// Rhai's engine and the values it hands out are not `Send` (and its
     /// `sync` build would only make them locks): one thread.
@@ -732,7 +733,7 @@ mod tests {
     /// engine checks before each operation.
     #[test]
     fn an_instance_is_kept_until_destroyed_once() {
-        let config = Config::from_map(&guatiao::Map::new()).expect("a config");
+        let config = Config::from_settings(guatiao_bridge::BridgeSettings::default());
         let stack = RhaiEngine::stack_size(&config).expect("a stack size");
         std::thread::Builder::new()
             .stack_size(stack)

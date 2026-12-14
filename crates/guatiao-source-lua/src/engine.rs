@@ -312,6 +312,7 @@ impl LuaEngine {
 
 impl Engine for LuaEngine {
     type Library = u64;
+    type Settings = guatiao_bridge::NoSettings;
 
     /// One Lua state, which is not `Send`: on the bridge's thread.
     const THREADS: ThreadModel = ThreadModel::Pinned;

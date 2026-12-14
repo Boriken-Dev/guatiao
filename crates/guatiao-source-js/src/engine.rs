@@ -678,6 +678,7 @@ fn kind_of(kind: &Js<'_>) -> Result<(String, Option<u32>, bool), String> {
 
 impl Engine for JsEngine {
     type Library = u64;
+    type Settings = guatiao_bridge::NoSettings;
 
     /// A QuickJS runtime is not `Send`: it lives on the bridge's thread.
     const THREADS: ThreadModel = ThreadModel::Pinned;

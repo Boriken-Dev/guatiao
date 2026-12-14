@@ -25,7 +25,7 @@ crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [dependencies]
-guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1" }
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["derive"] }
 # Manifests, stamps, refresh and the source table: CPython is its engine,
 # and builds its own kind tables (ctypes), so it needs no mechanism.
 guatiao-bridge = { path = "../guatiao-bridge", version = "=0.0.0-alpha.1", features = ["json", "yaml"] }
