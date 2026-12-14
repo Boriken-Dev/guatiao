@@ -506,7 +506,11 @@ fn tcp_counters(peer: &str) -> Option<(u64, u64, u64, u64)> {
 /// result is printed from a run some of whose calls failed.
 fn join_all(threads: Vec<std::thread::JoinHandle<()>>) -> Result<(), String> {
     let total = threads.len();
-    let panicked = threads.into_iter().map(|t| t.join()).filter(Result::is_err).count();
+    let panicked = threads
+        .into_iter()
+        .map(|t| t.join())
+        .filter(Result::is_err)
+        .count();
     if panicked > 0 {
         return Err(format!("{panicked} of {total} calling threads panicked"));
     }

@@ -768,9 +768,7 @@ fn a_refused_client_hears_its_certificate_was_refused() {
     {
         Err(e) => e,
         Ok(mut conn) => {
-            conn.reader
-                .set_timeout(Some(procs::DEADLINE))
-                .unwrap();
+            conn.reader.set_timeout(Some(procs::DEADLINE)).unwrap();
             let mut buf = Vec::new();
             conn.reader.read_frame(&mut buf, 1 << 10).unwrap_err()
         }
