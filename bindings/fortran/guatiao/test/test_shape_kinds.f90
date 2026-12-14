@@ -207,6 +207,7 @@ program test_shape_kinds
   use, intrinsic :: iso_c_binding
   use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64
   use guatiao
+  use guatiao_kinds, only: guatiao_borrow_tree
   use shape_kinds
   use shape_providers
   use harness
@@ -231,6 +232,7 @@ program test_shape_kinds
     call scalars_cross_exactly()
     call text_bytes_and_flags()
     call trees_borrowed_lent_and_taken()
+    call a_null_tree_is_refused()
     call objects_handed_lent_and_answered()
     call optional_slots()
   end if
@@ -309,6 +311,35 @@ contains
     call check(.not. m%is_closed() .and. m%has('kept'), 'take: and the map before it is left where it was')
     call g%number(21_int64, got, error)
     call check(.not. allocated(error) .and. got%int_or(-1_int64) == 42, 'number: a value is answered')
+  end subroutine
+
+  ! A C caller that passes null where a map or a list is borrowed (the
+  ! sixth slot, `borrow`, after the header) is refused, as every other
+  ! binding refuses it, before the method runs.
+  subroutine a_null_tree_is_refused()
+    abstract interface
+      function borrow_c(ctx, x1, x2, x3, x4, out, err) bind(c) result(status)
+        import
+        type(c_ptr), value :: ctx, x1, x2, x3, x4, out, err
+        integer(c_int32_t) :: status
+      end function
+    end interface
+    procedure(borrow_c), pointer :: f
+    type(guatiao_value) :: m, l
+    type(c_ptr) :: pm, pl
+    integer :: st1, st2
+    call c_f_procpointer(g%r%slot(6), f)
+    call check(associated(f), 'null: the borrow slot is served')
+    if (.not. associated(f)) return
+    m = guatiao_map()
+    l = guatiao_list()
+    call guatiao_borrow_tree(m, GUATIAO_TAG_MAP, pm, st1)
+    call guatiao_borrow_tree(l, GUATIAO_TAG_LIST, pl, st2)
+    call check(st1 == GUATIAO_OK .and. st2 == GUATIAO_OK, 'null: a map and a list can be borrowed')
+    call check(f(g%r%ctx, c_null_ptr, c_null_ptr, c_null_ptr, pl, c_null_ptr, c_null_ptr) == GUATIAO_ERR_NULL, &
+               'null: a null map is refused')
+    call check(f(g%r%ctx, pm, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr) == GUATIAO_ERR_NULL, &
+               'null: a null list is refused')
   end subroutine
 
   subroutine objects_handed_lent_and_answered()

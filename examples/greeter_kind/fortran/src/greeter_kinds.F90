@@ -835,6 +835,11 @@ contains
     impl => guatiao_impl_at(ctx, 'greeter')
     status = GUATIAO_ERR_GONE
     if (.not. associated(impl)) return
+    if (.not. c_associated(x1)) then
+      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the map lent as config is null')
+      status = guatiao_failed(error, err)
+      return
+    end if
     a1 = guatiao_lent_map(x1)
     ans = .false.
     select type (impl)

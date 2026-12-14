@@ -1530,6 +1530,20 @@ contains
         call put(o, '    if (status /= GUATIAO_OK) return')
       end if
     end do
+    ! A tree borrowed or lent is never null: refuse it before the method
+    ! reads an absent one.
+    do m = 1, n
+      associate (t => s%args(m))
+        if ((t%type == 'map' .or. t%type == 'list') .and. (t%pass == 'borrowed' .or. t%pass == 'lent')) then
+          call put(o, '    if (.not. c_associated(x' // itoa(m) // ')) then')
+          call put(o, "      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the " // t%type // " " // t%pass // " as " // &
+                   t%name // " is null')")
+          call put(o, '      status = ' // fail)
+          call put(o, '      return')
+          call put(o, '    end if')
+        end if
+      end associate
+    end do
     done = ''
     do m = 1, n
       a = 'a' // itoa(m)
