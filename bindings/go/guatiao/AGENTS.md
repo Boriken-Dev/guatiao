@@ -256,7 +256,7 @@ call on its registry.
 A kind is a Go interface naming its required slots, marked
 `//guatiao:kind <name> [<C table>]`; each optional slot is an interface of
 its own, as `io.WriterTo` stands beside `io.Writer`; every method returns
-an `error` last, and an object kind's interface has `Close() error`, its
+an `error` last, and an object kind's interface has `Destroy() error`, its
 `destroy` slot. The command `guatiao-kind` reads the kinds' description
 (`-description <crate>.kinds.json`, the document a kind crate commits) or
 their C header (`-header`, which needs the C table name; it defaults to
@@ -295,7 +295,7 @@ type Checker interface{ Check(config guatiao.MapRef) (bool, error) }
 //guatiao:kind listener listener_vtable
 type Listener interface {
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 ```
 
@@ -318,7 +318,7 @@ slots); on a method of the kind's interface `//guatiao:optional
 argument names. The library reads every kind described, pinned hash or
 not, so `-document` needs it found, and refuses what no trait declares
 (an object on an `//guatiao:infallible` slot, a slot
-named `header`, bytes written in place on a kind with no `Close`); so does
+named `header`, bytes written in place on a kind with no `Destroy`); so does
 `-header` reading a C header, which also refuses a table with no slot and
 a slot naming one parameter twice. A `Ref`/`MapRef`/`ListRef` is borrowed,
 `*guatiao.Value` a value handed over, a struct or map
@@ -334,7 +334,7 @@ two kinds of one name, two slots of one name, an optional slot's
 method declared in a second interface, a slot named `destroy`, and what
 the library refuses (`mut` bytes on a provider kind: object kinds only).
 With `-document`, `-description` or `-header` alike, a slot whose method
-would be named as one of the remote's own (`Begin`, `Close`, `Closed`,
+would be named as one of the remote's own (`Begin`, `Destroy`, `Destroyed`,
 `Has`, `Kind`, `Table`) is refused, and so is a header table with
 `guatiao_bytes_mut` and no `destroy`; `-description` has the library read
 the document first (`GUATIAO_LIBRARY`). A refusal writes nothing.
@@ -352,13 +352,13 @@ the document first (`GUATIAO_LIBRARY`). A refusal writes nothing.
 | `guatiao_string *out` | `string` |
 | `T *out` | the Go scalar |
 | `guatiao_object` (handed over) | the object kind's interface; the method owns it and closes it |
-| `const guatiao_object *` (lent) | the object kind's interface, valid for the call; its `Close` does nothing |
+| `const guatiao_object *` (lent) | the object kind's interface, valid for the call; its `Destroy` does nothing |
 | `guatiao_object *out` | the object kind's interface: a Go value serving it, or a remote this side owns, which the caller then owns |
 
 **A remote** (`*GreeterRemote`) has a method per slot, `Has(slot)` (the
-header's slot name), `Kind()`, `Table()`, `Close()` (destroys an object
+header's slot name), `Kind()`, `Table()`, `Destroy()` (ends an object
 this side owns, once; nothing for a provider's table or a lent object) and
-`Closed()`. A slot past the table's size or null answers `ErrUnsupported`
+`Destroyed()`, so a kind's own slots may be named `close` and `closed`. A slot past the table's size or null answers `ErrUnsupported`
 (a Rust caller would run the kind's default body, which Go cannot); a
 refusal is the status's `*Error` with the provider's words; a slot that
 cannot fail and fails answers its status. Valid while the library is.
@@ -372,7 +372,7 @@ kind's interface. Its table is built once per kind and Go type (a slot for
 each optional interface it implements, null for the rest) and kept for the
 process. What C holds of it is a `cgo.Handle`, shaped like an address, so a
 call naming one released answers `ErrGone`. It is held until its holder
-destroys it (handed over or answered), when its `Close` runs, or until the
+destroys it (handed over or answered), when its `Destroy` runs, or until the
 call returns (lent). `guatiao.LiveObjects()` counts what is held.
 
 **A refusal**: a method returns an error; a `*guatiao.Error` (or one an
@@ -421,7 +421,7 @@ run here, else why not; asked every time a host asks), `Default(instance)`
 (a raw schema in place of `C`'s). A value that does not implement a kind it
 names, an object kind among its kinds, or two providers sharing an id is
 refused when the library is made. An instance (or a Single's instance)
-that implements `io.Closer` is closed when its host destroys it (when
+that has `Destroy() error` is ended when its host destroys it (when
 `Library.Close` runs).
 
 **A library**: `LibraryOf(parts...)` is the providers' Go package: id its

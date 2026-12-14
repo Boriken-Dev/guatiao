@@ -61,7 +61,8 @@ A kind is the table its C header declares. In Go it is an interface
 holding the slots every table has, marked with the kind's name and its C
 table; each optional slot is an interface of its own, as
 `io.WriterTo` stands beside `io.Writer`. An object kind's interface has
-`Close() error`, its `destroy` slot.
+`Destroy() error`, its `destroy` slot; its remote ends with `Destroy()` and
+asks `Destroyed()`, which leaves `Close` and `Closed` to slots of the kind's own.
 
 ```go
 // greeter_kind.go
@@ -87,7 +88,7 @@ type Checker interface{ Check(config guatiao.MapRef) (bool, error) }
 //guatiao:kind listener listener_vtable
 type Listener interface {
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 
 //guatiao:kind counter counter_vtable
@@ -191,7 +192,7 @@ for _, p := range providers {
 	answer, _ := greeter.Greet("ana")
 	fmt.Println(answer.Greeting) // hello, ana
 	if greeter.Has("greet_into") {
-		greeter.GreetInto("bo", &ear{}) // any Go value with Heard and Close
+		greeter.GreetInto("bo", &ear{}) // any Go value with Heard and Destroy
 	}
 }
 
@@ -206,7 +207,7 @@ before anything in it runs. A slot the provider leaves out answers
 `*guatiao.Error` whose status `errors.Is` matches against `ErrBadValue`,
 `ErrNotFound` and the rest, with the provider's own words. A tree answered
 is decoded into the method's Go type, or kept as a `*guatiao.Value` the
-caller closes; an object answered is a remote whose `Close` destroys it.
+caller closes; an object answered is a remote whose `Destroy` ends it.
 
 A settings screen lists every provider of every loaded library at once,
 none of them built, with `reg.Catalog()` (a `[]map[string]any`, best first:
@@ -272,7 +273,7 @@ reg.RegisterLibrary(lib)
 - **An error is a refusal**: a `*guatiao.Error` (`guatiao.Errorf`) crosses
   with its status and words, any other error as `GUATIAO_ERR_INTERNAL`
   with its text, and a panic as `GUATIAO_ERR_INTERNAL` too.
-- **An instance that implements `io.Closer`** is closed when its host
+- **An instance that has `Destroy() error`** is ended when its host
   destroys it.
 
 **The package is the library.** `LibraryOf` names it by the providers'
