@@ -211,3 +211,42 @@ fn a_peer_waiting_for_each_answer_is_never_refused_busy_by_a_thread_slow_to_fini
     slow.let_go();
     assert!(link.alive(), "{}", link.why());
 }
+
+/// A reader whose read-ahead cannot be set, as a wrapper that did not
+/// forward the call to a message transport would answer.
+struct Unforwarded;
+
+impl crate::transport::FrameRead for Unforwarded {
+    fn read_frame(&mut self, _buf: &mut Vec<u8>, _max: usize) -> std::io::Result<bool> {
+        Ok(false)
+    }
+
+    fn set_timeout(&mut self, _timeout: Option<Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn set_read_ahead(&mut self, _frames: usize) -> std::io::Result<()> {
+        Err(std::io::Error::other("not forwarded"))
+    }
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "must forward it")]
+fn a_reader_that_does_not_forward_read_ahead_trips_the_assertion() {
+    super::raise_read_ahead(&mut Unforwarded);
+}
+
+#[test]
+fn a_reader_with_no_read_ahead_to_set_is_left_alone() {
+    struct Plain;
+    impl crate::transport::FrameRead for Plain {
+        fn read_frame(&mut self, _buf: &mut Vec<u8>, _max: usize) -> std::io::Result<bool> {
+            Ok(false)
+        }
+        fn set_timeout(&mut self, _timeout: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    super::raise_read_ahead(&mut Plain);
+}

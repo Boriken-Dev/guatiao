@@ -102,7 +102,9 @@ pub trait FrameRead: Send {
     /// starts at one, so a peer not yet admitted makes it hold one message
     /// at most; the link raises it once the peer is admitted. A transport
     /// with no read-ahead to set (a stream reads only what is asked)
-    /// answers `Unsupported` and changes nothing.
+    /// answers `Unsupported` and changes nothing. A reader that wraps another
+    /// must forward the call (a failure other than `Unsupported` trips a
+    /// debug assertion in the link).
     fn set_read_ahead(&mut self, frames: usize) -> io::Result<()> {
         let _ = frames;
         Err(io::ErrorKind::Unsupported.into())

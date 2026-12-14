@@ -546,6 +546,19 @@ fn proves_key(options: &LinkOptions) -> bool {
 /// peer is admitted (coqui-web-channel's default); until then its channel holds one.
 const READ_AHEAD: usize = 64;
 
+/// Raises `reader`'s read-ahead once its peer is admitted. A transport with
+/// none to set answers `Unsupported`; any other refusal means a wrapper
+/// around a message transport failed to forward the call, which leaves the
+/// channel holding one message and so is a defect in debug builds.
+fn raise_read_ahead(reader: &mut dyn FrameRead) {
+    if let Err(e) = reader.set_read_ahead(READ_AHEAD) {
+        debug_assert!(
+            e.kind() == io::ErrorKind::Unsupported,
+            "set_read_ahead failed: {e}; a reader that wraps another must forward it"
+        );
+    }
+}
+
 /// A token that proves nothing, refused at both ends.
 const BLANK_TOKEN: &str = "token is empty or only white space, and proves nothing";
 
@@ -678,7 +691,7 @@ impl Link {
         let _ = (server_nonce, proof);
         // The server is admitted: its WELCOME holds, and its proof where one
         // was asked.
-        let _ = reader.set_read_ahead(READ_AHEAD);
+        raise_read_ahead(&mut *reader);
         reader.set_timeout(None)?;
         writer.set_timeout(options.timeout)?;
         Ok(Link::start(
@@ -794,7 +807,7 @@ impl Link {
             let _ = reader.set_max_frame_after(1, options.max_frame);
         } else {
             reader.set_max_frame(options.max_frame);
-            let _ = reader.set_read_ahead(READ_AHEAD);
+            raise_read_ahead(&mut *reader);
         }
         let nonce = handshake::nonce();
         let proof = if proves_key(options) {
@@ -841,7 +854,7 @@ impl Link {
                     "the client does not hold this link's key",
                 ));
             }
-            let _ = reader.set_read_ahead(READ_AHEAD);
+            raise_read_ahead(&mut *reader);
         }
         let _ = client_nonce;
         reader.set_max_frame(options.max_frame);
