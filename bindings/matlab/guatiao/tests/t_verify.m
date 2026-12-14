@@ -34,7 +34,7 @@ end
 function p = marker_pair()
 % The checked marker library and its replacement; each initialiser appends
 % its id to the marker file. `library` is a copy of the checked one.
-  dir = tempname();
+  dir = gt_env('temp');
   mkdir(dir);
   p.marker = fullfile(dir, 'marker.txt');
   checked = gt_env('c_marker', 'verified_checked', p.marker);
@@ -44,7 +44,7 @@ function p = marker_pair()
   end
   [~, ~, ext] = fileparts(checked);
   p.library = fullfile(dir, ['library' ext]);
-  copyfile(checked, p.library);
+  gt_env('copy', checked, p.library);
   p.replacement = swapped;
   p.dir = dir;
 end
@@ -140,7 +140,7 @@ end
 
 function control()
   p = marker_pair();
-  copyfile(p.replacement, p.library);
+  gt_env('copy', p.replacement, p.library);
   reg = guatiao.Registry('m-verify-control', '1.0');
   report = reg.load_file(p.library);
   expect_equal(report.loaded.id, 'verified_swapped', 'the replacement mapped');

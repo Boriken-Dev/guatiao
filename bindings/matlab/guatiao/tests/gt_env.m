@@ -25,11 +25,47 @@ function out = gt_env(op, varargin)
 %   gt_env('bridge')                  GUATIAO_PY_BRIDGE when it names a file, or ''
 %   gt_env('bridge_config')           the bridge's configuration for the examples
 %   gt_env('go')                      GUATIAO_GO_LIBRARY, or ''
+%   gt_env('temp', suffix)            a new, unused path in the run's folder
+%   gt_env('copy', from, to)          a byte copy (copyfile asks xcopy, which prompts, off Git's PATH)
+%   gt_env('move', from, to)          a rename, which works on a file a loader maps
+%   gt_env('end')                     removes the run's folder (run_tests does, last)
   persistent built
   if isempty(built)
     built = struct();
   end
   switch op
+    case 'temp'
+      suffix = '';
+      if ~isempty(varargin)
+        suffix = varargin{1};
+      end
+      out = run_path(suffix);
+      return
+    case 'copy'
+      in = fopen(varargin{1}, 'r');
+      bytes = fread(in, Inf, '*uint8');
+      fclose(in);
+      dest = fopen(varargin{2}, 'w');
+      fwrite(dest, bytes, 'uint8');
+      fclose(dest);
+      out = '';
+      return
+    case 'move'
+      if exist('OCTAVE_VERSION', 'builtin')
+        [err, msg] = rename(varargin{1}, varargin{2});
+        if err ~= 0
+          error('gt_test:fail', 'gt_env: moving %s: %s', varargin{1}, msg);
+        end
+      else
+        movefile(varargin{1}, varargin{2});
+      end
+      out = '';
+      return
+    case 'end'
+      run_path('end');
+      built = struct();
+      out = '';
+      return
     case 'dir'
       out = lib_dir();
     case 'core'
@@ -144,9 +180,43 @@ function f = lib_file(base)
 end
 
 function d = scratch(name)
-  d = tempname();
-  d = [d '-' name];
+  d = run_path(['-' name]);
   mkdir(d);
+end
+
+function p = run_path(suffix)
+% A new path under one folder made for this run, so what the tests leave
+% (a library a loader still maps cannot be deleted on Windows) goes in one
+% removal at the end, `run_path('end')`, when nothing maps it any more.
+  persistent root count
+  if strcmp(suffix, 'end')
+    p = '';
+    if ~isempty(root) && exist(root, 'dir') == 7
+      for attempt = 1:2
+        try
+          rmdir(root, 's');
+        catch
+        end
+        if exist(root, 'dir') ~= 7
+          break
+        end
+        pause(1);
+      end
+      if exist(root, 'dir') == 7
+        fprintf('left in %s: a library is still mapped\n', root);
+      end
+    end
+    root = '';
+    count = 0;
+    return
+  end
+  if isempty(root) || exist(root, 'dir') ~= 7
+    root = tempname();
+    mkdir(root);
+    count = 0;
+  end
+  count = count + 1;
+  p = fullfile(root, sprintf('%04d%s', count, suffix));
 end
 
 function cc = compiler()

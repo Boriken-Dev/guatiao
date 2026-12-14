@@ -38,7 +38,7 @@ end
 function scan_refusals()
   gt_env('examples');
   reg = guatiao.Registry('m-tests', '0.1');
-  file = [tempname() '.txt'];
+  file = gt_env('temp', '.txt');
   fid = fopen(file, 'w');
   fclose(fid);
   e = expect_error(@() reg.scan_dir(file, 'kind=greeter'), 'guatiao:NotFound');
@@ -276,7 +276,7 @@ function source_note()
 end
 
 function watched()
-  dir = [tempname() '-watched'];
+  dir = gt_env('temp', '-watched');
   w = fullfile(dir, 'watched');
   aside = fullfile(dir, 'aside');
   mkdir(w);
@@ -291,7 +291,7 @@ function watched()
   r = reg.refresh();
   expect_equal(cellfun(@(s) s.key, r.loaded, 'UniformOutput', false), {'hello_library'});
   % A mapped image cannot be deleted on Windows; moved aside, it is gone.
-  movefile(copy, aside);
+  gt_env('move', copy, fullfile(aside, gt_env('file', 'hello_m_watched')));
   r = reg.refresh();
   expect_equal(cellfun(@(s) s.key, r.retired, 'UniformOutput', false), {'hello_library'});
   expect_equal(numel(reg.libraries()), 0);
@@ -410,7 +410,7 @@ function catalog_digest_error()
   reg.load_file(file);
   % Another file at the path, before anything asked: renaming a mapped file
   % works on every platform, where overwriting one does not.
-  movefile(file, fullfile(fileparts(file), 'moved_away.bin'));
+  gt_env('move', file, fullfile(fileparts(file), 'moved_away.bin'));
   fid = fopen(file, 'w');
   fwrite(fid, 'not the library');
   fclose(fid);

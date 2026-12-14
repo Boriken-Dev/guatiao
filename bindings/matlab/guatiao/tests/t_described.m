@@ -56,7 +56,7 @@ function tally()
 end
 
 function refusals()
-  dir = tempname();
+  dir = gt_env('temp');
   mkdir(dir);
   cleanup = onCleanup(@() rmdir(dir, 's'));
   slot = '{"name": "f", "required": true, "fallible": false, "args": [%s]%s}';
@@ -113,7 +113,7 @@ function refusals()
 end
 
 function stale()
-  dir = tempname();
+  dir = gt_env('temp');
   mkdir(dir);
   cleanup = onCleanup(@() rmdir(dir, 's'));
   doc = fullfile(repo_root(), 'examples', 'tally_kind', 'include', 'tally_kind.kinds.json');

@@ -34,6 +34,7 @@ function ok = run_tests(varargin)
     guatiao.build('Strict', true);
   end
 
+  cleanup = onCleanup(@() gt_env('end')); %#ok<NASGU>
   global GT_EXPECTATIONS
   GT_EXPECTATIONS = 0;
   files = dir(fullfile(here, 't_*.m'));
@@ -81,6 +82,7 @@ function ok = run_tests(varargin)
     fprintf('  %s\n', failures{k});
   end
   ok = failed == 0;
+  gt_env('end');
   if exit_after
     exit(double(~ok));
   end

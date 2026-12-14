@@ -21,8 +21,6 @@ function own_file()
   renamed = copy_of(serde, 'renamed');
   core = copy_of(built('guatiao'), 'core');
   served = serde_served_with('GUATIAO_SERDE_LIBRARY', renamed, 'GUATIAO_LIBRARY', core);
-  delete(renamed);
-  delete(core);
   expect_equal(served, slashes(renamed), 'the file named');
 end
 
@@ -30,7 +28,6 @@ function own_folder()
   serde = built('guatiao_serde');
   core = copy_of(built('guatiao'), 'core');
   served = serde_served_with('GUATIAO_SERDE_LIBRARY', gt_env('dir'), 'GUATIAO_LIBRARY', core);
-  delete(core);
   expect_equal(served, slashes(serde), 'serde in the folder named');
 end
 
@@ -59,7 +56,7 @@ end
 function path = copy_of(file, what)
 % Named with an extension no loader appends to: Windows adds .dll to a
 % name with none.
-  path = [tempname() '-guatiao-lookup-' what '.bin'];
+  path = gt_env('temp', ['-guatiao-lookup-' what '.bin']);
   copy_bytes(file, path);
 end
 
