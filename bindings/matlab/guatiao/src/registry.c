@@ -343,6 +343,9 @@ int cmd_registry_set_verify(gt_call *c) {
   v.ctx = (void *)id;
   v.check = verify_check;
   v.release = verify_release;
+  /* M code runs on the interpreter's thread only: the core calls the check
+   * there, and a file read elsewhere is refused before the check is called. */
+  v.flags = GUATIAO_VERIFY_SAME_THREAD;
   guatiao_status st = gt_core.guatiao_registry_set_verify(reg, &v);
   if (st) {
     /* The core kept nothing and released nothing: drop what was held. */

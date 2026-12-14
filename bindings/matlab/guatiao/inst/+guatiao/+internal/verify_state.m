@@ -9,8 +9,8 @@ function varargout = verify_state(op, varargin)
 %   n = verify_state('live')                how many are held
 %   [status, words] = verify_state('run', id, file)
 % `run` answers a status and words, so no M error crosses into the loader:
-% an error raised guatiao:<Status> keeps that status, any other error (or an
-% answer of false) is the status of a refusal.
+% an error raised guatiao:<Status> keeps that status, any other error, or any
+% answer but a logical scalar true, is the status of a refusal.
   persistent held next
   if isempty(held)
     held = containers.Map('KeyType', 'double', 'ValueType', 'any');
@@ -34,11 +34,13 @@ function varargout = verify_state(op, varargin)
         fn = held(varargin{1});
         if nargout(fn) == 0
           fn(varargin{2});
+          status = 15;
+          words = 'the host''s check answered nothing, not true';
         else
           answer = fn(varargin{2});
-          if islogical(answer) && isscalar(answer) && ~answer
+          if ~(islogical(answer) && isscalar(answer) && answer)
             status = 15;
-            words = 'the host''s check refused it';
+            words = ['the host''s check answered ' describe(answer) ', not true'];
           end
         end
       catch ex
@@ -56,5 +58,21 @@ function varargout = verify_state(op, varargin)
       varargout{2} = words;
     otherwise
       error('guatiao:BadValue', 'verify_state: no %s', op);
+  end
+end
+
+function text = describe(answer)
+% What the check answered, in a few words.
+  if isempty(answer)
+    text = 'an empty value';
+  elseif ischar(answer) || (isstring(answer) && isscalar(answer))
+    text = ['"' char(answer) '"'];
+  elseif (isnumeric(answer) || islogical(answer)) && numel(answer) <= 8
+    text = mat2str(answer);
+  else
+    text = ['a ' class(answer) ' of size ' mat2str(size(answer))];
+  end
+  if numel(text) > 60
+    text = [text(1:57) '...'];
   end
 end

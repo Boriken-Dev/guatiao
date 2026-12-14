@@ -343,10 +343,14 @@ Python bridge needs; unix ignores it),
 loading: every file the registry opens from now on is shown to `check(file)`,
 `file` a struct of `role` (`'library'`, `'source'`, `'import'`, `'file'`),
 `path`, `data` (the exact bytes, a `uint8` row), `sha256` (a `uint8` row) and
-`digest` (`'sha256:'` and its hex); returning anything but `false` accepts,
-an error (`guatiao:<Status>` keeping its status) or `false` refuses and
-nothing of the file is mapped or run; an anonymous function must return a
-value. `'held'` maps the file itself, held; `'copy'` maps a copy kept in
+`digest` (`'sha256:'` and its hex); only a logical scalar `true` accepts;
+an error (`guatiao:<Status>` keeping its status) or any other answer (`false`,
+`1`, `[]`, a function with no output) refuses, the words naming the answer,
+and nothing of the file is mapped or run. The check is bound to the
+interpreter's thread: a file read on another thread (a library in a script
+language is read on its source's own thread) is refused with "own thread"
+before the check is called, so such a library cannot load under a check; a
+check calling its own registry is answered `guatiao:Busy`. `'held'` maps the file itself, held; `'copy'` maps a copy kept in
 `Dir`; `Allow` is a cell of `'unheld'`, `'shared_copy_dir'`,
 `'copy_by_path'`, `'changed_declaration'`. A load's answer has `failed` and
 `digest` when refused and `loaded.verified` (`digest`, `weakened`, `copy`)

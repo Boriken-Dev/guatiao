@@ -175,9 +175,14 @@ classdef Registry < handle
     % before any of it is mapped or run. `file` is a struct: role
     % ('library', 'source', 'import' or 'file'), path, data (the exact
     % bytes, a uint8 row), sha256 (a uint8 row) and digest ('sha256:' and
-    % its hex). A check accepts by returning (anything but false) and
-    % refuses by raising an error (guatiao:<Status> keeps its status) or
-    % returning false; an anonymous function must return a value. A refused
+    % its hex). A check accepts only by returning a logical scalar true; it
+    % refuses by raising an error (guatiao:<Status> keeps its status) or by
+    % any other answer (false, 1, [], a function with no output), and the
+    % refusal names the answer. The check is bound to the interpreter's
+    % thread: a file read on another thread (a library written in a
+    % script language is read on its source's own thread) is refused with
+    % "own thread" before the check is called, so it cannot load under a
+    % check. A call the check makes on this registry is answered Busy. A refused
     % file maps nothing, and its load's answer is a struct with failed and
     % digest; an accepted library's carries verified (digest, weakened,
     % copy). set_verify([]) stops checking.

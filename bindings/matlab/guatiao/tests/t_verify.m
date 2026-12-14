@@ -13,6 +13,9 @@ function cases = t_verify()
     'a refused library never runs and an accepted one does', @marker_runs
     'a setting the core cannot take is refused and changes nothing', @bad_settings
     'replacing the setting and closing the registry free the check', @releases
+    'an answer other than a logical scalar true refuses, naming it', @answers
+    'a check that calls its own registry is answered busy', @busy
+    'the Rhai source cannot load under a check bound to the thread, and the script is never shown', @rhai_refused
   };
 end
 
@@ -194,4 +197,114 @@ function releases()
   expect_equal(guatiao_mex('verify_live') - live, 1, 'the replaced check went');
   reg.close();
   expect_equal(guatiao_mex('verify_live') - live, 0, 'the registry freed the last');
+end
+
+function r = answer_nothing(f)
+  r = [];
+end
+
+function answer_none(f)
+end
+
+function r = answer_one(f)
+  r = 1;
+end
+
+function r = answer_text(f)
+  r = 'true';
+end
+
+function r = answer_pair(f)
+  r = [true true];
+end
+
+function answers()
+  file = c_greeter_file();
+  cases = {@answer_nothing, 'an empty value'; @refusing_false, 'false'; @answer_one, '1'; ...
+           @answer_text, '"true"'; @answer_pair, '[true true]'; @answer_none, 'nothing'};
+  for k = 1:size(cases, 1)
+    reg = guatiao.Registry('m-verify-answer', '1.0');
+    reg.set_verify(cases{k, 1});
+    report = reg.load_file(file);
+    expect_true(~isempty(strfind(report.failed, ['the host''s check answered ' cases{k, 2} ', not true'])), ...
+                ['refused, naming ' cases{k, 2}]);
+    expect_equal(numel(reg.libraries()), 0, 'nothing loaded');
+    reg.close();
+  end
+  reg = guatiao.Registry('m-verify-answer', '1.0');
+  reg.set_verify(@accepting);
+  expect_true(isfield(reg.load_file(file), 'loaded'), 'true loads');
+  reg.close();
+end
+
+function r = busy_check(f)
+  global GT_VERIFY_REG GT_VERIFY_BUSY
+  try
+    GT_VERIFY_REG.set_priority('x', 1);
+    GT_VERIFY_BUSY = 'answered';
+  catch ex
+    GT_VERIFY_BUSY = ex.identifier;
+  end
+  r = true;
+end
+
+function busy()
+  global GT_VERIFY_REG GT_VERIFY_BUSY
+  GT_VERIFY_BUSY = '';
+  file = c_greeter_file();
+  reg = guatiao.Registry('m-verify-busy', '1.0');
+  GT_VERIFY_REG = reg;
+  reg.set_verify(@busy_check);
+  reg.load_file(file);
+  expect_equal(GT_VERIFY_BUSY, 'guatiao:Busy', 'answered busy');
+  reg.close();
+end
+
+function r = recording_check(f)
+  global GT_VERIFY_SEEN
+  GT_VERIFY_SEEN{end + 1} = f.path;
+  r = true;
+end
+
+function rhai_refused()
+  global GT_VERIFY_SEEN
+  GT_VERIFY_SEEN = {};
+  root = repo_root();
+  source = getenv('GUATIAO_RHAI_SOURCE');
+  if isempty(source)
+    sub = 'debug';
+    if ispc() && strcmp(computer('arch'), 'win64')
+      sub = fullfile('x86_64-pc-windows-msvc', 'debug');
+    end
+    ext = '.so';
+    prefix = 'lib';
+    if ispc()
+      ext = '.dll';
+      prefix = '';
+    elseif ismac()
+      ext = '.dylib';
+    end
+    source = fullfile(root, 'crates', 'guatiao-source-rhai', 'target', sub, [prefix 'guatiao_source_rhai' ext]);
+  end
+  if exist(source, 'file') ~= 2
+    printf('skipping the Rhai source test: no guatiao-source-rhai build at %s (set GUATIAO_RHAI_SOURCE)\n', source);
+    skip_case('no guatiao-source-rhai build');
+  end
+  config = struct('dirs', {{fullfile(root, 'examples', 'rhai_provider')}}, ...
+                  'kinds', {{fullfile(root, 'examples', 'greeter_kind', 'include', 'greeter_kind.kinds.json')}});
+  reg = guatiao.Registry('m-verify-rhai', '1.0');
+  reg.set_verify(@recording_check);
+  words = '';
+  try
+    reg.add_source_file(source, config);
+    changed = reg.refresh();
+    words = jsonencode(changed.refused);
+    expect_equal(numel(changed.loaded), 0, 'nothing loaded');
+  catch ex
+    words = ex.message;
+  end
+  expect_true(~isempty(strfind(words, 'own thread')), ['the words: ' words]);
+  expect_true(~any(cellfun(@(p) ~isempty(regexp(p, '\.rhai$', 'once')), GT_VERIFY_SEEN)), 'the script was never shown');
+  expect_equal(numel(reg.libraries()), 0, 'no library');
+  reg.close();
 end
