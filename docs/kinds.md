@@ -25,7 +25,7 @@ binding's own page has the detail.
 **The description is the one source after the header.** TypeScript,
 JavaScript, Dart, Python, Go, MATLAB and Fortran read it, so a kind that exists is never
 declared in them by hand, and a slot added to the trait reaches them by
-regenerating one file; Julia and R declare it from the description at run
+regenerating one file (a Fortran object's remote ends with `destroy()`, so `close` may be a slot's name); Julia and R declare it from the description at run
 time. A kind that exists nowhere else is declared once, in TypeScript as
 interfaces, in JavaScript as a class, in Python as a `KindProtocol`
 class, in Dart as abstract interface classes or in Go as interfaces, and

@@ -412,7 +412,7 @@ until the destroy that releases it, as a C provider's is.
 
 **An object this side serves** (a listener handed to another side, a
 conversation a method answers) is moved into a box the holder destroys:
-its `close()` runs then, and it is deallocated. A Fortran object lent for
+its `destroy()` runs then, and it is deallocated. A Fortran object lent for
 one call is served in place. An object is never copied: keep state that
 must be seen from outside behind a pointer component.
 `guatiao_live_objects()` counts what is served and not yet destroyed.
@@ -449,7 +449,7 @@ instance; `lib%configured(name, prototype, build, serves, display_name,
 id, version)` builds an instance per configuration: the host's value is
 checked against `guatiao_schema_of(prototype)`, decoded into a copy of
 `prototype`, and `build(config, made, error)` answers the instance's
-servings (objects allocated through a pointer; they are closed and
+servings (objects allocated through a pointer; they are destroyed and
 deallocated when the host destroys the instance). The id defaults to
 `<library id>_<name>`; two providers sharing one, an object kind among
 the kinds, or an object not of its kind is refused. A process holds at
@@ -524,13 +524,13 @@ every kind of the document, each named as the description names it
 `<kind>_kind()`, `<KIND>_FLOOR_HASH`, and for a provider kind
 `<kind>_serving(impl, <optional slot>=.true., ...)`, `<kind>_bind(reg,
 key, g, stat, errmsg)` and `<kind>_bind_instance(inst, g, stat,
-errmsg)`; each remote has `has(slot)`, an object kind's remote `close()`.
+errmsg)`; each remote has `has(slot)`, an object kind's remote `destroy()`.
 A slot method's arguments are named as the description names them, plus
 `_in` where the module already uses the name (`listener_in`), then
 `answer`, then `error`. Not carried, and refused naming the slot: a
 `value` lent or handed over (borrow it, or pass a map or a list), more
 than 12 optional slots on a provider kind, a slot named `r`, `has`,
-`close`, `destroy` or `impl`, and what the library refuses as it reads
+`destroy` or `impl`, and what the library refuses as it reads
 the document (`bytes_mut` on a provider kind). Optional and required
 slots come in any order. The rest of this section is what the
 written module does.
