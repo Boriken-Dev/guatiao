@@ -535,7 +535,7 @@ fn roots_that_cannot_be_used_are_named() {
                 .contains("`roots`")
         );
     }
-    let e = RemoteSource::from_config(&configured(
+    let e = common::from_config(&configured(
         "tls://localhost:1",
         &dir.join("broken.pem").display().to_string(),
     ))
@@ -585,7 +585,7 @@ fn a_configuration_names_roots_by_a_bundle_path() {
     let ca = Authority::new("guatiao test authority");
     let bundle = ca.bundle(&dir);
     let port = listen(Over::Tcp, &ca.issue(&["localhost"], false));
-    let source = RemoteSource::from_config(&configured(
+    let source = common::from_config(&configured(
         &url(Over::Tcp, "localhost", port),
         &bundle.display().to_string(),
     ))
@@ -593,13 +593,13 @@ fn a_configuration_names_roots_by_a_bundle_path() {
     assert_eq!(greeting(&source).unwrap(), "hello, roots");
 
     let missing = dir.join("absent.pem").display().to_string();
-    let e = RemoteSource::from_config(&configured("tls://localhost:1", &missing)).unwrap_err();
+    let e = common::from_config(&configured("tls://localhost:1", &missing)).unwrap_err();
     assert_eq!(e.status, Status::GUATIAO_ERR_BAD_VALUE, "{e:?}");
     assert!(e.message().contains("`roots`"), "{}", e.message());
 
     std::fs::write(dir.join("empty.pem"), "no certificate here").unwrap();
     let empty = dir.join("empty.pem").display().to_string();
-    let e = RemoteSource::from_config(&configured("tls://localhost:1", &empty)).unwrap_err();
+    let e = common::from_config(&configured("tls://localhost:1", &empty)).unwrap_err();
     assert!(
         e.message().contains("holds no certificate"),
         "{}",
@@ -627,7 +627,7 @@ fn a_peer_manifest_names_its_bundle_beside_it() {
     dirs.push(dir.display().to_string().as_str());
     config.set("dirs", dirs);
     config.set("key", "test-key");
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let mut registry = Registry::new("host", "1.0");
     registry.add_source("remote", source).unwrap();
     let refused = registry.refresh().refused;
@@ -654,7 +654,7 @@ fn a_peer_manifest_names_its_bundle_beside_it() {
 #[cfg(not(feature = "platform-roots"))]
 #[test]
 fn platform_roots_name_the_feature_they_need() {
-    let e = RemoteSource::from_config(&configured("tls://localhost:1", "platform")).unwrap_err();
+    let e = common::from_config(&configured("tls://localhost:1", "platform")).unwrap_err();
     assert_eq!(e.status, Status::GUATIAO_ERR_UNSUPPORTED, "{e:?}");
     assert!(e.message().contains("`platform-roots`"), "{}", e.message());
 }
@@ -679,7 +679,7 @@ fn platform_roots_refuse_a_self_issued_certificate() {
         );
     }
     let port = listen(Over::Tcp, &server);
-    let e = RemoteSource::from_config(&configured(&url(Over::Tcp, "localhost", port), "platform"))
+    let e = common::from_config(&configured(&url(Over::Tcp, "localhost", port), "platform"))
         .unwrap()
         .link()
         .unwrap_err();

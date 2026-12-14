@@ -1084,7 +1084,7 @@ fn a_configuration_map_reaches_the_secure_level_over_quic() {
     let mut pins = guatiao::List::new();
     pins.push(server.fingerprint().to_base32_grouped().as_str());
     config.set("pins", pins);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let (registry, refused) = refresh(&source);
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, quic");
@@ -1092,7 +1092,7 @@ fn a_configuration_map_reaches_the_secure_level_over_quic() {
     // Server TLS against this mutual-TLS server: refused there.
     config.set("security", "server-tls");
     config.set("key", "k");
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert_eq!(registry.offers::<dyn Greeter>().count(), 0);
     assert!(!refused.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
@@ -1124,7 +1124,7 @@ fn a_peer_manifest_names_a_peer_over_quic() {
     let mut dirs = guatiao::List::new();
     dirs.push(peers.display().to_string().as_str());
     config.set("dirs", dirs);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let mut registry = Registry::new("host", "1.0");
     registry.add_source("peers", source).unwrap();
     let refreshed = registry.refresh();
@@ -1213,7 +1213,7 @@ fn a_configuration_names_quic_at_no_security() {
     config.set("connect", format!("quic://{address}").as_str());
     config.set("security", "none");
     config.set("key", "k");
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, quic");
 }

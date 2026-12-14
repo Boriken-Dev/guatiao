@@ -45,6 +45,7 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use guatiao::library::ProviderError;
+use guatiao::schema::Weakens;
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{List, Map, Status};
 use guatiao_bridge::manifest::{self, ManifestFormat};
@@ -77,7 +78,9 @@ fn number(map: &Map, key: &str) -> Result<Option<u64>, ProviderError> {
 }
 
 /// A link's security: one choice, the same on every transport.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, guatiao::Schema, guatiao::FromValue, guatiao::ToValue,
+)]
 #[non_exhaustive]
 pub enum Security {
     /// No TLS. On the same machine (a child, `local://`, `shm://`) the
@@ -85,13 +88,176 @@ pub enum Security {
     /// are admitted by an access control list and prove a pre-shared key
     /// both ways, and nothing is encrypted (over QUIC, which always runs
     /// TLS, no certificate is checked).
+    #[map(rename = "none")]
     None,
     /// TLS that proves the server by its certificate; the client proves
     /// itself by the pre-shared key (when the server asks for it) or a
     /// token, inside the encrypted channel.
+    #[map(rename = "server-tls")]
     ServerTls,
     /// TLS that proves both sides by certificate.
+    #[map(rename = "mutual-tls")]
     MutualTls,
+}
+
+/// A TLS peer's fingerprint as `pins` names it: `sha256:<hex>`, the digest
+/// optional and the hex optionally in colon-separated pairs.
+#[derive(Debug, Clone, PartialEq, Eq, guatiao::FromValue, guatiao::ToValue)]
+pub struct Fingerprint(pub String);
+
+impl guatiao::Schema for Fingerprint {
+    fn kind(alloc: guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder {
+        guatiao::schema::build::KindBuilder::string_in(alloc)
+            .pattern("^([A-Za-z0-9]{3,}:)?[0-9A-Fa-f]{2}(:?[0-9A-Fa-f]{2})*$")
+    }
+}
+
+/// What a source's configuration holds: every key [`config`](self) reads,
+/// whatever features this build has. A key a build has no use for is
+/// refused when the source starts, with its own words, not by the shape.
+///
+/// This is the schema a host reads before it runs the source file
+/// (`include/remote.settings.json`), and the type
+/// [`RemoteSource::from_settings`](crate::client::RemoteSource::from_settings)
+/// takes. Which keys are exclusive (`connect`, `child`, `dirs` with
+/// `manifests`) and which schemes take which security stay the source's
+/// checks.
+#[derive(
+    Debug, Clone, Default, PartialEq, guatiao::Schema, guatiao::FromValue, guatiao::ToValue,
+)]
+#[non_exhaustive]
+pub struct RemoteSettings {
+    /// Where one peer listens: `tcp://host:port`, `quic://host:port`,
+    /// `ws://host:port/path`, `wss://host:port/path`,
+    /// `https://host:port/path` (WebTransport), `tls://host:port`,
+    /// `local://name`, `shm://name` or `rdma://host:port`.
+    pub connect: Option<String>,
+    /// A child to start and serve on its stdio: the program and its
+    /// arguments.
+    pub child: Option<Vec<String>>,
+    /// The link's security: none on a child, `local://` and `shm://`,
+    /// mutual TLS on every network transport unless told.
+    #[schema(annotate(
+        "x-weakens",
+        Weakens::new("the link is not encrypted, and no certificate proves the peer").when_equals("none")
+    ))]
+    pub security: Option<Security>,
+    /// The pre-shared key, as text.
+    #[schema(sensitive)]
+    pub key: Option<String>,
+    /// A file holding the pre-shared key.
+    pub key_file: Option<String>,
+    /// What a client presents when its server requires a token.
+    #[schema(sensitive)]
+    pub token: Option<String>,
+    /// A file holding the token: its text, a byte order mark and one last
+    /// line end left out.
+    pub token_file: Option<String>,
+    /// TLS: a directory holding this side's identity and trust store.
+    pub state_dir: Option<String>,
+    /// TLS: this side's identity file, made when absent.
+    pub identity_file: Option<String>,
+    /// TLS: the fingerprints of the servers trusted (`sha256:<hex>`);
+    /// without any, the trust store's accepted peers.
+    pub pins: Option<Vec<Fingerprint>>,
+    /// TLS: also trust a server whose certificate an authority issued for
+    /// the host dialled: `platform` (the operating system's authorities) or
+    /// a CA bundle's path.
+    #[schema(annotate(
+        "x-weakens",
+        Weakens::new(
+            "a certificate authority, not only a pinned fingerprint, can vouch for the server"
+        )
+    ))]
+    pub roots: Option<String>,
+    /// TLS: the policy, a map in coqui-peer-tls's text form (modern, TLS
+    /// 1.3 only, unless it names a profile).
+    #[schema(annotate(
+        "x-weakens",
+        Weakens::new("the TLS policy accepts an older protocol or checks less than modern").when(policy_looser())
+    ))]
+    pub policy: Option<guatiao::Map>,
+    /// How long a call waits, in milliseconds; 0 waits as long as the
+    /// link lives.
+    #[schema(
+        default = Some(30_000u64),
+        annotate(
+            "x-weakens",
+            Weakens::new("a call waits for as long as the link lives").when_equals(0)
+        )
+    )]
+    pub timeout_ms: Option<u64>,
+    /// The largest frame the link takes, in bytes.
+    #[schema(
+        default = Some(67_108_864u64),
+        annotate(
+            "x-weakens",
+            Weakens::new("the link takes frames above the default bound").when_above(67_108_864u64)
+        )
+    )]
+    pub max_frame: Option<u64>,
+    /// The most calls a link has open at once.
+    #[schema(
+        default = Some(64u64),
+        annotate(
+            "x-weakens",
+            Weakens::new("the link has more calls open at once than the default bound").when_above(64u64)
+        )
+    )]
+    pub max_calls: Option<u64>,
+    /// The RDMA device `rdma://` goes through (default: the first).
+    pub rdma_device: Option<String>,
+    /// `true` lets a `ws://` URL name a host beyond this machine, with
+    /// nothing encrypted.
+    #[schema(
+        default = Some(false),
+        annotate(
+            "x-weakens",
+            Weakens::new("a plain ws:// link may reach a host beyond this machine, with nothing encrypted").when_equals(true)
+        )
+    )]
+    pub plain_beyond_loopback: Option<bool>,
+    /// Instead of `connect` or `child`: directories of peer manifests (and
+    /// their immediate subdirectories).
+    #[schema(annotate(
+        "x-weakens",
+        Weakens::new("the source reads peers, and so where it connects, from these directories")
+    ))]
+    pub dirs: Option<Vec<String>>,
+    /// Instead of `connect` or `child`: peer manifest files.
+    #[schema(annotate(
+        "x-weakens",
+        Weakens::new("the source reads peers, and so where it connects, from these files")
+    ))]
+    pub manifests: Option<Vec<String>>,
+}
+
+/// A TLS policy that is looser than modern for certain: a profile older
+/// than modern, or a check switched off. The run-time notes list every
+/// other setting `coqui-peer-tls` counts looser.
+fn policy_looser() -> guatiao::Value {
+    const SCHEMA: &str = r#"{"anyOf":[
+        {"type":"object","properties":{"profile":{"enum":["intermediate","legacy"]}},"required":["profile"]},
+        {"type":"object","properties":{"check_validity":{"const":false}},"required":["check_validity"]},
+        {"type":"object","properties":{"allow_chain_when_pinned":{"const":true}},"required":["allow_chain_when_pinned"]}]}"#;
+    guatiao_serde::text::json::from_str(
+        SCHEMA,
+        guatiao::value::alloc::Alloc::rust(),
+        guatiao_serde::Presentation::new(),
+    )
+    .expect("the schema is JSON")
+}
+
+impl RemoteSettings {
+    /// The configuration as the map [`config`](self) reads: only the keys
+    /// that are set.
+    pub(crate) fn to_map(&self) -> Result<Map, ProviderError> {
+        let value = guatiao::value::convert::ToValue::to_value(self)
+            .map_err(|e| refused(format!("the settings do not convert: {e}")))?;
+        TryAsRef::<Map>::try_as_ref(&value)
+            .cloned()
+            .ok_or_else(|| refused("the settings are not a map"))
+    }
 }
 
 impl Security {

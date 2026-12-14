@@ -3,15 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The source file any host adds: `guatiao_source` over [`RemoteSource`],
-//! configured as [`config`](crate::config) reads.
+//! configured as [`RemoteSettings`] says, the schema committed in
+//! `include/remote.settings.json`.
 
-use guatiao::Map;
 use guatiao::library::{Host, ProviderError};
 
 use crate::client::RemoteSource;
+use crate::config::RemoteSettings;
 
-fn start(_host: Host, config: &Map) -> Result<RemoteSource, ProviderError> {
-    RemoteSource::from_config(config)
+fn start(_host: Host, settings: RemoteSettings) -> Result<RemoteSource, ProviderError> {
+    RemoteSource::from_settings(settings)
 }
 
-guatiao::source!(serves = "remote", make = start);
+guatiao::source!(serves = "remote", settings = RemoteSettings, make = start);

@@ -1127,7 +1127,7 @@ fn a_configuration_map_reaches_the_secure_level() {
     policy.set("profile", "modern");
     policy.set("check_validity", true);
     config.set("policy", policy);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let (registry, refused) = refresh(&source);
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, tls");
@@ -1136,7 +1136,7 @@ fn a_configuration_map_reaches_the_secure_level() {
     let mut wrong = guatiao::Map::new();
     wrong.set("tls_version", "1.3");
     config.set("policy", wrong);
-    let refused = RemoteSource::from_config(&config).unwrap_err();
+    let refused = common::from_config(&config).unwrap_err();
     assert!(
         refused.message().contains("not a TLS policy"),
         "{}",
@@ -1160,14 +1160,14 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     let mut pins = guatiao::List::new();
     pins.push(pin.as_str());
     config.set("pins", pins);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     assert!(source.weakened().is_empty(), "{:?}", source.weakened());
 
     let mut policy = guatiao::Map::new();
     policy.set("profile", "modern");
     policy.set("allow_resumption", true);
     config.set("policy", policy.clone());
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let weakened = source.weakened();
     assert_eq!(weakened.len(), 1, "{weakened:?}");
     assert_eq!(weakened[0].0, "");
@@ -1179,7 +1179,7 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     plain.set("security", "none");
     plain.set("key", "a key");
     plain.set("policy", policy);
-    let source = RemoteSource::from_config(&plain).unwrap();
+    let source = common::from_config(&plain).unwrap();
     assert!(source.weakened().is_empty(), "{:?}", source.weakened());
 
     // A peer manifest's own policy, under the peer's name, once a refresh
@@ -1199,7 +1199,7 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     let mut dirs = guatiao::List::new();
     dirs.push(peers.display().to_string().as_str());
     described.set("dirs", dirs);
-    let source = RemoteSource::from_config(&described).unwrap();
+    let source = common::from_config(&described).unwrap();
     assert!(
         source.weakened().is_empty(),
         "nothing read before a refresh"
@@ -1262,7 +1262,7 @@ fn a_host_is_told_what_its_policy_weakens_by_the_refresh() {
     let mut policy = guatiao::Map::new();
     policy.set("allow_resumption", true);
     config.set("policy", policy);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let mut registry = Registry::new("host", "1.0");
     registry.add_source("remote", source.clone()).unwrap();
 
@@ -1304,7 +1304,7 @@ fn an_identity_file_the_first_refresh_makes_leaves_the_peer_as_it_was() {
     let mut dirs = guatiao::List::new();
     dirs.push(dir.display().to_string().as_str());
     config.set("dirs", dirs);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let (mut registry, refused) = refresh(&source);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(dir.join("lab.pem").is_file(), "the identity is made");
@@ -1321,7 +1321,7 @@ fn the_secure_level_over_a_transport_that_proves_no_peer_is_refused() {
     let mut config = guatiao::Map::new();
     config.set("connect", "tls://127.0.0.1:9");
     config.set("security", "none");
-    let refused = RemoteSource::from_config(&config).unwrap_err();
+    let refused = common::from_config(&config).unwrap_err();
     assert!(refused.message().contains("`tls://` runs TLS"));
     // In Rust, a link at the secure level over memory proves no peer.
     let source = RemoteSource::new(
@@ -1363,7 +1363,7 @@ fn a_peer_manifest_names_a_secure_peer() {
     let mut dirs = guatiao::List::new();
     dirs.push(peers.display().to_string().as_str());
     config.set("dirs", dirs);
-    let source = RemoteSource::from_config(&config).unwrap();
+    let source = common::from_config(&config).unwrap();
     let mut registry = Registry::new("host", "1.0");
     registry.add_source("peers", source).unwrap();
     let refreshed = registry.refresh();

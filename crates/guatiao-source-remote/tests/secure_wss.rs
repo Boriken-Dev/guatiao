@@ -191,14 +191,14 @@ fn a_configuration_names_a_wss_peer() {
     pins.push(server.fingerprint().canonical().as_str());
     config.set("pins", pins);
     // No security named: a network link runs mutual TLS.
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, wss");
 
     // Server TLS against this mutual-TLS server: refused there.
     config.set("security", "server-tls");
     config.set("key", "k");
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert_eq!(registry.offers::<dyn Greeter>().count(), 0);
     assert!(!refused.is_empty());
     let _ = std::fs::remove_dir_all(&dir);

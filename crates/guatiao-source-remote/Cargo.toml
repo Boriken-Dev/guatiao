@@ -81,7 +81,7 @@ ws = ["tcp", "dep:coqui-web-channel", "coqui-web-channel/websocket", "dep:url", 
 webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url", "dep:rcgen"]
 
 [dependencies]
-guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load"] }
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load", "derive"] }
 # The kind tables it serves and calls through: libffi's closures and calls.
 guatiao-libffi = { path = "../guatiao-libffi", version = "=0.0.0-alpha.1" }
 # Kind descriptions read from their JSON documents, and peer manifests.

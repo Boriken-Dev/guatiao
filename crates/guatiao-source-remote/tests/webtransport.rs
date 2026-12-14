@@ -695,7 +695,7 @@ fn a_configuration_names_webtransport_by_its_url() {
     let mut pins = guatiao::List::new();
     pins.push(id.fingerprint().canonical().as_str());
     config.set("pins", pins);
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, webtransport");
 
@@ -707,7 +707,7 @@ fn a_configuration_names_webtransport_by_its_url() {
     config.set("connect", url(&none).as_str());
     config.set("security", "none");
     config.set("key", "test-key");
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, webtransport");
 }

@@ -165,7 +165,7 @@ fn source(dir: &Path) -> RemoteSource {
     dirs.push(dir.display().to_string().as_str());
     config.set("dirs", dirs);
     config.set("key", KEY);
-    RemoteSource::from_config(&config).unwrap()
+    RemoteSource::from_map(&config).unwrap()
 }
 
 fn keys(refreshed: &[guatiao::library::Served]) -> Vec<&str> {

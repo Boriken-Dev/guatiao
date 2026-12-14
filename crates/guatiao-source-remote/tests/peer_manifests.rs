@@ -161,7 +161,7 @@ fn source(dir: &Path) -> RemoteSource {
     dirs.push(dir.display().to_string().as_str());
     config.set("dirs", dirs);
     config.set("key", KEY);
-    RemoteSource::from_config(&config).unwrap()
+    common::from_config(&config).unwrap()
 }
 
 fn keys(served: &[guatiao::library::Served]) -> Vec<&str> {
@@ -356,7 +356,7 @@ fn an_empty_token_is_refused_for_one_peer_and_for_every_peer_described() {
     every.set("key", KEY);
     every.set("token", " \n");
     for config in [one, every] {
-        let refused = RemoteSource::from_config(&config).unwrap_err();
+        let refused = common::from_config(&config).unwrap_err();
         assert_eq!(refused.status, Status::GUATIAO_ERR_BAD_VALUE);
         assert!(
             refused.message().contains("`token` is empty"),
@@ -398,7 +398,7 @@ fn an_empty_token_file_is_refused_and_so_is_a_token_beside_one() {
     every.set("key", KEY);
     every.set("token_file", empty.as_str());
     for config in [one.clone(), every] {
-        let refused = RemoteSource::from_config(&config).unwrap_err();
+        let refused = common::from_config(&config).unwrap_err();
         assert_eq!(refused.status, Status::GUATIAO_ERR_BAD_VALUE);
         assert!(
             refused.message().contains("the token is empty"),
@@ -413,7 +413,7 @@ fn an_empty_token_file_is_refused_and_so_is_a_token_beside_one() {
         dir.join("lab.token").display().to_string().as_str(),
     );
     one.set("token", "t0k");
-    let refused = RemoteSource::from_config(&one).unwrap_err();
+    let refused = common::from_config(&one).unwrap_err();
     assert_eq!(refused.status, Status::GUATIAO_ERR_BAD_VALUE);
     assert!(
         refused
@@ -433,7 +433,7 @@ fn one_peer_and_manifests_of_peers_are_one_or_the_other() {
     let mut dirs = List::new();
     dirs.push("peers");
     config.set("dirs", dirs);
-    let refused = RemoteSource::from_config(&config).unwrap_err();
+    let refused = common::from_config(&config).unwrap_err();
     assert_eq!(refused.status, Status::GUATIAO_ERR_BAD_VALUE);
     assert!(refused.message().contains("one or the other"));
 
@@ -441,7 +441,7 @@ fn one_peer_and_manifests_of_peers_are_one_or_the_other() {
     // this side's identity.
     let mut secure = Map::new();
     secure.set("connect", "tcp://127.0.0.1:7000");
-    let refused = RemoteSource::from_config(&secure).unwrap_err();
+    let refused = common::from_config(&secure).unwrap_err();
     if cfg!(feature = "tls") {
         assert_eq!(refused.status, Status::GUATIAO_ERR_BAD_VALUE);
         assert!(
@@ -473,7 +473,7 @@ fn a_key_no_manifest_has_is_refused_by_name() {
     config.set("dirs", dirs);
     let mut registry = Registry::new("host", "1.0");
     registry
-        .add_source("peers", RemoteSource::from_config(&config).unwrap())
+        .add_source("peers", common::from_config(&config).unwrap())
         .unwrap();
     let refreshed = registry.refresh();
     let words = format!("{:?}", refreshed.refused);
@@ -493,7 +493,7 @@ fn each_scheme_runs_the_securities_it_can_and_names_the_fix_otherwise() {
         if let Some(s) = security {
             config.set("security", s);
         }
-        RemoteSource::from_config(&config)
+        common::from_config(&config)
             .err()
             .map(|e| (e.status, e.message().to_string()))
     };
@@ -528,10 +528,7 @@ fn each_scheme_runs_the_securities_it_can_and_names_the_fix_otherwise() {
         assert!(why.contains("carries no TLS"), "{why}");
     }
     let (_, why) = refused("tcp://127.0.0.1:1", Some("secure")).unwrap();
-    assert!(
-        why.contains("`none`, `server-tls` or `mutual-tls`"),
-        "{why}"
-    );
+    assert!(why.contains("none, server-tls, mutual-tls"), "{why}");
 }
 
 /// A peer that goes away keeps its libraries listed as they were (calls

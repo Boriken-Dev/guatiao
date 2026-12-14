@@ -29,6 +29,17 @@ use guatiao::{Map, Status};
 use guatiao_source_remote::transport::{Connect, Connection, memory};
 use guatiao_source_remote::{Kinds, LinkOptions, RemoteSource, Server, Trust};
 
+/// The source a configuration map describes: its keys read as
+/// `RemoteSettings`, which refuses a key it does not know.
+pub fn from_config(config: &Map) -> Result<RemoteSource, ProviderError> {
+    use guatiao::value::convert::FromValue;
+    let settings = guatiao_source_remote::config::RemoteSettings::from_value(
+        &guatiao::Value::from(config.clone()),
+    )
+    .map_err(|e| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &e.to_string()))?;
+    RemoteSource::from_settings(settings)
+}
+
 /// An access control list permitting `sources` alone.
 #[cfg(feature = "tcp")]
 pub fn permit(sources: &[&str]) -> guatiao_source_remote::acl::Acl {

@@ -311,7 +311,7 @@ fn a_configuration_names_server_tls_with_pins_alone() {
     let mut pins = guatiao::List::new();
     pins.push(server.fingerprint().canonical().as_str());
     config.set("pins", pins);
-    let (registry, refused) = refresh(&RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(&common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, server tls");
 }
@@ -426,7 +426,7 @@ fn peers(registry: &mut Registry, name: &str, mut config: guatiao::Map, dirs: &[
     }
     config.set("dirs", list);
     registry
-        .add_source(name, RemoteSource::from_config(&config).unwrap())
+        .add_source(name, common::from_config(&config).unwrap())
         .unwrap();
 }
 

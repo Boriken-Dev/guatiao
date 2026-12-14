@@ -35,7 +35,7 @@ use guatiao_bridge::Kinds;
 use guatiao_bridge::manifest::{self, Found};
 use guatiao_libffi::Libffi;
 
-use crate::config;
+use crate::config::{self, RemoteSettings};
 use crate::link::{Inner, Link, LinkOptions, Nothing, Proxies, Setup};
 use crate::lock;
 use crate::protocol::Target;
@@ -806,11 +806,15 @@ impl RemoteSource {
         }
     }
 
-    /// The source a configuration describes, as [`config`]
-    /// reads it: one peer by `connect` or `child`, or the peers the
-    /// manifests in `dirs` and `manifests` describe, read at every refresh.
-    /// Nothing connects until the first refresh.
-    pub fn from_config(config: &Map) -> Result<RemoteSource, ProviderError> {
+    /// The source `settings` describes, as [`config`] reads them: one peer
+    /// by `connect` or `child`, or the peers the manifests in `dirs` and
+    /// `manifests` describe, read at every refresh. Nothing connects until
+    /// the first refresh. A transport the build lacks is `UNSUPPORTED`.
+    pub fn from_settings(settings: RemoteSettings) -> Result<RemoteSource, ProviderError> {
+        RemoteSource::from_map(&settings.to_map()?)
+    }
+
+    fn from_map(config: &Map) -> Result<RemoteSource, ProviderError> {
         if !config.contains_key("dirs") && !config.contains_key("manifests") {
             let (connect, options) = config::client_of(config)?;
             return Ok(RemoteSource {

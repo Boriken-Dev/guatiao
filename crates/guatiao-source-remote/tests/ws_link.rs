@@ -91,19 +91,19 @@ fn a_configuration_names_a_websocket_peer() {
     config.set("connect", format!("ws://127.0.0.1:{port}/").as_str());
     config.set("security", "none");
     config.set("key", "test-key");
-    let (registry, refused) = refresh(RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(registry.offers::<dyn Greeter>().count(), 1);
 
     let mut mutual = config.clone();
     mutual.remove("security");
-    let refused = RemoteSource::from_config(&mutual).unwrap_err();
+    let refused = common::from_config(&mutual).unwrap_err();
     assert!(refused.message().contains("carries no TLS"), "{refused:?}");
     let mut secure = Map::new();
     secure.set("connect", "wss://127.0.0.1:1/");
     secure.set("security", "none");
     secure.set("key", "k");
-    let refused = RemoteSource::from_config(&secure).unwrap_err();
+    let refused = common::from_config(&secure).unwrap_err();
     assert_eq!(refused.status, guatiao::Status::GUATIAO_ERR_BAD_VALUE);
     assert!(refused.message().contains("runs TLS"), "{refused:?}");
 }
@@ -149,7 +149,7 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
     config.set("connect", url);
     config.set("security", "none");
     config.set("key", "test-key");
-    let off = RemoteSource::from_config(&config).unwrap();
+    let off = common::from_config(&config).unwrap();
     assert!(off.weakened().is_empty());
     let e = off.link().unwrap_err();
     assert!(
@@ -158,7 +158,7 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
         e.message()
     );
     config.set("plain_beyond_loopback", true);
-    let on = RemoteSource::from_config(&config).unwrap();
+    let on = common::from_config(&config).unwrap();
     let weakened = on.weakened();
     assert_eq!(weakened.len(), 1, "{weakened:?}");
     assert_eq!(weakened[0].0, "");
@@ -201,7 +201,7 @@ fn a_plain_websocket_beyond_loopback_links_when_named() {
     config.set("security", "none");
     config.set("key", "test-key");
     config.set("plain_beyond_loopback", true);
-    let (registry, refused) = refresh(RemoteSource::from_config(&config).unwrap());
+    let (registry, refused) = refresh(common::from_config(&config).unwrap());
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(registry.offers::<dyn Greeter>().count(), 1);
 }

@@ -41,6 +41,7 @@ pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 pub use client::RemoteSource;
+pub use config::RemoteSettings;
 pub use link::{Link, LinkError, LinkOptions};
 pub use protocol::Trust;
 pub use server::Server;
