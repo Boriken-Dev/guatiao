@@ -445,9 +445,10 @@ pub(super) unsafe fn preload_beside(
     dir: &Path,
     preloader: &mut dyn Preloader,
 ) -> Result<Vec<Library>, Preload> {
-    let Ok(bytes) = std::fs::read(root) else {
-        return Ok(Vec::new());
-    };
+    // Unreadable, the walk cannot say what the loader would take beside
+    // it: the load is refused rather than left to it.
+    let bytes =
+        std::fs::read(root).map_err(|e| Preload::Refused(format!("{}: {e}", root.display())))?;
     let known = known_dlls();
     let mut seen: Vec<String> = Vec::new();
     let mut order: Vec<PathBuf> = Vec::new();
