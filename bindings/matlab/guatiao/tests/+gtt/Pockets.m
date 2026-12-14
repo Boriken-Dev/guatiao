@@ -6,7 +6,7 @@ classdef Pockets < gtt.Pocket
 % Lets go of what it is handed.
   methods
     function put(self, label, item)
-      item.close();
+      item.destroy();
     end
   end
 end

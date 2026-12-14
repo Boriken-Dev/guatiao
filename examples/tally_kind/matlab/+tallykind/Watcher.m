@@ -3,7 +3,7 @@
 classdef Watcher < guatiao.Kind
 % What a tally tells whoever is watching it. Implemented by the host.
 %
-% The watcher kind (floor hash 297588550): an object kind: its destroy slot is close().
+% The watcher kind (floor hash 297588550): an object kind: its remote ends with destroy().
 
   properties (Constant, Hidden)
     WatcherKind = guatiao.Kind.describe('watcher', 297588550, 'Object', true, ...

@@ -256,7 +256,7 @@ function text = kind_file(k, classes, objects, pkg, source)
     error('guatiao:BadValue', '%s: a kind needs at least one slot; an empty table serves nothing', k.name);
   end
   % guatiao.Kind's members, and handle's.
-  reserved = {'has_slot', 'is_bound', 'close', 'call', 'attach', 'detach', 'check_bound', 'describe', ...
+  reserved = {'has_slot', 'is_bound', 'destroy', 'call', 'attach', 'detach', 'check_bound', 'describe', ...
               'delete', 'Ref', 'Holder', 'RemoteId', 'addlistener', 'listener', 'notify', 'findobj', ...
               'findprop', 'isvalid', 'eq', 'ne', 'lt', 'le', 'gt', 'ge'};
   lines = {[generated() source '. DO NOT EDIT.'], '', sprintf('classdef %s < guatiao.Kind', cls)};
@@ -267,7 +267,7 @@ function text = kind_file(k, classes, objects, pkg, source)
   end
   what = 'a provider of it implements its methods';
   if object
-    what = 'an object kind: its destroy slot is close()';
+    what = 'an object kind: its remote ends with destroy()';
   end
   lines{end + 1} = sprintf('%% The %s kind (floor hash %d): %s.', k.name, k.floor_hash, what);
   lines = [lines, {'', '  properties (Constant, Hidden)'}];

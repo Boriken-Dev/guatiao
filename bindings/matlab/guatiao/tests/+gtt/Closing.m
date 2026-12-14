@@ -16,7 +16,7 @@ classdef Closing < greeterkind.Greeter
     function out = greet(self, name)
       out = struct('greeting', [self.label ' ' name]);
     end
-    function close(self)
+    function destroy(self)
       global GTT_CLOSED
       GTT_CLOSED = GTT_CLOSED + 1;
     end

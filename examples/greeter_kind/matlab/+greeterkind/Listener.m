@@ -4,7 +4,7 @@ classdef Listener < guatiao.Kind
 % What a conversation tells whoever is listening. Implemented by the
 % HOST and handed to the library, which owns it from then on.
 %
-% The listener kind (floor hash 1867921573): an object kind: its destroy slot is close().
+% The listener kind (floor hash 1867921573): an object kind: its remote ends with destroy().
 
   properties (Constant, Hidden)
     ListenerKind = guatiao.Kind.describe('listener', 1867921573, 'Object', true, ...

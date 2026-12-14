@@ -38,7 +38,7 @@ classdef Kind < handle
     % A kind's description: its C name, the floor hash its header defines,
     % then a guatiao.slot per slot in the header's order, required and
     % optional in any order. Option 'Object', true for an object kind,
-    % whose destroy slot is the remote's close().
+    % whose objects end with the remote's destroy().
       object = false;
       slots = {};
       i = 1;
@@ -58,8 +58,8 @@ classdef Kind < handle
       if numel(unique(names)) ~= numel(names)
         error('guatiao:BadValue', 'two slots of %s share a name', name);
       end
-      if object && any(strcmp(names, 'close'))
-        error('guatiao:BadValue', 'close is an object kind''s destroy slot');
+      if any(strcmp(names, 'destroy'))
+        error('guatiao:BadValue', 'destroy is the remote''s own: name the slot otherwise');
       end
       % A kind is described here with no description to check, and
       % without the library.
@@ -87,10 +87,10 @@ classdef Kind < handle
       tf = self.RemoteId ~= 0;
     end
 
-    function close(self)
+    function destroy(self)
     % Lets go of the table; an object of an object kind this side owns is
     % destroyed (its destroy slot), once. A provider class may define its
-    % own close(), which runs when a host destroys what it was handed.
+    % own destroy(), which runs when a host destroys what it was handed.
       if ~isempty(self.Ref)
         self.Ref.release();
       end

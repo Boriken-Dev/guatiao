@@ -35,10 +35,10 @@ classdef Chat < greeterkind.Conversation
       n = numel(self.transcript);
     end
 
-    function close(self)
+    function destroy(self)
     % The listener a conversation holds is let go with it.
       if ~isempty(self.listener)
-        self.listener.close();
+        self.listener.destroy();
         self.listener = [];
       end
     end

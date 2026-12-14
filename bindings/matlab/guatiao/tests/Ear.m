@@ -15,7 +15,7 @@ classdef Ear < greeterkind.Listener
       self.Heard{end + 1} = what;
     end
 
-    function close(self)
+    function destroy(self)
       self.Closed = true;
     end
   end

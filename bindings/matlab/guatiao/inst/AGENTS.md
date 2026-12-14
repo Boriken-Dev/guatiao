@@ -439,8 +439,8 @@ The description is a `Constant` property named `<Class>Kind` (two kinds
 a provider inherits must not share a property name).
 `guatiao.Kind.describe(name, floor_hash, slot, ..., 'Object', tf)`: the C
 name, the floor hash the header defines, a `guatiao.slot` per slot in the
-header's order (required and optional in any order); an object kind's `destroy` is its
-remote's `close()`. `guatiao.slot(name, {argname, shape, ...}, 'Returns',
+header's order (required and optional in any order); an object kind's
+remote ends with `destroy()`, and a slot may be named `close`. `guatiao.slot(name, {argname, shape, ...}, 'Returns',
 shape, 'Required', tf, 'Fallible', tf)`. Each slot has a method calling
 `self.call(slotname, args...)`. `describe` refuses, as the kind attribute
 and the library's reader do, no slot at all, two arguments of one slot
@@ -461,7 +461,7 @@ an object kind, and an object passed or answered on a slot that is not
 | answer `'string'` | `guatiao_string *out` | `char` | `char` |
 | answer scalar | `T *out` | a number or logical | a number or logical |
 | no answer | | `[]` | ignored |
-| `guatiao.taken(K)` (object kind class) | `guatiao_object` | an object of class `K` (a subclass implementing it) or a remote of `K` this side owns (handed over) | a remote of `K`, owned: `close()` destroys it |
+| `guatiao.taken(K)` (object kind class) | `guatiao_object` | an object of class `K` (a subclass implementing it) or a remote of `K` this side owns (handed over) | a remote of `K`, owned: `destroy()` ends it |
 | `guatiao.lent(K)` | `const guatiao_object *` | the same, or any remote of `K` | a remote of `K`, valid for the call |
 | answer `K` | `guatiao_object *out` | a remote of `K`, owned | an object of class `K`, or a remote it owns |
 
@@ -469,13 +469,13 @@ an object kind, and an object passed or answered on a slot that is not
 (`Registry.bind`, `Instance.bind`, an object a slot answers): its methods
 call the slots. `has_slot(name)` says whether its table fills a slot (a
 provider may leave an optional one null, and calling it raises
-`Unsupported`); `is_bound()`; `close()`. A refusal raises
+`Unsupported`); `is_bound()`; `destroy()`. A refusal raises
 `guatiao:<Status>:provider` with the provider's words. A table smaller
 than the kind's or with another floor hash is
 refused (`guatiao:WrongKind:floor`). A remote from `Registry.bind` is valid
 while the registry is open and the library loaded (`guatiao:Gone:closed`
 once the registry is closed); one from `Instance.bind` until the instance
-is closed. An object remote this side owns is destroyed when closed or
+is closed. An object remote this side owns is destroyed by `destroy()` or
 when its last reference goes. Arguments a call refuses before it reaches
 the table (a wrong shape) leave everything as it was.
 
@@ -485,7 +485,7 @@ once per kind and class (a slot for each method the class overrides, null
 for the rest) and kept for the session. What C holds of it is a ctx
 shaped like an address (`65536 + 16 * id`, never reused), so a call naming
 one released answers `Gone`. It is held until its holder destroys it, when
-its class's own `close()` runs if it defines one, or until the call
+its class's own `destroy()` runs if it defines one, or until the call
 returns (lent).
 
 `guatiao.serving(fn)` runs `fn` inside a call into guatiao: C code of your
@@ -534,8 +534,8 @@ override (its defining class is still the kind's), an object kind among
 `Serves`, or two providers sharing an id is refused when the library is
 made. A method raising `guatiao:<Status>` answers that status and its
 words; any other error answers `Internal`. An instance (or its one
-instance) whose class defines `close()` is closed when its host destroys
-it.
+instance) whose class defines `destroy()` is destroyed when its host
+destroys it.
 
 **A library**: `guatiao.library_of(where, 'Id', id, 'Version', v, 'Meta',
 struct, 'Providers', classes)`, `where` a folder, an installed Octave

@@ -8,8 +8,8 @@ function out = held(op, varargin)
 %
 %   id = held('hold', obj)
 %   obj = held('get', id)          [] when released
-%   held('release', id, close)     closes the object when `close` and its
-%                                  class defines close()
+%   held('release', id, destroy)   destroys the object when `destroy` and its
+%                                  class defines destroy()
 %   n = held('count')
   persistent objects next
   if isempty(objects)
@@ -34,11 +34,11 @@ function out = held(op, varargin)
       end
       obj = objects(id);
       remove(objects, id);
-      if numel(varargin) >= 2 && varargin{2} && has_close(obj)
+      if numel(varargin) >= 2 && varargin{2} && has_destroy(obj)
         try
-          close(obj);
+          destroy(obj);
         catch e
-          warning('guatiao:close', 'guatiao: close failed: %s', e.message);
+          warning('guatiao:destroy', 'guatiao: destroy failed: %s', e.message);
         end
       end
     case 'count'
@@ -48,14 +48,14 @@ function out = held(op, varargin)
   end
 end
 
-function tf = has_close(obj)
-% Whether the object's class defines its own close(), not guatiao.Kind's.
+function tf = has_destroy(obj)
+% Whether the object's class defines its own destroy(), not guatiao.Kind's.
   tf = false;
   mc = metaclass(obj);
   ms = mc.MethodList;
   for i = 1:numel(ms)
     m = guatiao.internal.item(ms, i);
-    if strcmp(m.Name, 'close') && ~strcmp(m.DefiningClass.Name, 'guatiao.Kind')
+    if strcmp(m.Name, 'destroy') && ~strcmp(m.DefiningClass.Name, 'guatiao.Kind')
       tf = true;
       return
     end

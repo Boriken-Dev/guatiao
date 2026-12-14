@@ -51,7 +51,7 @@ function tally()
   heard = gtt.Watching();
   t.report(heard);
   expect_equal(heard.Said, {'apples=4', 'pears=2'});
-  t.close();
+  t.destroy();
   reg.close();
 end
 
@@ -66,7 +66,7 @@ function refusals()
   cases = {
     sprintf(slot, '{"name": "o", "type": "object", "kind": "far", "pass": "lent"}', ''), 'not in this document'
     sprintf(slot, '', ', "answer": {"type": "bytes"}'), 'an answer cannot be bytes'
-    strrep(sprintf(slot, '', ''), '"f"', '"close"'), 'names no method'
+    strrep(sprintf(slot, '', ''), '"f"', '"destroy"'), 'names no method'
     strrep(sprintf(slot, '', ''), '"f"', '"until"'), 'names no method'
     sprintf(slot, '{"name": "x", "type": "u256"}', ''), 'not a type an argument can have'
     sprintf(slot, '{"name": "self", "type": "i8"}, {"name": "self_", "type": "i8"}', ''), 'two arguments are self_'

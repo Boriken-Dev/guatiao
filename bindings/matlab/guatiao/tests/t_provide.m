@@ -20,6 +20,7 @@ function cases = t_provide()
     'a call refused at one handed-over argument still takes the others', @refused_handed
     'a call whose wrapping fails still lets go of everything handed over', @wrapping_fails
     'a dispatcher whose clean-up raises still answers, and keeps what it took', @cleanup_raises
+    'a kind may have a slot named close, and destroy() ends the object', @slot_named_close
     'an instance per configuration, closed when its host destroys it', @configured
     'create builds nothing when it has nowhere to put the instance', @create_null_out
     'a provider says why it cannot run here', @availability
@@ -72,7 +73,7 @@ function package_library()
 end
 
 function kind_refusals()
-  expect_error(@() guatiao.Kind.describe('bad', 1, guatiao.slot('close', {}), 'Object', true), 'guatiao:BadValue');
+  expect_error(@() guatiao.Kind.describe('bad', 1, guatiao.slot('destroy', {}), 'Object', true), 'guatiao:BadValue');
   % An optional slot may come before a required one, as in a trait.
   d = guatiao.Kind.describe('fine', 1, guatiao.slot('f', {}), guatiao.slot('g', {}, 'Required', true));
   expect_equal(cellfun(@(s) s.required, d.slots), [false true]);
@@ -299,6 +300,25 @@ function remove_shadow(dir)
     rehash();
     rmdir(dir, 's');
   end
+end
+
+function slot_named_close()
+  global GTT_TALK
+  GTT_TALK = struct('closed', 0, 'destroyed', 0);
+  reg = preg();
+  reg.register_library(guatiao.Library('m_sessions', '0.1.0', {'gtt.Opener'}));
+  opener = reg.bind('m_sessions_opener', 'gtt.Sessions');
+  talk = opener.open();
+  expect_equal(talk.session_id(), 'abc-1');
+  talk.close();
+  expect_equal(GTT_TALK.closed, 1, 'the slot named close ran');
+  expect_equal(GTT_TALK.destroyed, 0, 'and ended nothing');
+  talk.destroy();
+  guatiao.internal.drain();
+  expect_equal(GTT_TALK.destroyed, 1, 'destroy() ends the object');
+  talk.destroy();
+  guatiao.internal.drain();
+  expect_equal(GTT_TALK.destroyed, 1, 'once');
 end
 
 function configured()

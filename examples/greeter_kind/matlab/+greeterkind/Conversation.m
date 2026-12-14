@@ -3,7 +3,7 @@
 classdef Conversation < guatiao.Kind
 % One conversation a greeter started: state the caller drives.
 %
-% The conversation kind (floor hash 2769624503): an object kind: its destroy slot is close().
+% The conversation kind (floor hash 2769624503): an object kind: its remote ends with destroy().
 
   properties (Constant, Hidden)
     ConversationKind = guatiao.Kind.describe('conversation', 2769624503, 'Object', true, ...

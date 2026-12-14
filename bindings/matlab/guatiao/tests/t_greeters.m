@@ -165,7 +165,7 @@ function exercise(which)
     expect_equal(native2unicode(buf.Data(1:n), 'UTF-8'), sprintf('hi\nagain'), [which ' read']);
     expect_equal(chat.turns(), 2, [which ' turns']);
     expect_equal(listener.Heard, {'hi', 'again'}, [which ' the listener heard']);
-    chat.close();
+    chat.destroy();
     guatiao.internal.drain();
     expect_true(listener.Closed, [which ' the listener was let go']);
   else
@@ -336,7 +336,7 @@ function nothing_left()
   g = reg.bind('mlgreeter_hello', 'greeterkind.Greeter');
   chat = g.start(Ear());
   expect_equal(guatiao.internal.held('count'), before + 2, 'the conversation, and the listener it holds');
-  chat.close();
+  chat.destroy();
   guatiao.internal.drain();
   expect_equal(guatiao.internal.held('count'), before, 'both let go');
 end

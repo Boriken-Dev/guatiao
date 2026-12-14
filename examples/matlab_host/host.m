@@ -188,7 +188,7 @@ function exercise(g, tell)
     n = chat.read(buf);
     text = native2unicode(buf.Data(1:n), 'UTF-8');
     tell('a conversation of %d turns: "%s"', chat.turns(), strrep(text, sprintf('\n'), '\n'));
-    chat.close();
+    chat.destroy();
     guatiao.internal.drain();
     let_go = '';
     if listener.Closed
