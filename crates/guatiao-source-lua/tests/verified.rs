@@ -178,7 +178,7 @@ fn a_refusing_check_over_the_c_greeter_loads_nothing_and_an_accepting_one_loads_
         assert(#reg:providers() == 0, "nothing loaded")
 
         local digest
-        reg:set_verify(function(f) digest = f.digest end)
+        reg:set_verify(function(f) digest = f.digest; return true end)
         local ok = reg:load_file(file)
         assert(ok, "an accepted library loads")
         assert(ok.verified.digest == digest, "the report names the digest")
@@ -210,6 +210,7 @@ fn the_race_probe_the_check_replaces_the_file_and_the_checked_bytes_map() {
         reg:set_verify(function(f)
             shown[#shown + 1] = f.data
             replace_with(f.path, replacement)
+            return true
         end, { placement = "copy", dir = copies })
         local loaded = reg:load_file(file)
         assert(loaded and loaded.id == "verified_checked", "the checked library mapped")
@@ -322,4 +323,109 @@ fn replacing_the_setting_and_closing_the_registry_free_the_check() {
         assert(live() == 0, "closing the registry freed the last")
         "#,
     );
+}
+
+/// Only `true` accepts: a check answering nothing, a number, text or a
+/// table refuses, saying what it answered, and nothing of the library runs.
+#[test]
+fn a_check_answering_anything_but_true_refuses() {
+    let Some(p) = pair("answers") else {
+        return skipped("the marker library");
+    };
+    let lua = state();
+    run(
+        &lua,
+        &[("file", p.library.display().to_string())],
+        r#"
+        local reg = guatiao.registry("lua-verify-answers", "1.0")
+        for _, case in ipairs({
+            { function(f) end, "nothing" },
+            { function(f) return nil end, "nil" },
+            { function(f) return 1.5 end, "number" },
+            { function(f) return "yes" end, "string" },
+            { function(f) return {} end, "table" },
+        }) do
+            reg:set_verify(case[1])
+            local loaded, why = reg:load_file(file)
+            assert(loaded == nil, case[2] .. " accepted")
+            assert(why:find("answered " .. case[2] .. ", not true", 1, true), why)
+        end
+        reg:set_verify(function(f) return true end)
+        assert(reg:load_file(file).id == "verified_checked")
+        reg:close()
+        "#,
+    );
+    assert_eq!(ran(&p.marker), ["verified_checked"]);
+}
+
+#[path = "../../../testing/artifacts.rs"]
+mod artifacts;
+
+/// The check is bound to the Lua host's thread: a library the Lua source
+/// reads on its engine's own thread is refused in words, the check never
+/// shown its files and nothing aborting; with no check it loads.
+#[test]
+fn a_source_reading_on_its_engine_thread_is_refused_in_words() {
+    let Some(source) = artifacts::library("guatiao_source_lua") else {
+        println!("skipped: the source's own file is not built (cargo build first)");
+        return;
+    };
+    let dir = scratch("engine-thread");
+    std::fs::write(
+        dir.join("lua_vl.guatiao"),
+        "type = \"lua\"\nmodule = \"lua_vl\"\nkinds = [\"greeter\"]\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("lua_vl.lua"),
+        "local Hi = { kinds = { \"greeter\" } }\n\
+         function Hi:greet(name) return { greeting = \"hi, \" .. name } end\n\
+         return { providers = { hi = Hi } }\n",
+    )
+    .unwrap();
+    let kinds = repo()
+        .join("examples/greeter_kind/include/greeter_kind.kinds.json")
+        .display()
+        .to_string();
+    let lua = state();
+    run(
+        &lua,
+        &[
+            ("source", source.display().to_string()),
+            ("dir", dir.display().to_string()),
+            ("kinds", kinds),
+            ("copies", dir.join("copies").display().to_string()),
+        ],
+        r#"
+        guatiao.kinds(kinds)
+        local shown = {}
+        local reg = guatiao.registry("lua-verify-engine", "1.0")
+        reg:set_verify(function(f)
+            shown[#shown + 1] = f.path
+            return true
+        end, { placement = "copy", dir = copies })
+        local added, err = pcall(reg.add_source_file, reg, source, { dirs = { dir }, kinds = { kinds } })
+        local why
+        if added then
+            local changed = reg:refresh()
+            assert(#changed.loaded == 0, "a library read on the engine's thread loaded")
+            why = changed.refused[1] and changed.refused[1].reason
+        else
+            why = tostring(err)
+        end
+        assert(why and why:find("own thread", 1, true), "refused in words: " .. tostring(why))
+        for _, path in ipairs(shown) do
+            assert(not path:find("lua_vl.lua", 1, true), "the module was shown off its thread")
+        end
+        reg:close()
+
+        local plain = guatiao.registry("lua-verify-engine-plain", "1.0")
+        plain:add_source_file(source, { dirs = { dir }, kinds = { kinds } })
+        local changed = plain:refresh()
+        assert(#changed.loaded == 1, "with no check it loads")
+        plain:close()
+        "#,
+    );
+    drop(lua);
+    let _ = std::fs::remove_dir_all(&dir);
 }

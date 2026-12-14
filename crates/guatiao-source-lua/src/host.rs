@@ -162,8 +162,9 @@ pub struct RegistryView(Option<Registry>);
 thread_local! {
     /// The checks set on this thread: a Lua function and the state it
     /// belongs to, by number. The core wants a check it can send to another
-    /// thread and runs it on the thread that loads, which is this one;
-    /// what Lua owns stays here, and the check the core holds is a number.
+    /// thread; the setting is bound to this one (`Verify::on_this_thread`),
+    /// so what Lua owns stays here, and the check the core holds is a
+    /// number.
     static CHECKS: core::cell::RefCell<std::collections::HashMap<u64, (Lua, LuaFunction)>> =
         core::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -222,11 +223,17 @@ impl HeldCheck {
             Ok(answers) => {
                 let mut answers = answers.into_iter();
                 match answers.next() {
+                    Some(LuaValue::Boolean(true)) => Ok(()),
                     Some(LuaValue::Boolean(false)) => Err(match answers.next() {
                         Some(LuaValue::String(words)) => words.to_string_lossy().to_string(),
                         _ => "the host's check refused it".to_string(),
                     }),
-                    _ => Ok(()),
+                    // Only `true` accepts: a check whose lookup found nothing
+                    // must not read as acceptance.
+                    other => Err(format!(
+                        "the host's check answered {}, not true",
+                        other.as_ref().map_or("nothing", LuaValue::type_name)
+                    )),
                 }
             }
             Err(e) => Err(e.to_string()),
@@ -486,10 +493,11 @@ impl UserData for RegistryView {
         // set_verify(check, options): every file the registry opens from now
         // on is shown to check(file) before any of it is mapped or run. `file`
         // is {role, path, data, sha256, digest}; the check accepts by
-        // returning (nothing, nil or true) and refuses by raising or
-        // returning false (and, second, its words). `options` is
-        // {placement = "held" | "copy", dir = ..., allow = {"unheld", ...}}.
-        // set_verify(nil) stops checking.
+        // returning true and refuses by raising, returning false (and,
+        // second, its words) or anything else. It is called on this thread
+        // only: a file a source reads on a thread of its own is refused.
+        // `options` is {placement = "held" | "copy", dir = ...,
+        // allow = {"unheld", ...}}. set_verify(nil) stops checking.
         methods.add_method_mut(
             "set_verify",
             |lua, this, (check, options): (Option<LuaFunction>, Option<LuaTable>)| {
@@ -532,7 +540,8 @@ impl UserData for RegistryView {
                     }
                 };
                 let held = HeldCheck::new(lua, function);
-                let mut verify = Verify::new(placement, move |file| held.check(file));
+                let mut verify =
+                    Verify::new(placement, move |file| held.check(file)).on_this_thread();
                 for w in allow {
                     verify = verify.allow(w);
                 }
