@@ -559,6 +559,9 @@ pub fn read(format: &ManifestFormat, path: &Path, host: Option<Host>) -> Option<
     let base = path.parent().unwrap_or(Path::new("."));
     let read = || -> Result<Manifest, String> {
         let id = text_field(format.id_key)?;
+        if let Some(rule) = escapes_library(&id) {
+            return Err(format!("`{}` {rule}", format.id_key));
+        }
         let version = match map.get("version") {
             None => None,
             Some(v) => Some(
@@ -606,6 +609,27 @@ pub fn read(format: &ManifestFormat, path: &Path, host: Option<Host>) -> Option<
     match read() {
         Ok(manifest) => Some(Found::Library(manifest)),
         Err(why) => broken(file_stamp, why),
+    }
+}
+
+/// Why `name`, which an engine joins onto a library's `paths` to find its
+/// code, could name a file outside them; `None` when it stays inside. The
+/// name is judged as written, not by where a link under the library leads.
+/// A dotted name (`a.b`) and a relative path of plain components
+/// (`scripts/main`) pass.
+pub fn escapes_library(name: &str) -> Option<&'static str> {
+    if name.starts_with('/') {
+        Some("is an absolute path: it must name code inside the library")
+    } else if name.contains('\\') {
+        Some("has a `\\`: it must name code inside the library, with `/` between directories")
+    } else if name.contains(':') {
+        Some("has a `:` (a drive or a scheme): it must name code inside the library")
+    } else if name.split('/').any(|part| part == "..") {
+        Some("has a `..` component: it must name code inside the library")
+    } else if name.chars().any(char::is_control) {
+        Some("has a control character")
+    } else {
+        None
     }
 }
 
@@ -1009,6 +1033,49 @@ mod tests {
         );
         // Found by a scan of the directory, none of the three is a manifest.
         assert!(find(&PY, core::slice::from_ref(&dir), &[], None).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_module_that_names_code_outside_the_library_is_broken() {
+        let refused = [
+            ("/etc/passwd", "absolute"),
+            ("C:/code", "`:`"),
+            ("c:code", "`:`"),
+            ("..", "`..`"),
+            ("../elsewhere", "`..`"),
+            ("a/../../b", "`..`"),
+            ("a\\b", "`\\`"),
+            ("\\\\host\\share", "`\\`"),
+            ("\\x", "`\\`"),
+        ];
+        for (n, (module, rule)) in refused.iter().enumerate() {
+            let why = broken_text(
+                &format!("escape{n}"),
+                &format!("type = \"python\"\nmodule = {module:?}\n"),
+            );
+            assert!(
+                why.contains("`module`") && why.contains(rule),
+                "{module}: {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_inside_the_library_is_accepted() {
+        let dir = scratch("inside");
+        for (n, module) in ["m", "a.b", "scripts/main", "./m", "a..b", "pkg/sub.mod"]
+            .iter()
+            .enumerate()
+        {
+            let path = dir.join(format!("i{n}.guatiao"));
+            std::fs::write(&path, named(module, None)).unwrap();
+            let found = read(&PY, &path, None);
+            assert!(
+                matches!(found, Some(Found::Library(_))),
+                "{module}: {found:?}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

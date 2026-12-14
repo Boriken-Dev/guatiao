@@ -2487,6 +2487,20 @@ write now.
 
 ### Fixed
 
+- **A manifest's module names code inside the library.** The id key
+  (`module`, `name`) is joined onto the library's `paths` to find its code,
+  and nothing stopped an absolute path, a `..` component, a drive or `:`, or
+  a `\` from naming code elsewhere. Such a manifest is now broken in the
+  bridge, every source alike, saying which rule the name breaks; a dotted
+  name and a relative path of plain components keep working. A JavaScript
+  library's `main` or package entry is held to the same rule. The name is
+  judged as written: a link inside the library that leads out is the
+  library author's choice. `guatiao_bridge::manifest::escapes_library` is the check.
+- **The Python source never writes bytecode into a library's directory.**
+  A library opened with no host reading its files was imported by Python's
+  own importer, which wrote `__pycache__` beside it; such a library now
+  imports with bytecode writing off while it is open, and one read through
+  a host (with or without a check) is compiled from the bytes read.
 - **A source file's `import_dirs` serve Linux and FreeBSD as well as
   Windows.** A bare `DT_NEEDED` name of the file that no loaded library
   answers to and the dynamic loader does not find (`LD_LIBRARY_PATH`, the

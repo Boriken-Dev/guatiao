@@ -192,6 +192,12 @@ fn entry_file(manifest: &Manifest) -> Result<PathBuf, BridgeError> {
             None => "index.js".to_string(),
         },
     };
+    if let Some(rule) = guatiao_bridge::manifest::escapes_library(&named) {
+        return Err(BridgeError::engine(format!(
+            "{}: the entry `{named}` {rule}",
+            manifest.path().display()
+        )));
+    }
     let base = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     Ok(modules::normalize(&base.join(named)))
 }

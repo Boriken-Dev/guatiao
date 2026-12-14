@@ -241,6 +241,10 @@ Reasons that name a manifest, listed under its path as the `id`:
 - The id key, `version`, `kinds` or `paths` of the wrong kind: ``<path>:
   `module` is missing or not text``, ``<path>: `version` is not text``,
   ``<path>: `kinds` is not a list of text``.
+- A module that names code outside the library: ``<path>: `module` is an
+  absolute path: it must name code inside the library`` (also a `..`
+  component, a `:` and a `\`). The id key is joined onto `paths`, so it is a
+  dotted name (`a.b`) or a relative path of plain components.
 - A `version` the name's numbers contradict: ``<path>: `version` 3.0.0 does
   not agree with the 2 in the file name a.guatiao.2``.
 

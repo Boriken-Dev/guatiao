@@ -212,6 +212,7 @@ manifest::TYPES = ["python", "js", "lua", "wasm", "rhai", "remote"]
 manifest::find(&format, dirs, files, host: Option<Host>) -> Vec<Found>
 manifest::read(&format, path, host: Option<Host>) -> Option<Found>   // through host.read_file when Some
 manifest::content_stamp(&bytes) -> String   // FNV-1a 64-bit, 16 hex digits
+manifest::escapes_library(name) -> Option<&'static str>   // why a name joined onto `paths` could leave them
 Manifest: path() id() version() kinds() paths() stamp() table() read_file(path)
 Found::{Library(Manifest), Broken { path, stamp, why }}
 ```
@@ -228,7 +229,9 @@ file listed in `files` is read whatever it is called. A stated `version`'s major
 names the source that serves it, `serves`: a manifest of another type
 in `TYPES` is passed over without a word (`read` answers `None`), and
 one with no `type`, or a type neither in `TYPES` nor the format's own,
-is `Found::Broken`. `id_key` (required, text), `version` (optional), `kinds`, `paths`
+is `Found::Broken`. `id_key` (required, text; a dotted name or a relative path of plain
+components, since an engine joins it onto `paths`: an absolute path, a `..` component, `:` or
+`\` is `Found::Broken`), `version` (optional), `kinds`, `paths`
 (default `["."]`, made absolute, not canonical). Stamp: `content_stamp`
 of the manifest's bytes, `:`, the newest modification time of a code file under
 its paths (at most 10 000 files, 8 levels, `skip_dirs` skipped); a
