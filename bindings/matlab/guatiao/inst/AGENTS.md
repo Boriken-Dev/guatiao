@@ -264,6 +264,11 @@ r.close();
 depth, and whatever the schema does not describe hidden too. Local
 `$ref`s are followed. `WrongKind` for a schema that is not a map.
 
+`guatiao.weakened(schema, config, 'Alloc', a)`: a new `guatiao.Value`
+listing the settings `config` gives that the schema marks `x-weakens`:
+one `struct(path, key, text)` each, in the order of the path segments.
+`WrongKind` for a schema that is not a map.
+
 ## Serde: JSON, TOML, YAML
 
 `[v, problem] = guatiao.serde.parse(text, format, 'ReadDataUris', tf,
@@ -389,7 +394,12 @@ Both take the LIBRARY key (`%id` by default).
 
 **Sources**: `add_source_file(path, config)` maps a file exporting
 `guatiao_source` (a bridge to another language) and adds the source it
-answers; `watch_dir(dir, rules)` watches a folder; `refresh()` makes the
+answers, refusing a configuration that does not fit the file's declared
+settings with `BadValue` before anything is mapped;
+`source_file_settings(path)` answers that settings schema as MATLAB data
+without mapping the file (`NotFound` unreadable, `WrongKind` not a
+source), the registry's `import_dirs` property added;
+`watch_dir(dir, rules)` watches a folder; `refresh()` makes the
 registry agree with every source: struct(loaded, retired, skipped,
 refused), and `notes` (a cell of struct(source, subject, text, detail))
 only when a source said something worth showing that is neither, each

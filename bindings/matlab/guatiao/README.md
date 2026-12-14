@@ -239,7 +239,7 @@ char(guatiao.time.parse('timestamp', '2026-10-21T19:15:00.5+05:30'))  % '2026-10
 | `guatiao.Value`, `guatiao.Node`, `guatiao.Number`, `guatiao.Absent`, `guatiao.Allocator` | the value model |
 | `guatiao.Config`, `guatiao.field`, `guatiao.validate` | configurations and their schemas |
 | `guatiao.Date`, `TimeOfDay`, `DateTime`, `Timestamp`, `Span`, `Duration`, `guatiao.time.*` | dates, times, spans, exact lengths |
-| `guatiao.redact` | secrets hidden |
+| `guatiao.redact`, `guatiao.weakened` | secrets hidden, settings that weaken listed |
 | `guatiao.wire.announce`, `send`, `close`, `guatiao.wire.Receiver` | values on the wire and channels |
 | `guatiao.serde.parse`, `guatiao.serde.data`, `guatiao.serde.emit` | JSON, TOML, YAML, as a value or as MATLAB data |
 | `guatiao.intake.*` | forms and the flat projection |

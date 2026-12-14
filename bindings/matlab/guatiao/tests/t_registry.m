@@ -24,6 +24,7 @@ function cases = t_registry()
     'refuses use once closed, and closes twice quietly', @closed
     'serves libraries that come and go from a source file', @source_file
     'refuses with the source''s own words, and a file that is no source', @source_refusals
+    'answers a source file''s settings before mapping it', @source_settings
     'tells a source''s note once', @source_note
     'follows the files of a watched folder', @watched
   };
@@ -247,12 +248,27 @@ function source_refusals()
   end
   reg = guatiao.Registry('m-sources', '0.1');
   e = expect_error(@() reg.add_source_file(shelf, struct()), 'guatiao:');
-  expect_true(~isempty(strfind(e.message, '`ids`')), 'the source''s own words');
+  expect_true(~isempty(strfind(e.message, 'ids')), 'the source''s own words');
   reg.add_source_file(shelf, struct('ids', {{}}));
   e = expect_error(@() reg.add_source_file(shelf, struct('ids', {{}})), 'guatiao:');
   expect_true(~isempty(strfind(e.message, 'already added')), 'once');
   expect_error(@() reg.add_source_file(gt_env('workspace', 'derived_greeter')), 'guatiao:WrongKind');
   expect_error(@() reg.add_source_file(fullfile(gt_env('dir'), 'no-such-file')), 'guatiao:NotFound');
+  reg.close();
+end
+
+function source_settings()
+  shelf = gt_env('c_source', 'm_shelf_c');
+  if isempty(shelf)
+    skip_case('the C source: no C compiler built it (set GUATIAO_CC)');
+  end
+  reg = guatiao.Registry('m-sources', '0.1');
+  schema = reg.source_file_settings(shelf);
+  expect_true(isfield(schema.properties, 'ids') && isfield(schema.properties, 'import_dirs'), 'the schema');
+  e = expect_error(@() reg.add_source_file(shelf, struct()), 'guatiao:BadValue');
+  expect_true(~isempty(strfind(e.message, '''ids''')), 'the schema''s words');
+  expect_error(@() reg.source_file_settings(gt_env('workspace', 'derived_greeter')), 'guatiao:WrongKind');
+  expect_error(@() reg.source_file_settings(fullfile(gt_env('dir'), 'no-such-file')), 'guatiao:NotFound');
   reg.close();
 end
 

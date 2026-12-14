@@ -571,6 +571,28 @@ int cmd_registry_add_source_file(gt_call *c) {
   return 1;
 }
 
+/* registry_source_file_settings(reg, path) -> the schema as data */
+int cmd_registry_source_file_settings(gt_call *c) {
+  guatiao_registry *reg = NULL;
+  guatiao_str p;
+  if (!reg_arg(c, 0, &reg) || !gt_arg_text(c, 1, "the path", &p)) return 0;
+  guatiao_value out;
+  set_absent(&out);
+  guatiao_provider_error err;
+  memset(&err, 0, sizeof err);
+  guatiao_status st = gt_core.guatiao_registry_source_file_settings(reg, p, &gt_binding_alloc, &out, &err);
+  if (st) {
+    gt_free(&out);
+    return gt_fail_err(c, st, &err, "the source file's settings were refused");
+  }
+  gt_err_free(&err);
+  mxArray *x = NULL;
+  int ok = gt_read(c, &out, NULL, &x);
+  gt_free(&out);
+  if (ok) gt_answer(c, 0, x);
+  return ok;
+}
+
 int cmd_registry_watch_dir(gt_call *c) {
   guatiao_registry *reg = NULL;
   guatiao_str d, r;

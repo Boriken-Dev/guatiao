@@ -99,6 +99,14 @@ methods call the table; it checks its registry or instance on every call,
 and a refusal raises an error whose identifier is
 `guatiao:<Status>:provider`, with the provider's words.
 
+A source file may declare the settings it accepts.
+`reg.source_file_settings(path)` answers that JSON Schema as MATLAB data
+without mapping the file (the registry's `import_dirs` property is added),
+and `reg.add_source_file` refuses a configuration that does not fit it with
+`guatiao:BadValue`, in the schema's words, before running any of the file's
+code. `guatiao.weakened(schema, config)` lists the settings a configuration
+gives that the schema marks `x-weakens`.
+
 A settings screen lists every provider of every loaded library at once, none
 of them built, with `reg.catalog()` (a cell of structs, best first: what
 `providers()` holds plus availability, `config`, `meta`, the library's

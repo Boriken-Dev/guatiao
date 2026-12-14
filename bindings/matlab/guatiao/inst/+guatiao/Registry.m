@@ -292,6 +292,15 @@ classdef Registry < handle
       guatiao_mex('registry_add_source_file', self.id(), path, config);
     end
 
+    function schema = source_file_settings(self, path)
+    % The JSON Schema of the configuration the source file at `path`
+    % accepts, as MATLAB data, without mapping the file; the registry's
+    % import_dirs property is added. NotFound for a file that cannot be
+    % read, WrongKind for one that is not a source, BadValue for a
+    % malformed declaration.
+      schema = guatiao_mex('registry_source_file_settings', self.id(), path);
+    end
+
     function watch_dir(self, dir, rules)
     % Watches a folder: each refresh loads what appeared and retires what
     % vanished.

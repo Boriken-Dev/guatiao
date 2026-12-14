@@ -56,6 +56,7 @@
   X(intake_flatten)                                                            \
   X(intake_unflatten)                                                          \
   X(redact)                                                                    \
+  X(weakened)                                                                    \
   X(wire_encode)                                                               \
   X(wire_decode)                                                               \
   X(wire_read)                                                                 \
@@ -107,5 +108,6 @@
   X(registry_collect)                                                          \
   X(registry_unload)                                                           \
   X(registry_add_source_file)                                                  \
+  X(registry_source_file_settings)                                             \
   X(registry_watch_dir)                                                        \
   X(registry_refresh)
