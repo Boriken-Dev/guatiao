@@ -8,12 +8,16 @@ package testenv
 #cgo linux LDFLAGS: -ldl
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
+static uint64_t te_thread(void) { return (uint64_t)GetCurrentThreadId(); }
 static void *te_open(const char *path) { return (void *)LoadLibraryA(path); }
 static void *te_sym(void *h, const char *name) { return (void *)GetProcAddress((HMODULE)h, name); }
 #else
 #include <dlfcn.h>
+#include <pthread.h>
+static uint64_t te_thread(void) { return (uint64_t)(uintptr_t)pthread_self(); }
 static void *te_open(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 static void *te_sym(void *h, const char *name) { return dlsym(h, name); }
 #endif
@@ -34,6 +38,10 @@ import (
 	"strings"
 	"unsafe"
 )
+
+// ThreadID names the operating-system thread the caller runs on; hold it
+// with runtime.LockOSThread to compare two calls.
+func ThreadID() uint64 { return uint64(C.te_thread()) }
 
 // Filename is the platform's file name for a library of this base name.
 func Filename(base string) string {

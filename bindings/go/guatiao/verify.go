@@ -75,8 +75,13 @@ type Check func(Checked) error
 
 // Verify is a registry's verified loading.
 type Verify struct {
-	// Check is shown every file the registry opens from now on, on the
-	// loading goroutine's thread; it must not call the registry.
+	// Check is shown every file the registry opens from now on. It may
+	// run on any thread, two at once: a script source reads its
+	// library's files on its engine's own thread, a provider call may
+	// load on its caller's. What it uses must stay valid until the
+	// registry releases the setting, which can come after SetVerify or
+	// Close returned. A check that calls its own registry is answered
+	// ErrBusy.
 	Check Check
 	// Placement says where the checked bytes are mapped from.
 	Placement Placement
@@ -87,7 +92,8 @@ type Verify struct {
 }
 
 // verifying is the state one SetVerify leaves in the core: its handle is
-// the context the C slots carry, deleted when the core releases it.
+// the context the C slots carry, deleted only when the core releases it
+// (after the last check, on whichever thread).
 type verifying struct{ check Check }
 
 var live atomic.Int64

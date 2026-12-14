@@ -195,8 +195,12 @@ adds up `AllowUnheld`, `AllowSharedCopyDir`, `AllowCopyByPath` and
 refused and carries `loaded.verified` (`digest`, `weakened`, `copy`) when
 accepted; `SetVerify(nil)` stops checking; a bad setting is `ErrBadValue`,
 a placement the platform lacks `ErrUnsupported`, and the callback state (a
-cgo handle) is freed when the setting is replaced or the registry
-released), `ProviderTable(key, kind)
+cgo handle) is freed only when the core releases the setting. `Check` may
+run on any thread, two at once (a script source reads its library's files on
+its engine's own thread, a provider call may load on its caller's), so it
+must be safe to share, and what it uses must stay valid until that release,
+which can come after a replacement, `SetVerify(nil)` or `Close` returned. A
+check calling its own registry is answered `ErrBusy`), `ProviderTable(key, kind)
 (Table, error)` (`ErrNotFound` for none; `kind` "" for a single table),
 `ProviderConfig(key) (Ref, bool, error)` (a borrowed, read-only view of the
 schema), `Catalog() ([]map[string]any, error)` (every provider of
