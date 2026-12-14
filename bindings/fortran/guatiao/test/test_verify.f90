@@ -11,10 +11,13 @@ module verify_probe
 
   !> What the check does and what it was shown.
   type :: probe
-    !> 0 accepts, 1 refuses with words, 2 replaces the file with `replacement`, then accepts.
+    !> 3 refuses the Rhai script only; 0 accepts, 1 refuses with words, 2 replaces the file with `replacement`, then accepts.
     integer :: mode = 0
     integer :: calls = 0
     integer :: last_role = -1
+    !> How many times the Rhai script was shown, and as which role.
+    integer :: script_calls = 0
+    integer :: script_role = -1
     character(:), allocatable :: last_path, last_digest, last_data, replacement
   end type
 
@@ -29,6 +32,16 @@ contains
     accept = .true.
     select type (p => context)
     type is (probe)
+      if (index(file%path, 'rhai_greeter.rhai') > 0) then
+        p%script_calls = p%script_calls + 1
+        p%script_role = file%role
+        if (p%mode == 3) then
+          accept = .false.
+          status = GUATIAO_ERR_REFUSED
+          words = 'rhai_greeter.rhai is not pinned'
+          return
+        end if
+      end if
       p%calls = p%calls + 1
       p%last_role = file%role
       p%last_path = file%path
@@ -70,6 +83,7 @@ program test_verify
   call a_refused_library_never_runs_and_an_accepted_one_does()
   call a_setting_the_core_cannot_take_is_refused_and_changes_nothing()
   call replacing_the_setting_and_closing_the_registry_free_the_check()
+  call a_script_source_is_checked_on_its_engines_thread()
   call finish('verify')
 
 contains
@@ -282,5 +296,76 @@ contains
     call check(guatiao_verify_live() - live == 1, 'the replaced check went')
     call reg%close()
     call check(guatiao_verify_live() - live == 0, 'the registry freed the last')
+  end subroutine
+
+  !> A script source reads its library's script on its engine's own thread,
+  !> so the check runs there while the host waits in refresh(): it is shown
+  !> the script as a source's own file and its answer is obeyed both ways.
+  !> The host's thread id has no portable Fortran spelling; reading the
+  !> script is what runs off the host's thread.
+  subroutine a_script_source_is_checked_on_its_engines_thread()
+    use guatiao_serde, only: guatiao_parse, GUATIAO_FORMAT_JSON
+    type(guatiao_value) :: config
+    character(:), allocatable :: source, first, second
+    character(4096) :: buf
+    integer :: n, st
+    logical :: exists
+    call get_environment_variable('GUATIAO_RHAI_SOURCE', buf, n, st)
+    if (st == 0 .and. n > 0) then
+      source = buf(1:n)
+    else
+      call gt_library_file_names('guatiao_source_rhai', first, second)
+      source = repo_path('crates/guatiao-source-rhai/target/debug/' // first)
+    end if
+    inquire (file=source, exist=exists)
+    if (.not. exists) then
+      call skip('the Rhai source is not built (GUATIAO_RHAI_SOURCE, or cargo build --manifest-path ' // &
+                'crates/guatiao-source-rhai/Cargo.toml)')
+      return
+    end if
+    call guatiao_parse('{"dirs": ["' // repo_path('examples/rhai_provider') // '"], "kinds": ["' // &
+                       repo_path('examples/greeter_kind/include/greeter_kind.kinds.json') // '"]}', &
+                       GUATIAO_FORMAT_JSON, config)
+    call rhai_pass(source, config, .false.)
+    call rhai_pass(source, config, .true.)
+  end subroutine
+
+  !> One registry (a fresh variable each: a registry variable assigned a
+  !> second time double-frees under gfortran 16) loading the Rhai library
+  !> under a check that accepts everything, or refuses the script.
+  subroutine rhai_pass(source, config, refuse)
+    character(*), intent(in) :: source
+    type(guatiao_value), intent(in) :: config
+    logical, intent(in) :: refuse
+    type(guatiao_registry) :: reg
+    type(guatiao_value) :: changed, list
+    type(probe), target :: seen
+    class(*), pointer :: context
+    character(:), allocatable :: msg, named
+    integer :: st
+    seen%mode = merge(3, 0, refuse)
+    context => seen
+    reg = guatiao_open_registry('fortran-verify-rhai', '1.0')
+    call reg%set_verify(the_check, context, placement=GUATIAO_PLACEMENT_COPY, dir='build/verify/rhai_copies')
+    call reg%add_source_file(source, config, st, msg)
+    call check(st == GUATIAO_OK, 'the Rhai source maps')
+    if (st == GUATIAO_OK) then
+      call reg%refresh(changed)
+      call check(seen%script_calls > 0 .and. seen%script_role == GUATIAO_ROLE_FILE, 'the script was shown as a file')
+      list = changed%key('loaded')
+      if (refuse) then
+        call check(list%length() == 0, 'a refused script loads nothing')
+        list = changed%key('refused')
+        named = ''
+        if (list%length() > 0) then
+          list = list%item(1)
+          named = text_at(list, 'why')
+        end if
+        call check(index(named, 'rhai_greeter.rhai is not pinned') > 0, 'the refusal carries the check''s words')
+      else
+        call check(list%length() == 1, 'an accepted script loads')
+      end if
+    end if
+    call reg%close()
   end subroutine
 end program test_verify

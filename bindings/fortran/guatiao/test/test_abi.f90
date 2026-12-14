@@ -335,7 +335,7 @@ contains
     call size_is(c_sizeof(hs), 9 * w, 'guatiao_host_services')
     call size_is(c_sizeof(hi), 8 + 7 * w, 'guatiao_host_info')
     call size_is(c_sizeof(ck), 8 + 5 * w, 'guatiao_checked')
-    call size_is(c_sizeof(vf), (12 + w - 1) / w * w + 5 * w, 'guatiao_verify')
+    call size_is(c_sizeof(vf), ((12 + w - 1) / w * w + 5 * w + 4 + w - 1) / w * w, 'guatiao_verify')
     call size_is(c_sizeof(ps), 3 * w, 'guatiao_providers')
     call size_is(c_sizeof(li), 8 + 9 * w, 'guatiao_library_info')
     call size_is(c_sizeof(sp), 64, 'guatiao_span')

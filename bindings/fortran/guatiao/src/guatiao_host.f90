@@ -41,8 +41,12 @@ module guatiao_host
     !> A host's check: set `accept` to .false. to refuse the file (nothing
     !> of it is then mapped or run), with the words in `words`; `status`
     !> is the status a refusal crosses with (GUATIAO_ERR_REFUSED when left
-    !> as it comes). `context` is what was given to set_verify. It runs while
-    !> the registry loads, and must not call that registry.
+    !> as it comes). `context` is what was given to set_verify. It may run on
+    !> any thread, two at once (a script source reads its library's files on
+    !> its engine's own thread), so it and its context must be safe to share
+    !> and the context must stay valid until the core releases the setting,
+    !> which can come after a replacement or close() returned. A call on its
+    !> own registry from inside is answered GUATIAO_ERR_BUSY.
     subroutine guatiao_check_fn(file, context, accept, status, words)
       import :: guatiao_checked_file
       type(guatiao_checked_file), intent(in) :: file
@@ -669,7 +673,7 @@ contains
   end function
 
   !> Runs a registry's check over `file`, as the core calls it.
-  function gt_run_check(ctx, checked, err) bind(c) result(status)
+  recursive function gt_run_check(ctx, checked, err) bind(c) result(status)
     type(c_ptr), value :: ctx, checked, err
     integer(c_int32_t) :: status
     type(gt_verifying), pointer :: state

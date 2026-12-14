@@ -155,7 +155,8 @@ module guatiao_c
   end type
 
   !> `guatiao_verify`: a registry's verified loading, three 32-bit fields
-  !> and then five words.
+  !> and then five words and a last 32-bit field (the flags, none set here: a
+  !> check this binding hands over may run on any thread).
   type, bind(c) :: gt_verify
     integer(c_int32_t) :: struct_size = 0
     integer(c_int32_t) :: placement = 0
@@ -164,6 +165,7 @@ module guatiao_c
     type(c_ptr) :: ctx = c_null_ptr
     type(c_funptr) :: check = c_null_funptr
     type(c_funptr) :: release = c_null_funptr
+    integer(c_int32_t) :: flags = 0
   end type
 
   !> `guatiao_providers`: three words.

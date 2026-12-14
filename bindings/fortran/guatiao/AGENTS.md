@@ -292,7 +292,13 @@ pointer handed back to each call. `placement` is `GUATIAO_PLACEMENT_HELD` or
 answer holds `failed` and `digest` when refused and `loaded%verified`
 (`digest`, `weakened`, `copy`) when accepted; a bad setting is
 `GUATIAO_ERR_BAD_VALUE`, a placement the platform lacks `_UNSUPPORTED`, and
-the check is freed when the core releases the setting;
+the check's state is freed only when the core releases the setting. The check
+may run on any thread, two at once (a script source reads its library's
+files on its engine's own thread, a provider call may load on its caller's),
+so it and its `context` must be safe to share, and `context` must stay valid
+until that release, which can come after a replacement, `clear_verify()` or
+`close()` returned. A check calling its own registry is answered
+`GUATIAO_ERR_BUSY`;
 `guatiao_verify_live()` counts the settings holding one),
 `provider_table(key, kind, table, size)` (`kind` `''` for a single
 table), `provider_ctx(key)`, `provider_config(key)` (a read-only handle on
