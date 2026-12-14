@@ -315,7 +315,7 @@ module guatiao_c
     character(len=8) :: feature
   end type
 
-  type(gt_export), parameter :: gt_core_exports(88) = [ &
+  type(gt_export), parameter :: gt_core_exports(90) = [ &
     gt_export('guatiao_alloc_default              ', 1, ''), &
     gt_export('guatiao_value_free                 ', 1, ''), &
     gt_export('guatiao_value_clone                ', 3, ''), &
@@ -341,6 +341,7 @@ module guatiao_c
     gt_export('guatiao_buffer_push                ', 3, ''), &
     gt_export('guatiao_schema_validate            ', 4, ''), &
     gt_export('guatiao_schema_redact              ', 5, ''), &
+    gt_export('guatiao_schema_weakened            ', 4, ''), &
     gt_export('guatiao_date_parse                 ', 4, ''), &
     gt_export('guatiao_date_format                ', 3, ''), &
     gt_export('guatiao_date_normalize             ', 4, ''), &
@@ -375,6 +376,7 @@ module guatiao_c
     gt_export('guatiao_registry_load_file         ', 4, 'load'), &
     gt_export('guatiao_registry_register_entry    ', 5, 'load'), &
     gt_export('guatiao_registry_add_source_file   ', 4, 'load'), &
+    gt_export('guatiao_registry_source_file_settings', 5, 'load'), &
     gt_export('guatiao_registry_watch_dir         ', 3, 'load'), &
     gt_export('guatiao_registry_refresh           ', 3, 'load'), &
     gt_export('guatiao_registry_scan_dir          ', 5, 'load'), &
@@ -567,6 +569,14 @@ module guatiao_c
       type(c_ptr), value :: out
       integer(c_int32_t) :: r
     end function
+    function guatiao_schema_weakened_i(schema, config, alloc, out) bind(c) result(r)
+      import :: c_int32_t, c_ptr
+      type(c_ptr), value :: schema
+      type(c_ptr), value :: config
+      type(c_ptr), value :: alloc
+      type(c_ptr), value :: out
+      integer(c_int32_t) :: r
+    end function
     function guatiao_date_parse_i(alloc, text, out, out_error) bind(c) result(r)
       import :: c_int32_t, c_ptr, gt_str
       type(c_ptr), value :: alloc
@@ -753,6 +763,15 @@ module guatiao_c
       type(c_ptr), value :: reg
       type(gt_str), value :: path
       type(c_ptr), value :: config
+      type(c_ptr), value :: err
+      integer(c_int32_t) :: r
+    end function
+    function guatiao_registry_source_file_settings_i(reg, path, alloc, out, err) bind(c) result(r)
+      import :: c_int32_t, c_ptr, gt_str
+      type(c_ptr), value :: reg
+      type(gt_str), value :: path
+      type(c_ptr), value :: alloc
+      type(c_ptr), value :: out
       type(c_ptr), value :: err
       integer(c_int32_t) :: r
     end function
@@ -1061,6 +1080,7 @@ module guatiao_c
   procedure(guatiao_buffer_push_i), pointer :: gt_buffer_push => null()
   procedure(guatiao_schema_validate_i), pointer :: gt_schema_validate => null()
   procedure(guatiao_schema_redact_i), pointer :: gt_schema_redact => null()
+  procedure(guatiao_schema_weakened_i), pointer :: gt_schema_weakened => null()
   procedure(guatiao_date_parse_i), pointer :: gt_date_parse => null()
   procedure(guatiao_date_format_i), pointer :: gt_date_format => null()
   procedure(guatiao_date_normalize_i), pointer :: gt_date_normalize => null()
@@ -1087,6 +1107,7 @@ module guatiao_c
   procedure(guatiao_registry_load_file_i), pointer :: gt_registry_load_file => null()
   procedure(guatiao_registry_register_entry_i), pointer :: gt_registry_register_entry => null()
   procedure(guatiao_registry_add_source_file_i), pointer :: gt_registry_add_source_file => null()
+  procedure(guatiao_registry_source_file_settings_i), pointer :: gt_registry_source_file_settings => null()
   procedure(guatiao_registry_watch_dir_i), pointer :: gt_registry_watch_dir => null()
   procedure(guatiao_registry_refresh_i), pointer :: gt_registry_refresh => null()
   procedure(guatiao_registry_scan_dir_i), pointer :: gt_registry_scan_dir => null()
@@ -1158,6 +1179,7 @@ contains
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_buffer_push'), gt_buffer_push)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_validate'), gt_schema_validate)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_redact'), gt_schema_redact)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_weakened'), gt_schema_weakened)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_parse'), gt_date_parse)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_format'), gt_date_format)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_normalize'), gt_date_normalize)
@@ -1184,6 +1206,7 @@ contains
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_load_file'), gt_registry_load_file)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_register_entry'), gt_registry_register_entry)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_add_source_file'), gt_registry_add_source_file)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_source_file_settings'), gt_registry_source_file_settings)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_watch_dir'), gt_registry_watch_dir)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_refresh'), gt_registry_refresh)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_registry_scan_dir'), gt_registry_scan_dir)

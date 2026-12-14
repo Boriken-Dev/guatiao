@@ -81,6 +81,7 @@ module guatiao_host
     procedure :: scan_dir => reg_scan_dir
     procedure :: scan_path => reg_scan_path
     procedure :: add_source_file => reg_add_source_file
+    procedure :: source_file_settings => reg_source_file_settings
     procedure :: watch_dir => reg_watch_dir
     procedure :: refresh => reg_refresh
     procedure :: libraries => reg_libraries
@@ -381,6 +382,38 @@ contains
         call gt_text_of_owned(err%message, words)
         call free_message(err)
         if (st /= GUATIAO_OK) msg = 'guatiao: the source ' // path // ' was refused: ' // words
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> The JSON Schema of the configuration the source file at `path`
+  !> accepts, as a map in the registry's allocator, read as data (nothing
+  !> is mapped), with the registry's `import_dirs` property added.
+  !> `GUATIAO_ERR_NOT_FOUND` for a file that cannot be read,
+  !> `GUATIAO_ERR_WRONG_KIND` for one that is not a source,
+  !> `GUATIAO_ERR_BAD_VALUE` for a malformed declaration, with its words.
+  recursive subroutine reg_source_file_settings(self, path, schema, stat, errmsg)
+    class(guatiao_registry), intent(in) :: self
+    character(*), intent(in), target :: path
+    type(guatiao_value), intent(inout) :: schema
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: p, out
+    type(guatiao_value) :: got
+    type(gt_provider_error), target :: err
+    integer :: st
+    character(:), allocatable :: msg, words
+    call open_reg(self, p, st, msg)
+    if (st == GUATIAO_OK) then
+      call fresh(self, got, out)
+      st = gt_registry_source_file_settings(p, gt_view(path), self%alloc, out, c_loc(err))
+      call gt_text_of_owned(err%message, words)
+      call free_message(err)
+      if (st /= GUATIAO_OK) then
+        msg = 'guatiao: the settings of ' // path // ' were refused: ' // words
+      else
+        schema = got
       end if
     end if
     call gt_report(st, msg, stat, errmsg)

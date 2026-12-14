@@ -59,6 +59,7 @@ program test_schema
   call a_config_type_describes_itself()
   call decodes_what_fits_and_refuses_what_does_not()
   call redacts_every_secret()
+  call lists_the_weakened_settings()
   call finish('schema')
 
 contains
@@ -111,6 +112,22 @@ contains
     call check_text(item%string_or(''), '[redacted]', 'the secret hidden')
     item = shown%key('prefix')
     call check_text(item%string_or(''), 'hey', 'the rest kept')
+  end subroutine
+
+  subroutine lists_the_weakened_settings()
+    type(guatiao_value) :: schema, listed, item
+    integer :: st
+    schema = json('{"type": "object", "properties": {"verify": {"type": "boolean", ' // &
+      '"x-weakens": {"text": "skips certificate checks"}}, "name": {"type": "string"}}}')
+    call guatiao_weakened(schema, json('{"verify": false, "name": "a"}'), listed, st)
+    call check_status(st, GUATIAO_OK, 'a config giving a weakening setting')
+    call check(listed%length() == 1, 'lists that setting alone')
+    item = listed%at(1, 'key')
+    call check_text(item%string_or(''), 'verify', 'by its key')
+    item = listed%at(1, 'text')
+    call check_text(item%string_or(''), 'skips certificate checks', 'and what it gives up')
+    call guatiao_weakened(json('5'), json('{}'), listed, st)
+    call check_status(st, GUATIAO_ERR_WRONG_KIND, 'a schema that is no map')
   end subroutine
 
 end program test_schema

@@ -128,6 +128,13 @@ answers are values in its allocator; `create(key, config, instance)` checks
 a configuration against the provider's schema and builds an instance;
 `add_source_file`, `watch_dir` and `refresh` keep libraries that come and
 go, the guatiao-source-py bridge serving Python modules among them.
+A source file may declare the settings it accepts:
+`reg%source_file_settings(path, schema)` answers that JSON Schema as a map
+without mapping the file (the registry's `import_dirs` property is added),
+`add_source_file` refuses a configuration that does not fit it with
+`GUATIAO_ERR_BAD_VALUE`, in the schema's words, before running any of the
+file's code, and `guatiao_weakened(schema, config, listed)` lists the
+settings a configuration gives that the schema marks `x-weakens`.
 
 A settings screen lists every provider of every loaded library at once, none
 of them built, with `reg%catalog(list)` (a list of maps, best first: what

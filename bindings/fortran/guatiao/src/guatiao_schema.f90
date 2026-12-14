@@ -15,7 +15,8 @@ module guatiao_schema
   implicit none
   private
 
-  public :: guatiao_validate, guatiao_redact, guatiao_schema_builder, guatiao_object_schema, guatiao_config, &
+  public :: guatiao_validate, guatiao_redact, guatiao_weakened, guatiao_schema_builder, &
+            guatiao_object_schema, guatiao_config, &
             guatiao_schema_of, guatiao_decode_config
 
   !> An object schema built field by field: `{"type": "object",
@@ -112,6 +113,39 @@ contains
         st = gt_schema_redact(ps, pv, gt_view(placeholder), gt_default_alloc(), out)
         if (st == GUATIAO_OK) then
           shown = answer
+        else
+          msg = 'guatiao: the schema is not a map'
+        end if
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> A list of the settings `config` gives that `schema` marks
+  !> `x-weakens`: maps `{path, key, text}` in the order of the path
+  !> segments (`path` the key segments from the root, `key` the same as one
+  !> line in the path grammar, `text` what the setting gives up).
+  recursive subroutine guatiao_weakened(schema, config, listed, stat, errmsg)
+    type(guatiao_value), intent(in) :: schema, config
+    type(guatiao_value), intent(inout) :: listed
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: ps, pc, out
+    integer :: st
+    character(:), allocatable :: msg
+    type(guatiao_value) :: answer
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) then
+      ps = gt_node(schema)
+      pc = gt_node(config)
+      if (.not. c_associated(ps) .or. .not. c_associated(pc)) then
+        st = GUATIAO_ERR_NOT_FOUND
+        msg = 'guatiao: nothing to list'
+      else
+        call gt_new_owned(answer, gt_default_alloc(), out)
+        st = gt_schema_weakened(ps, pc, gt_default_alloc(), out)
+        if (st == GUATIAO_OK) then
+          listed = answer
         else
           msg = 'guatiao: the schema is not a map'
         end if

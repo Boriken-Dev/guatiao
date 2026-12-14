@@ -187,6 +187,10 @@ or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional).
 a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
 replaced, local `$ref`s followed, and whatever it does not describe
 hidden too.
+`call guatiao_weakened(schema, config, listed, stat, errmsg)`: a list of
+the settings `config` gives that the schema marks `x-weakens`, each a map
+`{path, key, text}`, in the order of the path segments;
+`GUATIAO_ERR_WRONG_KIND` for a schema that is not a map.
 
 ## Values on the wire, and channels
 
@@ -339,7 +343,12 @@ library registered rather than mapped, `GUATIAO_ERR_NOT_FOUND` for none;
 
 **Sources**: `add_source_file(path, config)` maps a file exporting
 `guatiao_source` (a bridge to another language) and adds the source it
-answers, refused with its own words; `watch_dir(dir, rules)` watches a
+answers, refused with its own words (a configuration that does not fit
+the file's declared settings is `GUATIAO_ERR_BAD_VALUE`, before anything
+is mapped); `source_file_settings(path, schema, stat, errmsg)` answers that
+settings schema as a map without mapping the file
+(`GUATIAO_ERR_NOT_FOUND` unreadable, `GUATIAO_ERR_WRONG_KIND` not a
+source), the registry's `import_dirs` property added; `watch_dir(dir, rules)` watches a
 directory; `refresh(answer)` makes the registry agree with every source
 (`{loaded, retired, skipped, refused}`, and `notes`, each `{source,
 subject, text, detail}`, only when a source said something worth showing

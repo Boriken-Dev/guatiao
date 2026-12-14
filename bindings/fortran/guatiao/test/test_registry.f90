@@ -23,6 +23,7 @@ program test_registry
   call retires_and_unloads()
   call follows_a_watched_directory()
   call a_source_refuses_with_its_own_words()
+  call a_sources_settings_are_answered_first()
   call a_sources_note_is_told_once()
   call a_closed_registry_refuses_use()
   call a_registry_variable_takes_a_second_registry()
@@ -240,6 +241,35 @@ contains
     call reg%add_source_file(library_dir() // '/' // first, guatiao_map(), st, msg)
     call check(st /= GUATIAO_OK, 'a library that is no source is refused')
     call check(len(msg) > 0, 'with words')
+  end subroutine
+
+  ! A source file's settings are answered before it is mapped, and a
+  ! configuration that does not fit them runs none of its code.
+  subroutine a_sources_settings_are_answered_first()
+    type(guatiao_registry) :: reg
+    type(guatiao_value) :: schema, props, item
+    character(:), allocatable :: first, second, msg
+    logical :: there
+    integer :: st
+    call gt_library_file_names('source_library', first, second)
+    inquire (file=library_dir() // '/' // first, exist=there)
+    if (.not. there .and. len(second) > 0) first = second
+    reg = guatiao_open_registry('fortran-settings', '0.1')
+    call reg%source_file_settings(library_dir() // '/' // first, schema, st)
+    call check(st == GUATIAO_OK, 'the schema is answered')
+    props = schema%key('properties')
+    item = props%key('greetings')
+    call check(.not. item%is_absent(), 'it names greetings')
+    item = props%key('import_dirs')
+    call check(.not. item%is_absent(), 'and the registry''s import_dirs')
+    call reg%add_source_file(library_dir() // '/' // first, guatiao_map(), st, msg)
+    call check(st == GUATIAO_ERR_BAD_VALUE, 'an empty configuration is refused')
+    call check(index(msg, 'greetings') > 0, 'in words naming greetings')
+    call gt_library_file_names('hello_library', first, second)
+    call reg%source_file_settings(library_dir() // '/' // first, schema, st)
+    call check(st == GUATIAO_ERR_WRONG_KIND, 'a library that is no source answers WrongKind')
+    call reg%source_file_settings(library_dir() // '/no-such-file', schema, st)
+    call check(st == GUATIAO_ERR_NOT_FOUND, 'an unreadable file answers NotFound')
   end subroutine
 
   ! The source written in Rust tells its configuration's `note`.
