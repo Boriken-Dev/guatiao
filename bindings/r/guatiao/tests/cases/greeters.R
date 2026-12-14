@@ -44,7 +44,7 @@ case("one refresh loads every greeter its sources serve", with_examples({
     self@state$heard <- c(self@state$heard, what)
     invisible(NULL)
   }, where = globalenv())
-  registerS3method("close", "GtListener", function(con, ...) con@state$closed <- TRUE)
+  registerS3method("destroy", "GtListener", function(x, ...) x@state$closed <- TRUE)
   HOST <- registry("r-greeters", "0.1")
   # Every greeter written in another language comes through a source the
   # registry keeps: the workspace's directory and the C and Go greeters'
@@ -130,7 +130,7 @@ exercise <- function(gr) {
     expect_equal(rawToChar(as.raw(buf)[seq_len(n)]), "hi\nagain")
     expect_equal(turns(chat), 2)
     expect_equal(listener@state$heard, c("hi", "again"))
-    close(chat)
+    destroy(chat)
     expect_true(isTRUE(listener@state$closed), paste(gr$which, "listener let go"))
   } else {
     expect_equal(gr$which, "c")
@@ -269,6 +269,6 @@ case("nothing an R greeter served is left once its holders are done", with_examp
   g <- HOST$bind("rgreeter_hello", Greeter)
   chat <- start(g, ear())
   expect_equal(live_objects(), before + 2) # the conversation, and the listener it holds
-  close(chat)
+  destroy(chat)
   expect_equal(live_objects(), before)
 }))

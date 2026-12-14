@@ -157,7 +157,7 @@ SEXP C_kind_new(SEXP name, SEXP floor_hash, SEXP object, SEXP args, SEXP rets, S
     slots[0].required = 1;
     slots[0].kind = k;
     slots[0].index_r = 0;
-    slots[0].name = "close";
+    slots[0].name = "destroy";
     c = 1;
   }
   char *at = names;

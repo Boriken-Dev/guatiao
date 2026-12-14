@@ -21,7 +21,7 @@ library: one is opened at run time.
 | typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
-| kinds | `kind`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
+| kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
 | providers | `provider`, `guatiao_library`, `library_of`, `live_instances` |
 | errors | `guatiao_error`, `statuses` |
 | wire | `from_wire`, `to_wire`, `wire_announce`, `wire_send`, `wire_close`, `wire_receiver` (its methods with `$`) |
@@ -433,9 +433,9 @@ when attached); and `<class>Remote`, extending the kind's class and
 description, which `bind` takes. `method(..., returns = NULL, required = FALSE, fallible =
 FALSE)` lists a slot's arguments, named, in order; `required` marks a
 slot every table fills, wherever it is, `fallible` a slot ending in
-`guatiao_provider_error *err`. An object kind's `destroy` is `close()`
-on its remote. Refused, as the kind attribute and the library's reader
-refuse them: a kind with no slot, two arguments of one slot with one name,
+`guatiao_provider_error *err`. An object kind's own end is `destroy()`
+on its remote (`destroy` is an exported S3 generic; a class an R object of the kind has defines its own method, S3 or S4, to hear it destroyed). Refused, as the kind attribute and the library's reader
+refuse them: a kind with no slot, an object kind's slot named `destroy` (`close` is an ordinary name), two arguments of one slot with one name,
 a slot named `header`, a `"list"` argument (a list is lent
 or taken), `lent("bytes")` on a kind that is not an object kind, and an
 object passed or answered on a slot that is not `fallible`.
@@ -466,7 +466,7 @@ slot; text that is not a description is `BadValue` naming where.
 | answer `"string"` | `guatiao_string *out` | a string | a string |
 | answer scalar | `T *out` | a number or logical | a number or logical |
 | answer `NULL` | no answer | `NULL` | ignored |
-| `taken(K)` (object kind) | `guatiao_object` | an S4 or Reference Class object with methods of `K`'s generics, or a remote this side owns (handed over) | `KRemote`, owned: `close()` destroys it |
+| `taken(K)` (object kind) | `guatiao_object` | an S4 or Reference Class object with methods of `K`'s generics, or a remote this side owns (handed over) | `KRemote`, owned: `destroy()` ends it |
 | `lent(K)` | `const guatiao_object *` | the same, or any remote of `K` | `KRemote`, valid for the call |
 | answer `K` | `guatiao_object *out` | `KRemote`, owned | an object implementing `K`, or a remote it owns |
 
@@ -498,7 +498,7 @@ smaller than the kind's required slots or with another floor hash
 (`guatiao_floor_mismatch`). A remote from `reg$bind` is valid while the
 registry is open and the library loaded (`guatiao_closed` once the
 registry is closed); one from `inst$bind` until the instance is closed.
-An object remote this side owns and never closes is destroyed by the
+An object remote this side owns and never destroys is destroyed by the
 garbage collector. Arguments a call refuses before it reaches the table
 (a wrong shape) leave everything as it was: nothing is handed over.
 
@@ -508,7 +508,7 @@ built once per kind and class (a slot for each generic the class has a
 method of, null for the rest) and kept for the session. What C holds of
 it is a ctx shaped like an address (`0x10000 + 16 * id`, never reused),
 so a call naming one released answers `Gone`. It is held until its
-holder destroys it (handed over or answered), when `close()` is called
+holder destroys it (handed over or answered), when `destroy()` is called
 on it if its class has a method, or until the call returns (lent).
 `live_objects()` counts what is held.
 
@@ -558,7 +558,7 @@ otherwise, asked every time a host asks). With neither `config` nor
 library's descriptor is. A required slot with no method, an object kind
 among `serves`, or two providers sharing an id is refused when the
 library is made. An instance (or one instance) whose class has a
-`close()` method is closed when its host destroys it (or when the
+`destroy()` method is destroyed when its host destroys it (or when the
 library is closed).
 
 **A library**: `library_of(pkg, id = NULL, version = NULL, meta =

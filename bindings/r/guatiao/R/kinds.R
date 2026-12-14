@@ -108,7 +108,7 @@ kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
     stop("every slot is named", call. = FALSE)
   }
   for (s in slots) if (!inherits(s, "guatiao_slot")) stop("each slot is a method()", call. = FALSE)
-  if (object && "close" %in% names(slots)) stop("close is an object kind's destroy slot", call. = FALSE)
+  if (object && "destroy" %in% names(slots)) stop("destroy is an object kind's own end, a remote's destroy()", call. = FALSE)
   # A kind is declared here with no description to check, and without the library.
   if (!length(slots)) stop(sprintf("%s: a kind needs at least one slot; an empty table serves nothing", name), call. = FALSE)
   for (n in names(slots)) .gt_check_slot(name, n, slots[[n]], isTRUE(object))
@@ -273,7 +273,7 @@ print.guatiao_kind <- function(x, ...) {
   if (exists(var, envir = env, inherits = FALSE)) get(var, envir = env, inherits = FALSE) else NULL
 }
 
-# The generic a slot dispatches to (an object kind's destroy is `close`).
+# The generic a slot dispatches to (an object kind's own end is `destroy()`, not a slot).
 .gt_generic <- function(kind, i) {
   n <- names(kind$slots)[i]
   get(n, envir = kind$where, mode = "function")
@@ -361,11 +361,11 @@ call_slot <- function(self, i, args, int64 = NULL) {
       args[[j]] <- parts
     }
   }
-  on.exit(for (id in lent_ids) .gt_release(id, close = FALSE), add = TRUE)
+  on.exit(for (id in lent_ids) .gt_release(id, end = FALSE), add = TRUE)
   out <- tryCatch(.Call(C_remote_call, self@handle, i, args, mode), error = function(e) e)
   if (inherits(out, "error")) {
     # A call that never reached the table leaves what it would have handed over here.
-    if (!isTRUE(out$called)) for (id in handed) .gt_release(id, close = FALSE)
+    if (!isTRUE(out$called)) for (id in handed) .gt_release(id, end = FALSE)
     stop(out)
   }
   if (length(buffers)) {
@@ -380,8 +380,10 @@ call_slot <- function(self, i, args, int64 = NULL) {
   out
 }
 
-close.guatiao_remote <- function(con, ...) {
-  .Call(C_remote_close, con@handle)
+destroy <- function(x, ...) UseMethod("destroy")
+
+destroy.guatiao_remote <- function(x, ...) {
+  .Call(C_remote_close, x@handle)
   invisible(NULL)
 }
 
@@ -401,19 +403,19 @@ close.guatiao_remote <- function(con, ...) {
 
 .gt_ctx_of <- function(id) 65536 + 16 * as.numeric(id)
 
-.gt_has_close <- function(obj) {
+.gt_has_destroy <- function(obj) {
   cls <- class(obj)[1L]
-  isTRUE(tryCatch(methods::existsMethod("close", cls) || methods::hasMethod("close", cls), error = function(e) FALSE)) ||
-    !is.null(utils::getS3method("close", cls, optional = TRUE))
+  isTRUE(tryCatch(methods::existsMethod("destroy", cls) || methods::hasMethod("destroy", cls), error = function(e) FALSE)) ||
+    !is.null(utils::getS3method("destroy", cls, optional = TRUE))
 }
 
-# Lets go of a held object, closing it when its holder destroyed it.
-.gt_release <- function(id, close = TRUE) {
+# Lets go of a held object, running its destroy() hook when `end`.
+.gt_release <- function(id, end = TRUE) {
   if (!exists(id, envir = .gt_state$objects, inherits = FALSE)) return(invisible(FALSE))
   obj <- get(id, envir = .gt_state$objects, inherits = FALSE)
   rm(list = id, envir = .gt_state$objects)
-  if (close && .gt_has_close(obj)) {
-    tryCatch(base::close(obj), error = function(e) .gt_warn(sprintf("close failed: %s", conditionMessage(e))))
+  if (end && .gt_has_destroy(obj)) {
+    tryCatch(destroy(obj), error = function(e) .gt_warn(sprintf("destroy failed: %s", conditionMessage(e))))
   }
   invisible(TRUE)
 }
@@ -430,7 +432,7 @@ live_objects <- function() {
 
 # Destroys a library's thread asked for, which waited for R's thread.
 .gt_drain <- function() {
-  for (id in .Call(C_pending_destroys)) .gt_release(format(id, scientific = FALSE), close = TRUE)
+  for (id in .Call(C_pending_destroys)) .gt_release(format(id, scientific = FALSE), end = TRUE)
   invisible(NULL)
 }
 
@@ -466,7 +468,7 @@ live_objects <- function() {
   list(table = table, size = .gt_kind_sizes(kind)[["full"]], ctx = .gt_ctx_of(id), id = id, handle = NULL)
 }
 
-.gt_release_id <- function(id) .gt_release(format(id, scientific = FALSE), close = TRUE)
+.gt_release_id <- function(id) .gt_release(format(id, scientific = FALSE), end = TRUE)
 
 .gt_raise_called <- function(status, message) {
   e <- guatiao_error(as.integer(status), message)

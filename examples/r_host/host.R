@@ -31,8 +31,8 @@ setMethod("heard", "Ear", function(self, what) {
   self@state$heard <- c(self@state$heard, what)
   invisible(NULL)
 })
-close.Ear <- function(con, ...) con@state$closed <- TRUE
-registerS3method("close", "Ear", close.Ear)
+destroy.Ear <- function(x, ...) x@state$closed <- TRUE
+registerS3method("destroy", "Ear", destroy.Ear)
 ear <- function() {
   state <- new.env()
   state$heard <- character()
@@ -81,7 +81,7 @@ exercise <- function(g, tell) {
     say_line <- sprintf("a conversation of %d turns: \"%s\"", as.integer(turns(chat)),
       gsub("\n", "\\\\n", rawToChar(as.raw(buf)[seq_len(n)])))
     tell(say_line)
-    close(chat)
+    destroy(chat)
     tell("closed it; the listener heard ", paste(listener@state$heard, collapse = ", "),
       if (isTRUE(listener@state$closed)) " and was let go" else "")
   }

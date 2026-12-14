@@ -66,7 +66,7 @@ case("kinds and providers declared in a script", with_examples({
   methods::setClass("GtPicky", contains = "Greeter", where = globalenv())
   methods::setMethod("greet", "GtPicky", function(self, name) list(greeting = name), where = globalenv())
   expect_true(inherits(Pair, "guatiao_kind"))
-  expect_error(kind("bad", floor_hash = 1, close = method(), object = TRUE, where = globalenv()))
+  expect_error(kind("bad", floor_hash = 1, destroy = method(), object = TRUE, where = globalenv()))
   expect_error(kind("bad", floor_hash = 1, f = method(x = "nonesuch"), where = globalenv()))
   expect_error(kind("bad", floor_hash = 1, f = method(x = taken(Greeter)), where = globalenv()))
   # What no trait declares, refused with no description to check and no library.
@@ -222,7 +222,7 @@ case("an instance per configuration, closed when its host destroys it", with_exa
   config_class("GtClosingConfig", label = field("character", default = "x"), where = globalenv())
   methods::setClass("GtClosing", contains = "Greeter", slots = c(config = "GtClosingConfig"), where = globalenv())
   methods::setMethod("greet", "GtClosing", function(self, name) list(greeting = name), where = globalenv())
-  registerS3method("close", "GtClosing", function(con, ...) CLOSED <<- CLOSED + 1)
+  registerS3method("destroy", "GtClosing", function(x, ...) CLOSED <<- CLOSED + 1)
   lib <- guatiao_library("r_closing", "0.1.0", providers = list(provider("GtClosing", config = "GtClosingConfig", where = NULL)))
   PREG$register_library(lib)
   e <- expect_error(PREG$create("r_closing_gt_closing", list(label = 1L)), "guatiao_error")

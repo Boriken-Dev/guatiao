@@ -27,8 +27,8 @@ setMethod("read", "Chat", function(self, dst) {
 
 setMethod("turns", "Chat", function(self) length(self$transcript))
 
-# The listener a conversation holds is closed when the conversation is.
-close.Chat <- function(con, ...) close(con$listener)
+# The listener a conversation holds is let go when the conversation is.
+destroy.Chat <- function(x, ...) destroy(x$listener)
 
 # One provider serving two kinds: its own one instance.
 Hello <- setRefClass("Hello", contains = c("Greeter", "Counter"), fields = list(asked = "numeric"),

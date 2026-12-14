@@ -126,7 +126,7 @@ close.guatiao_library <- function(con, ...) {
   if (con$closed) return(invisible(NULL))
   con$closed <- TRUE
   if (!is.null(con$ptr) && .Call(C_xptr_live, con$ptr)) .Call(C_library_close, con$ptr)
-  for (id in con$defaults) .gt_release(id, close = TRUE)
+  for (id in con$defaults) .gt_release(id, end = TRUE)
   con$defaults <- character()
   invisible(NULL)
 }

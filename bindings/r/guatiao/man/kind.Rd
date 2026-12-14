@@ -1,5 +1,7 @@
 \name{kind}
 \alias{kind}
+\alias{destroy}
+\alias{destroy.guatiao_remote}
 \alias{kinds_of}
 \alias{method}
 \alias{lent}
@@ -12,6 +14,7 @@
 \alias{guatiao_remote-class}
 \title{Kinds: typed function tables, called and served}
 \usage{
+destroy(x, ...)
 kind(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
   int64 = "auto", where = topenv(parent.frame()))
 kinds_of(document, known = list(), class = .gt_camel, where = new.env())
@@ -31,7 +34,7 @@ live_objects()
 the header's table declares them. For \code{method}, the slot's arguments,
 named, each a shape.}
 \item{object}{An object kind: its table starts with \code{destroy}, which is
-\code{close()} on a remote.}
+\code{destroy()} on a remote; a slot of any other name, \code{close} among them, is an ordinary one.}
 \item{class}{The virtual S4 class the kind defines; the C name in CamelCase.
 For \code{kinds_of}, a function of the kind's name answering it.}
 \item{int64}{How a 64-bit integer is answered: \code{"auto"} an R integer
@@ -134,13 +137,13 @@ and words; an optional slot the table leaves null is \code{Unsupported}
 (\code{has_slot} says whether a table has it). A remote from a registry is
 valid while the registry is open and the library loaded; one from an
 instance until the instance is closed. An object remote this side owns is
-destroyed by \code{close()} or, never closed, by the garbage collector.
+destroyed by \code{destroy()} or, never closed, by the garbage collector.
 
 A served object's table is built once per kind and class (a slot for each
 generic the class has a method of) and kept for the session. What C holds
 of the object is a number shaped like an address, never reused: a call
 naming one released answers \code{Gone}. It is held until its holder
-destroys it, and then closed when its class has a \code{close} method, or
+destroys it, and then destroyed when its class has a \code{destroy} method, or
 until the call returns when it was lent.
 
 R code runs only on R's main thread. A slot an R object serves, called on
