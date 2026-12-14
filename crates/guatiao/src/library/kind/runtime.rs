@@ -1992,10 +1992,36 @@ pub struct DescribedRemote {
     table: *const c_void,
     size: usize,
     ctx: *mut c_void,
-    /// For a remote over an instance it built: the provider's own `ctx`
-    /// and its `destroy`, called once on drop.
-    built: Option<(*mut c_void, Option<DestroyFn>)>,
+    /// For a remote over an instance it built, what releases it once the
+    /// last remote over it is dropped.
+    built: Option<Arc<Built>>,
     _hold: Hold,
+}
+
+/// An instance a provider's `create` built, released through the
+/// provider's `destroy` when the last [`DescribedRemote`] over it goes.
+struct Built {
+    /// The provider's own `ctx`, which `destroy` takes beside the instance.
+    provider_ctx: *mut c_void,
+    destroy: Option<DestroyFn>,
+    instance: *mut c_void,
+    _hold: Hold,
+}
+
+// SAFETY: an instance is the provider's to have released from any thread,
+// as a `DescribedRemote` over it is called from any.
+unsafe impl Send for Built {}
+// SAFETY: as above.
+unsafe impl Sync for Built {}
+
+impl Drop for Built {
+    fn drop(&mut self) {
+        if let Some(destroy) = self.destroy {
+            // SAFETY: the instance came from this provider's `create` and
+            // is released once, here, while the hold keeps the library.
+            unsafe { destroy(self.provider_ctx, self.instance) };
+        }
+    }
 }
 
 // SAFETY: a provider's table is the library's to have called from any
@@ -2076,9 +2102,29 @@ impl DescribedRemote {
         let mut remote = DescribedRemote::new(view, caller)
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
         let instance = create_instance(view, config)?;
-        remote.built = Some((view.ctx, view.destroy));
+        remote.built = Some(Arc::new(Built {
+            provider_ctx: view.ctx,
+            destroy: view.destroy,
+            instance,
+            _hold: view.hold.clone(),
+        }));
         remote.ctx = instance;
         Ok(remote)
+    }
+
+    /// A remote for another kind `view` serves, over the instance this one
+    /// was built as ([`instantiate`](Self::instantiate)): one instance of a
+    /// provider answers every kind it serves. The instance is released
+    /// once the last remote over it is dropped.
+    pub fn sibling(
+        &self,
+        view: &ProviderView,
+        caller: Arc<Caller>,
+    ) -> Result<DescribedRemote, KindMismatch> {
+        let mut other = DescribedRemote::new(view, caller)?;
+        other.ctx = self.ctx;
+        other.built = self.built.clone();
+        Ok(other)
     }
 
     /// The kind this remote calls.
@@ -2122,17 +2168,6 @@ impl DescribedRemote {
             ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "the kind has no such slot")
         })?;
         self.call(slot, args)
-    }
-}
-
-impl Drop for DescribedRemote {
-    fn drop(&mut self) {
-        if let Some((provider_ctx, Some(destroy))) = self.built {
-            // SAFETY: the instance came from this provider's `create` and
-            // is released once, here, while the hold, a field dropped
-            // after this, keeps the library.
-            unsafe { destroy(provider_ctx, self.ctx) };
-        }
     }
 }
 

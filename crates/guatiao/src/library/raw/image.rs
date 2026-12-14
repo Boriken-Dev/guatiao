@@ -158,7 +158,7 @@ impl ProviderView {
     /// present, `ctx` null). A provider with no `create` is called with
     /// whatever `ctx` it declared, null included, as a stateless C table
     /// expects.
-    pub(crate) fn has_default_instance(&self) -> bool {
+    pub fn has_default_instance(&self) -> bool {
         !(self.ctx.is_null() && self.create.is_some())
     }
 }
