@@ -2975,15 +2975,21 @@ guatiao_host_info *host, const guatiao_value *config, const
 guatiao_source_info **out, guatiao_provider_error *err)` (`SOURCE_SYMBOL`,
 `SourceFn`) and declares `source=<what it serves>` in `guatiao_declares`:
 a scan reports it as `Skipped::Source { serves }` and never loads it.
-`add_source_file` maps it, checks the table's slots lie in its code, and
-**never unmaps it**. The configuration's `import_dirs` (a list of
+It also exports the data symbol `guatiao_source_settings`, its settings as
+a JSON Schema (UTF-8 text ended by a NUL, at most 64 KiB), which
+`guatiao::source!(serves = .., settings = T, make = ..)` writes from `T`; a
+file without it is refused (`SourceError::Settings`, "declares no
+settings") before anything is mapped, by `add_source_file` and by
+`source_file_settings` alike. A C source writes `const char
+guatiao_source_settings[] = "{...}"`. `add_source_file` maps it, checks the
+table's slots lie in its code, and **never unmaps it**. The configuration's `import_dirs` (a list of
 directories, a relative one the file's directory's) is the registry's,
 taken out before the source sees the rest: where, on Windows, a library
 the file imports itself and the import search leaves missing is looked
 for, and on Linux and FreeBSD a needed library `dlopen` does not find
 (see "Where a loaded file's imports are found"); ignored on macOS. `SourceError`: `Open`, `NotASource`,
 `Refused { status, message }`, `Malformed`, `Duplicate`, `Config { path,
-key, why }` (`import_dirs` not a list of text); `.status()` is what it
+key, why }` (`import_dirs` not a list of text), `Invalid`, `Settings`; `.status()` is what it
 crosses C as.
 
 A **watched directory**: each refresh loads a library file that appeared

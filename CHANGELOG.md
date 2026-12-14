@@ -41,7 +41,8 @@ write now.
   declaration that cannot be used is `SourceError::Settings`), and the
   settings the schema marks `x-weakens` that the configuration gives are
   told as notes with the source's first refresh. A file with no such symbol
-  is accepted as before. The C test source declares its settings.
+  is refused (`SourceError::Settings`, "declares no settings"). The C
+  test sources declare their settings.
 - **`guatiao::source!` takes the settings as a type.**
   `source!(serves = "..", settings = T, make = f)` (`T`: `Schema` and
   `FromValue`) exports `T`'s schema as `guatiao_source_settings`, built in
@@ -1956,6 +1957,17 @@ write now.
 
 ### Changed
 
+- **Breaking: a source file must declare its settings, and `source!` takes
+  them as a type.** `add_source_file` and `source_file_settings` refuse a
+  file that exports no `guatiao_source_settings`
+  (`SourceError::Settings`, `GUATIAO_ERR_BAD_VALUE`, "declares no
+  settings") before anything is mapped, and `guatiao::source!(serves = ..,
+  make = ..)`, which handed `make` the configuration as a `Map`, is gone:
+  write `settings = T`. A source written in C exports `const char
+  guatiao_source_settings[] = "{...}"` (a JSON Schema object, `{"type":
+  "object"}` for one that reads nothing). `add_source` and
+  `add_source_table`, which take a table already built and no
+  configuration, are unchanged.
 - **Breaking: the bridge sources refuse a setting they do not declare, and
   a bridge's `Engine` has typed settings.** The JavaScript, Lua, Rhai,
   WebAssembly and Python sources used to pass an unknown key through; a

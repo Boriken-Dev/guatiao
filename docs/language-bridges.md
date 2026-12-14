@@ -90,7 +90,7 @@ declares their schema, committed as `include/toy.settings.json` (start it as
 `{}` and run the crate's tests with `GUATIAO_WRITE_HEADER=1` to write it),
 so a host reads the keys before it maps the file and refuses a
 configuration that does not fit, a key the schema does not declare
-included.
+included. A source file that declares no settings is refused.
 
 `guatiao::source!` serves any `Source`, not only a bridge's:
 [`examples/source_library`](https://github.com/Boriken-Dev/guatiao/tree/main/examples/source_library)

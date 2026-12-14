@@ -1645,6 +1645,25 @@ let source = RemoteSource::from_settings(settings)?;
 
 A configuration held as a map reads as `RemoteSettings::from_value(&value)`.
 
+### A source file must declare its settings
+
+A source file that exports no `guatiao_source_settings` is refused by
+`add_source_file` and `source_file_settings` (`GUATIAO_ERR_BAD_VALUE`,
+"declares no settings") before it is mapped, and `guatiao::source!` no
+longer has the form that handed `make` a `&Map`. In Rust, name the settings
+type as `source!(serves = "x", settings = T, make = f)`, as above. In C,
+export the schema as a data symbol beside `guatiao_source` (visible, as it is):
+
+```c
+const char guatiao_source_settings[] =
+    "{\"type\":\"object\",\"properties\":{\"note\":{\"type\":\"string\"}}}";
+```
+
+UTF-8 JSON Schema text ended by the NUL a string literal adds, at most
+64 KiB. A source that reads nothing exports `{"type":"object"}`.
+`add_source` and `add_source_table`, which take a table already built and
+no configuration, are unchanged.
+
 ## Needs nothing from you
 
 - **A required method may follow one with a default body** in
