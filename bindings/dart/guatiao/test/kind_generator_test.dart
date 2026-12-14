@@ -290,6 +290,31 @@ void main() {
     expect(errors, isEmpty, reason: errors.join('\n'));
   });
 
+  test('an import wins over a copy of the kind the document embeds', () {
+    final echo =
+        jsonDecode(
+              File(
+                repoPath([
+                  'examples',
+                  'channel_echo',
+                  'kind',
+                  'include',
+                  'channel_echo.kinds.json',
+                ]),
+              ).readAsStringSync(),
+            )
+            as Map<String, Object?>;
+    expect(generateKinds(echo), contains('abstract interface class Channel '));
+    final text = generateKinds(
+      echo,
+      imports: {'channel': 'channel.dart', 'channel_sink': 'channel.dart'},
+    );
+    expect(text, contains("import 'channel.dart';"));
+    expect(text, isNot(contains('abstract interface class Channel ')));
+    expect(text, isNot(contains('abstract interface class ChannelSink ')));
+    expect(text, contains('abstract interface class ChannelEcho '));
+  });
+
   test('the analyzer refuses a provider lacking or mistyping a slot', () {
     final dir = Directory.systemTemp.createTempSync('guatiao-analyzer-');
     addTearDown(() => dir.deleteSync(recursive: true));

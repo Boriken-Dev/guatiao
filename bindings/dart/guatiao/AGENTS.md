@@ -407,7 +407,8 @@ exits 1 when it is stale), after the library has read each kind
 library. `--import listener=listener_kind.dart` names an
 object kind a slot takes or answers that another document describes, with
 the library written for that document, which is imported rather than
-written again (`generateKinds(document, imports: {...})` from code); a
+written again, even when the document embeds a copy of it
+(`generateKinds(document, imports: {...})` from code); a
 kind may name itself. For each kind, named in PascalCase
 (`greeter` is `Greeter`), it declares:
 

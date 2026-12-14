@@ -220,7 +220,10 @@ function declareKind(kind: KindDescription, names: ReadonlyMap<string, string>):
 
 /** The module and declarations for `document`. */
 export function generate(document: KindsDocument, options: GenerateOptions = {}): Generated {
-  const given = checked(document);
+  const whole = checked(document);
+  const imported = new Set(Object.keys(options.imports ?? {}));
+  // A kind named by an import is declared where the import says, even when the document embeds a copy.
+  const given: KindsDocument = { ...whole, kinds: whole.kinds.filter((kind) => !imported.has(kind.name)) };
   const from = options.from ?? 'guatiao';
   const names = new Map<string, string>();
   const imports = new Map<string, string[]>();
@@ -234,7 +237,6 @@ export function generate(document: KindsDocument, options: GenerateOptions = {})
   };
   for (const kind of given.kinds) add(kind.name);
   for (const [kind, module] of Object.entries(options.imports ?? {})) {
-    if (names.has(kind)) throw new TypeError(`${kind} is in this document and imported from ${module}`);
     imports.set(module, [...(imports.get(module) ?? []), add(kind)]);
   }
   const known = [...imports.values()].flat();

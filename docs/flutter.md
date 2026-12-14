@@ -101,6 +101,10 @@ package writes the Dart for a description, which you commit.
 dart run guatiao:kind greeter_kind.kinds.json -o lib/greeter_kind.dart
 ```
 
+A document embeds every object kind its kinds reach. `--import
+KIND=URI` (repeated) names one a library already declares: it is imported
+and not written again, even though the document holds a copy.
+
 For each kind it writes an abstract interface class of its required
 slots (`Greeter`), one per optional slot (`GreeterShout`), a
 remote class a caller holds (`GreeterRemote`), and the kind as the

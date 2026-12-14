@@ -1978,6 +1978,10 @@ write now.
 
 ### Changed
 
+- **`guatiao-kind --import KIND=MODULE` (Node) and `dart run guatiao:kind
+  --import KIND=URI` import a kind even when the document embeds a copy.**
+  The kind is declared where the import says and not again in the generated
+  file; before, an import of a kind the document held was refused.
 - **Breaking: a source file must declare its settings, and `source!` takes
   them as a type.** `add_source_file` and `source_file_settings` refuse a
   file that exports no `guatiao_source_settings`

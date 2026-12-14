@@ -30,6 +30,17 @@ description, which you commit:
 npx guatiao-kind greeter_kind.kinds.json --out greeter_kind   # greeter_kind.js and greeter_kind.d.ts
 ```
 
+A document describes every object kind its kinds reach, so it may embed a
+kind another module already declares (a kind crate's `channel` inside a
+document that uses it). `--import KIND=MODULE` (repeated) names such a
+kind: it is imported from that module and not declared again, even though
+the document holds a copy, so each kind is declared in one place:
+
+```bash
+npx guatiao-kind channel_echo.kinds.json --out channel_echo_kind \
+  --import channel=./channel_kind.js --import channel_sink=./channel_kind.js
+```
+
 In JavaScript each kind is a value, `Greeter`. In TypeScript the same
 name is also an interface: the kind's slots as methods, its optional
 ones marked `?`, typed from the description, so a provider class

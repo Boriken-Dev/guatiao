@@ -123,6 +123,24 @@ describe('modules written from two documents', () => {
   });
 });
 
+describe('an import', () => {
+  it('wins over a copy of the kind the document embeds', () => {
+    const echo = JSON.parse(
+      readText(path.join(REPO, 'examples', 'channel_echo', 'kind', 'include', 'channel_echo.kinds.json')),
+    ) as KindsDocument;
+    expect(echo.kinds.map((k) => k.name)).toContain('channel');
+    const embedded = generate(echo);
+    expect(embedded.dts).toContain('export interface Channel {');
+    const g = generate(echo, { imports: { channel: './channel.js', channel_sink: './channel.js' } });
+    expect(g.js).toContain("import { Channel, ChannelSink } from './channel.js';");
+    expect(g.js).toContain('{ known: [Channel, ChannelSink] }');
+    expect(g.js).not.toContain('export const Channel ');
+    expect(g.dts).not.toContain('export interface Channel {');
+    expect(g.dts).not.toContain('export interface ChannelSink {');
+    expect(g.dts).toContain('export interface ChannelEcho {');
+  });
+});
+
 describe('the module guatiao-kind writes', () => {
   it('is what the committed description writes', () => {
     const fresh = generate(document(), {

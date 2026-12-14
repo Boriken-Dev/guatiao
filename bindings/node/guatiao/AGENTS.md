@@ -230,7 +230,9 @@ the docs site's encodings page). Two ways to load it:
   document is refused unless `--import kind=./other_kind.js` names the
   module written for the document that describes it (repeated per kind;
   `generate(document, { imports })` from code): the module loads it as a
-  known kind and the declarations import its interfaces.
+  known kind and the declarations import its interfaces. A kind named by
+  `--import` is imported, never declared, even when the document embeds a
+  copy of it.
 - **`guatiao-kind FILE.ts... --out BASE [--document FILE] [--project
   TSCONFIG] [--from MODULE] [--check]`** reads the kinds from TypeScript
   interfaces (below) instead, writes the document (`BASE.kinds.json`, or

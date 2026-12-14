@@ -504,25 +504,24 @@ final class _Generator {
     for (final kind in kinds) {
       final name = kind['name'];
       if (name is! String) throw const FormatException('a kind has a name');
+      if (kindImports.containsKey(name)) continue;
       final type = typeNameOf(name);
       if (names.containsValue(type)) {
         throw FormatException('two kinds are $type in Dart');
       }
       names[name] = type;
     }
-    for (final MapEntry(key: kind, value: uri) in kindImports.entries) {
-      if (names.containsKey(kind)) {
-        throw FormatException(
-          '$kind is in this document and imported from $uri',
-        );
-      }
+    for (final MapEntry(key: kind) in kindImports.entries) {
       final type = typeNameOf(kind);
       if (names.containsValue(type)) {
         throw FormatException('two kinds are $type in Dart');
       }
       names[kind] = type;
     }
-    final body = <String>[for (final kind in kinds) ...declareKind(kind)];
+    final body = <String>[
+      for (final kind in kinds)
+        if (!kindImports.containsKey(kind['name'])) ...declareKind(kind),
+    ];
     final libraries = kindImports.values.toSet().toList()..sort();
     final text = body.join('\n');
     final structs = {
@@ -839,7 +838,7 @@ final class _Generator {
 /// [imports] names an object kind a slot takes or answers that another
 /// document describes, with the library `dart run guatiao:kind` wrote for
 /// that document (`{'listener': 'listener_kind.dart'}`): it is imported,
-/// not written again.
+/// not written again, even when [document] embeds a copy of it.
 String generateKinds(
   Map<String, Object?> document, {
   String? source,
