@@ -2495,6 +2495,14 @@ reg.set_verify(None)?;                                 // off again; never Err
   answer for their names and are not shown. What the loader finds
   elsewhere (beside the host, a directory the process added, the system
   directory, a module already loaded) is never shown to the check.
+  Delay-loaded imports are read with the others (`object` reports them),
+  so one beside the library is shown and held too. The delay-load helper
+  searches as `LoadLibrary` does and never looks beside the library on its
+  own, so that file is let go with the rest and the helper asks for it in
+  vain, unless the library adds its directory to the search (`SetDllDirectory`,
+  `AddDllDirectory`): it then maps the file already shown, still held.
+  What the helper finds elsewhere at the first call is a runtime load the
+  check never sees (`tests/import_search.rs`, the `verified_delay_*` cases).
 - **Needed libraries beside it** (Linux and FreeBSD, `Role::Import`): the
   library is mapped from a descriptor or a copy, so `$ORIGIN` in its run
   path names no real directory. Its `DT_NEEDED` entries (bare names) are
@@ -2686,8 +2694,8 @@ reg.set_verify(None)?;                                 // off again; never Err
     already loaded, libpython among them unless `import_dirs` supply it); on Windows what the loader finds beside the
     host, in a directory the process added, in the system directory or
     already loaded, what an import mapped from `import_dirs` or `PATH`
-    imports itself (found beside it), and delay-loaded imports and any `LoadLibrary` a library makes as it runs,
-    which use the process's search (a host can narrow it with
+    imports itself (found beside it), and what a delay-loaded import or a `LoadLibrary` a library makes as it runs finds
+    elsewhere than beside the library, by the process's search (a host can narrow it with
     `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
   - files a library's own code opens: Lua's `dofile`, `loadfile`,
     `io.open` and `package.loadlib`, Python's `open`, `exec`, `runpy`,

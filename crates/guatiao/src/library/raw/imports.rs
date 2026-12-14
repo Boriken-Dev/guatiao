@@ -43,9 +43,8 @@ fn system_path(call: unsafe extern "system" fn(*mut u16, u32) -> u32) -> Option<
     (len > 0 && len < buffer.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..len])))
 }
 
-/// The libraries `file` names in its import table, each once, in order.
-/// Delay-loaded imports are not there, and none for a file that does not
-/// parse.
+/// The libraries `file` names in its import table and its delay-load
+/// import table, each once, in order; none for a file that does not parse.
 fn direct_imports(file: &Path) -> Vec<String> {
     match std::fs::read(file) {
         Ok(data) => imports_in(&data),

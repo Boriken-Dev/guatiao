@@ -267,7 +267,10 @@ the library's own directory that the loader would take for one of its
 imports, for an import of that import, or for a library one forwards to. Each is held and
 read and checked before the first of them is mapped, then mapped from where
 it lies, never copied, so a refusal of one runs none of them and not the
-file. What the loader finds elsewhere (beside the host, in a directory the
+file. A delay-loaded import counts as an import here: the loader's
+delay-load helper never looks beside the library on its own, but takes the
+file shown, still held, if the library adds that directory to the search.
+What the loader finds elsewhere (beside the host, in a directory the
 process added, in the system directory, a library already loaded) is not
 shown to the check: a host pinning those keeps them where only it can
 write.
@@ -345,7 +348,7 @@ bytes between the check and their use. It does not cover:
   file's name with a `/` names; on Windows
   what it finds beside the host, in a directory the process added, in the
   system directory or already loaded, what an import mapped from
-  `import_dirs` or `PATH` imports itself, delay-loaded imports, and any library a library loads itself as it runs (narrow the
+  `import_dirs` or `PATH` imports itself, what a delay-loaded import finds at its first call elsewhere than beside the library (the standard search: the host's directory, the system's, the current directory, `PATH`), and any library a library loads itself as it runs (narrow the
   process's search with
   `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
 - files a library's own code opens as data: Lua's `io.open`, Python's `open`, `exec`, `runpy`, `ctypes` and

@@ -84,7 +84,13 @@ pub enum Role {
     /// own directory the loader would take for an import of the library,
     /// of such an import, or for a library one forwards to (unless a
     /// library already loaded, an API set or a known DLL answers for the
-    /// name). Held in place, never copied, and mapped from there. On Linux
+    /// name). Held in place, never copied, and mapped from there. A
+    /// delay-loaded import counts as an import here: the loader's
+    /// delay-load helper searches as `LoadLibrary` does, so it takes a file
+    /// beside the library only once the library adds that directory to the
+    /// search, and the file it takes is then the one shown, still held.
+    /// What the helper finds elsewhere at the first call (the host's
+    /// directory, the current directory, `PATH`) is not shown. On Linux
     /// and FreeBSD: each file a bare `DT_NEEDED` name of the library, or of
     /// such a file, names in a directory its `DT_RUNPATH` (or `DT_RPATH`)
     /// gives as `$ORIGIN` or `${ORIGIN}`, alone or followed by a path, taken
