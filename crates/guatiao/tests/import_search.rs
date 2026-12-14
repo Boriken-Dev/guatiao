@@ -310,6 +310,9 @@ struct Fixtures {
     /// Unix: the plugin whose run path is its own directory (`$ORIGIN`,
     /// `@loader_path` on macOS).
     origin_plugin: Option<PathBuf>,
+    /// Unix: `import_dep` importing `import_dep2` from its own directory
+    /// (`$ORIGIN`), and `import_dep2`.
+    origin_chain: Option<(PathBuf, PathBuf)>,
 }
 
 impl Fixtures {
@@ -362,11 +365,16 @@ impl Fixtures {
         // A Mach-O library is imported by the name it records for itself:
         // `@rpath/...` leaves where to look to the importer, as an ELF
         // SONAME does, rather than the path it was built at.
+        // An ELF library is found by its `DT_SONAME` among those already
+        // loaded, so each says its own file name.
         let install_name = ["-Wl,-install_name,@rpath/libimport_dep.dylib"];
+        let soname = ["-Wl,-soname,libimport_dep.so"];
         let dep_args: &[&str] = if cfg!(target_os = "macos") {
             &install_name
-        } else {
+        } else if cfg!(windows) {
             &[]
+        } else {
+            &soname
         };
         compile(&dep, "import_dep.c", dep_args);
         let plugin = build.join(dll("import_plugin"));
@@ -386,10 +394,28 @@ impl Fixtures {
                 "import_plugin.c",
                 &[&link, "-limport_dep", own_directory],
             );
+            // The dependency importing a second one from its own directory.
+            let second = build.join(dll("import_dep2"));
+            let second_soname = ["-Wl,-soname,libimport_dep2.so"];
+            let second_args: &[&str] = if cfg!(target_os = "macos") {
+                &["-Wl,-install_name,@rpath/libimport_dep2.dylib"]
+            } else {
+                &second_soname
+            };
+            let mut args = vec!["-DIMPORT_DEP_SECOND"];
+            args.extend_from_slice(second_args);
+            compile(&second, "import_dep.c", &args);
+            let chain_dir = build.join("origin_chain");
+            std::fs::create_dir_all(&chain_dir).unwrap();
+            let chain = chain_dir.join(dll("import_dep"));
+            let mut args = vec!["-DIMPORT_DEP_CHAIN", &link, "-limport_dep2", own_directory];
+            args.extend_from_slice(dep_args);
+            compile(&chain, "import_dep.c", &args);
             return Fixtures {
                 root,
                 dep,
                 plugin,
+                origin_chain: Some((chain, second)),
                 refusing_dep: None,
                 second_dep: None,
                 plugin_two: None,
@@ -466,6 +492,7 @@ impl Fixtures {
             chain_dep: Some(chain_dep),
             fake_system: Some(fake_system),
             origin_plugin: None,
+            origin_chain: None,
         }
     }
 }
@@ -1334,6 +1361,178 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
             checked: Vec::new(),
             weakened: None,
         },
+        &mut failures,
+    );
+    if cfg!(target_os = "linux") {
+        failures.extend(linux_verified_cases(f, with_origin));
+    }
+    failures
+}
+
+/// A checked library whose run path is `$ORIGIN`: the files its needed
+/// libraries name, beside it, are shown to the check before it is mapped.
+fn linux_verified_cases(f: &Fixtures, origin: Case<'_>) -> Vec<String> {
+    let mut failures = Vec::new();
+    let dep: &Path = &f.dep;
+    let (chain, second) = f.origin_chain.as_ref().expect("built on unix");
+    let strings = |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+    let shown = |marks: &[&str], checked: &[&str]| Shown {
+        marks: strings(marks),
+        checked: strings(checked),
+        weakened: None,
+    };
+    let held = ["verify=held"];
+    let both = ["load", "source"];
+    let case = |name| Case {
+        name,
+        verify: &held,
+        ..origin
+    };
+
+    // Held: the import beside the library is shown, then mapped, its
+    // initialiser before the library's; the library binds to it.
+    let accepted = shown(
+        &["import_dep", "import_plugin"],
+        &["import:plugin/libimport_dep.so"],
+    );
+    case("verified_origin").expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &accepted,
+        &mut failures,
+    );
+    // The search setting changes nothing here.
+    case("verified_origin_path").expect_verified(
+        &f.root,
+        "path",
+        &["load"],
+        true,
+        "",
+        &accepted,
+        &mut failures,
+    );
+
+    // Refused: neither it nor the library ran.
+    let refused = Case {
+        verify: &["verify=held", "refuse=libimport_dep.so"],
+        ..case("verified_origin_refused")
+    };
+    refused.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        false,
+        "libimport_dep.so is not pinned",
+        &shown(&[], &["import:plugin/libimport_dep.so"]),
+        &mut failures,
+    );
+
+    // A copy is bound to the imports of the original's directory too, and
+    // they are mapped first.
+    let copied = Case {
+        verify: &["verify=copy:{case}/copies"],
+        ..case("verified_origin_copy")
+    };
+    copied.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &accepted,
+        &mut failures,
+    );
+    let copy_refused = Case {
+        verify: &["verify=copy:{case}/copies", "refuse=libimport_dep.so"],
+        ..case("verified_origin_copy_refused")
+    };
+    copy_refused.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        false,
+        "libimport_dep.so is not pinned",
+        &shown(&[], &["import:plugin/libimport_dep.so"]),
+        &mut failures,
+    );
+
+    // What an import needs from its own directory is shown as well, the
+    // import first, and nothing runs when the second is refused.
+    let chained = Case {
+        beside: &[chain.as_path(), second.as_path()],
+        ..case("verified_origin_chain")
+    };
+    chained.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        true,
+        "",
+        &shown(
+            &["import_dep2", "import_dep", "import_plugin"],
+            &[
+                "import:plugin/libimport_dep.so",
+                "import:plugin/libimport_dep2.so",
+            ],
+        ),
+        &mut failures,
+    );
+    let chain_refused = Case {
+        verify: &["verify=held", "refuse=libimport_dep2.so"],
+        ..case("verified_origin_chain_refused")
+    };
+    let chain_refused = Case {
+        beside: &[chain.as_path(), second.as_path()],
+        ..chain_refused
+    };
+    chain_refused.expect_verified(
+        &f.root,
+        "library",
+        &both,
+        false,
+        "libimport_dep2.so is not pinned",
+        &shown(
+            &[],
+            &[
+                "import:plugin/libimport_dep.so",
+                "import:plugin/libimport_dep2.so",
+            ],
+        ),
+        &mut failures,
+    );
+
+    // A library already loaded under the name answers for it: nothing
+    // beside the library is shown.
+    let loaded = Case {
+        preload: Some(dep),
+        ..case("verified_origin_loaded")
+    };
+    loaded.expect_verified(
+        &f.root,
+        "library",
+        &["load"],
+        true,
+        "",
+        &shown(&["import_dep", "import_plugin"], &[]),
+        &mut failures,
+    );
+
+    // Nothing beside it and nothing else the loader would take: the
+    // library does not load, and nothing was shown for the import.
+    let missing = Case {
+        beside: &[],
+        ..case("verified_origin_missing")
+    };
+    missing.expect_verified(
+        &f.root,
+        "library",
+        &["load"],
+        false,
+        "libimport_dep.so",
+        &shown(&[], &[]),
         &mut failures,
     );
     failures

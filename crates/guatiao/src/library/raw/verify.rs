@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::verify::{Placement, Verify, Weakening};
 
+#[cfg(unix)]
+mod needed;
+
 /// A file this registry read, and what keeps it from changing until it is
 /// mapped.
 #[derive(Debug)]
@@ -99,7 +102,6 @@ pub(crate) enum MapError {
     Open(String),
     /// The check refused a library the file imports, mapped first from
     /// `import_dirs` or the wider search; nothing was mapped.
-    #[cfg_attr(not(windows), allow(dead_code))]
     Refused {
         /// The import, where it was found.
         path: PathBuf,
@@ -316,15 +318,15 @@ unsafe fn map_path(
 }
 
 /// What verified loading does with each library a file imports that the
-/// registry maps first, from `import_dirs` or the wider search (Windows
-/// only; elsewhere the platform's loader finds every import itself): held
-/// as a held file is, read, shown to the check as [`Role::Import`], and
-/// mapped by the path its handle names, in place, under either placement.
-/// Each is read and checked before the first is mapped.
+/// registry maps first: on Windows from `import_dirs`, the wider search or
+/// beside the library; on Linux and FreeBSD each `DT_NEEDED` file in a
+/// directory the run path names relative to `$ORIGIN`. Held as a held file
+/// is, read, shown to the check as [`Role::Import`], and mapped in place,
+/// under either placement. Each is read and checked before the first is
+/// mapped.
 ///
 /// [`Role::Import`]: crate::library::Role::Import
 pub(crate) struct Imports<'a> {
-    #[cfg_attr(not(windows), allow(dead_code))]
     verify: &'a Verify,
     /// Each import read and not mapped yet, and its handle unless it was
     /// read unheld.
@@ -339,8 +341,9 @@ pub(crate) struct Imports<'a> {
     /// The directory the library came from, whose files the narrow search
     /// takes for its imports; those are read, checked and mapped first as
     /// well, even when the library itself is mapped from a copy.
-    #[cfg(windows)]
     own_dir: Option<PathBuf>,
+    /// The weakenings placing imports needed beyond the library's own.
+    weakened: Vec<Weakening>,
 }
 
 impl<'a> Imports<'a> {
@@ -352,19 +355,15 @@ impl<'a> Imports<'a> {
             #[cfg(windows)]
             held: Vec::new(),
             unheld: false,
-            #[cfg(windows)]
             own_dir: None,
+            weakened: Vec::new(),
         }
     }
 
     /// Takes the imports the loader finds beside the library at `path`.
-    #[cfg_attr(not(windows), allow(unused_variables, unused_mut))]
     fn beside(mut self, path: &Path) -> Imports<'a> {
-        #[cfg(windows)]
-        {
-            let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-            self.own_dir = absolute.parent().map(Path::to_path_buf);
-        }
+        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        self.own_dir = absolute.parent().map(Path::to_path_buf);
         self
     }
 
@@ -377,6 +376,11 @@ impl<'a> Imports<'a> {
         let _ = hold;
         if self.unheld && !placed.weakened.contains(&Weakening::Unheld) {
             placed.weakened.push(Weakening::Unheld);
+        }
+        for weakening in self.weakened {
+            if !placed.weakened.contains(&weakening) {
+                placed.weakened.push(weakening);
+            }
         }
     }
 }
@@ -526,8 +530,11 @@ unsafe fn map_copy(
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::OwnedFd;
-        let _ = imports;
         let mut placed = placed;
+        // What the library needs beside the original is mapped first, so
+        // the copy binds to it.
+        // SAFETY: forwarded.
+        let _needed = unsafe { imports.preload_needed(path, bytes)? };
         let library = if copying.proc_root.join("self/fd").is_dir() {
             // SAFETY: forwarded; the descriptor was read through and hashed
             // to the bytes checked.
@@ -551,6 +558,10 @@ unsafe fn map_copy(
     {
         // No load by descriptor: by its path, which the host allowed by
         // choosing a copy here.
+        #[cfg(unix)]
+        // SAFETY: forwarded.
+        let _needed = unsafe { imports.preload_needed(path, bytes)? };
+        #[cfg(not(unix))]
         let _ = imports;
         let mut placed = placed;
         placed.weakened.push(Weakening::CopyByPath);
@@ -1166,8 +1177,12 @@ unsafe fn map_held(
     _hold: &Hold,
     _search: crate::library::registry::ImportSearch,
     _import_dirs: &[PathBuf],
-    _imports: &mut Imports<'_>,
+    imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
+    // What the library needs beside it is read, checked and mapped first,
+    // so its own load binds to those.
+    // SAFETY: forwarded.
+    let _needed = unsafe { imports.preload_needed(path, bytes)? };
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

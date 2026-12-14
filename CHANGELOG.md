@@ -2487,6 +2487,16 @@ write now.
 
 ### Fixed
 
+- **On Linux and FreeBSD, a checked library's needed libraries beside it
+  are checked too.** With a registry check set, each file a `DT_NEEDED`
+  name of the library (or of such a file, in turn) takes from a directory
+  its run path gives relative to `$ORIGIN` is now read, shown to the check
+  as `Role::Import` and mapped from the bytes shown before the library,
+  under either placement, so the library binds to those by `DT_SONAME`; a
+  refusal of any maps none of them and not the library, and the reason
+  names the file. Before, none of those files was shown to the check. A
+  needed file with no `DT_SONAME` is not bound, and the load fails. macOS
+  is not covered. Without a check nothing changes.
 - **A Lua library's `dofile`, `loadfile` and `require` read code through the
   host.** They used to read the file themselves, so a registry's check never
   saw what they ran; now each is shown to the check as a file, and a refusal

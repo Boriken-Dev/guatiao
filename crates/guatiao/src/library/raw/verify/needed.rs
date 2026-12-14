@@ -1,0 +1,360 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Unix, ELF: the files the loader takes for a library's `DT_NEEDED`
+//! entries from a directory its run path names relative to `$ORIGIN`,
+//! read, shown to the check as imports and mapped before the library.
+//!
+//! A checked library is mapped from a descriptor or a copy, so the loader
+//! never sees the directory it came from and `$ORIGIN` names another
+//! place; what the author put beside it is not found by the loader's
+//! search. It is found here, from the directory of the file named, and
+//! mapped first so the library's own load binds to it: the loader answers
+//! a name from a library already loaded under it (its `DT_SONAME`) before
+//! it searches anywhere. A needed name no loaded library answers for and
+//! no file beside the library holds is left to the loader, which does not
+//! find it there either.
+//!
+//! Only `$ORIGIN` and `${ORIGIN}` at the start of a run-path entry, and
+//! needed names that are bare file names, are followed. Mach-O's
+//! `@loader_path` and `@rpath` are not read.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+
+use object::read::elf::{Dyn as _, FileHeader, ProgramHeader as _};
+use object::{Endianness, FileKind, elf};
+
+use super::{Imports, MapError, Weakening};
+
+/// How deep a chain of needed libraries beside the library is followed; a
+/// longer one is refused rather than left to the loader.
+const MAX_DEPTH: usize = 64;
+
+/// `RTLD_NOLOAD`: answer a library already loaded, load nothing.
+#[cfg(not(target_os = "freebsd"))]
+const RTLD_NOLOAD: i32 = 0x0004;
+#[cfg(target_os = "freebsd")]
+const RTLD_NOLOAD: i32 = 0x2000;
+const RTLD_LAZY: i32 = 0x0001;
+
+/// What the dynamic segment of an ELF file says about its search.
+#[derive(Debug, Default)]
+struct Facts {
+    /// `DT_NEEDED`, in order.
+    needed: Vec<String>,
+    /// `DT_RUNPATH`, or `DT_RPATH` when there is no run path.
+    run_path: Vec<String>,
+    /// Whether `run_path` is `DT_RPATH`, which the loader also applies to
+    /// what this file's own needed libraries need.
+    rpath: bool,
+}
+
+/// The dynamic segment of `data`, read as the loader reads it: from the
+/// program headers, never the sections a stripped file lacks.
+fn facts(data: &[u8]) -> Result<Facts, String> {
+    match FileKind::parse(data) {
+        Ok(FileKind::Elf32) => facts_in::<elf::FileHeader32<Endianness>>(data),
+        Ok(FileKind::Elf64) => facts_in::<elf::FileHeader64<Endianness>>(data),
+        _ => Err("it is not an ELF file".to_string()),
+    }
+}
+
+fn facts_in<H: FileHeader<Endian = Endianness>>(data: &[u8]) -> Result<Facts, String> {
+    let bad = |e: object::Error| format!("its dynamic segment cannot be read: {e}");
+    let header = H::parse(data).map_err(bad)?;
+    let endian = header.endian().map_err(bad)?;
+    let headers = header.program_headers(endian, data).map_err(bad)?;
+    let mut segment = None;
+    for h in headers {
+        if let Some(found) = h.dynamic(endian, data).map_err(bad)?
+            && segment.replace(found).is_some()
+        {
+            return Err("it has more than one dynamic segment".to_string());
+        }
+    }
+    let Some(entries) = segment else {
+        return Ok(Facts::default());
+    };
+    let live = || entries.iter().take_while(|d| d.tag(endian) != elf::DT_NULL);
+    let value = |tag| live().find(|d| d.tag(endian) == tag).map(|d| d.val(endian));
+    let (strtab, strsz) = (value(elf::DT_STRTAB), value(elf::DT_STRSZ));
+    let strings = match (strtab, strsz) {
+        (Some(at), Some(size)) => {
+            // The table's address is a virtual one; its place in the file
+            // is the load segment holding it.
+            let offset = headers
+                .iter()
+                .filter(|h| h.p_type(endian) == elf::PT_LOAD)
+                .find_map(|h| {
+                    let (vaddr, filesz): (u64, u64) =
+                        (h.p_vaddr(endian).into(), h.p_filesz(endian).into());
+                    let into = at.checked_sub(vaddr).filter(|d| *d < filesz)?;
+                    let start: u64 = h.p_offset(endian).into();
+                    start.checked_add(into)
+                })
+                .ok_or("its string table lies in no load segment")?;
+            let end = offset
+                .checked_add(size)
+                .ok_or("its string table is too large")?;
+            Some(object::read::StringTable::new(data, offset, end))
+        }
+        _ => None,
+    };
+    let text = |d: &H::Dyn| -> Result<String, String> {
+        let table = strings.ok_or("it names a string but has no string table")?;
+        let raw = d
+            .string(endian, table)
+            .map_err(|e| format!("a dynamic string cannot be read: {e}"))?;
+        Ok(String::from_utf8_lossy(raw).into_owned())
+    };
+    let mut facts = Facts::default();
+    let mut run = None;
+    let mut old = None;
+    for d in live() {
+        let tag = d.tag(endian);
+        if tag == elf::DT_NEEDED {
+            facts.needed.push(text(d)?);
+        } else if tag == elf::DT_RUNPATH {
+            run = Some(text(d)?);
+        } else if tag == elf::DT_RPATH {
+            old = Some(text(d)?);
+        }
+    }
+    // The loader ignores `DT_RPATH` where there is a `DT_RUNPATH`.
+    facts.rpath = run.is_none() && old.is_some();
+    if let Some(path) = run.or(old) {
+        facts.run_path = path.split(':').map(str::to_string).collect();
+    }
+    Ok(facts)
+}
+
+/// The directories among `entries` that are `$ORIGIN`, or below or beside
+/// it, resolved against `dir`, the directory of the file they are in.
+fn origin_dirs(entries: &[String], dir: &Path) -> Vec<PathBuf> {
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let rest = entry
+                .strip_prefix("${ORIGIN}")
+                .or_else(|| entry.strip_prefix("$ORIGIN"))?;
+            if rest.is_empty() {
+                Some(dir.to_path_buf())
+            } else {
+                rest.strip_prefix('/')
+                    .map(|below| dir.join(below.trim_start_matches('/')))
+            }
+        })
+        .collect()
+}
+
+/// Whether a library answers to `name` in this process already.
+fn loaded(name: &str) -> bool {
+    // SAFETY: `RTLD_NOLOAD` maps nothing and runs nothing; it answers a
+    // library already loaded under this name, or fails.
+    unsafe { libloading::os::unix::Library::open(Some(name), RTLD_LAZY | RTLD_NOLOAD) }.is_ok()
+}
+
+impl Imports<'_> {
+    /// Maps, before the library at `path` whose checked bytes are `bytes`,
+    /// each file the loader would take for its needed libraries from a
+    /// directory its run path names relative to `$ORIGIN` (the directory
+    /// `path` is in, whatever placement maps the library from), and for
+    /// theirs in turn: every one read and shown to the check before the
+    /// first is mapped, then mapped bottom-up, what a file needs before it.
+    /// A library already loaded under a needed name answers for it and is
+    /// not followed. The handles keep each mapped until dropped; the
+    /// library holds them once it is mapped.
+    ///
+    /// # Safety
+    ///
+    /// As [`super::map_read`].
+    pub(super) unsafe fn preload_needed(
+        &mut self,
+        path: &Path,
+        bytes: &[u8],
+    ) -> Result<Vec<libloading::Library>, MapError> {
+        // Mach-O's search is not read.
+        if cfg!(target_vendor = "apple") {
+            return Ok(Vec::new());
+        }
+        let Some(dir) = self.own_dir.clone() else {
+            return Ok(Vec::new());
+        };
+        let gone = |why: String| {
+            MapError::Open(format!(
+                "{}: an import beside it did not load: {why}",
+                path.display()
+            ))
+        };
+        let root = facts(bytes).map_err(|why| {
+            MapError::Unverifiable(format!(
+                "{}: {why}, so the files the loader takes beside it cannot be told",
+                path.display()
+            ))
+        })?;
+        let mut seen = vec![path.to_path_buf()];
+        let mut order: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        self.collect(&root, &dir, &[], &mut seen, &mut order, MAX_DEPTH)
+            .map_err(|e| match e {
+                Walk::Check(e) => e,
+                Walk::Refused(why) => gone(why),
+            })?;
+        let mut mapped = Vec::new();
+        for (file, data) in &order {
+            // SAFETY: the caller's contract; `data` is what the check
+            // accepted for `file`.
+            mapped.push(unsafe { self.map_import(file, data) }.map_err(|e| match e {
+                MapError::Open(why) => gone(format!("{}: {why}", file.display())),
+                other => other,
+            })?);
+        }
+        Ok(mapped)
+    }
+
+    /// The files beside `dir` that `needs` names, each read once through
+    /// the check, in the order each can be mapped: what a file needs first.
+    fn collect(
+        &mut self,
+        needs: &Facts,
+        dir: &Path,
+        inherited: &[PathBuf],
+        seen: &mut Vec<PathBuf>,
+        order: &mut Vec<(PathBuf, Vec<u8>)>,
+        depth: usize,
+    ) -> Result<(), Walk> {
+        let own = origin_dirs(&needs.run_path, dir);
+        let search: Vec<PathBuf> = own.iter().chain(inherited).cloned().collect();
+        let below: Vec<PathBuf> = if needs.rpath {
+            search.clone()
+        } else {
+            inherited.to_vec()
+        };
+        for name in &needs.needed {
+            if name.is_empty() || name.contains('/') || loaded(name) {
+                continue;
+            }
+            let Some(file) = search.iter().map(|d| d.join(name)).find(|f| f.is_file()) else {
+                continue;
+            };
+            if seen.contains(&file) {
+                continue;
+            }
+            seen.push(file.clone());
+            if depth == 0 {
+                return Err(Walk::Refused(format!(
+                    "{}: imports beside the library are nested more than {MAX_DEPTH} deep",
+                    file.display()
+                )));
+            }
+            let data = self.read_import(&file)?;
+            let needs =
+                facts(&data).map_err(|why| Walk::Refused(format!("{}: {why}", file.display())))?;
+            let at = file.parent().unwrap_or(dir).to_path_buf();
+            self.collect(&needs, &at, &below, seen, order, depth - 1)?;
+            order.push((file, data));
+        }
+        Ok(())
+    }
+
+    /// The bytes of `file`, read and shown to the check as an import.
+    fn read_import(&mut self, file: &Path) -> Result<Vec<u8>, Walk> {
+        let refused = |e: std::io::Error| Walk::Refused(format!("{}: {e}", file.display()));
+        let mut opened = super::open_regular(file, |p| std::fs::File::open(p)).map_err(refused)?;
+        let mut bytes = Vec::new();
+        opened.read_to_end(&mut bytes).map_err(refused)?;
+        let digest = crate::library::verify::sha256(&bytes);
+        let checked = crate::library::Checked {
+            path: file,
+            bytes: &bytes,
+            sha256: &digest,
+            role: crate::library::Role::Import,
+        };
+        self.verify.check(&checked).map_err(|reason| {
+            Walk::Check(MapError::Refused {
+                path: file.to_path_buf(),
+                sha256: crate::library::verify::digest_text(&digest),
+                reason,
+            })
+        })?;
+        Ok(bytes)
+    }
+
+    /// Maps `bytes`, the import at `file` the check accepted, from a
+    /// sealed anonymous file where `/proc` is mounted (as the library is),
+    /// else from a copy in the host's directory when the placement is one.
+    ///
+    /// The mapping is lazy and local: the library's own load finds it by
+    /// its `DT_SONAME` among the libraries already loaded, so it needs no
+    /// wider scope, and a library elsewhere that wants the same name is not
+    /// handed this one.
+    ///
+    /// # Safety
+    ///
+    /// As [`super::map_read`].
+    unsafe fn map_import(
+        &mut self,
+        file: &Path,
+        bytes: &[u8],
+    ) -> Result<libloading::Library, MapError> {
+        use crate::library::verify::Placement;
+        #[cfg(target_os = "linux")]
+        if Path::new("/proc/self/fd").is_dir() {
+            let name = file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "guatiao-import".to_string());
+            let sealed = super::memfd::sealed(&name, bytes).map_err(MapError::Unverifiable)?;
+            // SAFETY: forwarded; the descriptor holds exactly `bytes`.
+            return unsafe { super::memfd::map(sealed, Path::new("/proc")) };
+        }
+        let Placement::Copy(dir) = self.verify.placement() else {
+            return Err(MapError::Unverifiable(
+                "a held file is mapped through /proc/self/fd, and /proc is not mounted".to_string(),
+            ));
+        };
+        #[cfg(target_os = "linux")]
+        if !self.verify.allows(Weakening::CopyByPath) {
+            return Err(MapError::Unverifiable(
+                "a copy is mapped through /proc/self/fd, which is not mounted; allow \
+                 `copy-by-path` to map it by its path"
+                    .to_string(),
+            ));
+        }
+        let name = file
+            .file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new("library"));
+        let digest = crate::library::verify::sha256(bytes);
+        let copied = crate::library::verified::place(
+            dir,
+            &digest,
+            name,
+            bytes,
+            self.verify.allows(Weakening::SharedCopyDir),
+        )
+        .map_err(MapError::Unverifiable)?;
+        for weakening in copied
+            .weakened
+            .iter()
+            .copied()
+            .chain([Weakening::CopyByPath])
+        {
+            if !self.weakened.contains(&weakening) {
+                self.weakened.push(weakening);
+            }
+        }
+        // SAFETY: forwarded; the copy was hashed to the bytes checked just
+        // now, and only the directory's owner can replace it.
+        unsafe { libloading::Library::new(&copied.path) }
+            .map_err(|e| MapError::Open(super::super::image::loader_words(&e)))
+    }
+}
+
+/// Why a walk stopped.
+enum Walk {
+    /// The check refused a file, or could not be asked.
+    Check(MapError),
+    /// A file could not be read or followed.
+    Refused(String),
+}
