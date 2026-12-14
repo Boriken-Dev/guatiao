@@ -464,5 +464,15 @@ const report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
 ```
 
 The check is given the `role`, the `path`, the exact `data` and its `sha256`.
-Returning accepts; throwing, or returning `false`, refuses. A refusal's answer
-is `{ failed, digest }`; `setVerify(null)` stops checking.
+Only returning `true` accepts: any other answer (`false`, nothing, `null`, a
+number) refuses, as does throwing, and the refusal names what the check
+answered. A refusal's answer is `{ failed, digest }`; `setVerify(null)` stops
+checking.
+
+The check runs on the host's own thread: koffi would marshal a call from
+another thread to the event loop the host is blocked on, so the core never
+makes one. A library written in JavaScript, Lua or Rhai is read by its
+source's engine on a thread of its own, so it is refused ("own thread")
+before the check is called and cannot load under a check. A call the check
+makes on its own registry is answered `Busy`. What a check does not cover is
+in [what the check does not cover](index.md#what-the-check-does-not-cover).

@@ -130,9 +130,8 @@ from guatiao import Checked, Placement, Registry
 
 PINNED = {"sha256:9f2c...": "greeters"}
 
-def check(c: Checked) -> None:
-    if c.digest not in PINNED:
-        raise PermissionError(f"{c.path} is not pinned")   # refuses: nothing of it runs
+def check(c: Checked) -> bool:
+    return c.digest in PINNED     # only True accepts; anything else refuses: nothing of it runs
 
 with Registry("my-host", "1.0") as reg:
     reg.set_verify(check, placement=Placement.COPY, dir="/var/lib/myapp/verified")
@@ -142,12 +141,23 @@ with Registry("my-host", "1.0") as reg:
 
 `Checked` carries the `role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`, `FILE`),
 the `path`, the exact `data` and its `sha256` (`digest` spells it as the
-reports do). The check accepts by returning and refuses by raising or
-answering `False`. `Placement.HELD`, the default, maps the file itself
+reports do). The check accepts only by answering `True`; it refuses by
+raising or by answering anything else, so a lookup that finds nothing
+(`None`) refuses. `Placement.HELD`, the default, maps the file itself
 while holding it; `Placement.COPY` maps a copy kept in `dir`. `allow`
 (`Weakening`) names what a load may do without rather than refuse, and a
 load that did says so in its report's `weakened`. A refusal's report is
 `{"failed": ..., "digest": ...}`. `set_verify(None)` stops checking.
+
+The check is called on whichever thread reads the file: yours for a
+library, a scan or a source file, a script source's own thread for the
+files it reads (a Rhai, JavaScript or Lua library's script), and for a
+Python module imported lazily the thread calling the provider. Two calls
+may come at once (each takes the GIL), and one may come after
+`set_verify` or `close` returned, while a source's read still holds the
+setting; the binding keeps the callback alive until the core lets it go.
+A check calling its own registry is answered `Busy`. What the check does
+not cover is listed on the [main page](index.md#what-the-check-does-not-cover).
 
 ## As a provider
 
@@ -252,13 +262,23 @@ PYO3_PYTHON=python3 cargo build --release --manifest-path crates/guatiao-source-
 
 Under the registry's verified loading, the bridge's libraries are checked
 as far as the library's own directories reach: the manifest, the kind
-documents and every module imported from the library's `paths` are read
+documents and every module found under the library's `paths` are read
 through the host and shown to its check, and the bytes accepted are the
-bytes compiled and run; a refused module is never executed. The
-standard library, site-packages and the bridge's own `paths` (where
-`guatiao` and the kind modules are) belong to the interpreter's
-installation, not to the library, and are not covered; neither is a compiled
-extension module. A library's modules are not compiled to `.pyc` files.
+bytes compiled and run; a refused module is never executed. A module
+belongs to the library by where it was found, so a link there to a file
+elsewhere is shown to the check too, and a sourceless `.pyc` there is
+shown and run from the bytes accepted. What Python can only run by its
+path, a compiled extension module (`.pyd`, `.so`) or a module inside a zip
+on the library's `paths`, is refused while the host checks the files it
+reads (the refresh names it), since no check could be shown the code that
+runs; with no check set it imports as ever. The standard library,
+site-packages and the bridge's own `paths` (where `guatiao` and the kind
+modules are) belong to the interpreter's installation, not to the
+library, and are not covered, nor is anything the library's own code
+opens or runs by hand (`open`, `exec`, `runpy`, `ctypes`, `importlib`
+called directly). A library's modules are not compiled to `.pyc` files.
+A module imported lazily, from a provider call, is read and checked then,
+on the calling thread.
 
 Each library beside it gets a manifest, `greeters.guatiao`:
 

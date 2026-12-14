@@ -238,5 +238,13 @@ report$loaded$verified   # digest, weakened, copy
 ```
 
 `file` is a list of `role`, `path`, the exact `data` (raw), `sha256` (raw) and
-`digest`. Returning accepts; `stop()`, or `FALSE`, refuses. A refusal's report
+`digest`. Only returning exactly `TRUE` accepts; `stop()`, or any other answer (`NULL`,
+`FALSE`, `1`), refuses, and the refusal names the answer. A refusal's report
 is `list(failed, digest)`; `reg$set_verify(NULL)` stops checking.
+
+The check is bound to R's thread: it is called only on the thread of your
+latest call into the registry, and a file read on any other thread is refused
+("own thread") before the check sees it. A library written in JavaScript, Lua
+or Rhai is read on its source's own thread, so it cannot load under a check
+in R. A call the check makes on its own registry is answered `Busy`. What the
+check does not cover is in [the overview](index.md#what-the-check-does-not-cover).

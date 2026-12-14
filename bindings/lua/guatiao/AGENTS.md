@@ -54,15 +54,19 @@ reg:close()
   every file the registry opens from now on, `file` a table of `role`
   (`"library"`, `"source"`, `"import"`, `"file"`), `path`, `data` (the exact
   bytes, a string), `sha256` (32 bytes) and `digest` (`"sha256:"` and its
-  hex); returning nothing, `nil` or `true` accepts, raising or returning
-  `false` (and, second, words) refuses and nothing of the file is mapped or
-  run. `options` is `{ placement = "held" | "copy", dir = ..., allow = {
+  hex); returning `true` accepts; raising, returning `false` (and, second,
+  words) or returning anything else (nothing, `nil`, a number, text: the
+  refusal names it) refuses, and nothing of the file is mapped or run.
+  `options` is `{ placement = "held" | "copy", dir = ..., allow = {
   "unheld", "shared-copy-dir", "copy-by-path", "changed-declaration" } }`; a
   copy needs `dir`. A refused `load_file` answers `nil, why` (the check's words
   and the digest); an accepted library's table carries `verified` (`digest`,
-  `reused`, `copy`, `weakened`). `set_verify(nil)` stops checking; the check
-  runs only on the thread that set it; the function is released with the
-  setting or the registry.
+  `reused`, `copy`, `weakened`). `set_verify(nil)` stops checking. The check
+  is called on the thread that set it only: a file a source reads on a
+  thread of its own (a JavaScript, Lua or Rhai library's script) is refused
+  in words without the check being called, so such a library does not load
+  under this check. The function is released with the setting or the
+  registry.
 
 - `refresh` entries: `loaded` and `retired` are `{source, id, stamp,
   key}`, `skipped` `{source, id, why}`, `refused` `{source, id, reason}`.

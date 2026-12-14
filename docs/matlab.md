@@ -246,7 +246,7 @@ changes nothing:
 
 ```matlab
 function ok = pinned_only(file)
-  ok = any(strcmp(file.digest, PINNED));      % false refuses: nothing of it runs
+  ok = any(strcmp(file.digest, PINNED));      % only true accepts: nothing of it runs otherwise
 end
 
 reg.set_verify(@pinned_only, 'Placement', 'copy', 'Dir', '/var/lib/myapp/verified');
@@ -255,6 +255,15 @@ report.loaded.verified     % digest, weakened, copy
 ```
 
 `file` is a struct of `role`, `path`, the exact `data` (a `uint8` row),
-`sha256` and `digest`. Returning anything but `false` accepts; an error, or
-`false`, refuses. A refusal's answer has `failed` and `digest`;
+`sha256` and `digest`. Only a logical scalar `true` accepts; an error, or any
+other answer (`false`, `1`, `[]`, a function with no output), refuses and the
+refusal names the answer. A refusal's answer has `failed` and `digest`;
 `reg.set_verify([])` stops checking.
+
+The check is bound to the interpreter's thread: it is called only on the
+thread of your latest call into the registry, and a file read on another
+thread is refused ("own thread") before the check sees it. A library written
+in JavaScript, Lua or Rhai is read on its source's own thread, so it cannot
+load under a check here. A call the check makes on its own registry is
+answered `Busy`. What the check does not cover is in
+[the overview](index.md#what-the-check-does-not-cover).

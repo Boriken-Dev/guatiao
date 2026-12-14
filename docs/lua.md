@@ -243,11 +243,18 @@ reg:set_verify(function(file)
   if not pinned[file.digest] then
     return false, file.path .. " is not pinned"      -- nothing of it runs
   end
+  return true                                        -- only true accepts
 end, { placement = "copy", dir = "/var/lib/myapp/verified" })
 local loaded, why = reg:load_file("/opt/myapp/plugins/libgreeters.so")
 -- loaded.verified: digest, reused, copy, weakened
 ```
 
 `file` is a table of `role`, `path`, the exact `data` (a string), `sha256` and
-`digest`. A refused `load_file` answers `nil, why`; `reg:set_verify(nil)` stops
-checking.
+`digest`. Only `true` accepts: a check that returns nothing, `nil` or
+anything else refuses, and the refusal says what it answered. A refused
+`load_file` answers `nil, why`; `reg:set_verify(nil)` stops checking. The
+check runs on the Lua host's own thread only: a file a source reads on a
+thread of its own (a JavaScript, Lua or Rhai library's script, read by
+that source's engine) is refused in words and that library does not load
+under the check. What the check does not cover is on the
+[main page](index.md#what-the-check-does-not-cover).

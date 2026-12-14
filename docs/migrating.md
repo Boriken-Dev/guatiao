@@ -1077,6 +1077,21 @@ together. `guatiao_status` gains `GUATIAO_ERR_REFUSED` (15); a `switch` over
 the statuses names it, and every binding has it as `CheckRefused` (C++
 `status::refused`).
 
+### A registry handle answers BUSY while another call changes it
+
+A call that changes a registry (`guatiao_registry_load_file`, a scan,
+`guatiao_registry_refresh`, `guatiao_registry_add_source_file`, a setting,
+`guatiao_registry_free`, ...) holds the handle until it returns. Any call
+on the same handle meanwhile answers `GUATIAO_ERR_BUSY`; one answering a
+pointer or a count answers what it answers for a null handle, and
+`guatiao_registry_free` does nothing. That covers a host calling from two
+threads at once without a lock of its own, and code the call runs calling
+back in: a library's entry point, or a host's check or `release`. Before,
+both reached a registry already in use. Calls that only read
+(`guatiao_registry_libraries`, `_providers`, `_provider`, `_best`, ...)
+still run side by side. A host sharing a registry across threads keeps
+guarding it with its own lock, or retries on BUSY.
+
 ### A library reading other libraries through its host
 
 `get` and `list` on the host's services answer descriptors the registry

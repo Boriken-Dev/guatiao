@@ -262,3 +262,13 @@ guatiao::value report = reg.load_file("/opt/myapp/plugins/libgreeters.so");
 `checked_file` carries the `role`, the `path`, the exact `data`/`size` and
 `sha256`. A refusal's report is `{"failed", "digest"}`; `reg.clear_verify()`
 stops checking.
+
+The check may run on any thread, two at once: a script source (Rhai,
+JavaScript, Lua) reads its library's files on its engine's own thread and
+the check runs there, and a provider call may load on its caller's thread.
+What the check captures must be safe to share and must outlive the call
+until the core releases the setting, which can come after a replacement,
+`clear_verify()` or the registry's destructor returned; the
+`std::function` is destroyed then and not before. A check that calls its own
+registry is answered `status::busy`. What a check does and does not cover
+is in [what the check does not cover](index.md#what-the-check-does-not-cover).

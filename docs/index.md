@@ -235,9 +235,21 @@ process or another, after a restart, maps it without writing it, and a
 copy whose bytes do not match its name is replaced. Nothing removes a
 copy but the host: `guatiao::library::verified::copies(dir)` lists them
 and `remove_copies(dir, keep)` removes those `keep` lets go, reporting
-any a process still holds (in C `guatiao_verified_copies` and
-`guatiao_verified_remove`). On unix `dir` must belong to the host's own
-user and be writable by no one else; on Windows the host keeps it its own.
+any a process still holds, and `remove_unfinished(dir, older_than)` the
+half-written files a writer that died left behind (in C
+`guatiao_verified_copies`, `guatiao_verified_remove` and
+`guatiao_verified_remove_unfinished`); none of them follows a link or a
+junction. `dir` must be a directory only the host's own account can
+change: on unix owned by its user, writable by no one else, under
+directories owned by root or that user that no one else can write unless
+sticky (as `/tmp`); on Windows owned by its account (or SYSTEM or the
+Administrators), its access list letting no other account add or remove
+anything, and no junction. A directory the registry makes for copies is
+made for the host's account alone (on Windows with an access list that
+inherits nothing), so naming a fresh directory is enough; an existing one
+is judged as it is. A digest directory that is a link or a junction
+is always refused. On Windows the copy's directory is where the loader
+looks first for the copy's imports, which is why no one else may write it.
 A library that finds its imports beside itself does not find them beside a
 copy.
 
@@ -261,7 +273,26 @@ through the host it was given (`Host::read_file`, the `read_file` slot of
 accepted are the ones the source interprets, never the path opened again.
 A refused file is `GUATIAO_ERR_REFUSED` with the check's words, which the
 next refresh reports for that library. The Rhai, JavaScript, Lua and
-WebAssembly sources do this for every file of a library.
+WebAssembly sources do this for every file of a library they read
+themselves: its manifest, its script and the modules their own `import`
+or `require` finds. The Python source serves a library's modules from the
+bytes it read, and refuses, while the host checks, a compiled extension
+module or a zip under the library's own paths, which Python could only
+run by path.
+
+**Threads.** A library, a scan or a source file is checked on the thread
+calling the registry. A source's own files are checked on the thread the
+source reads them on: a script engine's own thread (JavaScript, Lua,
+Rhai), or, for a Python module imported lazily, whichever thread calls
+the provider. Two checks may run at once, and the check's state may be
+let go after `set_verify` or the registry's end has returned, on the
+thread of the last read. A check that can run only on the host's thread
+(a callback into Dart, Node, R, MATLAB, Octave or Lua) is bound to it
+(`Verify::on_this_thread()`, `GUATIAO_VERIFY_SAME_THREAD`): a file read on
+another thread is refused with words saying so, and that library does not
+load. Those bindings bind theirs, so a JavaScript, Lua or Rhai library
+cannot be loaded under their check. A check that calls its own registry
+is answered `GUATIAO_ERR_BUSY`.
 
 Every check is strict. A file that cannot be held (on Windows, one another
 handle has open for writing) is refused unless the host allows `unheld`, and
@@ -275,6 +306,33 @@ nothing is read or hashed beyond what loading always does. On Linux a
 library mapped this way is named `/proc/self/fd/N` in debuggers and
 backtraces, and one that finds its imports beside itself (`RUNPATH
 $ORIGIN`) does not find them there.
+
+### What the check does not cover
+
+It keeps another account, or a writer racing the load, from changing the
+bytes between the check and their use. It does not cover:
+
+- the host's own account, administrators, root or a debugger: on Linux and
+  macOS the host's own account can rewrite a copy after it is mapped;
+- imports the platform's loader finds by itself: every import on Linux,
+  macOS and FreeBSD (through `RUNPATH`, `LD_LIBRARY_PATH`, the loader's
+  cache or an object already loaded, libpython among them); on Windows
+  what it finds beside the file or the host, in the system directory or
+  already loaded, what an import mapped first imports itself, delay-loaded
+  imports, and any library a library loads itself as it runs (narrow the
+  process's search with
+  `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
+- files a library's own code opens: Lua's `dofile`, `loadfile`, `io.open`
+  and `package.loadlib`, Python's `open`, `exec`, `runpy`, `ctypes` and
+  `importlib` used by hand, anything a native library reads;
+- a held file on a file system that does not enforce Windows share modes
+  (`\\wsl$`, a share whose own local writers ignore them);
+- the path the check is shown, which is advice: only the bytes and their
+  digest are bound to what runs, so pin by digest;
+- another `/proc/self/fd/N` opened later in the process, which glibc may
+  answer with a library mapped through that name;
+- `guatiao-remote-server` and a remote source's peers, which load with no
+  check.
 
 ## Learn more
 

@@ -86,24 +86,43 @@ write now.
   bytes read are kept at `<dir>/<hex>/<name>`, named by their SHA-256,
   reused by a later load of the same bytes in any process
   (`Verified::reused`) and replaced when they do not match their name, and
-  removed only by the host through `library::verified::copies` and
-  `remove_copies` (C `guatiao_verified_copies`, `guatiao_verified_remove`);
-  `Weakening::SharedCopyDir` admits a unix copy directory another account
-  can write, and `CopyByPath` a copy mapped by its path. On Windows the
+  removed only by the host through `library::verified::copies`,
+  `remove_copies` and `remove_unfinished` (what a writer that died left
+  half written; C `guatiao_verified_copies`, `guatiao_verified_remove`,
+  `guatiao_verified_remove_unfinished`), none of which follows a link or a
+  junction. The copy directory is strictly one only the host's account can
+  change, on unix with every directory above it, on Windows by its owner
+  and access list, and never a link or a junction where a digest directory
+  goes; `Weakening::SharedCopyDir` admits another, and `CopyByPath` a copy
+  mapped by its path. A reused copy another account may write is replaced.
+  On Windows the
   libraries a file imports that the registry maps first, from a source
   file's `import_dirs` or from `PATH` under the import search `path`, are
   held, shown to the check as `Role::Import` (C `GUATIAO_ROLE_IMPORT`) and
   mapped where they lie; every one is checked before the first is mapped,
-  and a refused one is `LoadError::Refused` naming it.
+  and a refused one is `LoadError::Refused` naming it. The check runs on
+  whichever thread reads a file, two at once, and a source's own file may
+  be read after the load returned, on the source's thread, so the last
+  copy of the setting (C: `release`) may go there, after `set_verify`
+  returned. `Verify::on_this_thread()` (C `GUATIAO_VERIFY_SAME_THREAD` in
+  the appended `guatiao_verify.flags`) refuses a read on any other thread
+  without calling the check. A file that is not a regular file is refused
+  unread, and relative paths are made absolute before they are shown or
+  kept. `docs/index.md` lists what the check does not cover.
 - **A library's own files read through its host.** `Host::read_file` (the
   `read_file` slot appended to `guatiao_host_services`) reads a file whole;
   under the registry's `Verify` the bytes are shown to the check as
   `Role::File` (C `GUATIAO_ROLE_FILE`) first, and a refusal is the new
-  status `GUATIAO_ERR_REFUSED` (15) with the check's words. guatiao-source-py
+  status `GUATIAO_ERR_REFUSED` (15) with the check's words;
+  `Host::checks_files()` (the slot with a null `out`) asks whether the host
+  checks. guatiao-source-py
   does the same for a library written in Python: a finder first on `sys.meta_path`
-  serves the modules under the library's own `paths` from the bytes the host's
-  `read_file` answers, compiled from them (no `.pyc` read or written), so a refused
-  module never executes; the standard library, site-packages and the source's own
+  serves the modules found under the library's own `paths` (by where they
+  were found, a link included) from the bytes the host's `read_file`
+  answers, compiled from them or, for a sourceless `.pyc`, unmarshalled (no
+  `.pyc` written), so a refused module never executes, and refuses a
+  compiled extension module or a zip there while the host checks; the
+  standard library, site-packages and the source's own
   `paths` are not covered (`docs/python.md`). guatiao-bridge's
   sources read every manifest and kind document this way, and the Rhai,
   JavaScript, Lua and WebAssembly sources every script, imported module
@@ -119,8 +138,13 @@ write now.
   (a `Checked`, a struct, a list or a table, by idiom); accepting maps it and
   refusing maps and runs nothing. Each takes the placement (held or a copy
   in a directory) and the weakenings it allows, and a load's report names the
-  digest and `weakened`. Replacing the setting, or releasing the registry,
-  frees the binding's callback state. The Python binding's `Registry`,
+  digest and `weakened`. A check accepts only by its language's `true`
+  where the language is dynamic (Python, Node, Julia, R, MATLAB, Octave,
+  Lua): any other answer refuses, saying what it was. Dart, Node, R,
+  MATLAB, Octave and Lua bind their check to the host's thread, so a file
+  a script source reads on its own thread is refused there in words; the
+  others' checks run on the reading thread. The binding's callback state
+  lives until the core releases it. The Python binding's `Registry`,
   `Placement`, `Weakening`, `Role` and `Checked`, and the other bindings'
   equivalents, are documented in each binding's `AGENTS.md` and language page.
 
@@ -1859,6 +1883,14 @@ write now.
 
 ### Changed
 
+- **Breaking: a call on a C registry handle while another call changes it
+  answers `GUATIAO_ERR_BUSY`.** A load, a scan, a refresh, a setting or
+  `guatiao_registry_free` holds the handle for the whole call; a call on it
+  meanwhile, from another thread or from code that call runs (a library's
+  entry point, a host's check or its `release`), answers BUSY (a function
+  answering a pointer or count answers as for a null handle, and `free`
+  does nothing) instead of aliasing the registry. Calls that only read
+  still run side by side.
 - **Breaking: a bridge reads its libraries' files through the host.**
   `BridgeSource::shared(host, config)` and `pinned(host, config, thread)`
   take the host `make` was given; `Kinds::load(path, host)`,

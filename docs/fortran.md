@@ -301,3 +301,12 @@ call reg%load_file('/opt/myapp/plugins/libgreeters.so', report)
 `file` carries the `role`, the `path`, the exact `data`, `sha256` and `digest`.
 A refusal's report holds `failed` and `digest`; `reg%clear_verify()` stops
 checking.
+
+The check may run on any thread, two at once: a script source (Rhai,
+JavaScript, Lua) reads its library's files on its engine's own thread and the
+check runs there, and a provider call may load on its caller's thread. The
+check and its `context` must be safe to share, and `context` must stay valid
+until the core releases the setting, which can come after a replacement,
+`clear_verify()` or `close()` returned. A check that calls its own registry is
+answered `GUATIAO_ERR_BUSY`. What a check does and does not cover is in
+[what the check does not cover](index.md#what-the-check-does-not-cover).

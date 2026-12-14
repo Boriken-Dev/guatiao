@@ -409,3 +409,12 @@ report, _ := reg.LoadFile("/opt/myapp/plugins/libgreeters.so")
 
 `Checked` carries the `Role`, the `Path`, the exact `Data` and its `SHA256`.
 A refusal's report is `{"failed", "digest"}`; `SetVerify(nil)` stops checking.
+
+The check may run on any thread, two at once: a script source (Rhai,
+JavaScript, Lua) reads its library's files on its engine's own thread and the
+check runs there, and a provider call may load on its caller's thread. It must
+be safe to share, and what it uses must stay valid until the core releases the
+setting, which can come after a replacement, `SetVerify(nil)` or `Close`
+returned. A check that calls its own registry gets `ErrBusy`. What a check
+does and does not cover is in
+[what the check does not cover](index.md#what-the-check-does-not-cover).

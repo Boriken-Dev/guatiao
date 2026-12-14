@@ -256,5 +256,14 @@ report["loaded"]["verified"]   # digest, weakened, copy
 ```
 
 The check is given a `Checked` (`role`, `path`, the exact `data`, `sha256`).
-Returning accepts; throwing, or answering `false`, refuses. A refusal's report
-is `Dict("failed", "digest")`; `set_verify!(reg, nothing)` stops checking.
+Only returning exactly `true` accepts; throwing, or any other answer
+(`nothing`, `false`, `1`), refuses, and the refusal names the answer. A
+refusal's report is `Dict("failed", "digest")`; `set_verify!(reg, nothing)`
+stops checking.
+
+The check may run on any thread, two at once: a library written in Rhai,
+JavaScript or Lua is read on its source's own thread, and Julia adopts it for
+the call. The check guards what it shares, and a call it makes on its own
+registry is answered `Busy`. The callback state lives until the core releases
+the setting, once after the last check, possibly on another thread. What the
+check does not cover is in [the overview](index.md#what-the-check-does-not-cover).

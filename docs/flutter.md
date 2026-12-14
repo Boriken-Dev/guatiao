@@ -140,6 +140,16 @@ final report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
 `Checked` carries the `role`, the `path`, the exact `data` and `sha256`. A
 refusal's report is `{failed, digest}`; `reg.setVerify(null)` stops checking.
 
+The check returns nothing: returning accepts, and throwing refuses. It is
+bound to the host's thread: a Dart callback called from another thread
+aborts the process, so the core never makes that call. A library written in
+JavaScript, Lua or Rhai is read by its source's engine on a thread of its
+own, so it is refused ("own thread") before the check is called and cannot
+load under a check; the check is also released on the host's thread. A call
+the check makes on its own registry is answered `Busy`. What a check does
+not cover is in
+[what the check does not cover](index.md#what-the-check-does-not-cover).
+
 **As a provider**, a class extends `Provider` and implements the
 interfaces of what it serves, which is what the analyzer checks: a
 missing required method, or a method taking or answering the wrong type,
