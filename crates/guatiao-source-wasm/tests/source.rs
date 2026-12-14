@@ -217,7 +217,7 @@ fn the_source_file_serves_them_too() {
         return;
     };
     let Some(file) = source_file() else {
-        println!("skipped: this crate's file is not built beside the tests");
+        common::skip("this crate's file is not built beside the tests");
         return;
     };
     let mut registry = Registry::new("wasm-file-host", "1.0");
@@ -445,18 +445,16 @@ fn a_c_host_calls_the_wasm_greeters() {
         return;
     };
     let Some(file) = source_file() else {
-        println!("skipped: this crate's file is not built beside the tests");
+        common::skip("this crate's file is not built beside the tests");
         return;
     };
     let Some(cc) = c_compiler::find() else {
-        println!("skipped: no C compiler");
+        common::skip("no C compiler");
         return;
     };
     let Some(guatiao_dir) = std::env::var_os("GUATIAO_LIBRARY").map(std::path::PathBuf::from)
     else {
-        println!(
-            "skipped: GUATIAO_LIBRARY names no guatiao build (with `load`) for the C host to link"
-        );
+        common::skip("GUATIAO_LIBRARY names no guatiao build (with `load`) for the C host to link");
         return;
     };
     let exe = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(if cfg!(windows) {

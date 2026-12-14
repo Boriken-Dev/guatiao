@@ -193,9 +193,14 @@ pub fn require_all() -> bool {
     std::env::var_os("GUATIAO_REQUIRE_ALL").is_some_and(|v| v == "1")
 }
 
-fn skipped(why: String) -> Option<PathBuf> {
+/// Skips the calling test with `why`, or fails it under `GUATIAO_REQUIRE_ALL=1`.
+pub fn skip(why: &str) {
     assert!(!require_all(), "GUATIAO_REQUIRE_ALL is set: {why}");
     println!("skipped: {why}");
+}
+
+fn skipped(why: String) -> Option<PathBuf> {
+    skip(&why);
     None
 }
 
