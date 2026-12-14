@@ -209,7 +209,8 @@ MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-ignore-leaks" \
 Each crate commits its public surface. A change to it regenerates the
 snapshot in the same commit; CI fails on any difference. CI compares on
 Linux, and `guatiao`'s holds `library::foreign`, which exists on Linux
-only: elsewhere add `--target x86_64-unknown-linux-gnu` for `guatiao`:
+only: elsewhere add `--target x86_64-unknown-linux-gnu` for `guatiao`;
+render `guatiao`'s snapshot on Linux (WSL), where it matches CI's:
 
 ```bash
 for c in guatiao guatiao-serde guatiao-intake guatiao-builder guatiao-bridge guatiao-libffi guatiao-source-remote guatiao-channel; do
