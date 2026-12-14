@@ -18,6 +18,12 @@ pub trait ChannelSink: Send {             // the host implements, the provider o
 }
 ```
 
+`pub const KINDS: &[guatiao::library::kind::Describe]` lists the two:
+`kind_document(guatiao_channel::KINDS)` is the document written to
+`include/guatiao_channel.kinds.json`. A crate whose kinds take or answer a
+channel needs only its own kinds in its document, which adds these two; one
+that wants them listed passes `guatiao_channel::KINDS` too.
+
 A kind of your own starts a channel: `start(config, sink:
 Object<dyn ChannelSink>) -> Result<Object<dyn Channel>, ProviderError>`.
 The sink is handed over; the provider destroys it, even when `start`

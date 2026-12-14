@@ -124,3 +124,11 @@ pub trait Wide: Send + Sync {
     /// `x`, as it arrived.
     fn echo_u64(&self, x: u64) -> Result<u64, ProviderError>;
 }
+
+/// The kinds that start this crate: a document written from them holds
+/// each, and every object kind they reach, once.
+pub const KINDS: &[guatiao::library::kind::Describe] = &[
+    <dyn Greeter as guatiao::library::Kind>::describe,
+    <dyn Counter as guatiao::library::Kind>::describe,
+    <dyn Wide as guatiao::library::Kind>::describe,
+];

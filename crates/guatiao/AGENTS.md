@@ -1615,7 +1615,10 @@ binds a kind it has no `.kinds.json` for. `#[derive(Provider)]` writes it
 through `kind_document(&[<dyn K as Kind>::describe, ..])` (each
 `#[guatiao::kind]` describes itself and what it reaches; a hand-written
 `impl Kind` describes nothing; `Kind::describe` is the public step `kind_document` runs, so a kind crate
-writes its committed document from its own kinds alone); empty text reads as none. Read lazily: a
+writes its committed document from its own kinds alone; a kind crate exports
+them as `pub const KINDS: &[Describe]` beside its traits, so a consumer
+writes `kind_document(my_kinds::KINDS)`, and a document across crates lists
+each crate's `KINDS`); empty text reads as none. Read lazily: a
 malformed document refuses at `kind_descriptions()`, never at load.
 guatiao-bridge's described providers and guatiao-source-remote's
 providers carry one too, written from the descriptions they serve.

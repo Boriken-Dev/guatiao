@@ -13,9 +13,7 @@
 
 use std::path::PathBuf;
 
-use greeter_kind::{
-    Counter, CounterVtable, Greeter, GreeterVtable, ListenerVtable, Wide, WideVtable,
-};
+use greeter_kind::{Counter, CounterVtable, Greeter, GreeterVtable, ListenerVtable, WideVtable};
 use guatiao::Alloc;
 use guatiao::library::Kind;
 use guatiao::library::kind::kind_document;
@@ -25,11 +23,7 @@ use guatiao_serde::text::json;
 /// The crate's kinds as one document: the three that start it, and every
 /// object kind they reach.
 fn rendered() -> String {
-    let document = kind_document(&[
-        <dyn Greeter as Kind>::describe,
-        <dyn Counter as Kind>::describe,
-        <dyn Wide as Kind>::describe,
-    ]);
+    let document = kind_document(greeter_kind::KINDS);
     let value = json::from_str(&document, Alloc::rust(), Presentation::new())
         .expect("a kind's description is JSON");
     let mut text = json::to_string_pretty(&value, Presentation::new()).expect("written");

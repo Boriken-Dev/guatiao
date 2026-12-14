@@ -30,3 +30,8 @@ pub trait ChannelEcho: Send + Sync {
         sink: Object<dyn ChannelSink>,
     ) -> Result<Object<dyn Channel>, ProviderError>;
 }
+
+/// The kinds that start this crate. A document written from them also
+/// holds `Channel` and `ChannelSink`, which `ChannelEcho` reaches.
+pub const KINDS: &[guatiao::library::kind::Describe] =
+    &[<dyn ChannelEcho as guatiao::library::Kind>::describe];

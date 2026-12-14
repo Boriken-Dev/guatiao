@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **A kind crate exports its starting kinds as `pub const KINDS: &[Describe]`.**
+  `greeter_kind`, `guatiao-channel` and `channel_echo_kind` do, beside their
+  traits; a consumer writes `kind_document(my_kinds::KINDS)`, and a document
+  across crates passes each crate's `KINDS`. `guatiao_channel::KINDS` is new
+  public API.
 - **`Kind::describe` is public and documented as the way to write a kind
   description document.** `kind_document(&[<dyn K as Kind>::describe, ..])`
   lists a crate's own kinds and adds every object kind they reach, from any

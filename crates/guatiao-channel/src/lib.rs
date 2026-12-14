@@ -134,3 +134,11 @@ pub trait ChannelSink: Send {
     /// it was.
     fn closed(&mut self, status: u32, reason: &str);
 }
+
+/// The kinds that start this crate: a document written from them holds
+/// each once. A crate whose kinds reach these needs only its own in its
+/// document; a document across crates lists each crate's `KINDS`.
+pub const KINDS: &[guatiao::library::kind::Describe] = &[
+    <dyn Channel as guatiao::library::Kind>::describe,
+    <dyn ChannelSink as guatiao::library::Kind>::describe,
+];

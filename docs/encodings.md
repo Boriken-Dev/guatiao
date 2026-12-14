@@ -974,6 +974,10 @@ among kinds the reader already holds. A description is written by
 JSON); a Rust crate writes its document as `kind_document` of its own kinds
 (`&[<dyn Greeter as Kind>::describe, ..]`), which adds every object kind they
 reach, from any crate, each once, so the document is self-contained. A kind
+crate exports its starting kinds as `pub const KINDS: &[Describe]` beside its
+traits, so a consumer writes `kind_document(my_kinds::KINDS)`, and a document
+across crates joins each crate's `KINDS`
+(`kind_document(&[a::KINDS, b::KINDS].concat())`). A kind
 crate writes it with the same switch that writes its header, and a test
 compares the committed copy with a fresh one. A
 kind that has no trait is written by the language that declares it: Node
