@@ -7,7 +7,9 @@ repository path.
 
 fpm package `guatiao` (and a CMake target, `guatiao::fortran`), Fortran
 2008 with `iso_c_binding` and `ieee_arithmetic`, tested with gfortran,
-LLVM flang and Intel ifx, 64-bit platforms and 32-bit ARM (gfortran). No
+LLVM flang and Intel ifx, 64-bit platforms and 32-bit ARM (gfortran).
+The floor for LLVM flang is flang 22 or later: flang 20 cannot compile
+the example kinds' calls through procedure pointers. No
 dependencies and no native
 library of its own: guatiao is opened at run time, so a program links
 nothing of it. The sources are pure Fortran (one `.F90` file chooses
@@ -257,7 +259,12 @@ allocator its answers are built in and that it offers libraries (a
 counting one in a test). Copies share one registry; `close()` frees it
 once nothing else (an instance, a remote) holds it, and every call then
 answers `GUATIAO_STAT_CLOSED`. Not safe from two threads at once: a host
-sharing one guards it.
+sharing one guards it. A variable may be assigned a registry again, closed
+or not: the old one is let go once. A type of your own holding a
+`guatiao_registry`, `guatiao_instance` or `guatiao_remote` needs the same
+assignment written out (`lhs%registry = rhs%registry`, and its other
+components), because gfortran finalizes the variable and then assigns a
+stale copy of it, which lets the old registry go twice.
 
 Every answer that is data is a `guatiao_value` the caller owns, as the C
 surface documents its keys: `scan_dir(dir, rules, descending, answer)` and
