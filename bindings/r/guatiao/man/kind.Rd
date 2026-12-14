@@ -33,6 +33,7 @@ live_objects()
 \item{...}{For \code{kind}, one \code{method()} per slot, named, in the order
 the header's table declares them. For \code{method}, the slot's arguments,
 named, each a shape.}
+\item{x}{For \code{destroy}, an object remote this side owns, or a served object.}
 \item{object}{An object kind: its table starts with \code{destroy}, which is
 \code{destroy()} on a remote; a slot of any other name, \code{close} among them, is an ordinary one.}
 \item{class}{The virtual S4 class the kind defines; the C name in CamelCase.
