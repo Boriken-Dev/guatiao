@@ -1120,6 +1120,18 @@ fn registry_cases() -> Vec<(&'static str, fn())> {
                 guatiao_registry_kind_descriptions(reg(), Str::new("k"), a(), out)
             });
         }),
+        ("guatiao_registry_source_file_settings", || {
+            // SAFETY: as above.
+            leaves_absent("source_file_settings", NULL, |out| unsafe {
+                guatiao_registry_source_file_settings(
+                    core::ptr::null(),
+                    Str::new("s"),
+                    a(),
+                    out,
+                    core::ptr::null_mut(),
+                )
+            });
+        }),
         ("guatiao_registry_available", || {
             // SAFETY: as above.
             leaves_absent("available", NULL, |out| unsafe {
@@ -1201,6 +1213,20 @@ fn the_source_exports_write_their_error_before_failing() {
             core::ptr::null_mut(),
             Str::new("s"),
             core::ptr::null(),
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_NULL);
+    assert_eq!(err.status, Status::GUATIAO_OK);
+    let mut err = stale();
+    let mut out = Value::absent();
+    // SAFETY: as above.
+    let status = unsafe {
+        guatiao_registry_source_file_settings(
+            core::ptr::null(),
+            Str::new("s"),
+            Alloc::rust().as_raw(),
+            &mut out,
             &mut err,
         )
     };

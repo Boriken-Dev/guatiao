@@ -1196,8 +1196,11 @@ pub unsafe extern "C" fn guatiao_registry_add_source(
 /// an import nowhere found), `GUATIAO_ERR_WRONG_KIND` when it exports no
 /// `guatiao_source` or `config` is not a map, `GUATIAO_ERR_BAD_VALUE` for
 /// `import_dirs` that is not a list of text, a table the checks refuse or
-/// a source already added, and the source's own status when it refuses the
-/// configuration.
+/// a source already added, a configuration that does not fit the settings
+/// the file declares (`guatiao_source_settings`, checked before anything
+/// is mapped: see [`guatiao_registry_source_file_settings`]) and a
+/// settings declaration that cannot be used, and the source's own status
+/// when it refuses the configuration.
 ///
 /// Under the registry's check (`guatiao_registry_set_verify`) the file is
 /// read, checked and mapped from the bytes read: `GUATIAO_ERR_BAD_VALUE`
@@ -1243,6 +1246,74 @@ pub unsafe extern "C" fn guatiao_registry_add_source_file(
         };
         match registry.inner.add_source_file(Path::new(path), &config) {
             Ok(_) => Status::GUATIAO_OK,
+            Err(why) => source_refusal(err, &why),
+        }
+    })
+}
+
+/// What a source file accepts as its configuration, written to `out` as a
+/// JSON Schema value through `alloc`: the schema the file declares under
+/// its data symbol `guatiao_source_settings` (UTF-8 JSON text ended by a
+/// NUL, at most 64 KiB) with the registry's own `import_dirs` added as a
+/// property. Read as data: nothing is mapped and nothing runs. Under the
+/// registry's check (`guatiao_registry_set_verify`) the file is read and
+/// shown to the check first, and the schema is read from the bytes the
+/// check saw. A file that declares no settings answers an object schema
+/// holding only `import_dirs`.
+///
+/// `guatiao_registry_add_source_file` checks its configuration against
+/// the same schema before mapping the file, and
+/// `guatiao_schema_validate` and `guatiao_schema_weakened` work on it.
+///
+/// `out` is written ABSENT first and `err` empty; on a refusal `err`
+/// carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
+/// file cannot be read or is not an object file, `GUATIAO_ERR_WRONG_KIND`
+/// when it declares no `source=`, `GUATIAO_ERR_BAD_VALUE` for a
+/// declaration that is not terminated, not UTF-8, past 64 KiB, not JSON,
+/// not a schema object or declaring `import_dirs`, a refusal by the
+/// registry's check, `GUATIAO_ERR_UNSUPPORTED` when it cannot be verified,
+/// `GUATIAO_ERR_ALLOC` for a null or unusable allocator. The caller frees
+/// the schema with `guatiao_value_free`.
+///
+/// # Safety
+///
+/// `reg` is a live handle, `path` is readable for this call, `out` is
+/// null or writable, `err` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_registry_source_file_settings(
+    reg: *const HostRegistry,
+    path: Str,
+    alloc: *const Allocator,
+    out: *mut Value,
+    err: *mut ProviderError,
+) -> Status {
+    out!(out);
+    if !err.is_null() {
+        // SAFETY: non-null, and writable by the caller's contract; the
+        // placeholder owns nothing.
+        unsafe { err.write(ProviderError::none()) };
+    }
+    guard(|| {
+        // SAFETY: the caller's contract.
+        let registry = match unsafe { HostRegistry::get(reg) } {
+            Ok(registry) => registry,
+            Err(status) => return status,
+        };
+        let path = match core::str::from_utf8(path.into()) {
+            Ok(t) => t,
+            Err(e) => return e.into(),
+        };
+        // SAFETY: null or valid by the caller's contract.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        match registry.inner.source_file_settings(Path::new(path)) {
+            Ok(schema) => match schema.clone_in(alloc) {
+                // SAFETY: `out` is null or the caller's slot, written ABSENT
+                // on entry; the copy records `alloc`.
+                Ok(copy) => unsafe { copy.write_to(out, alloc.as_raw()) },
+                Err(e) => e.into(),
+            },
             Err(why) => source_refusal(err, &why),
         }
     })

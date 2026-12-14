@@ -131,7 +131,7 @@ pub use kind::{
 pub use notices::{Notice, declare_notice, notices};
 pub use raw::{
     DECLARES_SYMBOL, ENTRY_SYMBOL, EntryFn, Host, LibraryView, LocalLibrary, ProviderView,
-    SOURCE_SYMBOL, SourceFn, answer, read_host,
+    SOURCE_SETTINGS_MAX, SOURCE_SETTINGS_SYMBOL, SOURCE_SYMBOL, SourceFn, answer, read_host,
 };
 #[doc(hidden)]
 pub use raw::{declaration, declaration_len, source_entry};

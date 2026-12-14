@@ -134,12 +134,12 @@ fn a_source_written_in_c_serves_libraries_that_come_and_go() {
         }
     );
 
-    // A configuration the source refuses, in its own words.
+    // A configuration its declared settings refuse, before it is mapped.
     let refused = registry
         .add_source_file(&path, &Map::new())
         .expect_err("no ids");
     assert!(
-        matches!(&refused, SourceError::Refused { message, .. } if message.contains("`ids`")),
+        matches!(&refused, SourceError::Invalid { error, .. } if error.to_string().contains("ids")),
         "{refused:?}"
     );
 
@@ -240,7 +240,7 @@ fn a_source_written_in_c_serves_libraries_that_come_and_go() {
 fn the_c_surface_adds_a_source_file_and_refreshes() {
     use guatiao::exports::library::{
         guatiao_registry_add_source_file, guatiao_registry_free, guatiao_registry_new,
-        guatiao_registry_refresh,
+        guatiao_registry_refresh, guatiao_registry_source_file_settings,
     };
     use guatiao::library::ProviderError;
     use guatiao::value::convert::TryAsRef;
@@ -310,6 +310,67 @@ fn the_c_surface_adds_a_source_file_and_refreshes() {
     let answer: &Map = TryAsRef::<Map>::try_as_ref(&out).expect("a map");
     assert!(answer.get("notes").is_none(), "{answer:?}");
     drop(out);
+
+    // What the file declares it accepts, read as data, with the registry's
+    // own `import_dirs` beside it.
+    let mut schema = Value::absent();
+    let mut err = ProviderError::none();
+    // SAFETY: a live registry, readable text, the default allocator,
+    // writable slots.
+    let status = unsafe {
+        guatiao_registry_source_file_settings(
+            reg,
+            Str::new(&path_text),
+            alloc.as_raw(),
+            &mut schema,
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_OK, "{}", err.message());
+    let root: &Map = TryAsRef::<Map>::try_as_ref(&schema).expect("a schema object");
+    let properties: &Map = root
+        .get("properties")
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .expect("properties");
+    let keys: Vec<&str> = properties.iter().map(|e| e.key()).collect();
+    assert_eq!(keys, ["ids", "note", "import_dirs"]);
+    drop(schema);
+
+    // A configuration that does not fit is refused in words, before the
+    // file is mapped.
+    let second = build_shelf(&cc, "c_shelf_surface_refused");
+    let second_text = second.to_string_lossy().to_string();
+    let mut refused_config = Map::new();
+    let mut ids = guatiao::List::new();
+    ids.push("shelf_z");
+    refused_config.set("ids", ids);
+    let bad = Value::from(refused_config);
+    let mut err = ProviderError::none();
+    // SAFETY: as above.
+    let status =
+        unsafe { guatiao_registry_add_source_file(reg, Str::new(&second_text), &bad, &mut err) };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+    assert!(err.message().contains("does not fit"), "{}", err.message());
+
+    // A file that is no source has no settings to read, and is refused with
+    // words when added.
+    let mut schema = Value::absent();
+    let mut err = ProviderError::none();
+    let manifest = env!("CARGO_MANIFEST_DIR");
+    let not_one = format!("{manifest}/Cargo.toml");
+    // SAFETY: as above.
+    let status = unsafe {
+        guatiao_registry_source_file_settings(
+            reg,
+            Str::new(&not_one),
+            alloc.as_raw(),
+            &mut schema,
+            &mut err,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_NOT_FOUND);
+    assert_eq!(schema.tag(), Ok(guatiao::value::types::Tag::GUATIAO_ABSENT));
+    assert!(!err.message().is_empty());
 
     // A file that is no source is refused with words.
     let mut err = ProviderError::none();

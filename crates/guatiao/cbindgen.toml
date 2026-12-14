@@ -628,6 +628,7 @@ exclude = [
 # over time, which is what a handle is for and what a repr(C) struct is not.
 "HostRegistry" = "guatiao_registry"
 "ABI_VERSION" = "GUATIAO_ABI_VERSION"
+"SOURCE_SETTINGS_MAX" = "GUATIAO_SOURCE_SETTINGS_MAX"
 "MergeOverride" = "guatiao_merge_override"
 # The date, time and span forms as plain structs; their text is fixed on
 # the encodings page.

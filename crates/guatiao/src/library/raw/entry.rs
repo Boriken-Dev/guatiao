@@ -107,6 +107,19 @@ pub type EntryFn = unsafe extern "C" fn(*const HostInfo<'static>) -> *const Libr
 /// The symbol a source file exports, NUL-terminated for the loader.
 pub const SOURCE_SYMBOL: &[u8] = b"guatiao_source\0";
 
+/// The data symbol a source file may export its settings schema under,
+/// NUL-terminated for a loader that looks it up by name: a JSON Schema
+/// document as UTF-8 text, ended by a NUL, at most
+/// [`SOURCE_SETTINGS_MAX`] bytes before it. Read **as data**, before the
+/// file is mapped, so a host can validate a configuration against it and
+/// show a form for it without running the source. Written by
+/// [`source!`](crate::source) from `settings = ..`.
+pub const SOURCE_SETTINGS_SYMBOL: &[u8] = b"guatiao_source_settings\0";
+
+/// The most bytes a source's settings schema may take, its terminating
+/// NUL not counted.
+pub const SOURCE_SETTINGS_MAX: usize = 64 * 1024;
+
 /// A source file's entry point: answers its table through `out` for the
 /// configuration `config` (a map), or refuses with a status and the
 /// source's words in `err`. Called once per `add_source_file`; the table it

@@ -36,6 +36,19 @@
 /* What a scanner reads before mapping this file: a source, never a library. */
 EXPORT const char guatiao_declares[] = "source=c-shelf\0";
 
+/* The configuration this source accepts, as a JSON Schema a host reads
+ * before it maps the file: a data symbol, UTF-8 text ended by a NUL. */
+EXPORT const char guatiao_source_settings[] =
+    "{\"type\":\"object\","
+    "\"properties\":{"
+    "\"ids\":{\"type\":\"array\","
+    "\"description\":\"The libraries on the shelf at the start.\","
+    "\"items\":{\"type\":\"string\",\"enum\":[\"shelf_a\",\"shelf_b\",\"shelf_c\"]}},"
+    "\"note\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":128,"
+    "\"description\":\"Words the shelf tells its host on every refresh.\"}},"
+    "\"required\":[\"ids\"],"
+    "\"additionalProperties\":false}";
+
 #define SHELF 3
 static const char *IDS[SHELF] = {"shelf_a", "shelf_b", "shelf_c"};
 static const char *PROVIDERS[SHELF] = {"shelf_a_counter", "shelf_b_counter", "shelf_c_counter"};

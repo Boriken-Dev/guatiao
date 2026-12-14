@@ -36,8 +36,9 @@ use super::raw::{
 };
 use super::registry::LoadError;
 use super::registry::{Loading, Registry, Skipped};
-use super::scan::{Admitted, Declared, ScanRules, admit, candidate};
+use super::scan::{Admitted, Declared, Found, ScanRules, admit, candidate, found, found_bytes};
 use super::verify::Role;
+use crate::schema::{SchemaRef, ValidationError, inline_refs, validate_map, weakened};
 use crate::value::status::Status;
 use crate::value::types::{Map, Value};
 
@@ -167,6 +168,24 @@ pub enum SourceError {
         /// The check's own words.
         reason: String,
     },
+    /// The configuration does not fit the settings the source file declares
+    /// (`guatiao_source_settings`); nothing of the file was mapped.
+    Invalid {
+        /// The file.
+        path: PathBuf,
+        /// What did not fit, never quoting a value.
+        error: ValidationError,
+    },
+    /// The settings the source file declares cannot be used: the bytes are
+    /// not terminated, not UTF-8 or past 64 KiB, the text is not JSON or
+    /// not a JSON Schema object, or the schema declares `import_dirs`,
+    /// which is the registry's.
+    Settings {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong with the declaration.
+        why: String,
+    },
     /// The source file could not be verified: a strict check failed (the
     /// reason names the [`Weakening`](super::Weakening) that would allow
     /// it), or the placement cannot work here. Nothing of it was mapped.
@@ -214,6 +233,16 @@ impl core::fmt::Display for SourceError {
                 "{} ({sha256}) was refused by the host's check: {reason}",
                 path.display()
             ),
+            SourceError::Invalid { path, error } => {
+                write!(
+                    f,
+                    "{}: the configuration does not fit: {error}",
+                    path.display()
+                )
+            }
+            SourceError::Settings { path, why } => {
+                write!(f, "{}: {why}", path.display())
+            }
             SourceError::Unverifiable { path, reason } => {
                 write!(f, "{} could not be verified: {reason}", path.display())
             }
@@ -233,6 +262,8 @@ impl SourceError {
             SourceError::Malformed { .. }
             | SourceError::Duplicate { .. }
             | SourceError::Config { .. }
+            | SourceError::Invalid { .. }
+            | SourceError::Settings { .. }
             | SourceError::CheckRefused { .. } => Status::GUATIAO_ERR_BAD_VALUE,
             SourceError::Unverifiable { .. } => Status::GUATIAO_ERR_UNSUPPORTED,
         }
@@ -258,6 +289,114 @@ fn import_dirs(config: &mut Map) -> Result<Vec<PathBuf>, &'static str> {
                 .ok_or("holds something that is not text")
         })
         .collect()
+}
+
+/// The schema a source file declares for its settings, parsed and checked:
+/// `None` when it declares none.
+fn declared_settings(path: &Path, found: Found) -> Result<Option<Value>, SourceError> {
+    let settings = |why: String| SourceError::Settings {
+        path: path.to_path_buf(),
+        why,
+    };
+    let Some(text) = found.settings.map_err(|why| settings(why.to_string()))? else {
+        return Ok(None);
+    };
+    let schema = crate::json::read(&text, crate::Alloc::rust()).map_err(|(at, why)| {
+        settings(format!(
+            "the settings declaration is not JSON: {why} at byte {at}"
+        ))
+    })?;
+    let Some(root) = SchemaRef::new(&schema) else {
+        return Err(settings(
+            "the settings declaration is not a JSON Schema object".to_string(),
+        ));
+    };
+    if root.find(IMPORT_DIRS).is_some() {
+        return Err(settings(format!(
+            "the settings declaration declares `{IMPORT_DIRS}`, which is the registry's"
+        )));
+    }
+    Ok(Some(schema))
+}
+
+/// The registry's `import_dirs` setting, as a property of a settings schema.
+fn import_dirs_property() -> Result<Value, crate::value::error::ValueError> {
+    use crate::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
+    use crate::value::convert::TryAsRef;
+    let one = SchemaBuilder::new()
+        .field(
+            FieldBuilder::new(IMPORT_DIRS, KindBuilder::list(KindBuilder::string())).description(
+                "Directories searched for a library the source file imports that the \
+                 system does not find; a relative one is the file's directory's.",
+            ),
+        )
+        .finish()?;
+    TryAsRef::<Map>::try_as_ref(&one)
+        .and_then(|m| m.get("properties"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .and_then(|m| m.get(IMPORT_DIRS))
+        .cloned()
+        .ok_or(crate::value::error::ValueError::WrongKind)
+}
+
+/// What a source file accepts as its configuration: its declared schema
+/// (an object that constrains nothing when it declares none) with the
+/// registry's `import_dirs` added.
+fn served_settings(declared: Option<Value>) -> Result<Value, String> {
+    use crate::value::convert::TryAsMut;
+    let mut schema = match declared {
+        Some(schema) => schema,
+        None => {
+            let mut root = Map::new();
+            root.set("type", "object");
+            root.into()
+        }
+    };
+    let property = import_dirs_property().map_err(|e| e.to_string())?;
+    let root = TryAsMut::<Map>::try_as_mut(&mut schema).ok_or("not a map")?;
+    if root.get("properties").is_none() {
+        root.set("properties", Map::new());
+    }
+    let properties = root
+        .get_mut("properties")
+        .and_then(TryAsMut::<Map>::try_as_mut)
+        .ok_or("`properties` is not a map")?;
+    properties.set(IMPORT_DIRS, property);
+    Ok(schema)
+}
+
+/// Checks `config` (without `import_dirs`) against the settings a source
+/// file declares, and answers a note for each setting it gives that the
+/// schema marks `x-weakens`. A file that cannot be read as an object file,
+/// or that declares nothing, passes: mapping reports the first, and the
+/// second is a source from before settings.
+fn check_settings(
+    path: &Path,
+    found: Result<Found, std::io::Error>,
+    config: &Map,
+) -> Result<Vec<Note>, SourceError> {
+    let Ok(found) = found else {
+        return Ok(Vec::new());
+    };
+    let Some(schema) = declared_settings(path, found)? else {
+        return Ok(Vec::new());
+    };
+    let settings = |why: String| SourceError::Settings {
+        path: path.to_path_buf(),
+        why,
+    };
+    let inlined = inline_refs(&schema).map_err(|e| settings(e.to_string()))?;
+    let root = SchemaRef::new(&inlined).ok_or_else(|| settings("not a schema".to_string()))?;
+    let value = Value::from(config.clone());
+    validate_map(root, &value).map_err(|error| SourceError::Invalid {
+        path: path.to_path_buf(),
+        error,
+    })?;
+    let weak = weakened(root, &value).map_err(|e| settings(e.to_string()))?;
+    Ok(weak
+        .into_iter()
+        .map(|w| Note::new(w.key(), w.text))
+        .collect())
 }
 
 fn rejected(name: &str, why: Rejected) -> SourceError {
@@ -288,6 +427,9 @@ pub(crate) struct SourceState {
     /// The kinds the libraries it opens may reach through their host, or
     /// `None` for every provider.
     scope: Option<Vec<String>>,
+    /// What its declared settings say the configuration weakens: told with
+    /// the first refresh, once.
+    declared: Vec<Note>,
 }
 
 /// One directory the registry watches, and what it last saw there.
@@ -324,7 +466,11 @@ impl Registry {
                 .any(|w| w.dir.display().to_string() == name)
     }
 
-    fn keep_source(&mut self, cell: Arc<SourceCell>) -> Result<(), SourceError> {
+    fn keep_source(
+        &mut self,
+        cell: Arc<SourceCell>,
+        declared: Vec<Note>,
+    ) -> Result<(), SourceError> {
         if self.has_source(&cell.name) {
             return Err(SourceError::Duplicate {
                 name: cell.name.clone(),
@@ -336,6 +482,7 @@ impl Registry {
             tried: BTreeMap::new(),
             noted: Vec::new(),
             scope: None,
+            declared,
         });
         Ok(())
     }
@@ -352,7 +499,7 @@ impl Registry {
                 name: name.to_string(),
             });
         }
-        self.keep_source(SourceCell::rust(name, Box::new(source)))
+        self.keep_source(SourceCell::rust(name, Box::new(source)), Vec::new())
     }
 
     /// Opens every library the source `name` serves, from now on, with a
@@ -396,7 +543,7 @@ impl Registry {
             });
         }
         let cell = SourceCell::table(name, table).map_err(|why| rejected(name, why))?;
-        self.keep_source(cell)
+        self.keep_source(cell, Vec::new())
     }
 
     /// Maps a source file and adds the source its `guatiao_source` answers
@@ -455,41 +602,32 @@ impl Registry {
                 }
             }
         }
-        let config = Value::from(config);
         let search = self.import_search();
-        let opened = match self.verify_setting() {
-            None => open_source_file(path, host, &config, search, &import_dirs),
+        let (opened, declared) = match self.verify_setting() {
+            None => {
+                let declared = check_settings(path, found(path), &config)?;
+                let config = Value::from(config);
+                (
+                    open_source_file(path, host, &config, search, &import_dirs),
+                    declared,
+                )
+            }
             Some(verify) => {
-                let read = self
-                    .read_checked(path, &verify, Role::Source)
-                    .map_err(|e| match e {
-                        LoadError::Refused {
-                            path,
-                            sha256,
-                            reason,
-                        } => SourceError::CheckRefused {
-                            path,
-                            sha256,
-                            reason,
-                        },
-                        LoadError::Open { path, reason } => SourceError::Open { path, reason },
-                        LoadError::Unverifiable { path, reason } => {
-                            SourceError::Unverifiable { path, reason }
-                        }
-                        other => SourceError::Unverifiable {
-                            path: path.to_path_buf(),
-                            reason: other.to_string(),
-                        },
-                    })?;
-                open_source_read(
-                    path,
-                    read.file,
-                    &verify,
-                    &read.digest,
-                    host,
-                    &config,
-                    search,
-                    &import_dirs,
+                let read = self.read_source_checked(path, &verify)?;
+                let declared = check_settings(path, found_bytes(&read.file.bytes), &config)?;
+                let config = Value::from(config);
+                (
+                    open_source_read(
+                        path,
+                        read.file,
+                        &verify,
+                        &read.digest,
+                        host,
+                        &config,
+                        search,
+                        &import_dirs,
+                    ),
+                    declared,
                 )
             }
         };
@@ -517,8 +655,79 @@ impl Registry {
                 reason,
             },
         })?;
-        self.keep_source(cell)?;
+        self.keep_source(cell, declared)?;
         Ok(name)
+    }
+
+    /// Reads `path` under `verify`'s hold and shows it to the check as a
+    /// source file, as [`add_source_file`](Registry::add_source_file) does.
+    fn read_source_checked(
+        &self,
+        path: &Path,
+        verify: &super::Verify,
+    ) -> Result<super::registry::ReadChecked, SourceError> {
+        self.read_checked(path, verify, Role::Source)
+            .map_err(|e| match e {
+                LoadError::Refused {
+                    path,
+                    sha256,
+                    reason,
+                } => SourceError::CheckRefused {
+                    path,
+                    sha256,
+                    reason,
+                },
+                LoadError::Open { path, reason } => SourceError::Open { path, reason },
+                LoadError::Unverifiable { path, reason } => {
+                    SourceError::Unverifiable { path, reason }
+                }
+                other => SourceError::Unverifiable {
+                    path: path.to_path_buf(),
+                    reason: other.to_string(),
+                },
+            })
+    }
+
+    /// What a source file accepts as its configuration: the JSON Schema it
+    /// declares under `guatiao_source_settings`, with the registry's own
+    /// `import_dirs` added as a property. Read **as data**, with nothing
+    /// mapped and nothing run; under the registry's
+    /// [`Verify`](super::Verify) from the bytes the check was shown, which
+    /// the check sees as [`Role::Source`].
+    ///
+    /// [`add_source_file`](Registry::add_source_file) checks its
+    /// configuration against the same schema before it maps the file. A
+    /// file that declares no settings answers an object schema that holds
+    /// only `import_dirs`.
+    ///
+    /// # Errors
+    ///
+    /// [`SourceError::Open`] for a file that cannot be read or is not an
+    /// object file, [`SourceError::NotASource`] for one that does not
+    /// declare `source=`, [`SourceError::Settings`] for a declaration that
+    /// cannot be used, and the check's refusals under a `Verify`.
+    pub fn source_file_settings(&self, path: &Path) -> Result<Value, SourceError> {
+        let open = |e: std::io::Error| SourceError::Open {
+            path: path.to_path_buf(),
+            reason: e.to_string(),
+        };
+        let found = match self.verify_setting() {
+            None => found(path).map_err(open)?,
+            Some(verify) => {
+                let read = self.read_source_checked(path, &verify)?;
+                found_bytes(&read.file.bytes).map_err(open)?
+            }
+        };
+        if found.probe.declared.values("source").next().is_none() {
+            return Err(SourceError::NotASource {
+                path: path.to_path_buf(),
+            });
+        }
+        let declared = declared_settings(path, found)?;
+        served_settings(declared).map_err(|why| SourceError::Settings {
+            path: path.to_path_buf(),
+            why: format!("the settings declaration cannot be served: {why}"),
+        })
     }
 
     /// Watches a directory: each refresh loads a library file that
@@ -605,6 +814,13 @@ impl Registry {
             id: id.map(str::to_string),
             reason,
         };
+        // What the configuration weakens is known from the start: told with
+        // the first refresh, once.
+        report.notes.extend(
+            core::mem::take(&mut self.sources[at].declared)
+                .into_iter()
+                .map(|note| (name.clone(), note)),
+        );
         let listed = cell.list(host);
         // Asked after every listing, a failed one too: what a source has to
         // say often matters most when it cannot serve.

@@ -42,7 +42,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::raw::{DECLARES_SYMBOL, ENTRY_SYMBOL};
+use super::raw::{DECLARES_SYMBOL, ENTRY_SYMBOL, SOURCE_SETTINGS_MAX, SOURCE_SETTINGS_SYMBOL};
 use super::registry::{LoadError, Loading, Registry, Skipped};
 
 /// What a scan found.
@@ -324,33 +324,53 @@ impl Declared {
 /// section it lives in and to 4 KiB because the bytes are an untrusted
 /// file's.
 pub fn probe(path: &Path) -> Result<Probe, std::io::Error> {
+    found(path).map(|f| f.probe)
+}
+
+/// What [`probe`] reads and the settings declaration beside it.
+pub(crate) struct Found {
+    pub(crate) probe: Probe,
+    /// The text of `guatiao_source_settings`: `None` when the file has no
+    /// such symbol, `Err` (why) when it has one that cannot be read as the
+    /// bounded, terminated UTF-8 text it must be. Kept apart from `probe`
+    /// so a file whose settings are malformed is still a library to a scan.
+    pub(crate) settings: Result<Option<String>, &'static str>,
+}
+
+/// [`probe`] and the settings declaration, in one read of the file.
+pub(crate) fn found(path: &Path) -> Result<Found, std::io::Error> {
     let cache = object::ReadCache::new(std::fs::File::open(path)?);
     match object::FileKind::parse(&cache) {
         Ok(object::FileKind::MachOFat32) => {
             let fat = object::read::macho::MachOFatFile32::parse(&cache).map_err(|_| unparsed())?;
-            probe_slice(&cache, fat.arches())
+            found_slice(&cache, fat.arches())
         }
         Ok(object::FileKind::MachOFat64) => {
             let fat = object::read::macho::MachOFatFile64::parse(&cache).map_err(|_| unparsed())?;
-            probe_slice(&cache, fat.arches())
+            found_slice(&cache, fat.arches())
         }
-        _ => probe_object(&cache),
+        _ => found_object(&cache),
     }
 }
 
 /// [`probe`] over a file's bytes already read, as verified loading
 /// re-probes what it read.
 pub(crate) fn probe_bytes(bytes: &[u8]) -> Result<Probe, std::io::Error> {
+    found_bytes(bytes).map(|f| f.probe)
+}
+
+/// [`found`] over a file's bytes already read.
+pub(crate) fn found_bytes(bytes: &[u8]) -> Result<Found, std::io::Error> {
     match object::FileKind::parse(bytes) {
         Ok(object::FileKind::MachOFat32) => {
             let fat = object::read::macho::MachOFatFile32::parse(bytes).map_err(|_| unparsed())?;
-            probe_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
+            found_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
         }
         Ok(object::FileKind::MachOFat64) => {
             let fat = object::read::macho::MachOFatFile64::parse(bytes).map_err(|_| unparsed())?;
-            probe_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
+            found_object(fat_slice(bytes, fat.arches()).ok_or_else(no_slice)?)
         }
-        _ => probe_object(bytes),
+        _ => found_object(bytes),
     }
 }
 
@@ -398,11 +418,11 @@ fn running_cputype() -> Option<object::macho::CpuType> {
     }
 }
 
-/// Probes the slice of a universal file the loader would map here.
-fn probe_slice<R: object::read::ReadCacheOps, A: object::read::macho::FatArch>(
+/// [`found`] for the slice of a universal file the loader would map here.
+fn found_slice<R: object::read::ReadCacheOps, A: object::read::macho::FatArch>(
     cache: &object::ReadCache<R>,
     arches: &[A],
-) -> Result<Probe, std::io::Error> {
+) -> Result<Found, std::io::Error> {
     let want = running_cputype();
     let Some(arch) = arches.iter().find(|a| Some(a.cputype()) == want) else {
         return Err(std::io::Error::new(
@@ -411,11 +431,11 @@ fn probe_slice<R: object::read::ReadCacheOps, A: object::read::macho::FatArch>(
         ));
     };
     let (offset, size) = arch.file_range();
-    probe_object(cache.range(offset, size))
+    found_object(cache.range(offset, size))
 }
 
-/// [`probe`] over one object file's bytes.
-fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std::io::Error> {
+/// [`found`] over one object file's bytes.
+fn found_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Found, std::io::Error> {
     use object::{Object, ObjectSection, ObjectSymbol};
 
     let file = object::File::parse(data).map_err(|_| unparsed())?;
@@ -424,6 +444,7 @@ fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std:
     // trailing NUL the `dlsym` constants carry.
     let entry = &ENTRY_SYMBOL[..ENTRY_SYMBOL.len() - 1];
     let declares = &DECLARES_SYMBOL[..DECLARES_SYMBOL.len() - 1];
+    let settings = &SOURCE_SETTINGS_SYMBOL[..SOURCE_SETTINGS_SYMBOL.len() - 1];
 
     // `exports()` is the direct question and is what PE answers well. ELF
     // and Mach-O also answer through the dynamic symbol table, and a
@@ -440,6 +461,7 @@ fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std:
     }
     let mut has_entry = false;
     let mut declares_at: Option<u64> = None;
+    let mut settings_at: Option<u64> = None;
     // A table that cannot be read says nothing about the symbol, which is
     // not the same as saying it is absent.
     let exports = file.exports().map_err(|_| {
@@ -459,6 +481,10 @@ fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std:
             && let object::ExportTarget::Address { address } = export.target()
         {
             declares_at = Some(address);
+        } else if name == settings
+            && let object::ExportTarget::Address { address } = export.target()
+        {
+            settings_at = Some(address);
         }
     }
     for symbol in file.dynamic_symbols() {
@@ -472,28 +498,31 @@ fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std:
                 has_entry = true;
             } else if name == declares && declares_at.is_none() {
                 declares_at = Some(symbol.address());
+            } else if name == settings && settings_at.is_none() {
+                settings_at = Some(symbol.address());
             }
         }
     }
 
-    let mut declared = Declared::default();
-    if let Some(address) = declares_at {
-        // The section the address falls in, and from there no more than
-        // the window, the section's end and its bytes in the file allow:
-        // only those bytes are read.
+    // The section the address falls in, and from there no more than `max`
+    // bytes, the section's end and its bytes in the file allow: only those
+    // bytes are read.
+    let window_at = |address: u64, max: u64| -> Option<&'data [u8]> {
         let section = file
             .sections()
-            .find(|s| address >= s.address() && address < s.address().saturating_add(s.size()));
-        let window = section.and_then(|s| {
-            let into = address - s.address();
-            let (start, in_file) = s.file_range()?;
-            let len = in_file
-                .checked_sub(into)?
-                .min(s.size() - into)
-                .min(DECLARES_WINDOW as u64);
-            data.read_bytes_at(start.checked_add(into)?, len).ok()
-        });
-        match window.and_then(Declared::parse) {
+            .find(|s| address >= s.address() && address < s.address().saturating_add(s.size()))?;
+        let into = address - section.address();
+        let (start, in_file) = section.file_range()?;
+        let len = in_file
+            .checked_sub(into)?
+            .min(section.size() - into)
+            .min(max);
+        data.read_bytes_at(start.checked_add(into)?, len).ok()
+    };
+
+    let mut declared = Declared::default();
+    if let Some(address) = declares_at {
+        match window_at(address, DECLARES_WINDOW as u64).and_then(Declared::parse) {
             Some(found) => declared = found,
             None => {
                 return Err(std::io::Error::new(
@@ -503,10 +532,30 @@ fn probe_object<'data, R: object::ReadRef<'data>>(data: R) -> Result<Probe, std:
             }
         }
     }
-    Ok(Probe {
-        entry: has_entry,
-        declared,
+    let settings = match settings_at {
+        None => Ok(None),
+        Some(address) => read_settings(window_at(address, SOURCE_SETTINGS_MAX as u64 + 1)),
+    };
+    Ok(Found {
+        probe: Probe {
+            entry: has_entry,
+            declared,
+        },
+        settings,
     })
+}
+
+/// The settings text in the bytes at `guatiao_source_settings`: up to the
+/// first NUL, which must come within [`SOURCE_SETTINGS_MAX`] bytes, as UTF-8.
+fn read_settings(window: Option<&[u8]>) -> Result<Option<String>, &'static str> {
+    let window = window.ok_or("the settings declaration is not readable as data")?;
+    let end = window
+        .iter()
+        .position(|&b| b == 0)
+        .ok_or("the settings declaration is not terminated within 64 KiB")?;
+    core::str::from_utf8(&window[..end])
+        .map(|text| Some(text.to_string()))
+        .map_err(|_| "the settings declaration is not UTF-8")
 }
 
 /// Where a library file's code and data sit, at the addresses it was

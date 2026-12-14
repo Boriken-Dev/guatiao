@@ -21,6 +21,20 @@ write now.
   gives a matching value, as `{path, key, text}`, without quoting any
   value. `Weakens` and `FieldBuilder::weakens` write the mark and
   `FieldRef::weakens` reads it. `docs/encodings.md` states it.
+- **A source file declares the settings it accepts, readable before it is
+  mapped.** A source file may export the data symbol
+  `guatiao_source_settings`: its settings as a JSON Schema, UTF-8 text ended
+  by a NUL, at most 64 KiB. `Registry::source_file_settings` and
+  `guatiao_registry_source_file_settings` answer it as a schema value, with
+  the registry's own `import_dirs` added, reading the file as data (from
+  the bytes the check saw under a `Verify`) and running nothing.
+  `add_source_file` checks its configuration against it **before it maps
+  the file**, so a configuration that does not fit runs none of the
+  file's code (`SourceError::Invalid`, `GUATIAO_ERR_BAD_VALUE`; a
+  declaration that cannot be used is `SourceError::Settings`), and the
+  settings the schema marks `x-weakens` that the configuration gives are
+  told as notes with the source's first refresh. A file with no such symbol
+  is accepted as before. The C test source declares its settings.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new
