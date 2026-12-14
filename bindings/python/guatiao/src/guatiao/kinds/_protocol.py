@@ -173,6 +173,10 @@ def _shape(annotation: Any, *, answer: bool, where: str) -> Any:
     raise TypeError(f"{where}: {annotation!r} is no shape a slot can carry")
 
 
+class _Unresolved(TypeError):
+    """A name in a kind class's annotations that is not defined yet."""
+
+
 #: Names a kind class keeps for itself, never slots.
 _OWN = frozenset({"kind"})
 
@@ -202,35 +206,42 @@ class KindProtocol(Protocol):
         super().__init_subclass__(**kwargs)
         if floor_hash is None and kind is None and not is_object and struct is None:
             return
-        methods: list[Method] = []
-        stubs: dict[str, Any] = {}
-        for attr, fn in cls.__dict__.items():
-            if attr.startswith("_") or attr in _OWN or not callable(fn):
-                continue
-            where = f"{cls.__name__}.{attr}"
-            try:
-                hints = typing.get_type_hints(fn, include_extras=True)
-            except NameError as unknown:
-                raise TypeError(f"{where}: {unknown}; a kind class's annotations are read in its module") from None
-            params = list(fn.__code__.co_varnames[1 : fn.__code__.co_argcount])
-            missing = [p for p in params if p not in hints]
-            if missing or "return" not in hints:
-                raise TypeError(f"{where}: every argument and the answer need an annotation")
-            args = [_shape(hints[p], answer=False, where=f"{where}({p})") for p in params]
-            answer = _shape(hints["return"], answer=True, where=f"{where} answer")
-            methods.append(
-                Method(
-                    attr,
-                    [a for a in args if a is not None],
-                    answer,
-                    fallible=bool(getattr(fn, _FALLIBLE, False)),
-                    required=bool(getattr(fn, _REQUIRED, False)),
-                    arg_names=params,
-                    doc=inspect.cleandoc(fn.__doc__) if fn.__doc__ else None,
-                    sensitive=bool(getattr(fn, _SENSITIVE, False)),
+        stubs = {
+            attr: fn
+            for attr, fn in cls.__dict__.items()
+            if not attr.startswith("_") and attr not in _OWN and callable(fn)
+        }
+
+        def build() -> "list[Method]":
+            methods: list[Method] = []
+            for attr, fn in stubs.items():
+                where = f"{cls.__name__}.{attr}"
+                try:
+                    hints = typing.get_type_hints(fn, include_extras=True)
+                except NameError as unknown:
+                    raise _Unresolved(
+                        f"{where}: {unknown}; a kind class's annotations are read in its module"
+                    ) from None
+                params = list(fn.__code__.co_varnames[1 : fn.__code__.co_argcount])
+                missing = [p for p in params if p not in hints]
+                if missing or "return" not in hints:
+                    raise TypeError(f"{where}: every argument and the answer need an annotation")
+                args = [_shape(hints[p], answer=False, where=f"{where}({p})") for p in params]
+                answer = _shape(hints["return"], answer=True, where=f"{where} answer")
+                methods.append(
+                    Method(
+                        attr,
+                        [a for a in args if a is not None],
+                        answer,
+                        fallible=bool(getattr(fn, _FALLIBLE, False)),
+                        required=bool(getattr(fn, _REQUIRED, False)),
+                        arg_names=params,
+                        doc=inspect.cleandoc(fn.__doc__) if fn.__doc__ else None,
+                        sensitive=bool(getattr(fn, _SENSITIVE, False)),
+                    )
                 )
-            )
-            stubs[attr] = fn
+            return methods
+
         name = kind if kind is not None else cls.__name__.lower()
         doc = cls.__dict__.get("__doc__")
         if floor_hash is None:
@@ -238,14 +249,20 @@ class KindProtocol(Protocol):
             # hashes the same slots, so another language's declaration agrees.
             from ._description import floor_hash_of, slot_description
 
-            floor_hash = floor_hash_of(is_object, [slot_description(m) for m in methods])
-        built = Kind(
+            floor_hash = floor_hash_of(is_object, [slot_description(m) for m in build()])
+        # A kind naming itself, or one defined after it, is read at first
+        # use, when its module has defined them; the kind is there at once.
+        built = Kind.deferred(
             name,
             struct,
             floor_hash=floor_hash,
-            methods=methods,
+            build=build,
             is_object=is_object,
             doc=inspect.cleandoc(doc) if doc else None,
         )
         built.stubs = stubs
         setattr(cls, "kind", built)
+        try:
+            built.methods
+        except _Unresolved:
+            pass

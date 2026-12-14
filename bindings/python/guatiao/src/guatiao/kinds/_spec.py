@@ -10,7 +10,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import threading
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from .. import _abi
 from ..errors import Gone, Unsupported, check, raise_for_status
@@ -116,6 +116,8 @@ class Kind:
     disagrees with the struct fails here and not in a call.
     """
 
+    _pending: "tuple[Any, Callable[[], Sequence[Method]]]"
+
     def __init__(
         self,
         name: str,
@@ -129,10 +131,55 @@ class Kind:
         self.name = name
         self.doc = doc
         self.floor_hash = int(floor_hash)
-        self.methods = tuple(methods)
         self.is_object = bool(is_object)
         # A kind class's own method bodies: placeholders, never slots.
         self.stubs: dict[str, Any] = {}
+        self._complete(struct, methods)
+
+    @classmethod
+    def deferred(
+        cls,
+        name: str,
+        struct: Any = None,
+        *,
+        floor_hash: int,
+        build: "Callable[[], Sequence[Method]]",
+        is_object: bool = False,
+        doc: "str | None" = None,
+    ) -> "Kind":
+        """A kind whose methods are made by `build` the first time they are
+        looked at: what a kind that names itself, or one named by a kind
+        still to be defined, is built as (its slots hold the kind before it
+        has methods). The name and whether it is an object kind are known at
+        once."""
+        kind = object.__new__(cls)
+        kind.name = name
+        kind.doc = doc
+        kind.floor_hash = int(floor_hash)
+        kind.is_object = bool(is_object)
+        kind.stubs = {}
+        kind._pending = (struct, build)
+        return kind
+
+    def __getattr__(self, attr: str) -> Any:
+        # Only a deferred kind lacks these, and only until it is complete.
+        pending = self.__dict__.get("_pending")
+        if pending is None or attr not in ("methods", "_by_name", "struct", "floor"):
+            raise AttributeError(attr)
+        struct, build = pending
+        del self.__dict__["_pending"]
+        try:
+            self._complete(struct, build())
+        except BaseException:
+            for half in ("methods", "_by_name", "struct", "floor"):
+                self.__dict__.pop(half, None)
+            self.__dict__["_pending"] = pending
+            raise
+        return getattr(self, attr)
+
+    def _complete(self, struct: Any, methods: Sequence[Method]) -> None:
+        name = self.name
+        self.methods = tuple(methods)
         self._by_name = {m.name: m for m in self.methods}
         # A kind is built here with no description to check, and without
         # the library.

@@ -9,6 +9,7 @@ ways round."""
 from __future__ import annotations
 
 import ctypes
+import importlib.util
 import json
 import logging
 import os
@@ -164,10 +165,117 @@ def test_a_description_that_is_not_one_is_refused_naming_where():
         "name": "node",
         "floor_hash": 2,
         "object": True,
-        "slots": [{"name": "next", "args": [], "answer": {"type": "object", "kind": "node"}}],
+        "slots": [{"name": "next", "fallible": True, "args": [], "answer": {"type": "object", "kind": "node"}}],
     }
-    with pytest.raises(TypeError, match="refers to itself"):
-        kinds.kinds_of({"kinds": [loop]})
+    # A kind may name itself through its slots, or another kind that names it.
+    node = kinds.kinds_of({"kinds": [loop]})["node"]
+    assert node.methods[0].returns.kind is node
+
+
+def _text_slot(name):
+    return {"name": name, "required": True, "fallible": False, "args": [], "answer": {"type": "text"}}
+
+
+def _opens(name, arg, kind):
+    args = [{"name": arg, "type": "str"}] if arg else []
+    return {"name": name, "required": True, "fallible": True, "args": args, "answer": {"type": "object", "kind": kind}}
+
+
+#: A kind whose slot opens objects of the same kind, and two kinds that open each other.
+_SELF_REFERRING = {
+    "kinds": [
+        {"name": "host_directory", "floor_hash": 7, "object": True,
+         "slots": [_text_slot("path"), _opens("open", "name", "host_directory")]},
+        {"name": "ping", "floor_hash": 8, "object": True, "slots": [_text_slot("label"), _opens("pong", "", "pong")]},
+        {"name": "pong", "floor_hash": 9, "object": True, "slots": [_text_slot("label"), _opens("ping", "", "ping")]},
+    ]
+}
+
+
+class _Directory:
+    def __init__(self, path):
+        self._path = path
+
+    def path(self):
+        return self._path
+
+    def open(self, name):
+        return _Directory(f"{self._path}/{name}")
+
+
+class _Ping:
+    def label(self):
+        return "ping"
+
+    def pong(self):
+        return _Pong()
+
+
+class _Pong:
+    def label(self):
+        return "pong"
+
+    def ping(self):
+        return _Ping()
+
+
+def test_a_kind_whose_slots_open_objects_of_its_own_kind_loads_and_is_served():
+    loaded = kinds.kinds_of(_SELF_REFERRING)
+    directory = loaded["host_directory"]
+    assert directory.methods[1].returns.kind is directory
+    assert loaded["ping"].methods[1].returns.kind is loaded["pong"]
+    assert loaded["pong"].methods[1].returns.kind is loaded["ping"]
+    raw = _serve.serve(directory, _Directory("root"))
+    try:
+        root = directory.bind(raw.table, raw.size, raw.ctx)
+        child = root.open("a")
+        grandchild = child.open("b")
+        assert grandchild.path() == "root/a/b"
+        grandchild.destroy()
+        child.destroy()
+    finally:
+        _serve.release(raw.ctx)
+    raw = _serve.serve(loaded["ping"], _Ping())
+    try:
+        ping = loaded["ping"].bind(raw.table, raw.size, raw.ctx)
+        pong = ping.pong()
+        again = pong.ping()
+        assert (pong.label(), again.label()) == ("pong", "ping")
+        again.destroy()
+        pong.destroy()
+    finally:
+        _serve.release(raw.ctx)
+    assert describe_round_trip(loaded) == _SELF_REFERRING
+
+
+def describe_round_trip(loaded):
+    return kinds.describe_kinds(*loaded.values())
+
+
+def test_the_written_module_of_kinds_naming_themselves_imports_and_type_checks(tmp_path):
+    text = kinds.generate(_SELF_REFERRING, source="loop.kinds.json")
+    module = tmp_path / "loop_kinds.py"
+    module.write_text(text, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("loop_kinds", module)
+    assert spec is not None and spec.loader is not None
+    written = importlib.util.module_from_spec(spec)
+    sys.modules["loop_kinds"] = written
+    try:
+        spec.loader.exec_module(written)
+        assert written.HostDirectory.kind.methods[1].returns.kind is written.HostDirectory.kind
+        assert written.Ping.kind.methods[1].returns.kind is written.Pong.kind
+        described = kinds.describe_kinds(written.HostDirectory, written.Ping)
+        for one in described["kinds"]:
+            one.pop("doc")
+        assert described == _SELF_REFERRING
+    finally:
+        del sys.modules["loop_kinds"]
+    try:
+        import mypy.api
+    except ImportError:
+        pytest.skip("mypy is not installed")
+    out, err, status = mypy.api.run(["--strict", "--no-incremental", "--cache-dir", str(tmp_path / "cache"), str(module)])
+    assert status == 0, out + err
 
 
 def test_kind_classes_describe_as_the_document_they_were_written_from():

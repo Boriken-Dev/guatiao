@@ -57,8 +57,8 @@ def _document(document: Document) -> "list[Mapping[str, Any]]":
 def _ordered(kinds: "list[Mapping[str, Any]]", outside: Callable[[str], bool]) -> "list[Mapping[str, Any]]":
     """The kinds with every object kind a slot names before the kind
     naming it, otherwise in document order: the order a module defines
-    them in. A kind found neither here nor `outside` is refused, and so
-    is a cycle."""
+    them in. A kind found neither here nor `outside` is refused. Kinds
+    naming each other, or themselves, keep the order they are met in."""
     by_name: "dict[str, Mapping[str, Any]]" = {}
     for k in kinds:
         name = k.get("name")
@@ -72,10 +72,8 @@ def _ordered(kinds: "list[Mapping[str, Any]]", outside: Callable[[str], bool]) -
     making: "list[str]" = []
 
     def visit(name: str) -> None:
-        if name in done:
+        if name in done or name in making:
             return
-        if name in making:
-            raise TypeError(f"{name} refers to itself through its slots, which a description cannot load here")
         making.append(name)
         for named in _named_kinds(by_name[name]):
             if named in by_name:
@@ -152,38 +150,50 @@ def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kin
     its parsed object) or the one `Registry.kind_descriptions` answers.
 
     An object kind a slot names is found in the document, else among
-    `known` (kind classes or `Kind`s). `TypeError` names the kind and the
-    slot for a document that is not one, a type it does not know, or kinds
-    that refer to each other in a cycle.
+    `known` (kind classes or `Kind`s); a kind may name itself, or another
+    that names it. `TypeError` names the kind and the slot for a document
+    that is not one or a type it does not know.
     """
     outside = {k.name: k for k in (kind_of(one) for one in known)}
     built: "dict[str, Kind]" = dict(outside)
     out: "dict[str, Kind]" = {}
-    for description in _ordered(_document(document), lambda name: name in outside):
-        name = description["name"]
-        methods = []
-        for i, slot in enumerate(description.get("slots", [])):
-            where = f"{name}.{slot.get('name', i)}"
-            args = slot.get("args", [])
-            methods.append(
-                Method(
-                    str(slot["name"]),
-                    [_arg(a, built, f"{where} argument {j}") for j, a in enumerate(args)],
-                    _answer(slot.get("answer"), built, f"{where} answer"),
-                    fallible=bool(slot.get("fallible")),
-                    required=bool(slot.get("required")),
-                    sensitive=bool(slot.get("sensitive")),
-                    arg_names=[str(a.get("name", f"arg{j}")) for j, a in enumerate(args)],
+    described = _ordered(_document(document), lambda name: name in outside)
+
+    def methods_of(description: Mapping[str, Any]) -> "Callable[[], list[Method]]":
+        def build() -> "list[Method]":
+            name = description["name"]
+            methods = []
+            for i, slot in enumerate(description.get("slots", [])):
+                where = f"{name}.{slot.get('name', i)}"
+                args = slot.get("args", [])
+                methods.append(
+                    Method(
+                        str(slot["name"]),
+                        [_arg(a, built, f"{where} argument {j}") for j, a in enumerate(args)],
+                        _answer(slot.get("answer"), built, f"{where} answer"),
+                        fallible=bool(slot.get("fallible")),
+                        required=bool(slot.get("required")),
+                        sensitive=bool(slot.get("sensitive")),
+                        arg_names=[str(a.get("name", f"arg{j}")) for j, a in enumerate(args)],
+                    )
                 )
-            )
-        kind = Kind(
+            return methods
+
+        return build
+
+    # Every kind exists, without its methods, before any method names one.
+    for description in described:
+        name = description["name"]
+        kind = Kind.deferred(
             name,
             floor_hash=int(description["floor_hash"]),
-            methods=methods,
+            build=methods_of(description),
             is_object=bool(description.get("object")),
         )
         built[name] = kind
         out[name] = kind
+    for description in described:
+        out[description["name"]].methods
     return {d["name"]: out[d["name"]] for d in _document(document)}
 
 

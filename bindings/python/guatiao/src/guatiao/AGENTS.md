@@ -281,7 +281,9 @@ last (a Rust method answering `Result`).
 | `None` | -- | no answer |
 
 A kind class's annotations are read in its module: define it at module
-level. A method may not be named `has`, `kind`, `ctx`, `size` (a
+level. A class naming itself, or a class defined after it, in an annotation
+(`Taken[Directory]` inside `Directory`) has its methods read the first time
+they are used, when the module has defined both. A method may not be named `has`, `kind`, `ctx`, `size` (a
 remote's own) or start with `_`; a slot is found by position, so name it
 otherwise. A slot may be named `close`: on a `kinds.Object` whose kind has
 one, `close()` calls it, and `destroy()` ends the object. A required method may follow an optional one. `Kind` refuses,
@@ -346,9 +348,9 @@ serialised by it.
 document a kind crate commits as `<crate>.kinds.json`, its JSON text or
 parsed, or what `Registry.kind_descriptions` answers) answers each `Kind`
 by name, the same a kind class builds. An object kind a slot names is
-found in the document, else among `known` (kind classes or `Kind`s);
-`TypeError` names the kind and slot for what is not a description, a type
-it does not know, or kinds referring to each other in a cycle.
+found in the document, else among `known` (kind classes or `Kind`s), and
+may be the kind itself or one that names it back; `TypeError` names the
+kind and slot for what is not a description or a type it does not know.
 `kinds.generate(document, *, source="", command="")` answers the module
 of the kinds as typed `Protocol` classes (object kinds first, docs as
 docstrings, `source`/`command` in its first lines); `python -m
