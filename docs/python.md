@@ -276,7 +276,10 @@ site-packages and the bridge's own `paths` (where `guatiao` and the kind
 modules are) belong to the interpreter's installation, not to the
 library, and are not covered, nor is anything the library's own code
 opens or runs by hand (`open`, `exec`, `runpy`, `ctypes`, `importlib`
-called directly). A library's modules are not compiled to `.pyc` files.
+called directly). A library's modules are never compiled to `.pyc` files, whether the host
+checks or not: nothing is written under the library's directories, and a
+`__pycache__` there is never read (a sourceless `.pyc` beside a module is,
+through the host, as above).
 A module imported lazily, from a provider call, is read and checked then,
 on the calling thread.
 

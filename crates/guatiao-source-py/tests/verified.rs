@@ -100,6 +100,20 @@ fn put(dir: &Path, id: &str, version_in_manifest: bool) {
     .unwrap();
 }
 
+/// No `__pycache__` or `.pyc` where the library lives: importing it writes nothing there.
+fn no_bytecode(dir: &Path) {
+    assert!(
+        !dir.join("__pycache__").exists(),
+        "bytecode was cached beside the library"
+    );
+    let pyc = std::fs::read_dir(dir).unwrap().filter_map(Result::ok);
+    assert!(
+        pyc.filter(|e| e.path().extension().is_some_and(|x| x == "pyc"))
+            .count()
+            == 0
+    );
+}
+
 fn ran(dir: &Path, id: &str, which: &str) -> bool {
     dir.join(format!("{id}.{which}.ran")).exists()
 }
@@ -208,6 +222,7 @@ fn a_module_runs_the_bytes_its_check_was_shown() {
     }
     drop(seen);
     assert!(ran(&dir, id, "main") && ran(&dir, id, "words"));
+    no_bytecode(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -430,5 +445,6 @@ fn without_a_check_the_library_imports_as_ever() {
     assert!(changed.refused.is_empty(), "{changed:?}");
     assert_eq!(greeting(&registry, "vl_unset_checked"), "checked ana");
     assert!(ran(&dir, id, "main") && ran(&dir, id, "words"));
+    no_bytecode(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }

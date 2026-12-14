@@ -225,8 +225,29 @@ class _HostFinder:
         return None
 
 
+class _NoBytecode:
+    """Stands in for the finder when no host reads the library's files: the
+    default importer then loads its modules, and must not write `__pycache__`
+    beside them while the library is open."""
+
+    _held = [0, False]
+
+    def __init__(self):
+        if not _NoBytecode._held[0]:
+            _NoBytecode._held[1] = sys.dont_write_bytecode
+        _NoBytecode._held[0] += 1
+        sys.dont_write_bytecode = True
+
+    def release(self):
+        _NoBytecode._held[0] -= 1
+        if not _NoBytecode._held[0]:
+            sys.dont_write_bytecode = _NoBytecode._held[1]
+
+
 def _unhook(finder):
-    if finder is not None and finder in sys.meta_path:
+    if isinstance(finder, _NoBytecode):
+        finder.release()
+    elif finder is not None and finder in sys.meta_path:
         sys.meta_path.remove(finder)
 
 
@@ -241,7 +262,7 @@ def open_library(module_name, version, kinds, paths, host, read, checking):
     """Imports `module_name` afresh from `paths`, the module being the
     library, and answers the address of its library descriptor and a
     handle that `close_library` takes. `read` is the host's file read (None
-    for none): while the library is open, the modules under `paths` are read
+    for none, and then no bytecode is written for the library): while the library is open, the modules under `paths` are read
     through it. `checking` answers whether the host checks what it reads
     (None for never). `host` is the address of the
     `guatiao_host_info` of the host loading it (0 for none): code under
@@ -268,6 +289,8 @@ def open_library(module_name, version, kinds, paths, host, read, checking):
         if read is not None:
             finder = _HostFinder(roots, paths, read, checking)
             sys.meta_path.insert(0, finder)
+        else:
+            finder = _NoBytecode()
         if host:
             from guatiao import host as host_module
 
