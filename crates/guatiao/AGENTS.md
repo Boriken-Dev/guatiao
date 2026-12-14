@@ -2475,9 +2475,16 @@ reg.set_verify(None)?;                                 // off again; never Err
   the library's. Every one is read and checked before the first is mapped,
   so a refusal runs none of them and not the file. One another handle
   writes is `Unverifiable` unless `Unheld` is allowed (then checked unheld,
-  mapped by its path and reported). What the loader finds by itself
-  (beside the file, beside the host, a directory the process added, the
-  system directory, a module already loaded) is never shown to the check.
+  mapped by its path and reported). The files in the library's own
+  directory that the narrow search takes first for its imports are shown
+  the same way, with each one's own imports and the libraries its exports
+  forward to found there, before the library is mapped, under either
+  placement (a copy's imports are searched in the copy's directory, so the
+  files beside the original are mapped first by their paths and the copy
+  binds to those); a library already loaded, an API set and a known DLL
+  answer for their names and are not shown. What the loader finds
+  elsewhere (beside the host, a directory the process added, the system
+  directory, a module already loaded) is never shown to the check.
   Elsewhere the platform's loader finds every import itself.
 - **A source's own files** (`Role::File`): every file a source reads
   through `host.read_file` (its libraries' manifests, scripts, modules,
@@ -2637,9 +2644,9 @@ reg.set_verify(None)?;                                 // off again; never Err
     FreeBSD every import (`DT_NEEDED` through `RUNPATH`,
     `LD_LIBRARY_PATH`, the loader's cache, an object already loaded,
     libpython among them); on Windows what the loader finds beside the
-    file, beside the host, in the system directory or already loaded,
-    what an import mapped first imports itself (found beside it), and
-    delay-loaded imports and any `LoadLibrary` a library makes as it runs,
+    host, in a directory the process added, in the system directory or
+    already loaded, what an import mapped from `import_dirs` or `PATH`
+    imports itself (found beside it), and delay-loaded imports and any `LoadLibrary` a library makes as it runs,
     which use the process's search (a host can narrow it with
     `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
   - files a library's own code opens: Lua's `dofile`, `loadfile`,

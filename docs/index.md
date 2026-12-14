@@ -257,13 +257,15 @@ On Windows, a library the file imports that the registry maps first,
 because the search left it missing (from a source file's `import_dirs`, or
 from `PATH` under the import search `path`, with what it forwards to beside
 it), is checked as well, as an import (`Role::Import`, in C
-`GUATIAO_ROLE_IMPORT`), with the path it was found at: each is held and
+`GUATIAO_ROLE_IMPORT`), with the path it was found at; so is each file in
+the library's own directory that the loader would take for one of its
+imports, for an import of that import, or for a library one forwards to. Each is held and
 read and checked before the first of them is mapped, then mapped from where
 it lies, never copied, so a refusal of one runs none of them and not the
-file. What the loader finds by itself (beside the file or the host, in a
-directory the process added, in the system directory, a library already
-loaded) is not shown to the check: a host pinning those keeps them where
-only it can write.
+file. What the loader finds elsewhere (beside the host, in a directory the
+process added, in the system directory, a library already loaded) is not
+shown to the check: a host pinning those keeps them where only it can
+write.
 
 A source reads its libraries' own files (manifests, scripts, the modules
 they import, wasm bytes, the kind documents it is configured with)
@@ -317,9 +319,9 @@ bytes between the check and their use. It does not cover:
 - imports the platform's loader finds by itself: every import on Linux,
   macOS and FreeBSD (through `RUNPATH`, `LD_LIBRARY_PATH`, the loader's
   cache or an object already loaded, libpython among them); on Windows
-  what it finds beside the file or the host, in the system directory or
-  already loaded, what an import mapped first imports itself, delay-loaded
-  imports, and any library a library loads itself as it runs (narrow the
+  what it finds beside the host, in a directory the process added, in the
+  system directory or already loaded, what an import mapped from
+  `import_dirs` or `PATH` imports itself, delay-loaded imports, and any library a library loads itself as it runs (narrow the
   process's search with
   `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
 - files a library's own code opens as data: Lua's `io.open`, Python's `open`, `exec`, `runpy`, `ctypes` and

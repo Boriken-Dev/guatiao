@@ -80,10 +80,15 @@ pub enum Role {
     /// one the loader's narrow search leaves missing, found in a source
     /// file's `import_dirs` or, under
     /// [`ImportSearch::Path`](super::ImportSearch::Path), the wider search,
-    /// with what it forwards to beside it. Held in place, never copied, and
-    /// mapped from there; every one is checked before the first is mapped.
-    /// What the loader finds for itself (beside the file, the system
-    /// directory, a library already loaded) is not shown to the check.
+    /// with what it forwards to beside it; and each file in the library's
+    /// own directory the loader would take for an import of the library,
+    /// of such an import, or for a library one forwards to (unless a
+    /// library already loaded, an API set or a known DLL answers for the
+    /// name). Held in place, never copied, and mapped from there; every
+    /// one is checked before the first is mapped. What the loader finds
+    /// elsewhere (beside the host, a directory the process added, the
+    /// system directory, a library already loaded) is not shown to the
+    /// check.
     Import,
     /// One of a library's own files a source reads through its host
     /// (`Host::read_file`): a script, a module it imports, wasm bytes, a

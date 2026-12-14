@@ -1980,8 +1980,10 @@ pub const GUATIAO_ROLE_LIBRARY: u32 = 0;
 pub const GUATIAO_ROLE_SOURCE: u32 = 1;
 /// `guatiao_checked`'s `role`: a library a file imports that the registry
 /// maps first on Windows, from a source file's `import_dirs` or, under
-/// `GUATIAO_IMPORT_SEARCH_PATH`, the wider search; held in place, never
-/// copied. What the loader finds itself is not shown to the check.
+/// `GUATIAO_IMPORT_SEARCH_PATH`, the wider search, or from the library's own
+/// directory where the loader would take it first; held in place, never
+/// copied. What the loader finds elsewhere (beside the host, the system
+/// directory, a library already loaded) is not shown to the check.
 pub const GUATIAO_ROLE_IMPORT: u32 = 2;
 /// `guatiao_checked`'s `role`: one of a library's own files a source reads
 /// through its host's `read_file` (a script, a module, wasm bytes, a
