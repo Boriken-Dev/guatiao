@@ -1509,7 +1509,7 @@ impl Inner {
             tree_bound(config) + 64,
             |call, out| {
                 let at = protocol::start_instantiate(out, call, table, config)?;
-                protocol::finish(out, at, usize::MAX)
+                protocol::finish(out, at, self.send_max)
             },
         )?;
         let Frame::Reply { body, .. } = Frame::decode(&reply, Alloc::rust()).map_err(bad)? else {
@@ -1840,6 +1840,9 @@ impl Inner {
                 protocol::put_instances(&mut out, &exported);
                 if protocol::finish(&mut out, at, self.send_max).is_err() {
                     out.clear();
+                    for (_, object) in &exported {
+                        self.unexport(*object);
+                    }
                     protocol::refusal(
                         &mut out,
                         call,

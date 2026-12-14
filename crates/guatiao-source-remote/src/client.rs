@@ -204,16 +204,24 @@ impl Serve for Tables {
         if ctx == PROVIDER_CTX {
             return link.call(Target::Table(id), kind, slot, args);
         }
-        let object = lock(&self.instances)
-            .get(&ctx)
-            .and_then(|tables| tables.get(&id))
-            .copied()
-            .ok_or_else(|| {
+        let object = {
+            let instances = lock(&self.instances);
+            let tables = instances.get(&ctx).ok_or_else(|| {
                 ProviderError::new(
                     Status::GUATIAO_ERR_GONE,
                     "the instance went with the link that built it",
                 )
             })?;
+            tables.get(&id).copied().ok_or_else(|| {
+                ProviderError::new(
+                    Status::GUATIAO_ERR_NOT_FOUND,
+                    &format!(
+                        "the peer built the instance without an object for `{}`",
+                        kind.name()
+                    ),
+                )
+            })?
+        };
         link.call(Target::Object(object), kind, slot, args)
     }
 

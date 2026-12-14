@@ -167,8 +167,9 @@ fn a_configuration_carrying_a_secret_leaves_nothing_in_the_links_frames() {
     let plain = config(Alloc::rust());
     let control = seen_after(|| {
         assert!(offer.instantiate(&plain).is_err());
-        drop(plain);
     });
+    // The caller's own tree goes after the count: it is not what is seen.
+    drop(plain);
     assert!(
         control >= 1,
         "the watcher sees an ordinary configuration's frames: {control}"

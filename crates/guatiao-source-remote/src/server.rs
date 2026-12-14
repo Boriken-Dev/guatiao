@@ -117,6 +117,10 @@ impl Known {
 /// One provider table, held open for a link.
 struct Held {
     remote: DescribedRemote,
+    /// Whether the provider keeps a default instance to call: one built
+    /// only from a configuration has a null `ctx`, which a table must not
+    /// be called with.
+    default: bool,
 }
 
 impl Table for Held {
@@ -125,6 +129,12 @@ impl Table for Held {
     }
 
     fn call(&self, slot: usize, args: Vec<Arg<'_>>) -> Result<Answer, ProviderError> {
+        if !self.default {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_NULL,
+                "the provider keeps no default instance: build one with INSTANTIATE",
+            ));
+        }
         self.remote.call(slot, args)
     }
 }
@@ -386,7 +396,8 @@ impl ServerInner {
                     kind: kind_name.clone(),
                 };
                 let id = self.table_id(at.clone());
-                held.push((id, at, Arc::new(Held { remote })));
+                let default = p.view().has_default_instance();
+                held.push((id, at, Arc::new(Held { remote, default })));
             }
         }
         Ok(held)
@@ -457,44 +468,50 @@ impl Handler for ServerInner {
                     "no such table on this link: the library is not open, or has gone",
                 )
             })?;
-        let registry = lock(&self.registry);
-        let loaded = registry
-            .loaded()
-            .iter()
-            .find(|l| l.id == at.library && self.stamp(&l.key, &l.version) == at.stamp)
-            .ok_or_else(|| {
-                ProviderError::new(
-                    Status::GUATIAO_ERR_GONE,
-                    &format!("`{}` is not served under that stamp any more", at.library),
-                )
-            })?;
-        let key: &str = &loaded.key;
-        let p = registry
-            .all()
-            .iter()
-            .find(|p| p.library() == key && p.id() == at.provider)
-            .ok_or_else(|| {
+        // The registry is locked only to find the provider: building an
+        // instance runs its code, which may be slow or call back here.
+        let (view, served) = {
+            let registry = lock(&self.registry);
+            let loaded = registry
+                .loaded()
+                .iter()
+                .find(|l| l.id == at.library && self.stamp(&l.key, &l.version) == at.stamp)
+                .ok_or_else(|| {
+                    ProviderError::new(
+                        Status::GUATIAO_ERR_GONE,
+                        &format!("`{}` is not served under that stamp any more", at.library),
+                    )
+                })?;
+            let key: &str = &loaded.key;
+            let p = registry
+                .all()
+                .iter()
+                .find(|p| p.library() == key && p.id() == at.provider)
+                .ok_or_else(|| {
+                    ProviderError::new(Status::GUATIAO_ERR_GONE, "the provider is not served now")
+                })?;
+            let kinds = self.kinds_for(p).ok_or_else(|| {
                 ProviderError::new(Status::GUATIAO_ERR_GONE, "the provider is not served now")
             })?;
-        let kinds = self.kinds_for(p).ok_or_else(|| {
-            ProviderError::new(Status::GUATIAO_ERR_GONE, "the provider is not served now")
-        })?;
-        // The kinds the catalog lists for it, as `hold` serves them.
-        let mut served = Vec::new();
-        for kind_name in p.kinds() {
-            let Some(kind) = kinds.get(kind_name) else {
-                continue;
-            };
-            if kind.object() {
-                continue;
+            // The kinds the catalog lists for it, as `hold` serves them.
+            let mut served = Vec::new();
+            for kind_name in p.kinds() {
+                let Some(kind) = kinds.get(kind_name) else {
+                    continue;
+                };
+                if kind.object() {
+                    continue;
+                }
+                let caller = self.caller(kind)?;
+                // A kind whose table does not fit is not in the catalog either.
+                if DescribedRemote::new(p.view(), Arc::clone(&caller)).is_err() {
+                    continue;
+                }
+                served.push((kind_name.clone(), caller));
             }
-            let caller = self.caller(kind)?;
-            // A kind whose table does not fit is not in the catalog either.
-            if DescribedRemote::new(p.view(), Arc::clone(&caller)).is_err() {
-                continue;
-            }
-            served.push((kind_name.clone(), caller));
-        }
+            (p.view().clone(), served)
+        };
+        let p = &view;
         let mut served = served.into_iter();
         let (first_kind, first_caller) = served.next().ok_or_else(|| {
             ProviderError::new(
@@ -502,7 +519,7 @@ impl Handler for ServerInner {
                 "the provider serves no table",
             )
         })?;
-        let first = DescribedRemote::instantiate(p.view(), first_caller, config).map_err(
+        let first = DescribedRemote::instantiate(p, first_caller, config).map_err(
             |e: InstantiateError| match e {
                 InstantiateError::Refused(e) => e,
                 other => ProviderError::new(other.status(), &other.to_string()),
@@ -515,7 +532,7 @@ impl Handler for ServerInner {
         let mut siblings = Vec::new();
         for (kind_name, caller) in served {
             let remote = first
-                .sibling(p.view(), caller)
+                .sibling(p, caller)
                 .map_err(|e| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &e.to_string()))?;
             siblings.push((kind_name, remote));
         }
