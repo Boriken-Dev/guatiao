@@ -686,11 +686,16 @@ using value = n.adopt(out, lib.alloc);       // a Value; it frees the tree and `
   `u64`, `i64`, `ptrAt`, `size`, `bytesAt`, `textAt`, `stringText` (an
   owned `guatiao_string`), writers `setU8`, `setU32`, `setU64`, `setPtr`,
   `setSize` (`ptrAt`, `size`, `setPtr` and `setSize` are a word wide);
+  `withView(ptr, len, use)` runs `use` over a `Uint8Array` of the bytes in
+  place, which it must not keep, and detaches it before returning;
   `freeNode(node)` frees what a node owns through the core library. The
   layout, in bytes for this platform: `WORD`, `SIZE`, `VALUE`, `ENTRY`,
   `OWNED`, `VIEW` (a borrowed array's `ptr`, `len`, `stride`), `ALLOC`;
   `Status`, `Tag`.
-  `koffi()` is the one koffi, for a package's own callbacks.
+  `koffi()` is the one koffi, for a package's own callbacks. Read memory
+  through these, not `koffi.view`: Node frees a view by posting to its
+  event loop from the thread that collects it, and on Windows one
+  collected while the process exits aborts it.
 - Trees: `adopt(root, alloc?) -> Value` takes over a root a call wrote
   into memory from `alloc()`; `withNodes(items, body)` lends `Ref`s as
   they are and plain data built for the call; `nodeOf(ref)` is a `Ref`'s

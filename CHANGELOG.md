@@ -2453,6 +2453,17 @@ write now.
 
 ### Fixed
 
+- **A Node process using the binding no longer aborts at exit on Windows**
+  with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
+  src\win\async.c`. Every read and write of native memory made a koffi
+  view, an ArrayBuffer Node frees by posting to its event loop from the
+  thread that collects it; V8's background sweeper freeing one while Node
+  closes that loop at exit hit libuv's assertion. Scalars now cross
+  through `koffi.decode` and `koffi.encode`, and a view of a run of bytes
+  is detached before the call that made it returns, freeing it there.
+  `guatiao/ffi` exports `withView(ptr, len, use)` for a package that
+  reads memory in place.
+
 - **A rotating WebTransport listener's certificates are keyed on P-256.**
   `WtListen::rotating` (and the server's own certificates for a page to pin)
   made them through coqui-peer-tls, which keys with rcgen's default curve,
