@@ -373,10 +373,11 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   all run on the first read, on the thread serving the link, which the
   `closer` (or `shutdown`) cancels at once (`ConnectionAborted`, the
   session closed); a client's in `connect`, which tries each address the
-  name resolves to. Chrome 155 refuses a pinned certificate with no X.509v3
-  extension: the ones `rotating` makes carry a subjectAltName, a subject
-  key identifier and basicConstraints, and one given to `presenting` needs
-  at least one extension. A client's own failure is a failure of the dial:
+  name resolves to. A certificate pinned by hash must be keyed on ECDSA
+  P-256, and Chrome 155 refuses one with no X.509v3 extension: the ones
+  `rotating` makes are keyed on P-256 and carry a subjectAltName, a subject
+  key identifier and basicConstraints, and one given to `presenting` for a
+  page to pin needs a P-256 key and at least one extension. A client's own failure is a failure of the dial:
   a refused certificate reads as the verifier's words, a server that did
   not answer as `TimedOut` (on Windows an unreachable server is too: quinn
   surfaces no ICMP error), a QUIC handshake that did not finish as

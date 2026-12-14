@@ -601,7 +601,7 @@ let connect = WsConnect::new("wss://192.0.2.21:7443/").tls(&host)?;
 
 - **Identity.** A PEM file holding a certificate and its PKCS#8 key
   (`identity.pem` under a state directory, made on first use with an
-  ECDSA P-256 key, readable by its owner alone on Unix), and the
+  ECDSA key, readable by its owner alone on Unix), and the
   certificate's chain after it when one was issued (the fingerprint is
   the certificate's; a peer pinning it takes no chain unless its policy
   says `allow_chain_when_pinned`). It is a secret: a manifest names it by
@@ -893,11 +893,12 @@ issued for the server's name, which pages trust as they trust any site.
 With `--state-dir` (TLS) it presents the identity there, which native
 peers pin; the trust store decides clients as on every TLS transport.
 
-Chrome refuses a certificate pinned by hash that carries no X.509v3
-extension. The certificates the server makes carry a subjectAltName, a
-subject key identifier and basicConstraints; one given with
-`--identity` for a page to pin needs at least one extension and a
-validity of at most 14 days.
+A certificate pinned by hash must be keyed on ECDSA P-256 (the
+WebTransport specification's one algorithm), and Chrome refuses one that
+carries no X.509v3 extension. The certificates the server makes are
+keyed on P-256 and carry a subjectAltName, a subject key identifier and
+basicConstraints; one given with `--identity` for a page to pin needs a
+P-256 key, at least one extension and a validity of at most 14 days.
 
 In Rust, `transport::webtransport::{WtConnect, WtListen}`:
 `WtListen::bind(address, &config)` presents the configuration's

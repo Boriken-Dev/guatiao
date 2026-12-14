@@ -103,9 +103,45 @@ impl Presented {
     fn made(every: Duration) -> io::Result<Presented> {
         let now = SystemTime::now();
         let from = now.checked_sub(MARGIN).unwrap_or(now);
-        let identity = Identity::generate_with(from, now + 2 * every + MARGIN)
-            .map_err(|e| invalid(words(&e)))?;
-        Presented::of(identity)
+        Presented::of(pinnable(from, now + 2 * every + MARGIN)?)
+    }
+}
+
+/// A self-signed identity valid from `from` to `until` that a browser takes
+/// pinned by its hash, which requires a P-256 key. coqui-peer-tls's
+/// `Identity::generate_with` keys with rcgen's default curve, P-384 from
+/// rcgen 0.14.12, so this makes the same certificate on P-256 itself.
+fn pinnable(from: SystemTime, until: SystemTime) -> io::Result<Identity> {
+    let failed = |e: rcgen::Error| invalid(format!("a certificate cannot be made: {e}"));
+    let mut parameters =
+        rcgen::CertificateParams::new(vec![coqui_peer_tls::SERVER_NAME.to_owned()])
+            .map_err(failed)?;
+    parameters
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "coqui-peer");
+    // rcgen writes the subjectKeyIdentifier only beside basicConstraints, and
+    // a browser refuses a pinned certificate with no extensions.
+    parameters.is_ca = rcgen::IsCa::ExplicitNoCa;
+    parameters.not_before = from.into();
+    parameters.not_after = until.into();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(failed)?;
+    let certificate = parameters.self_signed(&key).map_err(failed)?;
+    Identity::from_pem(&format!("{}{}", certificate.pem(), key.serialize_pem()))
+        .map_err(|e| invalid(words(&e)))
+}
+
+#[cfg(test)]
+mod pinnable_tests {
+    use super::*;
+
+    /// id-ecPublicKey's curve parameter for P-256 (1.2.840.10045.3.1.7), DER.
+    const P256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+
+    #[test]
+    fn a_rotating_listeners_certificate_is_keyed_on_p256() {
+        let made = Presented::made(ROTATE_MAX).unwrap();
+        let der = made.identity.certificate_der();
+        assert!(der.windows(P256.len()).any(|w| w == P256), "not P-256");
     }
 }
 

@@ -2446,6 +2446,13 @@ write now.
 
 ### Fixed
 
+- **A rotating WebTransport listener's certificates are keyed on P-256.**
+  `WtListen::rotating` (and the server's own certificates for a page to pin)
+  made them through coqui-peer-tls, which keys with rcgen's default curve,
+  P-384 from rcgen 0.14.12: a client pinning them by hash, a browser's
+  `serverCertificateHashes` or wtransport's verifier, refused every one. They
+  are made on ECDSA P-256 here, with the same name and extensions.
+
 - **A function pointer read from a vtable or descriptor keeps its provenance.**
   `Alloc::from_raw`, a provider's slots, an object's `destroy` and a foreign
   library's entry, `unload` and imports were each rebuilt from an integer
