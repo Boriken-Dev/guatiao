@@ -247,6 +247,37 @@ impl Host {
             )
         })
     }
+
+    /// Whether the host shows the files [`read_file`](Host::read_file)
+    /// reads to a check (its registry's verified loading), asked now: a
+    /// source with a file it cannot serve from the bytes read (a compiled
+    /// module its interpreter maps by path) refuses that file while this is
+    /// `true`, rather than run it unchecked.
+    ///
+    /// # Errors
+    ///
+    /// `GUATIAO_ERR_NULL` when the host offers no services or reads no
+    /// files, `GUATIAO_ERR_GONE` once its registry is gone, or the status a
+    /// host answers that is neither yes nor no.
+    pub fn checks_files(&self) -> Result<bool, Status> {
+        let services = self.services().ok_or(Status::GUATIAO_ERR_NULL)?;
+        let read = services.read_file().ok_or(Status::GUATIAO_ERR_NULL)?;
+        // SAFETY: the host's own slot; a null `out` asks without reading,
+        // and the path, allocator and error are never touched then.
+        match unsafe {
+            read(
+                services.ctx(),
+                Str::new(""),
+                core::ptr::null(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+            )
+        } {
+            Status::GUATIAO_OK => Ok(true),
+            Status::GUATIAO_ERR_NOT_FOUND => Ok(false),
+            other => Err(other),
+        }
+    }
 }
 
 /// A host's services table, its `struct_size` checked against this
@@ -855,7 +886,13 @@ unsafe extern "C" fn services_alloc(ctx: *mut c_void) -> *const crate::value::al
 }
 
 /// The `read_file` slot: one of a library's own files, read whole, and
-/// shown to the registry's check first when it has one.
+/// shown to the registry's check first when it has one. With `out` null
+/// nothing is read: the answer is whether the registry checks the files
+/// it reads (`OK`) or not (`NOT_FOUND`).
+///
+/// A check bound to its thread is asked whether this is that thread before
+/// the setting is copied, so a refusal here never holds, nor lets go, what
+/// the check owns.
 ///
 /// # Safety
 ///
@@ -884,12 +921,21 @@ unsafe extern "C" fn services_read_file(
         let Some(block) = (unsafe { block_of(ctx) }) else {
             return Status::GUATIAO_ERR_NULL;
         };
-        if out.is_null() {
-            return Status::GUATIAO_ERR_NULL;
-        }
         let Some(shared) = block.state.upgrade() else {
             return Status::GUATIAO_ERR_GONE;
         };
+        if out.is_null() {
+            let checks = shared
+                .verify
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some();
+            return if checks {
+                Status::GUATIAO_OK
+            } else {
+                Status::GUATIAO_ERR_NOT_FOUND
+            };
+        }
         // SAFETY: the caller's contract.
         let Ok(path) = core::str::from_utf8(path.into()) else {
             return Status::GUATIAO_ERR_BAD_VALUE;
@@ -898,14 +944,39 @@ unsafe extern "C" fn services_read_file(
         let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
             return Status::GUATIAO_ERR_ALLOC;
         };
-        let verify = shared
-            .verify
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let verify = {
+            let setting = shared
+                .verify
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match setting.as_ref() {
+                Some(verify) if !verify.answers_here() => {
+                    drop(setting);
+                    // SAFETY: `err` is null or writable, as above.
+                    return unsafe {
+                        write_err(
+                            err,
+                            ProviderError::new(
+                                Status::GUATIAO_ERR_REFUSED,
+                                crate::library::verify::OFF_ITS_THREAD,
+                            ),
+                        )
+                    };
+                }
+                other => other.cloned(),
+            }
+        };
         drop(shared);
-        let path = std::path::Path::new(path);
-        let bytes = match std::fs::read(path) {
+        // As the check is shown it, and as it stays whatever the current
+        // directory becomes.
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
+        let path = path.as_path();
+        let read = super::open_regular(path, |p| std::fs::File::open(p)).and_then(|mut file| {
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map(|_| bytes)
+        });
+        let bytes = match read {
             Ok(bytes) => bytes,
             Err(e) => {
                 // SAFETY: `err` is null or writable, as above.

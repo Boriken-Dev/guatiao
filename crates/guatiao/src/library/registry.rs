@@ -1341,9 +1341,11 @@ impl Registry {
 
     /// Checks every file this registry opens from now on with `verify`,
     /// or stops checking with `None` (the default):
-    /// [`load_file`](Registry::load_file), a scan, a watched directory and
-    /// [`add_source_file`](Registry::add_source_file). What is already
-    /// open stays as it was opened.
+    /// [`load_file`](Registry::load_file), a scan, a watched directory,
+    /// [`add_source_file`](Registry::add_source_file) and the files a
+    /// source reads through its host. What is already open stays as it was
+    /// opened. A copy directory named relative to the current directory is
+    /// made absolute here.
     ///
     /// Each file is read once, hashed, shown to the check as [`Checked`],
     /// and mapped from those same bytes; a refusal maps nothing
@@ -1368,13 +1370,27 @@ impl Registry {
         if let Some(verify) = &verify {
             verify.offered()?;
         }
-        *self
-            .shared
-            .verify
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = verify.clone();
+        let verify = verify.map(Verify::absolute);
+        let published = core::mem::replace(
+            &mut *self
+                .shared
+                .verify
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            verify.clone(),
+        );
+        // Let go outside the lock: the last copy releases what the check
+        // owns, which must not wait on a read.
+        drop(published);
         self.verify = verify;
         Ok(())
+    }
+
+    /// Makes this thread the one a check bound to its thread answers on.
+    pub(crate) fn verify_answers_here(&self) {
+        if let Some(verify) = &self.verify {
+            verify.answer_here();
+        }
     }
 
     /// Whether this registry checks the files it opens.

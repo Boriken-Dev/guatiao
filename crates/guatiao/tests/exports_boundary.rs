@@ -1152,6 +1152,14 @@ fn registry_cases() -> Vec<(&'static str, fn())> {
                 guatiao_verified_remove(Str::new("copies"), None, core::ptr::null_mut(), a(), out)
             });
         }),
+        ("guatiao_verified_remove_unfinished", || {
+            // SAFETY: an empty directory name is the failure under test.
+            leaves_absent(
+                "verified_remove_unfinished",
+                Status::GUATIAO_ERR_BAD_VALUE,
+                |out| unsafe { guatiao_verified_remove_unfinished(Str::new(""), 0, a(), out) },
+            );
+        }),
     ]
 }
 

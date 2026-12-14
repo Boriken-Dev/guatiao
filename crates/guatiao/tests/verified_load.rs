@@ -1201,6 +1201,7 @@ fn c_settings<'a>(seen: &mut Seen, placement: u32, allow: u32, dir: &'a str) -> 
         ctx: (seen as *mut Seen).cast(),
         check: Some(c_check),
         release: Some(c_release),
+        flags: 0,
     }
 }
 
@@ -1252,6 +1253,12 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
         allow.allow = 16;
         assert_eq!(
             guatiao_registry_set_verify(reg, &allow),
+            Status::GUATIAO_ERR_BAD_VALUE
+        );
+        let mut flags = held;
+        flags.flags = 2;
+        assert_eq!(
+            guatiao_registry_set_verify(reg, &flags),
             Status::GUATIAO_ERR_BAD_VALUE
         );
         let empty_dir = c_settings(&mut seen, GUATIAO_PLACEMENT_COPY, 0, "");
@@ -1598,8 +1605,9 @@ fn a_library_reads_its_own_files_through_the_host_and_its_check() {
     );
 }
 
-/// The raw `read_file` slot: a null `out`, a null allocator and a path that
-/// is not UTF-8 are refused, and `out` is written ABSENT first.
+/// The raw `read_file` slot: a null `out` asks whether the host checks
+/// what it reads and reads nothing; a null allocator and a path that is
+/// not UTF-8 are refused, and `out` is written ABSENT first.
 #[test]
 fn the_read_file_slot_refuses_what_it_cannot_take() {
     let dir = scratch("read-file-slot");
@@ -1623,7 +1631,33 @@ fn the_read_file_slot_refuses_what_it_cannot_take() {
             &mut err,
         )
     };
-    assert_eq!(status, Status::GUATIAO_ERR_NULL);
+    assert_eq!(status, Status::GUATIAO_ERR_NOT_FOUND, "no check is set");
+    assert_eq!(host.checks_files(), Ok(false));
+    let shown = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&shown);
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            move |_| {
+                *counted.lock().unwrap() += 1;
+                Ok(())
+            },
+        )))
+        .unwrap();
+    // SAFETY: as above.
+    let status = unsafe {
+        read(
+            services.ctx,
+            Str::new(""),
+            core::ptr::null(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_OK, "a check is set");
+    assert_eq!(host.checks_files(), Ok(true));
+    assert_eq!(*shown.lock().unwrap(), 0, "asking reads and shows nothing");
+    registry.set_verify(None).unwrap();
     let mut out = Value::from(true);
     // SAFETY: as above, with a null allocator.
     let status = unsafe {
@@ -1657,4 +1691,698 @@ fn the_read_file_slot_refuses_what_it_cannot_take() {
     let status = unsafe { read(services.ctx, Str::new(&path), alloc, &mut out, &mut err) };
     assert_eq!(status, Status::GUATIAO_OK);
     assert_eq!(TryAsRef::<[u8]>::try_as_ref(&out), Some(&[1u8, 2, 3][..]));
+}
+
+// --- the check's threads, and calls back into the registry --------------
+
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use guatiao::exports::library::{
+    GUATIAO_VERIFY_SAME_THREAD, HostRegistry, guatiao_registry_host, guatiao_registry_libraries,
+};
+
+/// What a C check shared with the threads that read: how many calls are
+/// inside it now and at most, which threads called and released it, and
+/// whether a call waits to be let go.
+#[derive(Default)]
+struct Threads {
+    inside: AtomicUsize,
+    most: AtomicUsize,
+    calls: AtomicUsize,
+    released: AtomicUsize,
+    wait_for: AtomicUsize,
+    hold: AtomicBool,
+    callers: Mutex<Vec<std::thread::ThreadId>>,
+    releaser: Mutex<Option<std::thread::ThreadId>>,
+}
+
+unsafe extern "C" fn threads_check(
+    ctx: *mut core::ffi::c_void,
+    _checked: *const VerifyChecked<'static>,
+    _err: *mut ProviderError,
+) -> Status {
+    // SAFETY: the test's own `Threads`, alive until `release`.
+    let t = unsafe { &*ctx.cast::<Threads>() };
+    t.callers.lock().unwrap().push(std::thread::current().id());
+    t.calls.fetch_add(1, Ordering::SeqCst);
+    let now = t.inside.fetch_add(1, Ordering::SeqCst) + 1;
+    t.most.fetch_max(now, Ordering::SeqCst);
+    let until = std::time::Instant::now() + core::time::Duration::from_secs(10);
+    // Waits for the others it was told to expect, or to be let go.
+    while (t.most.load(Ordering::SeqCst) < t.wait_for.load(Ordering::SeqCst)
+        || t.hold.load(Ordering::SeqCst))
+        && std::time::Instant::now() < until
+    {
+        std::thread::yield_now();
+    }
+    t.inside.fetch_sub(1, Ordering::SeqCst);
+    Status::GUATIAO_OK
+}
+
+unsafe extern "C" fn threads_release(ctx: *mut core::ffi::c_void) {
+    // SAFETY: as above.
+    let t = unsafe { &*ctx.cast::<Threads>() };
+    *t.releaser.lock().unwrap() = Some(std::thread::current().id());
+    t.released.fetch_add(1, Ordering::SeqCst);
+}
+
+fn threads_settings(t: &Threads, flags: u32) -> VerifySettings<'static> {
+    VerifySettings {
+        struct_size: size_of::<VerifySettings<'_>>() as u32,
+        placement: GUATIAO_PLACEMENT_COPY,
+        allow: 0,
+        dir: Str::new("copies"),
+        ctx: (t as *const Threads).cast_mut().cast(),
+        check: Some(threads_check),
+        release: Some(threads_release),
+        flags,
+    }
+}
+
+/// The host block of a C registry, as a library holds it.
+fn c_host(reg: *mut HostRegistry) -> guatiao::library::Host {
+    // SAFETY: a live registry; its block lives for the process.
+    unsafe { guatiao::library::Host::from_raw(guatiao_registry_host(reg)) }.expect("a host")
+}
+
+/// A C host's check is called on whichever thread a source reads on, two
+/// at once, and its `release` waits for the last read: it comes after
+/// `guatiao_registry_set_verify` returned, on the reading thread.
+#[test]
+fn a_c_check_is_called_on_the_reading_threads_at_once_and_released_after_the_last() {
+    let dir = scratch("c-threads");
+    let file = dir.join("lib.script");
+    std::fs::write(&file, b"script").unwrap();
+    let reg = c_registry();
+    let host = c_host(reg);
+    let t = Box::leak(Box::new(Threads::default()));
+    t.wait_for.store(2, Ordering::SeqCst);
+    let settings = threads_settings(t, 0);
+    // SAFETY: a live registry and readable settings; `t` outlives it.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, &settings) },
+        Status::GUATIAO_OK
+    );
+    let readers: Vec<_> = (0..2)
+        .map(|_| {
+            let file = file.clone();
+            std::thread::spawn(move || host.read_file(&file).map(|b| b.to_vec()))
+        })
+        .collect();
+    let ids: Vec<_> = readers.iter().map(|r| r.thread().id()).collect();
+    for reader in readers {
+        assert_eq!(reader.join().unwrap().expect("accepted"), b"script");
+    }
+    assert_eq!(
+        t.most.load(Ordering::SeqCst),
+        2,
+        "two calls were inside at once"
+    );
+    assert!(
+        t.callers.lock().unwrap().iter().all(|c| ids.contains(c)),
+        "each call came on its reader's thread"
+    );
+
+    // A read inside the check holds the setting past its clearing.
+    t.wait_for.store(0, Ordering::SeqCst);
+    t.hold.store(true, Ordering::SeqCst);
+    let reader = {
+        let file = file.clone();
+        std::thread::spawn(move || host.read_file(&file).map(|b| b.to_vec()))
+    };
+    let reading = reader.thread().id();
+    while t.inside.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    // SAFETY: a live registry.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, core::ptr::null()) },
+        Status::GUATIAO_OK
+    );
+    assert_eq!(
+        t.released.load(Ordering::SeqCst),
+        0,
+        "cleared while a read is inside the check: not released yet"
+    );
+    t.hold.store(false, Ordering::SeqCst);
+    assert_eq!(reader.join().unwrap().expect("accepted"), b"script");
+    assert_eq!(t.released.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *t.releaser.lock().unwrap(),
+        Some(reading),
+        "released by the read that held it last"
+    );
+    // SAFETY: live and used nowhere else.
+    unsafe { guatiao_registry_free(reg) };
+}
+
+/// Under `GUATIAO_VERIFY_SAME_THREAD` a read on another thread is refused
+/// in words without the check being called, the setting is let go on the
+/// host's thread, and that thread moves with the host's calls.
+#[test]
+fn a_same_thread_check_refuses_every_other_thread_and_follows_the_hosts_calls() {
+    let dir = scratch("c-same-thread");
+    let file = dir.join("lib.script");
+    std::fs::write(&file, b"script").unwrap();
+    let reg = c_registry();
+    let host = c_host(reg);
+    let t = Box::leak(Box::new(Threads::default()));
+    let settings = threads_settings(t, GUATIAO_VERIFY_SAME_THREAD);
+    // SAFETY: a live registry and readable settings; `t` outlives it.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, &settings) },
+        Status::GUATIAO_OK
+    );
+    let elsewhere = {
+        let file = file.clone();
+        std::thread::spawn(move || host.read_file(&file).map(|b| b.to_vec()))
+            .join()
+            .unwrap()
+    };
+    let refused = elsewhere.expect_err("another thread");
+    assert_eq!(refused.status, Status::GUATIAO_ERR_REFUSED);
+    assert!(
+        refused.message().contains("own thread"),
+        "{}",
+        refused.message()
+    );
+    assert_eq!(
+        t.calls.load(Ordering::SeqCst),
+        0,
+        "the check was never called"
+    );
+    assert_eq!(
+        &host.read_file(&file).expect("its own thread")[..],
+        b"script"
+    );
+    assert_eq!(t.calls.load(Ordering::SeqCst), 1);
+
+    // The host calls its registry from another thread now: that thread is
+    // the check's, and the first is not.
+    let reg_at = reg as usize;
+    let moved = {
+        let file = file.clone();
+        std::thread::spawn(move || {
+            let reg = reg_at as *mut HostRegistry;
+            let mut out = Value::absent();
+            // SAFETY: a live registry, used by this thread alone meanwhile.
+            let status = unsafe {
+                guatiao_registry_libraries(reg, guatiao::Alloc::rust().as_raw(), &mut out)
+            };
+            assert_eq!(status, Status::GUATIAO_OK);
+            host.read_file(&file).map(|b| b.to_vec())
+        })
+        .join()
+        .unwrap()
+    };
+    assert_eq!(moved.expect("the host's thread now"), b"script");
+    assert_eq!(
+        host.read_file(&file)
+            .expect_err("no longer its thread")
+            .status,
+        Status::GUATIAO_ERR_REFUSED
+    );
+    let mut out = Value::absent();
+    // SAFETY: a live registry.
+    unsafe { guatiao_registry_libraries(reg, guatiao::Alloc::rust().as_raw(), &mut out) };
+    assert_eq!(&host.read_file(&file).expect("back here")[..], b"script");
+
+    // SAFETY: a live registry.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, core::ptr::null()) },
+        Status::GUATIAO_OK
+    );
+    assert_eq!(t.released.load(Ordering::SeqCst), 1, "released at once");
+    assert_eq!(
+        *t.releaser.lock().unwrap(),
+        Some(std::thread::current().id()),
+        "on the host's thread"
+    );
+    // SAFETY: live and used nowhere else.
+    unsafe { guatiao_registry_free(reg) };
+}
+
+/// What a check and a release calling their own registry were answered.
+struct Reentry {
+    reg: *mut HostRegistry,
+    from_check: Mutex<Vec<Status>>,
+    from_release: Mutex<Vec<Status>>,
+}
+
+unsafe extern "C" fn reentering_check(
+    ctx: *mut core::ffi::c_void,
+    _checked: *const VerifyChecked<'static>,
+    _err: *mut ProviderError,
+) -> Status {
+    // SAFETY: the test's own `Reentry`.
+    let r = unsafe { &*ctx.cast::<Reentry>() };
+    let mut out = Value::absent();
+    // SAFETY: the registry is live; the call is the case under test.
+    let listed =
+        unsafe { guatiao_registry_libraries(r.reg, guatiao::Alloc::rust().as_raw(), &mut out) };
+    // SAFETY: as above.
+    let cleared = unsafe { guatiao_registry_set_verify(r.reg, core::ptr::null()) };
+    r.from_check.lock().unwrap().extend([listed, cleared]);
+    Status::GUATIAO_OK
+}
+
+unsafe extern "C" fn reentering_release(ctx: *mut core::ffi::c_void) {
+    // SAFETY: as above.
+    let r = unsafe { &*ctx.cast::<Reentry>() };
+    let mut out = Value::absent();
+    // SAFETY: as above.
+    let listed =
+        unsafe { guatiao_registry_libraries(r.reg, guatiao::Alloc::rust().as_raw(), &mut out) };
+    r.from_release.lock().unwrap().push(listed);
+}
+
+/// A check calling its own registry during a load, and a `release` calling
+/// it while the setting is replaced, are answered `GUATIAO_ERR_BUSY`: the
+/// call holding the registry is never aliased.
+#[test]
+fn a_check_or_release_calling_its_own_registry_is_answered_busy() {
+    let reg = c_registry();
+    let r = Box::leak(Box::new(Reentry {
+        reg,
+        from_check: Mutex::new(Vec::new()),
+        from_release: Mutex::new(Vec::new()),
+    }));
+    let settings = VerifySettings {
+        struct_size: size_of::<VerifySettings<'_>>() as u32,
+        placement: GUATIAO_PLACEMENT_HELD,
+        allow: 0,
+        dir: Str::new(""),
+        ctx: (r as *const Reentry).cast_mut().cast(),
+        check: Some(reentering_check),
+        release: Some(reentering_release),
+        flags: 0,
+    };
+    // SAFETY: a live registry and readable settings; `r` outlives it.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, &settings) },
+        Status::GUATIAO_OK
+    );
+    if let Some(cc) = compiler() {
+        let p = pair(&cc, "c-reentry");
+        let answer = c_load(reg, &p.library);
+        let report: &Map = TryAsRef::try_as_ref(&answer).expect("a map");
+        assert!(report.get("loaded").is_some(), "the check accepted it");
+        assert_eq!(
+            *r.from_check.lock().unwrap(),
+            [Status::GUATIAO_ERR_BUSY, Status::GUATIAO_ERR_BUSY],
+            "the check reached a registry that was loading"
+        );
+    }
+    // SAFETY: a live registry.
+    assert_eq!(
+        unsafe { guatiao_registry_set_verify(reg, core::ptr::null()) },
+        Status::GUATIAO_OK
+    );
+    assert_eq!(
+        *r.from_release.lock().unwrap(),
+        [Status::GUATIAO_ERR_BUSY],
+        "the release reached a registry still being set"
+    );
+    // SAFETY: live and used nowhere else.
+    unsafe { guatiao_registry_free(reg) };
+}
+
+/// A file that is not a regular one (a device, a FIFO) is refused before
+/// it is read, never read to an end that may not come nor shown empty.
+#[test]
+fn a_file_that_is_not_a_regular_one_is_refused_unread() {
+    let dir = scratch("not-regular");
+    let mut registry = Registry::new("verified-host", "1.0");
+    let host = registry.host();
+    let shown = Arc::new(Mutex::new(0usize));
+    let counted = Arc::clone(&shown);
+    registry
+        .set_verify(Some(Verify::new(
+            Placement::Copy(dir.join("copies")),
+            move |_| {
+                *counted.lock().unwrap() += 1;
+                Ok(())
+            },
+        )))
+        .unwrap();
+    #[cfg(windows)]
+    let special = PathBuf::from(r"\\.\NUL");
+    #[cfg(unix)]
+    let special = {
+        let fifo = dir.join("fifo");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo makes the FIFO");
+        fifo
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let at = special.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(host.read_file(&at).map(|b| b.to_vec()));
+    });
+    let answer = rx
+        .recv_timeout(core::time::Duration::from_secs(20))
+        .expect("answered rather than waiting on the file");
+    let refused = answer.expect_err("not a regular file");
+    assert_eq!(refused.status, Status::GUATIAO_ERR_NOT_FOUND);
+    assert_eq!(*shown.lock().unwrap(), 0, "nothing was shown to the check");
+    match registry.load_file(&special) {
+        Err(LoadError::Unverifiable { .. } | LoadError::Open { .. }) => {}
+        Err(other) => panic!("a load names why it cannot read it, got {other}"),
+        Ok(other) => panic!("not a library, got {other:?}"),
+    }
+    assert_eq!(*shown.lock().unwrap(), 0);
+}
+
+/// A relative path is shown to the check made absolute, and a copy
+/// directory named relative to the current directory is kept absolute.
+#[test]
+fn relative_paths_are_made_absolute_before_they_are_shown_or_kept() {
+    let dir = scratch("relative");
+    let file = dir.join("lib.script");
+    std::fs::write(&file, b"script").unwrap();
+    let here = std::env::current_dir().unwrap();
+    let relative = pathdiff(&file, &here);
+    assert!(relative.is_relative());
+    let mut registry = Registry::new("verified-host", "1.0");
+    let host = registry.host();
+    let seen: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+    let saw = Arc::clone(&seen);
+    let copies = pathdiff(&dir.join("copies"), &here);
+    registry
+        .set_verify(Some(Verify::new(Placement::Copy(copies), move |c| {
+            saw.lock().unwrap().push(c.path.to_path_buf());
+            Ok(())
+        })))
+        .unwrap();
+    assert_eq!(&host.read_file(&relative).expect("read")[..], b"script");
+    let shown = seen.lock().unwrap()[0].clone();
+    assert!(shown.is_absolute(), "{}", shown.display());
+    assert_eq!(
+        std::fs::canonicalize(&shown).unwrap(),
+        std::fs::canonicalize(&file).unwrap()
+    );
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "relative-copy");
+    let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    let copy = loaded.verified().unwrap().copy.clone().expect("a copy");
+    assert!(copy.is_absolute(), "{}", copy.display());
+}
+
+/// `path` relative to `base`, through `..` where needed.
+fn pathdiff(path: &Path, base: &Path) -> PathBuf {
+    let path: Vec<_> = path.components().collect();
+    let base: Vec<_> = base.components().collect();
+    let common = path.iter().zip(&base).take_while(|(a, b)| a == b).count();
+    assert!(common > 0, "on one volume");
+    let mut out = PathBuf::new();
+    for _ in common..base.len() {
+        out.push("..");
+    }
+    for part in &path[common..] {
+        out.push(part);
+    }
+    out
+}
+
+// --- the copy directory: links, junctions, owners and leftovers ---------
+
+/// Makes `link` a link to the directory `target`: a junction on Windows
+/// (no privilege needed), a symbolic link elsewhere.
+fn link_dir(target: &Path, link: &Path) {
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(link)
+            .arg(target)
+            .output()
+            .expect("cmd runs");
+        assert!(
+            made.status.success(),
+            "mklink /J: {}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("a symbolic link");
+}
+
+/// A `<hex>` that is a link or a junction is never listed, never removed
+/// through, and never placed into, whatever the host allows.
+#[test]
+fn copies_never_follow_a_link_or_a_junction_at_a_digest() {
+    let dir = scratch("copy-links");
+    let copies = dir.join("copies");
+    std::fs::create_dir_all(&copies).unwrap();
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let victim = elsewhere.join("victim.txt");
+    std::fs::write(&victim, b"not a copy").unwrap();
+    link_dir(&elsewhere, &copies.join(hex_of(b"anything")));
+
+    assert!(
+        guatiao::library::verified::copies(&copies)
+            .unwrap()
+            .is_empty()
+    );
+    let removal = guatiao::library::verified::remove_copies(&copies, |_| false).unwrap();
+    assert!(removal.removed.is_empty(), "{:?}", removal.removed);
+    assert!(victim.exists(), "nothing was removed through the link");
+
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-linked-digest");
+    let bytes = std::fs::read(&p.library).unwrap();
+    let held = p.dir.join("held");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join(library_name("library")), &bytes).unwrap();
+    let copies = p.dir.join("copies");
+    std::fs::create_dir_all(&copies).unwrap();
+    link_dir(&held, &copies.join(hex_of(&bytes)));
+    for shared in [false, true] {
+        let mut verify = Verify::new(Placement::Copy(copies.clone()), |_| Ok(()));
+        if shared {
+            verify = verify.allow(Weakening::SharedCopyDir);
+        }
+        let mut registry = Registry::new("verified-load-links", "1.0");
+        registry.set_verify(Some(verify)).unwrap();
+        match registry.load_file(&p.library) {
+            Err(LoadError::Unverifiable { reason, .. }) => {
+                assert!(reason.contains("link or a junction"), "{reason}");
+            }
+            other => panic!("shared {shared}: expected unverifiable, got {other:?}"),
+        }
+    }
+    assert!(ran(&p.marker).is_empty(), "nothing ran");
+}
+
+/// Windows: a copy directory whose access list lets another account add to
+/// it, or that is a junction, is refused naming `shared-copy-dir`; allowed,
+/// the copy loads reporting it.
+#[cfg(windows)]
+#[test]
+fn a_windows_copy_directory_others_may_write_is_unverifiable_unless_allowed() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-acl");
+    let dir = p.dir.join("copies");
+    std::fs::create_dir_all(&dir).unwrap();
+    // `Users` may add files and directories, inherited below.
+    let granted = std::process::Command::new("icacls")
+        .arg(&dir)
+        .args(["/grant", "*S-1-5-32-545:(OI)(CI)(W)"])
+        .output()
+        .expect("icacls runs");
+    assert!(
+        granted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&granted.stdout)
+    );
+
+    let mut strict = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    match strict.load_file(&p.library) {
+        Err(LoadError::Unverifiable { reason, .. }) => {
+            assert!(reason.contains("`shared-copy-dir`"), "{reason}");
+            assert!(
+                reason.contains("S-1-5-32-545"),
+                "names the account: {reason}"
+            );
+        }
+        other => panic!("expected unverifiable, got {other:?}"),
+    }
+    assert!(ran(&p.marker).is_empty());
+
+    let mut registry = Registry::new("verified-load-acl", "1.0");
+    registry
+        .set_verify(Some(
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+        ))
+        .unwrap();
+    let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    assert_eq!(
+        loaded.verified().unwrap().weakened,
+        [Weakening::SharedCopyDir]
+    );
+    assert_eq!(ran(&p.marker), ["verified_checked"]);
+    drop(registry);
+
+    // A directory the placement makes inherits nothing from a shared parent.
+    let r = pair(&cc, "copy-fresh");
+    let open = r.dir.join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    let granted = std::process::Command::new("icacls")
+        .arg(&open)
+        .args(["/grant", "*S-1-5-32-545:(OI)(CI)(W)"])
+        .output()
+        .expect("icacls runs");
+    assert!(granted.status.success());
+    let mut fresh = verifying_as(Placement::Copy(open.join("copies")), |_| Ok(()));
+    let loaded = fresh.load_file(&r.library).unwrap().loaded().unwrap();
+    assert!(
+        loaded.verified().unwrap().weakened.is_empty(),
+        "a directory it made is its own"
+    );
+    drop(fresh);
+
+    // A junction as the copy directory itself.
+    let q = pair(&cc, "copy-junction");
+    let real = q.dir.join("real-copies");
+    std::fs::create_dir_all(&real).unwrap();
+    let junction = q.dir.join("copies");
+    link_dir(&real, &junction);
+    let mut strict = verifying_as(Placement::Copy(junction), |_| Ok(()));
+    match strict.load_file(&q.library) {
+        Err(LoadError::Unverifiable { reason, .. }) => {
+            assert!(reason.contains("junction"), "{reason}");
+            assert!(reason.contains("`shared-copy-dir`"), "{reason}");
+        }
+        other => panic!("expected unverifiable, got {other:?}"),
+    }
+    assert!(ran(&q.marker).is_empty());
+}
+
+/// Unix: a copy directory under a directory another account may write
+/// (and that is not sticky) is refused; under a sticky one (as `/tmp`) it
+/// is not. A reused copy another account may write is replaced.
+#[cfg(unix)]
+#[test]
+fn a_unix_copy_directory_is_judged_with_every_directory_above_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-above");
+    let open = p.dir.join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let dir = open.join("copies");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut strict = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    match strict.load_file(&p.library) {
+        Err(LoadError::Unverifiable { reason, .. }) => {
+            assert!(reason.contains("lies under"), "{reason}");
+            assert!(reason.contains("`shared-copy-dir`"), "{reason}");
+        }
+        other => panic!("expected unverifiable, got {other:?}"),
+    }
+    assert!(ran(&p.marker).is_empty());
+
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let mut sticky = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let loaded = sticky.load_file(&p.library).unwrap().loaded().unwrap();
+    assert!(
+        loaded.verified().unwrap().weakened.is_empty(),
+        "sticky is safe"
+    );
+    let copy = loaded.verified().unwrap().copy.clone().unwrap();
+    drop(sticky);
+
+    // The copy made writable by others since: replaced, not reused.
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let mut again = verifying_as(Placement::Copy(dir), |_| Ok(()));
+    let loaded = again.load_file(&p.library).unwrap().loaded().unwrap();
+    assert!(
+        !loaded.verified().unwrap().reused,
+        "a loose copy is replaced"
+    );
+    let mode = std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777;
+    assert_eq!(
+        mode & 0o022,
+        0,
+        "written afresh for its owner alone ({mode:o})"
+    );
+}
+
+/// A writer that died leaves its half-written copy; `remove_unfinished`
+/// removes those older than asked, and nothing else.
+#[test]
+fn unfinished_copies_are_removed_once_old_enough() {
+    let dir = scratch("unfinished").join("copies");
+    let kept = plant_copy(&dir, "a.dll", b"library a");
+    let inner = kept.parent().unwrap().to_path_buf();
+    let old = inner.join(".a.dll.1-2-0.tmp");
+    let fresh = inner.join(".a.dll.3-4-0.tmp");
+    std::fs::write(&old, b"half").unwrap();
+    std::fs::write(&fresh, b"half").unwrap();
+    let an_hour_ago = std::time::SystemTime::now() - core::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(an_hour_ago)
+        .unwrap();
+    let lonely = dir.join(hex_of(b"nothing else"));
+    std::fs::create_dir_all(&lonely).unwrap();
+    let lonely_temp = lonely.join(".b.dll.5-6-0.tmp");
+    std::fs::write(&lonely_temp, b"half").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&lonely_temp)
+        .unwrap()
+        .set_modified(an_hour_ago)
+        .unwrap();
+
+    let removal =
+        guatiao::library::verified::remove_unfinished(&dir, core::time::Duration::from_secs(600))
+            .unwrap();
+    let mut removed = removal.removed.clone();
+    removed.sort();
+    let mut expected = vec![old.clone(), lonely_temp.clone()];
+    expected.sort();
+    assert_eq!(removed, expected);
+    assert!(
+        kept.exists() && fresh.exists(),
+        "the copy and a fresh write stay"
+    );
+    assert!(!lonely.exists(), "a digest left empty goes");
+    assert_eq!(guatiao::library::verified::copies(&dir).unwrap().len(), 1);
+
+    use guatiao::exports::library::guatiao_verified_remove_unfinished;
+    let dir_text = dir.to_string_lossy().into_owned();
+    let mut out = Value::absent();
+    // SAFETY: a readable name, the crate's allocator, a writable answer.
+    let status = unsafe {
+        guatiao_verified_remove_unfinished(
+            Str::new(&dir_text),
+            0,
+            guatiao::Alloc::rust().as_raw(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_OK);
+    let report: &Map = TryAsRef::try_as_ref(&out).expect("a map");
+    let removed: &List = report
+        .get("removed")
+        .and_then(|v| TryAsRef::try_as_ref(v))
+        .expect("removed");
+    assert_eq!(removed.len(), 1, "the fresh one, at an age of zero");
+    assert!(kept.exists());
+    // SAFETY: as above, an empty name.
+    let status = unsafe {
+        guatiao_verified_remove_unfinished(
+            Str::new(""),
+            0,
+            guatiao::Alloc::rust().as_raw(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
 }

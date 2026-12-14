@@ -131,6 +131,7 @@ static const layout_entry ENTRIES[] = {
     AT(guatiao_verify, ctx),
     AT(guatiao_verify, check),
     AT(guatiao_verify, release),
+    AT(guatiao_verify, flags),
     SIZE(guatiao_host_info),
     AT(guatiao_host_info, struct_size),
     AT(guatiao_host_info, abi_version),

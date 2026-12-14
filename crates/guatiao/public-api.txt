@@ -54,6 +54,7 @@ pub guatiao::exports::library::VerifySettings::allow: u32
 pub guatiao::exports::library::VerifySettings::check: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::exports::library::VerifyChecked<'static>, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::exports::library::VerifySettings::ctx: *mut core::ffi::c_void
 pub guatiao::exports::library::VerifySettings::dir: guatiao::value::types::text::Str<'a>
+pub guatiao::exports::library::VerifySettings::flags: u32
 pub guatiao::exports::library::VerifySettings::placement: u32
 pub guatiao::exports::library::VerifySettings::release: core::option::Option<fn(*mut core::ffi::c_void)>
 pub guatiao::exports::library::VerifySettings::struct_size: u32
@@ -74,6 +75,7 @@ pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION: u
 pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_COPY_BY_PATH: u32
 pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR: u32
 pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_UNHELD: u32
+pub const guatiao::exports::library::GUATIAO_VERIFY_SAME_THREAD: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_add_source(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::library::desc::SourceInfo, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_add_source_file(*mut guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::value::Value, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_available(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
@@ -117,6 +119,7 @@ pub const guatiao::exports::library::GUATIAO_VERIFY_ALLOW_UNHELD: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_registry_why_not(*const guatiao::exports::library::HostRegistry, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_verified_copies(guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_verified_remove(guatiao::value::types::text::Str<'_>, core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::value::value::Value) -> bool>, *mut core::ffi::c_void, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::library::guatiao_verified_remove_unfinished(guatiao::value::types::text::Str<'_>, u64, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::merge
 #[repr(C)] pub struct guatiao::exports::merge::MergeOverride<'a>
 pub guatiao::exports::merge::MergeOverride::mode: u32
@@ -1452,6 +1455,7 @@ impl guatiao::library::raw::Host
 pub fn guatiao::library::raw::Host::abi_version(&self) -> u32
 pub fn guatiao::library::raw::Host::alloc(&self) -> core::option::Option<guatiao::value::alloc::Alloc>
 pub fn guatiao::library::raw::Host::as_raw(&self) -> *const guatiao::library::desc::HostInfo<'static>
+pub fn guatiao::library::raw::Host::checks_files(&self) -> core::result::Result<bool, guatiao::value::status::Status>
 pub unsafe fn guatiao::library::raw::Host::from_raw(*const guatiao::library::desc::HostInfo<'static>) -> core::option::Option<guatiao::library::raw::Host>
 pub fn guatiao::library::raw::Host::get(&self, &str) -> core::result::Result<core::option::Option<guatiao::library::raw::ProviderView>, guatiao::value::status::Status>
 pub fn guatiao::library::raw::Host::id(&self) -> &'static str
@@ -2004,6 +2008,7 @@ pub fn guatiao::library::verified::Removal::fmt(&self, &mut core::fmt::Formatter
 impl core::marker::StructuralPartialEq for guatiao::library::verified::Removal
 pub fn guatiao::library::verified::copies(&std::path::Path) -> core::io::error::Result<alloc::vec::Vec<guatiao::library::verified::KeptCopy>>
 pub fn guatiao::library::verified::remove_copies(&std::path::Path, impl core::ops::function::FnMut(&guatiao::library::verified::KeptCopy) -> bool) -> core::io::error::Result<guatiao::library::verified::Removal>
+pub fn guatiao::library::verified::remove_unfinished(&std::path::Path, core::time::Duration) -> core::io::error::Result<guatiao::library::verified::Removal>
 pub mod guatiao::library::verify
 #[non_exhaustive] pub enum guatiao::library::verify::Placement
 pub guatiao::library::verify::Placement::Copy(std::path::PathBuf)
@@ -2094,7 +2099,9 @@ pub struct guatiao::library::verify::Verify
 impl guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::allow(self, guatiao::library::verify::Weakening) -> guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::allows(&self, guatiao::library::verify::Weakening) -> bool
+pub fn guatiao::library::verify::Verify::is_on_one_thread(&self) -> bool
 pub fn guatiao::library::verify::Verify::new(guatiao::library::verify::Placement, impl core::ops::function::Fn(&guatiao::library::verify::Checked<'_>) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::on_this_thread(self) -> guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::placement(&self) -> &guatiao::library::verify::Placement
 impl core::clone::Clone for guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::clone(&self) -> Self
@@ -2482,6 +2489,7 @@ impl guatiao::library::raw::Host
 pub fn guatiao::library::raw::Host::abi_version(&self) -> u32
 pub fn guatiao::library::raw::Host::alloc(&self) -> core::option::Option<guatiao::value::alloc::Alloc>
 pub fn guatiao::library::raw::Host::as_raw(&self) -> *const guatiao::library::desc::HostInfo<'static>
+pub fn guatiao::library::raw::Host::checks_files(&self) -> core::result::Result<bool, guatiao::value::status::Status>
 pub unsafe fn guatiao::library::raw::Host::from_raw(*const guatiao::library::desc::HostInfo<'static>) -> core::option::Option<guatiao::library::raw::Host>
 pub fn guatiao::library::raw::Host::get(&self, &str) -> core::result::Result<core::option::Option<guatiao::library::raw::ProviderView>, guatiao::value::status::Status>
 pub fn guatiao::library::raw::Host::id(&self) -> &'static str
@@ -3114,7 +3122,9 @@ pub struct guatiao::library::Verify
 impl guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::allow(self, guatiao::library::verify::Weakening) -> guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::allows(&self, guatiao::library::verify::Weakening) -> bool
+pub fn guatiao::library::verify::Verify::is_on_one_thread(&self) -> bool
 pub fn guatiao::library::verify::Verify::new(guatiao::library::verify::Placement, impl core::ops::function::Fn(&guatiao::library::verify::Checked<'_>) -> core::result::Result<(), alloc::string::String> + core::marker::Send + core::marker::Sync + 'static) -> guatiao::library::verify::Verify
+pub fn guatiao::library::verify::Verify::on_this_thread(self) -> guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::placement(&self) -> &guatiao::library::verify::Placement
 impl core::clone::Clone for guatiao::library::verify::Verify
 pub fn guatiao::library::verify::Verify::clone(&self) -> Self

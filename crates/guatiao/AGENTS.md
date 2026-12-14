@@ -2432,7 +2432,8 @@ reg.set_verify(Some(
         // c.role: Role::Library | Role::Source | Role::Import | Role::File
         if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
     })
-    .allow(Weakening::Unheld),                         // repeatable; strict by default
+    .allow(Weakening::Unheld)                          // repeatable; strict by default
+    .on_this_thread(),                                 // optional: see Threads below
 ))?;                                                   // Err(Unsupported { reason })
 reg.set_verify(None)?;                                 // off again; never Err
 ```
@@ -2442,8 +2443,28 @@ reg.set_verify(None)?;                                 // off again; never Err
   file's size meanwhile), SHA-256, a digest already loaded is
   `Skipped::AlreadyLoaded` before anything else, a scanned file is
   re-probed from the bytes, then the check, then the bytes are mapped.
-  Paid at load, never per call. The check runs on the loading thread and
-  must not call the registry that is loading.
+  Paid at load for a library; a source's own file is checked each time
+  the source reads it, which may be at call time (a module imported
+  lazily). A file that is not a regular file (a FIFO, a device) is
+  refused unread. A relative copy `dir` is made absolute by `set_verify`.
+- **Threads.** The check runs on whichever thread reads the file: the
+  thread calling the registry for a library, a scan or a source file;
+  for a source's own files (`Role::File`), the thread the source reads
+  on, which for a script engine (JS, Lua, Rhai) is a thread of its own
+  and for the Python source the thread calling a provider. Two may run
+  at once, so the check is `Send + Sync` and must be ready for that. A
+  read holds a copy of the setting while it runs: the last copy, and
+  whatever the check owns, can be dropped after `set_verify` or the
+  registry's drop returned, on that reading thread.
+  `Verify::on_this_thread()` (and `is_on_one_thread()`) binds the check
+  to the thread that built it: a file read on any other is refused
+  (`GUATIAO_ERR_REFUSED`, "the host's check answers on its own thread
+  only ...") before that thread copies the setting, so the check is
+  never called there and the setting is dropped on the host's thread. A
+  source reading on a thread of its own then cannot load its libraries.
+  Through C the bound thread follows the host's latest call into the
+  registry. The check must not call the registry it checks for; through
+  C such a call answers `GUATIAO_ERR_BUSY`.
 - **Imports mapped first** (Windows, `Role::Import`): each library the
   registry maps before the file because the narrow search left it missing
   (from a source file's `import_dirs`, or under `ImportSearch::Path` the
@@ -2463,7 +2484,12 @@ reg.set_verify(None)?;                                 // off again; never Err
   wasm bytes, the kind documents it is configured with) is read once,
   hashed and shown to the check; the bytes it answers are the ones
   interpreted, and a refusal is `GUATIAO_ERR_REFUSED` with the check's
-  words, which a refresh reports for that library.
+  words, which a refresh reports for that library. A relative path is
+  shown made absolute. `host.checks_files() -> Result<bool, Status>`
+  asks whether the host checks what it reads (C: `read_file` with a
+  null `out` answers `OK` or `NOT_FOUND`): a source with a file it
+  cannot serve from bytes (the Python source's compiled extension
+  modules) refuses that file while it is `true`.
 - **`Placement::Held`**, Windows and Linux only. Windows: the file is
   opened sharing reads only (no write, delete or rename, nor of a
   directory above it), read through that handle, mapped by the path the
@@ -2493,11 +2519,23 @@ reg.set_verify(None)?;                                 // off again; never Err
   held and mapped as `Held` maps a file (so it cannot be removed while
   loaded); on Linux through `/proc/self/fd/N`, and without `/proc` only
   when `CopyByPath` is allowed; on macOS and FreeBSD by its path,
-  `CopyByPath` implied and reported. On unix `dir` and each `<hex>`
-  directory must be owned by the effective user and writable by no one
-  else (`SharedCopyDir` admits otherwise); on Windows the host keeps `dir`
-  its own. A library whose imports sit beside its original does not find
-  them beside a copy.
+  `CopyByPath` implied and reported. Strictly (`SharedCopyDir` admits
+  otherwise): on unix `dir` and each `<hex>` directory are owned by the
+  effective user and writable by no one else, and every directory above
+  `dir` as it resolves (and the directory holding each link on the way
+  to it) is owned by root or that user and writable by no one else unless
+  sticky (as `/tmp`); on Windows `dir` and each `<hex>` are owned by the
+  process's account (or SYSTEM or the Administrators) and their access
+  lists let no other account add or delete an entry or change the list
+  or owner, and `dir` is no junction or link. A directory the placement
+  makes is made for its owner alone (unix `0700`; Windows an access list
+  of its own inheriting nothing, full control for the account, SYSTEM and
+  the Administrators), so a fresh `dir` passes wherever its parent lies;
+  one that exists keeps its own. A `<hex>` that is a link or a junction is refused under every
+  setting. A reused copy another account owns or may write (unix) is
+  replaced, not reused. On Windows `<dir>\<hex>\` is where the loader
+  looks first for the copy's imports. A library whose imports sit beside
+  its original does not find them beside a copy.
 - **Copies are the host's to remove**, under `load`, no registry needed:
   `guatiao::library::verified::copies(dir) -> io::Result<Vec<KeptCopy>>`
   (`KeptCopy { path, sha256: String ("sha256:<hex>"), name: String,
@@ -2507,10 +2545,16 @@ reg.set_verify(None)?;                                 // off again; never Err
   io::Result<Removal>` (`Removal { removed: Vec<PathBuf>, held:
   Vec<(PathBuf, String)> }`): removes what `keep` answers `false` for and
   an emptied `<hex>` directory; `held` is what could not be removed, with
-  the system's reason (Windows: a copy a process holds or maps). Nothing
-  else removes a copy: no load, no unload, no drop. No lock file: a copy
-  mapped elsewhere on unix is mapped through its descriptor and outlives
-  its removal.
+  the system's reason (Windows: a copy a process holds or maps).
+  `remove_unfinished(dir, older_than: Duration) -> io::Result<Removal>`
+  removes the files a writer that died left half written
+  (`.<name>.<pid>-<nanos>-<n>.tmp`) last changed at least `older_than`
+  ago. None of the three follows a link or a junction: a `<hex>` that is
+  one, and anything in a `<hex>` that is not a plain file, is passed
+  over. Nothing else removes a copy: no load, no unload, no drop. No lock
+  file: a copy mapped elsewhere on unix is mapped through its descriptor
+  and outlives its removal; a load racing a removal places its copy
+  again once.
 - **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
   `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
@@ -2543,16 +2587,25 @@ reg.set_verify(None)?;                                 // off again; never Err
 - **C**: `guatiao_registry_set_verify(reg, &verify)` (null clears) with
   `guatiao_verify { struct_size, placement (GUATIAO_PLACEMENT_HELD 0,
   _COPY 1), allow (GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR 1, _UNHELD 2,
-  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release }`;
+  _COPY_BY_PATH 4, _CHANGED_DECLARATION 8), dir, ctx, check, release,
+  flags (GUATIAO_VERIFY_SAME_THREAD 1) }`;
   `check(ctx, const guatiao_checked *, guatiao_provider_error *err)`
   answers `GUATIAO_OK` or a status with words in `err`; `guatiao_checked {
   struct_size, role (GUATIAO_ROLE_LIBRARY 0, _SOURCE 1, _IMPORT 2, _FILE 3), path, bytes, len,
   sha256 (32 bytes) }` is valid for the call. Statuses: `ERR_NULL` (null
   registry or `check`), `ERR_BAD_VALUE` (short `struct_size`, unknown
-  placement or `allow` bit, `COPY` with an empty `dir`), `ERR_UNSUPPORTED`
-  (`HELD` where it is not offered); on an error nothing
-  changes and `release` is not called. `release(ctx)` runs once when the
-  setting is replaced, cleared or the registry freed. A loaded library's
+  placement, `allow` or `flags` bit, `COPY` with an empty `dir`),
+  `ERR_UNSUPPORTED` (`HELD` where it is not offered), `ERR_BUSY` (another
+  call holds the registry); on an error nothing changes and `release` is
+  not called. `check` may be called from any thread, two at once (see
+  Threads); `release(ctx)` runs once, after the last `check`: when the
+  setting is replaced, cleared or the registry freed, or, when a source's
+  read still holds it then, as that read ends, on its thread and after
+  `set_verify`/`guatiao_registry_free` returned. Keep `ctx` until
+  `release`. `GUATIAO_VERIFY_SAME_THREAD` keeps every `check` and the
+  `release` on the thread of the host's latest call into this registry,
+  refusing a read on any other. Any call on the registry from `check` or
+  `release` meanwhile answers `ERR_BUSY`. A loaded library's
   map gains `"verified": {"digest", "copy"?, "reused", "weakened":
   ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
   "sha256:..."}` (a scan's failed entries carry `digest` too). Copies:
@@ -2561,9 +2614,46 @@ reg.set_verify(None)?;                                 // off again; never Err
   `guatiao_verified_remove(dir, keep, ctx, alloc, out)` calls `bool
   keep(void *ctx, const guatiao_value *copy)` with each such map (valid for
   the call; one that unwinds keeps it) and writes `{"removed": [path, ...],
-  "held": [{"path", "reason"}, ...]}`. Both: `ERR_BAD_VALUE` for an empty
-  or non-UTF-8 `dir`, `ERR_NOT_FOUND` when it cannot be read, `ERR_ALLOC`;
-  `remove` answers `ERR_NULL` for a null `keep`.
+  "held": [{"path", "reason"}, ...]}`;
+  `guatiao_verified_remove_unfinished(dir, older_than_secs, alloc, out)`
+  writes the same map for the half-written files it removed. All three:
+  `ERR_BAD_VALUE` for an empty or non-UTF-8 `dir`, `ERR_NOT_FOUND` when it
+  cannot be read, `ERR_ALLOC`; `remove` answers `ERR_NULL` for a null
+  `keep`.
+- **What this does not cover.** The guarantee is that the bytes the
+  check accepted are the bytes mapped or interpreted, against another
+  account or a racing writer changing the original or a copy between
+  the check and the use. Not covered:
+  - the host's own account, administrators and root, and a debugger: on
+    Linux and macOS the host's account can rewrite a copy after it is
+    mapped (its pages are read from the file later);
+  - imports the platform's loader finds by itself: on Linux, macOS and
+    FreeBSD every import (`DT_NEEDED` through `RUNPATH`,
+    `LD_LIBRARY_PATH`, the loader's cache, an object already loaded,
+    libpython among them); on Windows what the loader finds beside the
+    file, beside the host, in the system directory or already loaded,
+    what an import mapped first imports itself (found beside it), and
+    delay-loaded imports and any `LoadLibrary` a library makes as it runs,
+    which use the process's search (a host can narrow it with
+    `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
+  - files a library's own code opens: Lua's `dofile`, `loadfile`,
+    `io.open` and `package.loadlib`, Python's `open`, `exec`, `runpy`,
+    `ctypes` and `importlib` called by hand, anything a native library
+    reads; only what a source itself reads for a library (its manifest,
+    its script, the modules its own `require` or `import` resolves) is
+    checked;
+  - a held file on a file system that does not enforce Windows share
+    modes (a `\\wsl$` path, a share whose server's local writers ignore
+    them): the other side can write it while it is held;
+  - `Checked::path` as anything but advice: it is the path as named
+    (lossy UTF-8 through C), possibly a link whose target's directory
+    supplies the imports; only the bytes and their digest are bound to
+    what runs, so pin by digest;
+  - a library mapped through `/proc/self/fd/N` keeps that name in glibc's
+    list, so other code in the process that later opens its own
+    `/proc/self/fd/N` may be answered this library;
+  - `guatiao-remote-server` and a `RemoteSource`'s peers, which load with
+    no check.
 
 ### Can it actually run here?
 
@@ -2925,6 +3015,15 @@ guatiao_registry_kind_descriptions(reg, key, &alloc, &answer);  // its kinds' do
 guatiao_registry_set_verify(reg, &verify);                       // a guatiao_verify; NULL clears
 guatiao_registry_free(reg);
 ```
+
+**One call at a time changes a handle.** A call that changes the
+registry (a load, a scan, a refresh, a setting, `free`) holds it for the
+whole call; any other call on the same handle meanwhile, from another
+thread or from code the call runs (a library's entry point, the host's
+check or its `release`), answers `GUATIAO_ERR_BUSY`, or for a call
+answering a pointer or a count what it answers for a null handle, and a
+`guatiao_registry_free` then does nothing. Calls that only read run side
+by side.
 
 `bindings/python/guatiao/` wraps the same calls over ctypes (its own `AGENTS.md`
 is the API reference):

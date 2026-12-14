@@ -116,7 +116,10 @@ pub(crate) enum MapError {
 pub(crate) fn read(path: &Path, verify: &Verify) -> Result<ReadFile, ReadError> {
     let (mut file, hold) = match verify.placement() {
         Placement::Held => open_held(path, verify.allows(Weakening::Unheld))?,
-        Placement::Copy(_) => (std::fs::File::open(path).map_err(ReadError::Io)?, None),
+        Placement::Copy(_) => (
+            open_regular(path, |p| std::fs::File::open(p)).map_err(ReadError::Io)?,
+            None,
+        ),
     };
     let unheld = hold.is_none() && matches!(verify.placement(), Placement::Held);
     let mut bytes = Vec::new();
@@ -132,6 +135,30 @@ pub(crate) fn read(path: &Path, verify: &Verify) -> Result<ReadFile, ReadError> 
     })
 }
 
+/// `path` opened by `open` when it is a regular file, asked before the open
+/// (opening a FIFO waits for a writer) and again of what was opened; a
+/// device, a directory or a FIFO is refused rather than read to an end that
+/// may never come.
+pub(crate) fn open_regular(
+    path: &Path,
+    open: impl FnOnce(&Path) -> std::io::Result<std::fs::File>,
+) -> std::io::Result<std::fs::File> {
+    let not_regular = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        )
+    };
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(not_regular());
+    }
+    let file = open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(not_regular());
+    }
+    Ok(file)
+}
+
 /// The file opened sharing only reads, and its hold; or, refused because
 /// another handle writes it and `allow_unheld` says so, opened plainly.
 #[cfg(windows)]
@@ -139,11 +166,12 @@ fn open_held(path: &Path, allow_unheld: bool) -> Result<(std::fs::File, Option<H
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_SHARE_READ: u32 = 1;
     const ERROR_SHARING_VIOLATION: i32 = 32;
-    match std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(path)
-    {
+    match open_regular(path, |path| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+    }) {
         Ok(file) => Ok((file, Some(Hold::default()))),
         Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
             if !allow_unheld {
@@ -152,7 +180,7 @@ fn open_held(path: &Path, allow_unheld: bool) -> Result<(std::fs::File, Option<H
                      for writing or mapped writable ({e}); allow `unheld` to load it with no hold"
                 )));
             }
-            std::fs::File::open(path)
+            open_regular(path, |p| std::fs::File::open(p))
                 .map(|file| (file, None))
                 .map_err(ReadError::Io)
         }
@@ -164,7 +192,7 @@ fn open_held(path: &Path, allow_unheld: bool) -> Result<(std::fs::File, Option<H
 /// bytes, so there is nothing to refuse here.
 #[cfg(not(windows))]
 fn open_held(path: &Path, _allow_unheld: bool) -> Result<(std::fs::File, Option<Hold>), ReadError> {
-    std::fs::File::open(path)
+    open_regular(path, |p| std::fs::File::open(p))
         .map(|file| (file, Some(Hold::default())))
         .map_err(ReadError::Io)
 }
@@ -703,6 +731,313 @@ mod module {
                 "the module is a view of another file, status {status:#010x}"
             ))
         }
+    }
+}
+
+/// `Ok` when only this process's own account (or the system and the
+/// administrators) can change what the directory at `dir` holds: its owner
+/// is one of them, and its access list lets no one else add a file or a
+/// directory, delete one, or change the list or the owner; or why not.
+#[cfg(windows)]
+pub(crate) fn owned_alone(dir: &Path) -> Result<(), String> {
+    acl::owned_alone(dir)
+}
+
+/// Makes the directory `dir` (its parent must exist) with an access list
+/// of its own that inherits nothing: full control for this process's
+/// account, the system and the administrators, and no one else, as a unix
+/// directory made `0700`. One already there is left as it is.
+#[cfg(windows)]
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
+    acl::private_dir(dir)
+}
+
+#[cfg(windows)]
+mod acl {
+    use core::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt as _;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn GetNamedSecurityInfoW(
+            name: *const u16,
+            object: u32,
+            info: u32,
+            owner: *mut *mut c_void,
+            group: *mut *mut c_void,
+            dacl: *mut *mut c_void,
+            sacl: *mut *mut c_void,
+            descriptor: *mut *mut c_void,
+        ) -> u32;
+        fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+        fn GetTokenInformation(
+            token: *mut c_void,
+            class: u32,
+            info: *mut c_void,
+            len: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn EqualSid(a: *mut c_void, b: *mut c_void) -> i32;
+        fn IsWellKnownSid(sid: *mut c_void, kind: u32) -> i32;
+        fn GetAce(acl: *mut c_void, index: u32, ace: *mut *mut c_void) -> i32;
+        fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            text: *const u16,
+            revision: u32,
+            descriptor: *mut *mut c_void,
+            size: *mut u32,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+        fn CreateDirectoryW(path: *const u16, attributes: *const SecurityAttributes) -> i32;
+    }
+
+    /// `SECURITY_ATTRIBUTES`.
+    #[repr(C)]
+    struct SecurityAttributes {
+        length: u32,
+        descriptor: *mut c_void,
+        inherit_handle: i32,
+    }
+
+    const SDDL_REVISION_1: u32 = 1;
+    const ERROR_ALREADY_EXISTS: i32 = 183;
+
+    pub(super) fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+        let account = this_account().map_err(std::io::Error::other)?;
+        // SAFETY: as in `owned_alone`: the buffer holds a `TOKEN_USER`.
+        let me = unsafe { account.as_ptr().cast::<*mut c_void>().read_unaligned() };
+        let user = named(me);
+        // Protected (`P`): nothing inherited from above. Full control,
+        // inherited by what is made inside, for the account, the system and
+        // the administrators.
+        let text = format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        wide.push(0);
+        let mut descriptor = core::ptr::null_mut();
+        // SAFETY: a NUL-terminated SDDL string and writable outs; the
+        // descriptor it allocates is freed by `Local`.
+        if unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                core::ptr::null_mut(),
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        let _descriptor = Local(descriptor);
+        let attributes = SecurityAttributes {
+            length: size_of::<SecurityAttributes>() as u32,
+            descriptor,
+            inherit_handle: 0,
+        };
+        let mut path: Vec<u16> = dir.as_os_str().encode_wide().collect();
+        path.push(0);
+        // SAFETY: a NUL-terminated path and attributes valid for the call.
+        if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } != 0 {
+            return Ok(());
+        }
+        let failed = std::io::Error::last_os_error();
+        if failed.raw_os_error() == Some(ERROR_ALREADY_EXISTS) {
+            return Ok(());
+        }
+        Err(failed)
+    }
+
+    const SE_FILE_OBJECT: u32 = 1;
+    const OWNER_SECURITY_INFORMATION: u32 = 1;
+    const DACL_SECURITY_INFORMATION: u32 = 4;
+    const TOKEN_QUERY: u32 = 8;
+    const TOKEN_USER: u32 = 1;
+    const WIN_LOCAL_SYSTEM_SID: u32 = 22;
+    const WIN_BUILTIN_ADMINISTRATORS_SID: u32 = 26;
+    const INHERIT_ONLY_ACE: u8 = 0x08;
+    /// The deny types: `ACCESS_DENIED`, its object and callback forms.
+    const DENIED: [u8; 4] = [1, 6, 10, 12];
+    /// The ACE types that are no grant at all: audit and alarm entries,
+    /// mandatory labels, resource attributes, scoped policies, trust labels
+    /// and access filters.
+    const NOT_GRANTS: [u8; 13] = [2, 3, 7, 8, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+    /// What lets another account change what a directory holds: add a file
+    /// or a directory, delete a child or the directory, rewrite the access
+    /// list or the owner, or everything (`GENERIC_ALL`, `GENERIC_WRITE`,
+    /// `MAXIMUM_ALLOWED`).
+    const CHANGES: u32 = 0x0000_0002 // FILE_ADD_FILE
+        | 0x0000_0004 // FILE_ADD_SUBDIRECTORY
+        | 0x0000_0040 // FILE_DELETE_CHILD
+        | 0x0001_0000 // DELETE
+        | 0x0004_0000 // WRITE_DAC
+        | 0x0008_0000 // WRITE_OWNER
+        | 0x0200_0000 // MAXIMUM_ALLOWED
+        | 0x1000_0000 // GENERIC_ALL
+        | 0x4000_0000; // GENERIC_WRITE
+
+    /// Owns what `LocalFree` gives back.
+    struct Local(*mut c_void);
+
+    impl Drop for Local {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: memory the system allocated for this, freed once.
+                unsafe { LocalFree(self.0) };
+            }
+        }
+    }
+
+    /// This process's own account, as its token names it.
+    fn this_account() -> Result<Vec<u8>, String> {
+        let mut token = core::ptr::null_mut();
+        // SAFETY: the process's own pseudo-handle and a writable out.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(format!(
+                "this process's account cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let mut needed = 0u32;
+        // SAFETY: a token just opened; a zero length asks for the size.
+        unsafe { GetTokenInformation(token, TOKEN_USER, core::ptr::null_mut(), 0, &mut needed) };
+        let mut buf = vec![0u8; needed as usize];
+        // SAFETY: `needed` writable bytes.
+        let read = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_USER,
+                buf.as_mut_ptr().cast(),
+                needed,
+                &mut needed,
+            )
+        };
+        let failed = std::io::Error::last_os_error();
+        // SAFETY: the token just opened, closed once.
+        unsafe { CloseHandle(token) };
+        if read == 0 {
+            return Err(format!("this process's account cannot be read: {failed}"));
+        }
+        Ok(buf)
+    }
+
+    /// The account `sid` names, as its text (`S-1-5-32-545`).
+    fn named(sid: *mut c_void) -> String {
+        let mut text = core::ptr::null_mut();
+        // SAFETY: a SID the descriptor holds, and a writable out.
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+            return "an account".to_string();
+        }
+        let owned = Local(text.cast());
+        let mut len = 0;
+        // SAFETY: a NUL-terminated string the system wrote.
+        while unsafe { *text.add(len) } != 0 {
+            len += 1;
+        }
+        // SAFETY: `len` units just counted.
+        let wide = unsafe { core::slice::from_raw_parts(text, len) };
+        let name = String::from_utf16_lossy(wide);
+        drop(owned);
+        name
+    }
+
+    pub(super) fn owned_alone(dir: &std::path::Path) -> Result<(), String> {
+        let account = this_account()?;
+        // `TOKEN_USER` starts with the account's SID pointer.
+        // SAFETY: the buffer holds a `TOKEN_USER`, aligned as the system
+        // wrote it into a byte buffer; read unaligned.
+        let me = unsafe { account.as_ptr().cast::<*mut c_void>().read_unaligned() };
+        let trusted = |sid: *mut c_void| {
+            // SAFETY: SIDs the system handed over, valid while their
+            // descriptor and the token buffer live.
+            unsafe {
+                EqualSid(sid, me) != 0
+                    || IsWellKnownSid(sid, WIN_LOCAL_SYSTEM_SID) != 0
+                    || IsWellKnownSid(sid, WIN_BUILTIN_ADMINISTRATORS_SID) != 0
+            }
+        };
+        let mut wide: Vec<u16> = dir.as_os_str().encode_wide().collect();
+        wide.push(0);
+        let (mut owner, mut dacl, mut descriptor) = (
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        );
+        // SAFETY: a NUL-terminated name and writable outs; the descriptor
+        // it allocates is freed by `Local`, and `owner` and `dacl` point
+        // into it.
+        let status = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                core::ptr::null_mut(),
+                &mut dacl,
+                core::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != 0 {
+            return Err(format!(
+                "cannot be read ({})",
+                std::io::Error::from_raw_os_error(status as i32)
+            ));
+        }
+        let _descriptor = Local(descriptor);
+        if owner.is_null() || !trusted(owner) {
+            return Err(format!(
+                "is owned by {}, not this process's account",
+                named(owner)
+            ));
+        }
+        if dacl.is_null() {
+            return Err("has no access list, so every account may write it".to_string());
+        }
+        // `ACL`: revision, padding, size (u16), then the entry count (u16).
+        // SAFETY: a DACL inside the descriptor; its header is 8 bytes.
+        let count = unsafe { dacl.cast::<u8>().add(4).cast::<u16>().read_unaligned() };
+        for index in 0..u32::from(count) {
+            let mut ace = core::ptr::null_mut();
+            // SAFETY: an index below the list's own count.
+            if unsafe { GetAce(dacl, index, &mut ace) } == 0 || ace.is_null() {
+                return Err("has an access list that cannot be read".to_string());
+            }
+            // `ACE_HEADER`: type, flags, size; then the mask and, for the
+            // plain allow type, the SID.
+            // SAFETY: an entry `GetAce` answered, at least its header and
+            // mask long.
+            let (kind, flags, mask) = unsafe {
+                let at = ace.cast::<u8>();
+                (*at, *at.add(1), at.add(4).cast::<u32>().read_unaligned())
+            };
+            if flags & INHERIT_ONLY_ACE != 0 || DENIED.contains(&kind) || NOT_GRANTS.contains(&kind)
+            {
+                continue;
+            }
+            if mask & CHANGES == 0 {
+                continue;
+            }
+            // The plain allow entry (type 0) and its callback form (9)
+            // carry the SID right after the mask; any other grant is
+            // taken as one to someone else.
+            if matches!(kind, 0 | 9) {
+                // SAFETY: the SID starts at offset 8 of these two types.
+                let sid = unsafe { ace.cast::<u8>().add(8).cast::<c_void>() };
+                if trusted(sid) {
+                    continue;
+                }
+                return Err(format!("lets {} add or remove what it holds", named(sid)));
+            }
+            return Err(format!(
+                "has an access entry of type {kind} granting changes to another account"
+            ));
+        }
+        Ok(())
     }
 }
 
