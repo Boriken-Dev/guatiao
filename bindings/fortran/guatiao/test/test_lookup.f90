@@ -17,7 +17,6 @@ program test_lookup
   implicit none
 
   character(:), allocatable :: dir, serde, core, app, renamed, lone_core
-  integer :: unit
 
   if (command_argument_count() > 0) then
     call report_serde()
@@ -51,10 +50,9 @@ program test_lookup
   else
     call skip('a file carrying serde: no application library (examples/app_library) built in ' // dir)
   end if
-  open (newunit=unit, file=renamed, status='old')
-  close (unit, status='delete')
-  open (newunit=unit, file=lone_core, status='old')
-  close (unit, status='delete')
+  call delete_file(renamed)
+  call delete_file(lone_core)
+  call delete_file(temp_dir() // '/guatiao-fortran-lookup.out')
   call finish('lookup')
 
 contains
@@ -133,6 +131,24 @@ contains
       t = '/tmp'
     end if
   end function
+
+  !> Removes `path` once nothing here holds it: `close(status='delete')`
+  !> is not honoured by every Windows runtime, so the shell does it.
+  subroutine delete_file(path)
+    character(*), intent(in) :: path
+    integer :: status, i
+    character(:), allocatable :: native
+    if (gt_windows) then
+      ! `del` reads a slash as a switch: the path in the shell's own separator.
+      native = path
+      do i = 1, len(native)
+        if (native(i:i) == '/') native(i:i) = achar(92)
+      end do
+      call execute_command_line('del /q /f "' // native // '" > nul 2>&1', exitstat=status)
+    else
+      call execute_command_line("rm -f '" // path // "'", exitstat=status)
+    end if
+  end subroutine
 
   !> Copies `from` to `to` byte for byte.
   subroutine copy_file(from, to)
