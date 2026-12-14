@@ -240,6 +240,11 @@ key that is not a list of text, a misspelled limit or `depth`,
 - **A guest runs on the calling thread's stack**, up to 512 KiB for its
   own frames and 512 KiB for the host's below them; an entry with less
   than that left runs on a 4 MiB stack of its own, so any thread may call.
+  The thread keeps that stack for its life (a coroutine, a fiber on
+  Windows, freed when the thread ends) instead of making one a call; an
+  entry made from inside a guest's call on that thread takes a fresh one.
+  A thread that already runs on a fiber of another library's making has no
+  kept stack and takes a fresh one a call.
 - **A wait can deadlock a library**: a host object a guest calls that
   waits for another thread calling the same library waits forever (that
   thread waits for the library).

@@ -32,6 +32,9 @@ mod exports;
 mod instance;
 mod meter;
 mod section;
+// A segment of stack kept per thread, on a coroutine: the module's `unsafe`.
+#[allow(unsafe_code)]
+mod stack;
 mod wasi;
 
 pub use convert::WireBytes;

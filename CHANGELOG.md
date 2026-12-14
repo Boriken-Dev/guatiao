@@ -2480,6 +2480,13 @@ write now.
 - **Python loads a kind whose slots open objects of its own kind, or of a
   kind that opens it** (`kinds_of`, `generate`); such a description was
   refused as a cycle.
+- **A host thread with a small stack keeps its wasm stack segment.**
+  guatiao-source-wasm's entry needs 1 MiB of stack and, from a thread with
+  less (the Windows main thread's 1 MiB), runs on a segment of its own; it
+  made and freed one on every call (30 us a `greet` on Windows ARM64 against
+  1.3 us from a large thread, local and provisional). The thread now keeps
+  its segment for its life (a coroutine, a fiber on Windows), and a call
+  from a small thread costs what one from a large thread does.
 - **A wasm guest's write-backs share one budget per call.** A slot with
   several lent trees let each take the memory limit (or 64 MiB) in turn; their
   decoded sizes are now summed, and a tree past what is left is refused with

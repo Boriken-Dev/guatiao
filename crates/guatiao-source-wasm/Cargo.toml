@@ -50,6 +50,15 @@ getrandom = "0.3.4"
 # on a segment of its own, as rustc runs its deep recursion.
 stacker = "0.1.25"
 
+# The segment such an entry runs on, kept per thread instead of made and
+# unmade on every call: a coroutine, and on Windows (which corosensei does not
+# cover on ARM64) a fiber.
+[target.'cfg(not(windows))'.dependencies]
+corosensei = "0.3.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = ">=0.60.0, <0.62.0", features = ["Win32_System_Threading"] }
+
 [dev-dependencies]
 # The kinds' traits, which a Rust host calls the wasm greeters through.
 greeter_kind = { path = "../../examples/greeter_kind" }

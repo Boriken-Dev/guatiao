@@ -28,7 +28,8 @@ use wasmtime::{ExternType, FuncType, Linker, Module};
 
 use crate::abi::{self, export};
 use crate::budget::{self, Refused, Undecoded};
-use crate::instance::{self, Live, Shared, State, Stopped, Writable, with_stack};
+use crate::instance::{self, Live, Shared, State, Stopped, Writable};
+use crate::stack::{WASM_STACK, with_stack};
 use crate::{meter, section, wasi};
 
 /// The largest module a source reads and compiles.
@@ -529,7 +530,7 @@ impl Engine for WasmEngine {
             .epoch_interruption(limits.time.is_some())
             .wasm_multi_memory(false)
             .wasm_memory64(false)
-            .max_wasm_stack(instance::WASM_STACK);
+            .max_wasm_stack(WASM_STACK);
         let engine = wasmtime::Engine::new(&wasm)
             .map_err(|e| BridgeError::Unavailable(format!("wasmtime did not start: {e}")))?;
         let mut linker = Linker::new(&engine);
