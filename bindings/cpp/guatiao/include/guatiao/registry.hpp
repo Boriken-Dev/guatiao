@@ -193,8 +193,13 @@ struct checked_file {
 
 /// A host's check: answer `{}` to accept the file, or an `error` (usually
 /// `status::refused` with the check's words) to refuse it; nothing of a
-/// refused file is mapped or run. It runs on the loading thread and must
-/// not call the registry that is loading. A check that throws refuses.
+/// refused file is mapped or run. It may run on any thread, two at once: a
+/// script source reads its library's files on its engine's own thread, a
+/// provider call may load on its caller's. What it captures must outlive
+/// the setting, which the core releases after the last check, possibly
+/// after `try_set_verify`'s replacement or the registry's destructor
+/// returned. A call on its own registry from inside is answered
+/// `status::busy`. A check that throws refuses.
 using verify_check = std::function<result<void>(const checked_file&)>;
 
 /// How a registry's verified loading is placed and what it allows.

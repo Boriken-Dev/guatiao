@@ -248,7 +248,13 @@ nothing. Not safe to call from two threads at once. Each method has its
   holds `failed` and `digest` when refused and `loaded.verified` (`digest`,
   `weakened`, `copy`) when accepted; a bad setting is `status::bad_value`, a
   placement the platform lacks `status::unsupported`, and the
-  `std::function` is destroyed when the core releases the setting).
+  `std::function` is destroyed only when the core releases the setting.
+  The check may run on any thread, two at once (a script source reads its
+  library's files on its engine's own thread, a provider call may load on
+  its caller's), so what it captures must be safe to share and outlive the
+  call until that release, which may come after a replacement,
+  `clear_verify()` or the registry's destructor returned. A check calling
+  its own registry is answered `status::busy`).
 - instances: `create(key, config)` checks the configuration against the
   provider's schema first (BAD_VALUE naming the field), then builds an
   `instance` (move-only; `close()` or its destructor destroys it through

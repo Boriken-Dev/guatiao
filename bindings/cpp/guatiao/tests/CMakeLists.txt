@@ -77,7 +77,9 @@ guatiao_cpp_test(cpp_verify SOURCES test_verify.cpp LIBS guatiao::guatiao BOTH_E
                  DEFINITIONS "GUATIAO_VERIFY_GREETER=\"$<TARGET_FILE:verify_c_greeter>\""
                              "GUATIAO_VERIFY_CHECKED=\"$<TARGET_FILE:verified_checked>\""
                              "GUATIAO_VERIFY_SWAPPED=\"$<TARGET_FILE:verified_swapped>\""
-                             "GUATIAO_VERIFY_MARKER=\"${verify_marker}\"")
+                             "GUATIAO_VERIFY_MARKER=\"${verify_marker}\""
+                             "GUATIAO_SHARED_PREFIX=\"${CMAKE_SHARED_LIBRARY_PREFIX}\""
+                             "GUATIAO_SHARED_SUFFIX=\"${CMAKE_SHARED_LIBRARY_SUFFIX}\"")
 foreach(t cpp_verify cpp_verify_noexcept)
   add_dependencies(${t} verify_c_greeter verified_checked verified_swapped)
 endforeach()

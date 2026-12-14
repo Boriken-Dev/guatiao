@@ -14,7 +14,11 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "support/harness.hpp"
@@ -202,9 +206,96 @@ void releasing_the_registry_frees_the_callback_state() {
   CHECK_MSG(second.use_count() == 1, "freeing the registry freed the second check");
 }
 
+/// The Rhai source a test adds: GUATIAO_RHAI_SOURCE, else the debug build
+/// in its own workspace; empty when neither exists.
+std::string rhai_source() {
+  if (const char* named = std::getenv("GUATIAO_RHAI_SOURCE"); named && *named) return named;
+  fs::path built = fs::path(GUATIAO_REPO) / "crates" / "guatiao-source-rhai" / "target" / "debug" /
+                   (std::string(GUATIAO_SHARED_PREFIX) + "guatiao_source_rhai" + GUATIAO_SHARED_SUFFIX);
+  return fs::exists(built) ? built.string() : std::string();
+}
+
+/// A script source reads its library's script on its engine's own thread,
+/// and the check runs there: it is called off the host's thread and its
+/// answer is obeyed both ways.
+void a_check_is_called_on_the_engines_own_thread_and_its_answer_holds() {
+  std::string source = rhai_source();
+  if (source.empty()) {
+    gt_test::skip("the Rhai source is not built (GUATIAO_RHAI_SOURCE, or cargo build --manifest-path "
+                  "crates/guatiao-source-rhai/Cargo.toml)");
+    return;
+  }
+  const std::string repo = GUATIAO_REPO;
+  const std::thread::id host = std::this_thread::get_id();
+  for (bool refuse : {false, true}) {
+    fs::path dir = fresh_dir("rhai");
+    remove_on_exit cleanup{dir};
+    std::mutex mu;
+    std::vector<std::pair<guatiao::verify_role, std::thread::id>> script;
+    guatiao::registry reg = MUST(guatiao::registry::try_open("verify-rhai", "1.0"));
+    guatiao::verify_options options;
+    options.placement = guatiao::verify_placement::copy;
+    options.dir = (dir / "copies").string();
+    MUST(reg.try_set_verify(
+        [&](const guatiao::checked_file& c) -> guatiao::result<void> {
+          std::string_view path = c.path;
+          bool is_script = path.size() >= 17 && path.substr(path.size() - 17) == "rhai_greeter.rhai";
+          if (is_script) {
+            std::lock_guard<std::mutex> lock(mu);
+            script.emplace_back(c.role, std::this_thread::get_id());
+          }
+          if (refuse && is_script) return guatiao::error(guatiao::status::refused, "rhai_greeter.rhai is not pinned");
+          return {};
+        },
+        options));
+    guatiao::value config = MUST(guatiao::try_make(guatiao::item::map(
+        {{"dirs", guatiao::item::list({repo + "/examples/rhai_provider"})},
+         {"kinds", guatiao::item::list({repo + "/examples/greeter_kind/include/greeter_kind.kinds.json"})}})));
+    MUST(reg.try_add_source_file(source, config));
+    guatiao::value changed = MUST(reg.try_refresh());
+    bool off_host = false;
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      CHECK_MSG(!script.empty(), "the check was shown the script");
+      for (auto& [role, thread] : script) {
+        CHECK(role == guatiao::verify_role::file);
+        off_host = off_host || thread != host;
+      }
+    }
+    CHECK_MSG(off_host, "the script was read, and checked, on the engine's thread");
+    if (refuse) {
+      CHECK(changed["loaded"].size() == 0);
+      bool named = false;
+      for (guatiao::view one : changed["refused"].as_list())
+        named = named || std::string(one["why"].string_or("")).find("rhai_greeter.rhai is not pinned") != std::string::npos;
+      CHECK_MSG(named, "the refusal carries the check's words");
+    } else {
+      CHECK(changed["loaded"].size() == 1);
+      CHECK(changed["loaded"][0]["id"].string_or("") == "rhai_greeter");
+    }
+  }
+}
+
+/// A check calling the registry that is loading is answered busy.
+void a_check_calling_its_own_registry_is_answered_busy() {
+  fs::path dir = fresh_dir("busy");
+  remove_on_exit cleanup{dir};
+  fs::path file = copied(GUATIAO_VERIFY_GREETER, dir, "cpp_verify_busy");
+  guatiao::registry reg = MUST(guatiao::registry::try_open("verify-busy", "1.0"));
+  guatiao::status inner = guatiao::status::ok;
+  MUST(reg.try_set_verify([&](const guatiao::checked_file&) -> guatiao::result<void> {
+    inner = reg.try_libraries().code();
+    return {};
+  }));
+  MUST(reg.try_load_file(file.string()));
+  CHECK(inner == guatiao::status::busy);
+}
+
 }  // namespace
 
 int main() {
+  a_check_is_called_on_the_engines_own_thread_and_its_answer_holds();
+  a_check_calling_its_own_registry_is_answered_busy();
   a_refusing_check_over_the_c_greeter_loads_nothing();
   an_accepting_check_over_the_c_greeter_loads_it_and_the_report_says_so();
   the_race_probe_the_check_replaces_the_file_and_the_checked_bytes_map();
