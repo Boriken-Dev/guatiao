@@ -369,6 +369,14 @@ fn check_settings(
     let Ok(found) = found else {
         return Ok(Vec::new());
     };
+    // A library that is no source is told so, not that it lacks settings.
+    if found.settings.as_ref().is_ok_and(Option::is_none)
+        && found.probe.declared.values("source").next().is_none()
+    {
+        return Err(SourceError::NotASource {
+            path: path.to_path_buf(),
+        });
+    }
     let schema = declared_settings(path, found)?;
     let settings = |why: String| SourceError::Settings {
         path: path.to_path_buf(),

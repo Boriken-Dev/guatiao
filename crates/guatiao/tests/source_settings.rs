@@ -320,6 +320,28 @@ fn a_file_that_is_no_source_has_no_settings_to_read() {
 }
 
 #[test]
+fn adding_a_library_that_is_no_source_says_so_not_that_it_lacks_settings() {
+    let cc = compiler!();
+    let (path, _) = build(
+        &cc,
+        "probe_plain_library",
+        &Probe {
+            settings: None,
+            source: false,
+        },
+    );
+    let mut registry = Registry::new("source-settings", "1.0");
+    let refused = registry
+        .add_source_file(&path, &Map::new())
+        .expect_err("no source=");
+    assert!(
+        matches!(refused, SourceError::NotASource { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(refused.status(), guatiao::Status::GUATIAO_ERR_WRONG_KIND);
+}
+
+#[test]
 fn a_setting_that_weakens_is_told_once_with_the_first_refresh() {
     let cc = compiler!();
     let (path, _) = build(&cc, "probe_weakens", &Probe::with(SCHEMA));
