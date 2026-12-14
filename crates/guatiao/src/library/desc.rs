@@ -690,6 +690,16 @@ impl ProviderInfo<'_> {
 /// and words in `err`; the table, its slots and its `ctx` stay valid for
 /// the life of the process. It declares `source=<what it serves>` in its
 /// `guatiao_declares`, so a scan reports it and never loads it.
+///
+/// It may also export the data symbol `const char guatiao_source_settings[]`:
+/// the configuration it accepts, as a JSON Schema in UTF-8 text ended by a
+/// NUL, at most 65536 bytes before it. A host reads it as data, without
+/// mapping the file, and checks the configuration against it before it
+/// calls `guatiao_source` (`guatiao_registry_source_file_settings` answers
+/// it as a value); a source should check again, as it may be called by a
+/// host that did not. The schema must not declare `import_dirs`, which is
+/// the registry's, and may mark a setting that gives up a protection with
+/// `x-weakens`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SourceInfo {

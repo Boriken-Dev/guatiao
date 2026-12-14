@@ -123,6 +123,94 @@ pub unsafe fn source_entry<S: Source + 'static>(
     }
 }
 
+/// [`source_entry`] for a source that declares its settings as a type: the
+/// configuration is checked against `T`'s schema and read as a `T` before
+/// `make` runs, so `make` never sees a configuration the schema refuses.
+///
+/// # Safety
+///
+/// As [`source_entry`].
+#[doc(hidden)]
+pub unsafe fn typed_source_entry<S, T>(
+    host: *const HostInfo<'static>,
+    config: *const Value,
+    out: *mut *const SourceInfo,
+    err: *mut ProviderError,
+    make: impl FnOnce(Host, T) -> Result<S, ProviderError>,
+) -> Status
+where
+    S: Source + 'static,
+    T: crate::schema::Schema + crate::value::convert::FromValue,
+{
+    let read = move |host: Host, config: &Map| -> Result<S, ProviderError> {
+        let does_not_fit = |why: &dyn core::fmt::Display| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                &format!("the configuration does not fit: {why}"),
+            )
+        };
+        let internal = |why: &dyn core::fmt::Display| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_INTERNAL,
+                &format!("the settings type has no usable schema: {why}"),
+            )
+        };
+        let schema = T::schema().map_err(|e| internal(&e))?;
+        let inlined = crate::schema::inline_refs(&schema).map_err(|e| internal(&e))?;
+        let root = crate::schema::SchemaRef::new(&inlined)
+            .ok_or_else(|| internal(&"it is not an object"))?;
+        let value = Value::from(config.clone());
+        crate::schema::validate_map(root, &value).map_err(|e| does_not_fit(&e))?;
+        let settings = T::from_value(&value).map_err(|e| does_not_fit(&e))?;
+        make(host, settings)
+    };
+    // SAFETY: the caller's contract.
+    unsafe { source_entry(host, config, out, err, read) }
+}
+
+/// The bytes a source's `guatiao_source_settings` holds: `text` and the NUL
+/// that ends it. `N` is `text.len() + 1`, which a constant states.
+#[doc(hidden)]
+pub const fn settings_bytes<const N: usize>(text: &str) -> [u8; N] {
+    let bytes = text.as_bytes();
+    assert!(N == bytes.len() + 1, "N is the text's length and its NUL");
+    assert!(
+        bytes.len() <= SOURCE_SETTINGS_MAX,
+        "a settings declaration is at most 64 KiB"
+    );
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < bytes.len() {
+        out[i] = bytes[i];
+        i += 1;
+    }
+    out
+}
+
+/// The test [`source!`](crate::source) writes for a source with typed
+/// settings: the committed settings document at `file` is `T`'s schema.
+/// With `GUATIAO_WRITE_HEADER=1` it writes the document instead, to be
+/// built in by the next build.
+///
+/// # Panics
+///
+/// When the committed document is not `T`'s schema, which is the failure.
+#[doc(hidden)]
+pub fn settings_current<T: crate::schema::Schema>(file: &str) {
+    let schema = T::schema().expect("the settings type has a schema");
+    let written = crate::json::write(&schema).expect("a schema has a JSON spelling");
+    if std::env::var_os("GUATIAO_WRITE_HEADER").is_some_and(|v| v == "1") {
+        std::fs::write(file, format!("{written}\n")).expect("the settings document is writable");
+        return;
+    }
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let committed = crate::json::read(&text, Alloc::rust()).ok();
+    assert!(
+        committed.as_ref() == Some(&schema),
+        "{file} is not this settings type's schema; run the tests again with GUATIAO_WRITE_HEADER=1 to write it, then build"
+    );
+}
+
 /// The state behind a slot's `ctx`.
 ///
 /// # Safety

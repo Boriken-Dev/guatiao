@@ -10,16 +10,19 @@
 //! of which makes the source refuse to list, or to tell its notes, with
 //! them. The source is a
 //! [`Source`] like any a Rust host links; `guatiao::source!` makes this
-//! file one any host adds, in any language.
+//! file one any host adds, in any language. Its settings are a type
+//! ([`ShelfSettings`]), declared to a host as the JSON Schema committed in
+//! `include/greeters.settings.json`: a host reads it before it maps the
+//! file, and a configuration that does not fit never reaches `start`.
 
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 
 use greeter_kind::{Greeter, GreeterVtable};
 use guatiao::library::kind::{LibraryParts, ProviderParts};
 use guatiao::library::{Candidate, Host, KindTable, LocalLibrary, Note, ProviderError, Source};
-use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
 
 /// One library's greeter: its word.
@@ -100,46 +103,30 @@ impl Source for Shelf {
     }
 }
 
-/// Reads `{"greetings": {<id>: <word>, ..}, "note"?: <words>}`.
-fn start(_host: Host, config: &Map) -> Result<Shelf, ProviderError> {
-    let greetings = config
-        .get("greetings")
-        .and_then(TryAsRef::<Map>::try_as_ref)
-        .ok_or_else(|| {
-            ProviderError::new(
-                Status::GUATIAO_ERR_BAD_VALUE,
-                "`greetings` is missing or not a map",
-            )
-        })?;
-    let greetings = greetings
-        .iter()
-        .map(|entry| {
-            let word = TryAsRef::<str>::try_as_ref(entry.value()).ok_or_else(|| {
-                ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, "a greeting is not text")
-            })?;
-            Ok((entry.key().to_string(), word.to_string()))
-        })
-        .collect::<Result<_, ProviderError>>()?;
-    let words = |key: &str| -> Result<Option<String>, ProviderError> {
-        match config.get(key) {
-            None => Ok(None),
-            Some(words) => TryAsRef::<str>::try_as_ref(words)
-                .filter(|words| !words.is_empty())
-                .map(|words| Some(words.to_string()))
-                .ok_or_else(|| {
-                    ProviderError::new(
-                        Status::GUATIAO_ERR_BAD_VALUE,
-                        &format!("`{key}` is not words"),
-                    )
-                }),
-        }
-    };
+/// What the source reads from its configuration, declared to a host as the
+/// schema in `include/greeters.settings.json`.
+#[derive(guatiao::Schema, guatiao::FromValue)]
+pub struct ShelfSettings {
+    /// The libraries to serve: each id, and the word its greeter greets with.
+    greetings: BTreeMap<String, String>,
+    /// Words the source tells its host as a note about the whole source.
+    #[schema(min_length = 1)]
+    note: Option<String>,
+    /// Words that make the source refuse to list, with them.
+    #[schema(min_length = 1)]
+    fail_list: Option<String>,
+    /// Words that make the source refuse to tell its notes, with them.
+    #[schema(min_length = 1)]
+    fail_notes: Option<String>,
+}
+
+fn start(_host: Host, settings: ShelfSettings) -> Result<Shelf, ProviderError> {
     Ok(Shelf {
-        greetings,
-        note: words("note")?,
-        fail_list: words("fail_list")?,
-        fail_notes: words("fail_notes")?,
+        greetings: settings.greetings.into_iter().collect(),
+        note: settings.note,
+        fail_list: settings.fail_list,
+        fail_notes: settings.fail_notes,
     })
 }
 
-guatiao::source!(serves = "greeters", make = start);
+guatiao::source!(serves = "greeters", settings = ShelfSettings, make = start);

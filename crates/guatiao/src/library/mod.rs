@@ -134,7 +134,10 @@ pub use raw::{
     SOURCE_SETTINGS_MAX, SOURCE_SETTINGS_SYMBOL, SOURCE_SYMBOL, SourceFn, answer, read_host,
 };
 #[doc(hidden)]
-pub use raw::{declaration, declaration_len, source_entry};
+pub use raw::{
+    declaration, declaration_len, settings_bytes, settings_current, source_entry,
+    typed_source_entry,
+};
 #[cfg(feature = "loader")]
 pub use registry::{
     Dlopen, ImportSearch, LoadError, Loaded, Loading, Provider, Registry, Retired, Skipped,

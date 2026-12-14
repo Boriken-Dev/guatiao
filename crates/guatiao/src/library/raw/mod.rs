@@ -60,7 +60,7 @@ mod source;
 mod verify;
 
 pub use self::entry::*;
-pub use self::export::source_entry;
+pub use self::export::{settings_bytes, settings_current, source_entry, typed_source_entry};
 pub use self::host::*;
 pub use self::image::*;
 pub(crate) use self::lease::{Hold, Lease, Pin};

@@ -35,6 +35,14 @@ write now.
   settings the schema marks `x-weakens` that the configuration gives are
   told as notes with the source's first refresh. A file with no such symbol
   is accepted as before. The C test source declares its settings.
+- **`guatiao::source!` takes the settings as a type.**
+  `source!(serves = "..", settings = T, make = f)` (`T`: `Schema` and
+  `FromValue`) exports `T`'s schema as `guatiao_source_settings`, built in
+  from the committed `include/<serves>.settings.json` (start it as `{}`),
+  checks the configuration against it again in the entry and hands `f` a `T`.
+  The macro writes a test that fails when the committed file is not `T`'s
+  schema; `GUATIAO_WRITE_HEADER=1` writes it. The form with no `settings`
+  and a `&Map` stays. `examples/source_library` declares `ShelfSettings`.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new

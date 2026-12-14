@@ -133,19 +133,54 @@ fn a_source_failing_to_list_or_to_tell_its_notes_says_why() {
     }
 }
 
+/// The settings the source declares are read from the file as data and a
+/// configuration that does not fit is refused by them, with nothing of the
+/// file's code run.
 #[test]
-fn a_source_refusing_its_configuration_is_a_refusal_in_its_words() {
+fn the_declared_settings_refuse_a_configuration_before_the_source_sees_it() {
     let (_, source) = beside("source_library").expect("built as a dev-dependency");
     let mut registry = Registry::new("rust-host", "1.0");
-    let refused = registry.add_source_file(&source, &Map::new()).unwrap_err();
-    let SourceError::Refused {
-        status, message, ..
-    } = refused
-    else {
-        panic!("{refused}");
-    };
-    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
-    assert_eq!(message, "`greetings` is missing or not a map");
+
+    let schema = registry.source_file_settings(&source).expect("declared");
+    let root: &Map = TryAsRef::try_as_ref(&schema).expect("a schema object");
+    let properties: &Map = root
+        .get("properties")
+        .and_then(TryAsRef::try_as_ref)
+        .expect("properties");
+    let keys: Vec<&str> = properties.iter().map(|e| e.key()).collect();
+    assert_eq!(
+        keys,
+        [
+            "greetings",
+            "note",
+            "fail_list",
+            "fail_notes",
+            "import_dirs"
+        ]
+    );
+
+    let missing = registry.add_source_file(&source, &Map::new()).unwrap_err();
+    assert!(
+        matches!(&missing, SourceError::Invalid { error, .. } if error.to_string().contains("greetings")),
+        "{missing:?}"
+    );
+    assert_eq!(missing.status(), Status::GUATIAO_ERR_BAD_VALUE);
+
+    let mut empty_words = config(&[("hi", "hello")]);
+    empty_words.set("note", "");
+    let refused = registry.add_source_file(&source, &empty_words).unwrap_err();
+    assert!(
+        matches!(&refused, SourceError::Invalid { error, .. } if error.to_string().contains("note")),
+        "{refused:?}"
+    );
+
+    let mut unknown = config(&[("hi", "hello")]);
+    unknown.set("loud", true);
+    let refused = registry.add_source_file(&source, &unknown).unwrap_err();
+    assert!(
+        matches!(&refused, SourceError::Invalid { error, .. } if error.to_string().contains("loud")),
+        "{refused:?}"
+    );
 }
 
 #[test]
