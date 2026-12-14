@@ -14,6 +14,10 @@ write now.
 
 ### Added
 
+- **`undescribed_kinds(document, served)` names the kinds a provider serves
+  that a kind description document leaves out.** `served` is a provider
+  type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a
+  crate that commits a document asserts the answer is empty.
 - **A kind crate exports its starting kinds as `pub const KINDS: &[Describe]`.**
   `greeter_kind`, `guatiao-channel` and `channel_echo_kind` do, beside their
   traits; a consumer writes `kind_document(my_kinds::KINDS)`, and a document

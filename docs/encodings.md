@@ -977,7 +977,9 @@ reach, from any crate, each once, so the document is self-contained. A kind
 crate exports its starting kinds as `pub const KINDS: &[Describe]` beside its
 traits, so a consumer writes `kind_document(my_kinds::KINDS)`, and a document
 across crates joins each crate's `KINDS`
-(`kind_document(&[a::KINDS, b::KINDS].concat())`). A kind
+(`kind_document(&[a::KINDS, b::KINDS].concat())`), and a test can call
+`undescribed_kinds(document, Provider::KINDS)` to list the kinds a provider
+serves that the document leaves out. A kind
 crate writes it with the same switch that writes its header, and a test
 compares the committed copy with a fresh one. A
 kind that has no trait is written by the language that declares it: Node

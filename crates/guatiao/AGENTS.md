@@ -1618,7 +1618,9 @@ through `kind_document(&[<dyn K as Kind>::describe, ..])` (each
 writes its committed document from its own kinds alone; a kind crate exports
 them as `pub const KINDS: &[Describe]` beside its traits, so a consumer
 writes `kind_document(my_kinds::KINDS)`, and a document across crates lists
-each crate's `KINDS`); empty text reads as none. Read lazily: a
+each crate's `KINDS`; `undescribed_kinds(document, <T as ProviderDecl>::KINDS)`
+-> `Result<Vec<String>, DescriptionError>` names the served kinds a document
+leaves out, for a test; `Provider::kinds()` of a loaded one works the same); empty text reads as none. Read lazily: a
 malformed document refuses at `kind_descriptions()`, never at load.
 guatiao-bridge's described providers and guatiao-source-remote's
 providers carry one too, written from the descriptions they serve.

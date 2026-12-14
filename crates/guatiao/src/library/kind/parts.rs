@@ -58,6 +58,39 @@ pub fn kind_document(kinds: &[Describe]) -> String {
     out
 }
 
+/// The names in `served` that the document `document` does not describe,
+/// in the order given: the check a test runs so no kind a crate's
+/// providers serve is left out of the document its crate commits.
+///
+/// `served` is [`ProviderDecl::KINDS`] of each provider type, or
+/// [`Provider::kinds`](crate::library::Provider::kinds) of a loaded one.
+/// An empty answer means every served kind is described.
+///
+/// # Errors
+///
+/// [`DescriptionError`] when `document` is not a kind description
+/// document, as [`KindDescription::document_json`] refuses it.
+///
+/// ```
+/// # use guatiao::library::Kind;
+/// # use guatiao::library::kind::{kind_document, undescribed_kinds};
+/// # use greeter_kind::Counter;
+/// let document = kind_document(&[<dyn Counter as Kind>::describe]);
+/// let missing = undescribed_kinds(&document, ["counter", "greeter"]).unwrap();
+/// assert_eq!(missing, ["greeter"]);
+/// ```
+pub fn undescribed_kinds<S: AsRef<str>>(
+    document: &str,
+    served: impl IntoIterator<Item = S>,
+) -> Result<Vec<String>, DescriptionError> {
+    let described = KindDescription::document_json(document)?;
+    Ok(served
+        .into_iter()
+        .filter(|name| described.iter().all(|kind| kind.name() != name.as_ref()))
+        .map(|name| name.as_ref().to_string())
+        .collect())
+}
+
 /// Everything one provider's descriptor points at, owned in one place so
 /// the descriptor stays valid for as long as this does.
 ///
