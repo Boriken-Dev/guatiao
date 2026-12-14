@@ -5,8 +5,8 @@
 
 - `Hello`, its one instance, serving both kinds and every optional slot
   of the greeter; its `Start` hands back a conversation (`Chat`), an
-  object that tells the listener it was handed and closes it when it is
-  closed.
+  object that tells the listener it was handed and destroys it when it is
+  destroyed.
 - `Shouter`, built per configuration from a `ShouterConfig`, a struct
   whose tags give the schema the host checks first.
 

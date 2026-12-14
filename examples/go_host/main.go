@@ -41,7 +41,7 @@ func (e *ear) Heard(what string) error {
 	return nil
 }
 
-func (e *ear) Close() error {
+func (e *ear) Destroy() error {
 	e.closed = true
 	return nil
 }
@@ -239,7 +239,7 @@ func exercise(g *greeterkind.GreeterRemote, say func(string, ...any)) error {
 			say("start refused: %v", err)
 			return nil
 		}
-		defer conversation.Close()
+		defer conversation.Destroy()
 		for _, line := range []string{"hi", "again"} {
 			if err := conversation.Say(line); err != nil {
 				return err

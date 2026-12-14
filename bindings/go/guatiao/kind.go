@@ -189,7 +189,7 @@ func (k *Kind[R]) BindTable(table unsafe.Pointer, size, ctx uintptr) (R, error) 
 // ---- Remote -----------------------------------------------------------------
 
 // Remote is a caller's handle on a table: what each generated remote
-// embeds. For an object this side owns, Close destroys it once; for a
+// embeds. For an object this side owns, Destroy destroys it once; for a
 // provider's table, or an object lent for a call, it does nothing.
 type Remote struct{ r *remoteState }
 
@@ -280,9 +280,9 @@ func (r Remote) Table() Table {
 	return Table{Pointer: r.r.table, Size: r.r.size, Ctx: r.r.ctx}
 }
 
-// Close destroys an object this side owns, once; for anything else it
+// Destroy ends an object this side owns, once; for anything else it
 // does nothing. It answers nil.
-func (r Remote) Close() error {
+func (r Remote) Destroy() error {
 	if r.r == nil || !r.r.owned || !r.r.closed.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -291,8 +291,8 @@ func (r Remote) Close() error {
 	return nil
 }
 
-// Closed reports whether the object was closed or handed over.
-func (r Remote) Closed() bool { return r.r == nil || r.r.closed.Load() }
+// Destroyed reports whether the object was destroyed or handed over.
+func (r Remote) Destroyed() bool { return r.r == nil || r.r.closed.Load() }
 
 func (r Remote) guatiaoRemote() Remote { return r }
 

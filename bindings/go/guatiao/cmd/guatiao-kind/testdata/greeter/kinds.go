@@ -75,7 +75,7 @@ type Listener interface {
 	//
 	//guatiao:infallible
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 
 // One conversation a greeter started: state the caller drives.
@@ -94,7 +94,7 @@ type Conversation interface {
 	//
 	//guatiao:infallible
 	Turns() (int64, error)
-	Close() error
+	Destroy() error
 }
 
 // Counts how often it was asked.

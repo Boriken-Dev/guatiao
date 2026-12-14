@@ -94,7 +94,7 @@ func (h *heard) Changed(name string, total int64) error {
 	return nil
 }
 
-func (h *heard) Close() error { return nil }
+func (h *heard) Destroy() error { return nil }
 
 func TestAKindBornInGoIsServedAndCalledInEverySlot(t *testing.T) {
 	if os.Getenv("GUATIAO_LIBRARY") == "" {

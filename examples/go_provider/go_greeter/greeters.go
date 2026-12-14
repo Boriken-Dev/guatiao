@@ -83,7 +83,7 @@ func (h *Hello) Check(config guatiao.MapRef) (bool, error) {
 func (h *Hello) Count() (int64, error) { return h.asked.Add(1), nil }
 
 // Chat is one conversation Start hands back, holding the listener it was
-// handed; closing it closes the listener.
+// handed; destroying it destroys the listener.
 type Chat struct {
 	listener   greeterkind.Listener
 	transcript []string
@@ -105,7 +105,7 @@ func (c *Chat) Read(dst []byte) (int64, error) {
 
 func (c *Chat) Turns() (int64, error) { return int64(len(c.transcript)), nil }
 
-func (c *Chat) Close() error { return c.listener.Close() }
+func (c *Chat) Destroy() error { return c.listener.Destroy() }
 
 // ShouterConfig is what a Shouter is built from; its schema is read from
 // the struct.

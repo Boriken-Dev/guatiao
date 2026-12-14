@@ -77,7 +77,7 @@ import guatiao "github.com/Boriken-Dev/guatiao/bindings/go/guatiao"
 type Ear interface {
 	//guatiao:infallible
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 
 // Probes.
@@ -190,7 +190,7 @@ func TestRefusesAKindBornInGoItCannotDescribe(t *testing.T) {
 		"a floor hash not a number":  {"//guatiao:floorhash 42", "//guatiao:floorhash x", "32-bit unsigned integer"},
 		"an optional slot twice":     {"//guatiao:optional Filler", "//guatiao:optional Filler Filler", "two slots of probe are fill"},
 		"an optional kind method":    {"\tFill(config", "\tRead(config", "Filler.Read is a method of Probe already"},
-		"an optional destroy":        {"// Hears.\n//\n//guatiao:kind ear", "type Closer interface{ Close() error }\n\n// Hears.\n//\n//guatiao:kind ear\n//guatiao:optional Closer", "Closer.Close is a method of Ear already"},
+		"an optional destroy":        {"// Hears.\n//\n//guatiao:kind ear", "type Closer interface{ Destroy() error }\n\n// Hears.\n//\n//guatiao:kind ear\n//guatiao:optional Closer", "Closer.Destroy is a method of Ear already"},
 		"a method declared twice":    {"// Fills in place.", "type Other interface{ Fill(config guatiao.ListRef, ear Ear) (bool, error) }\n\n// Fills in place.", "Filler and Other both have Fill"},
 		"a kind named twice":         {"//guatiao:kind probe", "//guatiao:kind ear", "both the kind ear"},
 		"a slot directive misplaced": {"// Fills in place.", "// Fills in place.\n//\n//guatiao:infallible", "a directive of a slot goes on its method"},
@@ -198,7 +198,7 @@ func TestRefusesAKindBornInGoItCannotDescribe(t *testing.T) {
 		"an argument with no name":   {"Heard(what string) error", "Heard(string) error", "every argument has a name"},
 		"an underscore in a method":  {"Fill(config", "Fill_it(config", "no slot's name in CamelCase"},
 		"an empty mark":              {"//guatiao:lent config ear", "//guatiao:lent", "names what it marks"},
-		"a destroy slot":             {"\tHeard(what string) error\n", "\tHeard(what string) error\n\tDestroy() error\n", "destroy is the slot"},
+		"a destroy slot":             {"\tFill(config guatiao.ListRef", "\tDestroy(config guatiao.ListRef", "destroy is the slot"},
 		"a remote's own method":      {"Fill(config", "Has(config", "Has is a remote's own method"},
 		"bytes_mut on a provider": {"//guatiao:taken items\n\tRead(v guatiao.Ref, items []string, ear Ear)",
 			"//guatiao:taken items\n\t//guatiao:mut buf\n\tRead(v guatiao.Ref, items []string, ear Ear, buf []byte)",

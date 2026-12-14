@@ -97,8 +97,8 @@ func newProvider(name string, s *providerSpec, opts []ProviderOption) Provider {
 }
 
 // Single is a provider that is its one instance: instance serves every
-// kind among opts, through the methods it has. When instance implements
-// io.Closer, Library.Close closes it.
+// kind among opts, through the methods it has. When instance has
+// Destroy() error, Library.Close calls it.
 func Single(name string, instance any, opts ...ProviderOption) Provider {
 	s := &providerSpec{instance: instance}
 	if instance != nil {
@@ -112,8 +112,8 @@ func Single(name string, instance any, opts ...ProviderOption) Provider {
 // Configured is a provider that builds an instance per configuration: the
 // host's configuration, checked against the schema C's type describes
 // (SchemaOf[C]), is decoded into a C and handed to build. P is what build
-// makes, which serves every kind among opts; an instance that implements
-// io.Closer is closed when its host destroys it.
+// makes, which serves every kind among opts; an instance that has
+// Destroy() error is ended when its host destroys it.
 func Configured[C, P any](name string, build func(C) (P, error), opts ...ProviderOption) Provider {
 	s := &providerSpec{config: reflect.TypeFor[C](), typ: reflect.TypeFor[P]()}
 	if build == nil {

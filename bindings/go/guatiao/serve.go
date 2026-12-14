@@ -265,7 +265,7 @@ func (s *Served) TakenObject(table unsafe.Pointer, size, ctx uintptr, k AnyKind)
 		rawObject{table: table, size: size, ctx: ctx}.destroy(k.desc())
 		return Remote{}, s.refuse(err)
 	}
-	s.taken = append(s.taken, func() { r.Close() })
+	s.taken = append(s.taken, func() { r.Destroy() })
 	return r, nil
 }
 

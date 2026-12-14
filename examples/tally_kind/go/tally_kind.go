@@ -21,7 +21,7 @@ type Watcher interface {
 	//
 	//guatiao:infallible
 	Changed(name string, total int64) error
-	Close() error
+	Destroy() error
 }
 
 // Counts by name.

@@ -77,7 +77,7 @@ type Counter interface {
 //guatiao:kind listener listener_vtable
 type Listener interface {
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 
 // Conversation is one conversation a greeter started: conversation_vtable,
@@ -88,7 +88,7 @@ type Conversation interface {
 	Say(what string) error
 	Read(dst []byte) (int64, error)
 	Turns() (int64, error)
-	Close() error
+	Destroy() error
 }
 
 // Wide answers the 64-bit integer it is given, unchanged: wide_vtable,

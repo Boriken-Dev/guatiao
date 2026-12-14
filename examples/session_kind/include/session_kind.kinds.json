@@ -1,0 +1,71 @@
+{
+  "kinds": [
+    {
+      "name": "session",
+      "floor_hash": 2730879453,
+      "object": true,
+      "doc": "A conversation with a service.",
+      "slots": [
+        {
+          "name": "session_id",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "The session's identifier."
+        },
+        {
+          "name": "close",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "reason",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "bool"
+          },
+          "doc": "Ends the conversation, saying why."
+        },
+        {
+          "name": "closed",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "bool"
+          },
+          "doc": "Whether the conversation has ended."
+        }
+      ]
+    },
+    {
+      "name": "opener",
+      "floor_hash": 694723116,
+      "object": false,
+      "doc": "Starts sessions.",
+      "slots": [
+        {
+          "name": "open",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "name",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "session"
+          },
+          "doc": "A session under `name`."
+        }
+      ]
+    }
+  ]
+}

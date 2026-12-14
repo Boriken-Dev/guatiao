@@ -38,9 +38,9 @@
 // it found as the package finds it (GUATIAO_LIBRARY).
 //
 // A kind's interface holds its required slots, an object kind's its
-// Close (the destroy slot) too; each optional slot is a method of an
+// Destroy (the destroy slot) too; each optional slot is a method of an
 // interface of its own in the package. No slot's method is named as one of
-// guatiao.Remote's (Begin, Close, Closed, Has, Kind, Table). A slot's Go method is its C name
+// guatiao.Remote's (Begin, Destroy, Destroyed, Has, Kind, Table). A slot's Go method is its C name
 // in CamelCase (greet_into is GreetInto) and returns an error last. It
 // writes guatiao_kinds.go, guatiao_kinds.h and guatiao_kinds.c beside the
 // package's sources; -check writes nothing and fails when they are not

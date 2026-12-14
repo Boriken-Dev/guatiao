@@ -398,8 +398,8 @@ func (l *Library) Answer(host unsafe.Pointer) unsafe.Pointer {
 	return l.info
 }
 
-// Close lets go of each provider's own instance (closing one that is an
-// io.Closer) and answers nil to any host asking for the descriptor from
+// Close lets go of each provider's own instance (ending one that has
+// Destroy() error) and answers nil to any host asking for the descriptor from
 // now on. Call it once no host will call the library again.
 func (l *Library) Close() error {
 	if !l.closed.CompareAndSwap(false, true) {

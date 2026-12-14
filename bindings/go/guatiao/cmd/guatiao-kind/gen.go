@@ -467,7 +467,7 @@ var trees = map[string]string{"guatiao_value": "ValueClass", "guatiao_map": "Map
 
 // remoteMethods are guatiao.Remote's methods, which every <Kind>Remote
 // embeds: a slot's method of the same name would hide one.
-var remoteMethods = []string{"Begin", "Close", "Closed", "Has", "Kind", "Table"}
+var remoteMethods = []string{"Begin", "Destroy", "Destroyed", "Has", "Kind", "Table"}
 
 func (p *pkgInfo) gt(f *ast.File) string {
 	if name := p.binding[f]; name != "" {
@@ -508,12 +508,12 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 	plan := &kindPlan{decl: k, table: t}
 	where := func(s string) string { return k.iface + " (" + t.name + "." + s + ")" }
 	if t.object {
-		closer, ok := k.required["Close"]
+		closer, ok := k.required["Destroy"]
 		if !ok {
-			return nil, fmt.Errorf("%s is an object kind (destroy first): its interface has Close() error", k.iface)
+			return nil, fmt.Errorf("%s is an object kind (destroy first): its interface has Destroy() error", k.iface)
 		}
 		if len(closer.params) != 0 || len(closer.results) != 1 || closer.results[0] != "error" {
-			return nil, fmt.Errorf("%s.Close is Close() error", k.iface)
+			return nil, fmt.Errorf("%s.Destroy is Destroy() error", k.iface)
 		}
 	}
 	for i, cs := range t.slots {

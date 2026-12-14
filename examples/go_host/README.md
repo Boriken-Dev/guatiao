@@ -72,7 +72,7 @@ proxy, and calls the Go greeter from native threads.
 - **A refusal crosses with its words**: `Greet("")` answers an
   `ErrBadValue` carrying the provider's message.
 - **Objects cross both ways.** The listener is a plain Go type with
-  `Heard` and `Close`; the conversation a greeter hands back is closed,
+  `Heard` and `Destroy`; the conversation a greeter hands back is destroyed,
   which calls its `destroy` slot.
 - **Unmapped when the library agrees.** A Rust library counts what it
   handed out and agrees once nothing is alive; the C greeter has no say,

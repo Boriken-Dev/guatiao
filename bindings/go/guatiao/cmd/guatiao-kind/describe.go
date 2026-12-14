@@ -178,7 +178,7 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 	if err != nil {
 		return outKind{}, err
 	}
-	_, object := k.required["Close"]
+	_, object := k.required["Destroy"]
 	d := outKind{Name: k.kind, Object: object, Doc: docText(k.doc), Slots: []outSlot{}}
 	add := func(m *goMethod, required bool, fallback *ast.CommentGroup) error {
 		s, err := p.describeSlot(m, required, fallback, "optional")
@@ -191,7 +191,7 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 			}
 		}
 		if m.name == "Destroy" {
-			return fmt.Errorf("%s: destroy is the slot an object kind's table starts with (its Close), and no other", p.at(m.pos))
+			return fmt.Errorf("%s: destroy is the slot an object kind's table starts with (its Destroy), and no other", p.at(m.pos))
 		}
 		d.Slots = append(d.Slots, s)
 		return nil
@@ -231,7 +231,7 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 	}
 	for _, m := range k.order {
 		at := p.at(m.pos) + ": " + k.iface + "." + m.name
-		if object && m.name == "Close" {
+		if object && m.name == "Destroy" {
 			if _, err := directives(m.doc, at); err != nil {
 				return d, err
 			}
@@ -335,8 +335,8 @@ func (p *pkgInfo) objectKind(t string) (string, bool, error) {
 	if !ok {
 		return "", false, nil
 	}
-	if _, object := k.required["Close"]; !object {
-		return "", true, fmt.Errorf("%s is a kind but no object kind (it has no Close() error)", t)
+	if _, object := k.required["Destroy"]; !object {
+		return "", true, fmt.Errorf("%s is a kind but no object kind (it has no Destroy() error)", t)
 	}
 	return k.kind, true, nil
 }

@@ -7,7 +7,6 @@ package guatiao
 import (
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"runtime/cgo"
 	"sync/atomic"
@@ -83,19 +82,19 @@ func release(ctx uintptr) (x any, ok bool) {
 // served and not yet destroyed, or lent to a call still running.
 func LiveObjects() int { return int(liveObjects.Load()) }
 
-// closeHeld closes what a holder destroyed, when it is an io.Closer.
+// closeHeld ends what a holder destroyed, when it has Destroy() error.
 func closeHeld(x any, what string) {
-	c, ok := x.(io.Closer)
+	c, ok := x.(interface{ Destroy() error })
 	if !ok {
 		return
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			warn(fmt.Errorf("%s: Close panicked: %v", what, p))
+			warn(fmt.Errorf("%s: Destroy panicked: %v", what, p))
 		}
 	}()
-	if err := c.Close(); err != nil {
-		warn(fmt.Errorf("%s: Close: %w", what, err))
+	if err := c.Destroy(); err != nil {
+		warn(fmt.Errorf("%s: Destroy: %w", what, err))
 	}
 }
 
@@ -108,7 +107,7 @@ func init() {
 }
 
 // Warn receives what this binding cannot report to anyone else: a slot
-// that cannot fail and failed, an object or instance whose Close failed
+// that cannot fail and failed, an object or instance whose Destroy failed
 // after its holder destroyed it, a library that declined its host. It
 // logs through the log package; set it to route them elsewhere.
 var Warn = func(err error) { log.Printf("guatiao: %v", err) }

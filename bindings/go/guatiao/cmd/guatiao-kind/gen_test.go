@@ -50,7 +50,7 @@ type Counter interface{ Count() (int64, error) }
 //guatiao:kind ear ear_vtable
 type Ear interface {
 	Heard(what string) error
-	Close() error
+	Destroy() error
 }
 `
 
@@ -189,7 +189,7 @@ import guatiao "github.com/Boriken-Dev/guatiao/bindings/go/guatiao"
 //guatiao:kind watcher
 type Watcher interface {
 	Changed(name string, total int64) error
-	Close() error
+	Destroy() error
 }
 
 //guatiao:kind tally
@@ -286,12 +286,12 @@ type Probe interface {
 
 func TestRefusesAGoTypeThatCannotCarryTheSlots(t *testing.T) {
 	cases := map[string]struct{ from, to, says string }{
-		"a text argument":         {"Greet(name string)", "Greet(name int)", "crosses as string"},
-		"a lent map as a value":   {"Fill(config guatiao.MapRef)", "Fill(config *guatiao.Value)", "lent tree"},
-		"a taken map as a view":   {"Take(config *guatiao.Value)", "Take(config guatiao.MapRef)", "handed over"},
-		"no error last":           {"Count() (int64, error)", "Count() int64", "error"},
-		"a missing optional slot": {"type Counter interface{ Count() (int64, error) }", "", "no interface in the package has Count"},
-		"an object without Close": {"\tClose() error\n", "", "Close() error"},
+		"a text argument":           {"Greet(name string)", "Greet(name int)", "crosses as string"},
+		"a lent map as a value":     {"Fill(config guatiao.MapRef)", "Fill(config *guatiao.Value)", "lent tree"},
+		"a taken map as a view":     {"Take(config *guatiao.Value)", "Take(config guatiao.MapRef)", "handed over"},
+		"no error last":             {"Count() (int64, error)", "Count() int64", "error"},
+		"a missing optional slot":   {"type Counter interface{ Count() (int64, error) }", "", "no interface in the package has Count"},
+		"an object without Destroy": {"\tDestroy() error\n", "", "Destroy() error"},
 	}
 	for name, c := range cases {
 		src := strings.Replace(kinds, c.from, c.to, 1)

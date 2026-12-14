@@ -232,7 +232,7 @@ type tape struct {
 }
 
 func (e *tape) Heard(what string) error { e.heard = append(e.heard, what); return nil }
-func (e *tape) Close() error            { e.closed++; return nil }
+func (e *tape) Destroy() error          { e.closed++; return nil }
 
 func TestTheKindDescribedInGoIsTheHeaders(t *testing.T) {
 	header, err := os.ReadFile(filepath.Join(repo, "examples", "greeter_kind", "include", "greeter_kind.h"))
@@ -492,7 +492,7 @@ func TestEveryGreeterHoldsAConversation(t *testing.T) {
 		if err := conversation.Say(""); !errors.Is(err, guatiao.ErrBadValue) {
 			t.Fatalf("%v", err)
 		}
-		conversation.Close()
+		conversation.Destroy()
 		if !reflect.DeepEqual(e.heard, []string{"hi", "again"}) {
 			t.Fatalf("%v", e.heard)
 		}

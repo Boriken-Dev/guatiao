@@ -33,7 +33,7 @@ var probeKind = guatiao.NewKind(guatiao.KindSpec{
 type ping struct{ closed *int }
 
 func (p *ping) Ping() error { return nil }
-func (p *ping) Close() error {
+func (p *ping) Destroy() error {
 	if p.closed != nil {
 		*p.closed++
 	}
