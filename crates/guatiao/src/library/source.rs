@@ -686,8 +686,7 @@ impl Registry {
     ///
     /// [`add_source_file`](Registry::add_source_file) checks its
     /// configuration against the same schema before it maps the file. A
-    /// file that declares no settings answers an object schema that holds
-    /// only `import_dirs`.
+    /// file that declares no settings is refused ([`SourceError::Settings`]).
     ///
     /// # Errors
     ///

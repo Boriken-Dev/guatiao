@@ -1390,6 +1390,20 @@ absent where that side has none. Python `guatiao.differences(schema, value,
 baseline=None, placeholder="***")` and Dart `differences(...)` return it.
 `tests/vectors/differences.json` is the shared vector file.
 
+**`x-weakens` marks a field whose given value gives up a protection**:
+`{"text": .., "when": <schema>?}` (`vocab::X_WEAKENS`; written with
+`FieldBuilder::weakens(Weakens::new(text).when_equals(..) | when_above(..) |
+when_below(..) | when(schema))`, read with `FieldRef::weakens()`). Validation
+ignores it. `schema::weakened(schema, config) -> Vec<Weakened { path, text
+}>` (`.key()` is the path in intake's grammar; `weakened_value_in` the same
+as a list of `{path, key, text}`) walks where `differences` walks and lists
+each marked field the configuration **gives** whose value `when` accepts
+(any value without one); an absent field is never listed, whatever its
+default, and **no value is quoted**. **Run `inline_refs` first** in Rust; C
+`guatiao_schema_weakened(schema, config, alloc, out)` follows local `$ref`s
+itself and has `redact`'s statuses. A registry tells the matches of a
+source file's configuration as notes ("Sources" below).
+
 **`Secret<T: Wipe>`** (`guatiao::Secret`) holds a value nobody prints,
 and wipes it when dropped. It crosses as `T` (same value, same reader);
 its schema is `T`'s plus `writeOnly: true` and `x-sensitive: true`, so
@@ -2975,13 +2989,35 @@ guatiao_host_info *host, const guatiao_value *config, const
 guatiao_source_info **out, guatiao_provider_error *err)` (`SOURCE_SYMBOL`,
 `SourceFn`) and declares `source=<what it serves>` in `guatiao_declares`:
 a scan reports it as `Skipped::Source { serves }` and never loads it.
-It also exports the data symbol `guatiao_source_settings`, its settings as
-a JSON Schema (UTF-8 text ended by a NUL, at most 64 KiB), which
-`guatiao::source!(serves = .., settings = T, make = ..)` writes from `T`; a
-file without it is refused (`SourceError::Settings`, "declares no
-settings") before anything is mapped, by `add_source_file` and by
-`source_file_settings` alike. A C source writes `const char
-guatiao_source_settings[] = "{...}"`. `add_source_file` maps it, checks the
+It also exports the data symbol `guatiao_source_settings` (`SOURCE_SETTINGS_SYMBOL`),
+its settings as a JSON Schema object (UTF-8 text ended by a NUL, at most
+64 KiB: `SOURCE_SETTINGS_MAX`, `GUATIAO_SOURCE_SETTINGS_MAX`), which
+`guatiao::source!(serves = .., settings = T, make = ..)` writes from `T`
+(built in from the committed `include/<serves>.settings.json`, with a
+currency test that `GUATIAO_WRITE_HEADER=1` rewrites; `T` is `Schema` and
+`FromValue`, and the entry validates and decodes again). A C source writes
+`const char guatiao_source_settings[] = "{...}"` (`{"type": "object"}` for
+one that reads nothing). It is read **as data**, like `guatiao_declares`,
+without mapping the file (from the bytes the check saw under a `Verify`):
+
+- `Registry::source_file_settings(path) -> Result<Value, SourceError>` (C
+  `guatiao_registry_source_file_settings(reg, path, alloc, out, err)`; the
+  bindings' `source_file_settings`) answers the schema with the registry's
+  `import_dirs` property added. A declared `import_dirs` is refused (it is
+  the registry's); so is a file with no symbol, a declaration not
+  terminated, not UTF-8, past the cap, not JSON or not a schema object:
+  `SourceError::Settings` (`BAD_VALUE`; "declares no settings" for the
+  first). `NOT_FOUND` for an unreadable file, `WRONG_KIND` for one with no
+  `source=`.
+- `add_source_file` takes `import_dirs` out, then validates the rest
+  against the declared schema **before mapping**: a configuration that does
+  not fit is `SourceError::Invalid` (`BAD_VALUE`) and runs none of the
+  file's code, which also means a source sees only settings its schema
+  declares (no unknown key reaches it). The settings the schema marks
+  `x-weakens` that the configuration gives are told as notes (subject the
+  key, text the mark's) with the source's first refresh.
+
+`add_source_file` maps it, checks the
 table's slots lie in its code, and **never unmaps it**. The configuration's `import_dirs` (a list of
 directories, a relative one the file's directory's) is the registry's,
 taken out before the source sees the rest: where, on Windows, a library
@@ -2989,7 +3025,9 @@ the file imports itself and the import search leaves missing is looked
 for, and on Linux and FreeBSD a needed library `dlopen` does not find
 (see "Where a loaded file's imports are found"); ignored on macOS. `SourceError`: `Open`, `NotASource`,
 `Refused { status, message }`, `Malformed`, `Duplicate`, `Config { path,
-key, why }` (`import_dirs` not a list of text), `Invalid`, `Settings`; `.status()` is what it
+key, why }` (`import_dirs` not a list of text), `Invalid { path, error }` (the
+configuration does not fit the declared settings), `Settings { path, why }`
+(the declaration is missing or unusable); `.status()` is what it
 crosses C as.
 
 A **watched directory**: each refresh loads a library file that appeared
@@ -3003,8 +3041,10 @@ In C: `guatiao_registry_add_source(reg, name, &table, &err)`,
 `guatiao_registry_add_source_file(reg, path, &config, &err)` (`err`
 written empty first; `NOT_FOUND` unmappable, `WRONG_KIND` no
 `guatiao_source` or a config that is not a map, `BAD_VALUE` refused table,
-a name already added or `import_dirs` not a list of text, else the
-source's own status),
+a name already added, `import_dirs` not a list of text, a configuration
+that does not fit the file's declared settings or a file that declares
+none, else the source's own status),
+`guatiao_registry_source_file_settings(reg, path, alloc, &out, &err)`,
 `guatiao_registry_watch_dir(reg, dir, rules)`, and
 `guatiao_registry_refresh(reg, &alloc, &answer)`, answering `{"loaded":
 [{"source", "id", "stamp", "key"}…], "retired": […], "skipped": [{"source",

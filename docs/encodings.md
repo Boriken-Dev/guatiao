@@ -749,11 +749,51 @@ a matching value, in the order of the path segments compared as text:
 ```
 
 `path` and `key` are as in "Where a value differs"; the value is never
-quoted. A field the configuration leaves out is never listed, whatever
-its default. The walk covers an object's declared fields, an open map's
-entries and the fields of a variant's selected arm; a list's elements
-are not walked. Local `$ref`s are followed. In Rust, `Weakens` writes the
-mark (`FieldBuilder::weakens`) and `FieldRef::weakens` reads it.
+quoted, and the text is the schema author's, reported as written. A field
+the configuration leaves out is never listed, whatever its default. The
+walk covers an object's declared fields, an open map's entries and the
+fields of a variant's selected arm; a list's elements are not walked.
+Local `$ref`s are followed (in Rust, `inline_refs` first). `weakened`
+does not validate: a value that does not fit is skipped, and only a tree
+nested past `GUATIAO_MAX_DEPTH` is an error. In Rust, `Weakens` writes
+the mark (`FieldBuilder::weakens`, with `when_equals`, `when_above`,
+`when_below` or `when` for the condition) and `FieldRef::weakens` reads it.
+
+## A source's settings
+
+A source file (one that exports `guatiao_source` and declares `source=` in
+`guatiao_declares`) declares the settings it accepts as a data symbol,
+`guatiao_source_settings`: a **JSON Schema object** as UTF-8 text, ended by
+a NUL, at most 64 KiB (`GUATIAO_SOURCE_SETTINGS_MAX`). In C:
+
+```c
+const char guatiao_source_settings[] =
+    "{\"type\": \"object\", \"properties\": {\"note\": {\"type\": \"string\"}}}";
+```
+
+`{"type": "object"}` is a source that reads nothing. A file with no such
+symbol is refused, as is a declaration that is not terminated within the
+cap, not UTF-8, not JSON or not a schema object.
+
+A host reads it **without running the file**: from the file's bytes, as
+`guatiao_declares` is read, with nothing mapped and no initialiser run.
+`guatiao_registry_source_file_settings(reg, path, alloc, out, err)` in C,
+`Registry::source_file_settings` in Rust and each binding's
+`source_file_settings` answer the schema as a value, ready for
+`guatiao_schema_validate`, a form (`guatiao-intake`) and
+`guatiao_schema_weakened`. The answer is the declared schema **plus the
+registry's own `import_dirs` property** (a list of directories, a relative
+one the file's directory's), which the registry takes out of a
+configuration before the source sees it. A schema that declares
+`import_dirs` itself is refused, since the key is the registry's.
+
+`guatiao_registry_add_source_file` checks the configuration against the
+same schema **before it maps the file**: one that does not fit is refused
+(`GUATIAO_ERR_BAD_VALUE`, in the schema's words, never quoting a value)
+and none of the file's code has run, and the source sees only keys its
+schema declares. The settings the schema marks `x-weakens` that the
+configuration gives are told as notes with the source's first refresh,
+the key as the note's subject and the mark's text as its text.
 
 ## A value's display text
 

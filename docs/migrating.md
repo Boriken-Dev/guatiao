@@ -1660,7 +1660,12 @@ const char guatiao_source_settings[] =
 ```
 
 UTF-8 JSON Schema text ended by the NUL a string literal adds, at most
-64 KiB. A source that reads nothing exports `{"type":"object"}`.
+64 KiB. A source that reads nothing exports `{"type":"object"}`. The
+schema must not declare `import_dirs`, which stays the registry's.
+`add_source_file` checks its configuration against the schema before it
+maps the file, so a host in any language that passed a key the source does
+not declare has it refused (`GUATIAO_ERR_BAD_VALUE`) and none of the file's
+code runs; `source_file_settings` lists the keys.
 `add_source` and `add_source_table`, which take a table already built and
 no configuration, are unchanged.
 

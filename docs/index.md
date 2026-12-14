@@ -214,6 +214,21 @@ file itself imports and the default leaves missing. Other platforms have
 no such choice per file and ignore both: there the file's own `RUNPATH`
 and the loader's environment decide.
 
+## What a source file accepts
+
+A source file declares its settings as a JSON Schema
+(`guatiao_source_settings`), and a host reads it before it maps the file:
+`Registry::source_file_settings(path)`, in C
+`guatiao_registry_source_file_settings`, and in the bindings' registries (`source_file_settings`). The answer is that schema plus
+the registry's own `import_dirs`. `add_source_file` checks its
+configuration against the schema before it maps the file, so a
+configuration that does not fit, an unknown key included, is refused
+(`GUATIAO_ERR_BAD_VALUE`) and none of the file's code has run; a file that
+declares no settings is refused. A setting the schema marks `x-weakens`
+that the configuration gives is told as a note with the source's first
+refresh, and `guatiao_schema_weakened` lists them for a host that decides
+for itself. [Encodings](encodings.md) states the symbol and the mark.
+
 ## Checking a library before it runs
 
 Mapping a library runs its initialisers, so a host that pins its plugins

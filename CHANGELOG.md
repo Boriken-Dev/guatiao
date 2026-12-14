@@ -36,11 +36,12 @@ write now.
   value. `Weakens` and `FieldBuilder::weakens` write the mark and
   `FieldRef::weakens` reads it. `docs/encodings.md` states it.
 - **A source file declares the settings it accepts, readable before it is
-  mapped.** A source file may export the data symbol
+  mapped.** A source file exports the data symbol
   `guatiao_source_settings`: its settings as a JSON Schema, UTF-8 text ended
   by a NUL, at most 64 KiB. `Registry::source_file_settings` and
   `guatiao_registry_source_file_settings` answer it as a schema value, with
-  the registry's own `import_dirs` added, reading the file as data (from
+  the registry's own `import_dirs` added (a schema declaring `import_dirs`
+  is refused: the key is the registry's), reading the file as data (from
   the bytes the check saw under a `Verify`) and running nothing.
   `add_source_file` checks its configuration against it **before it maps
   the file**, so a configuration that does not fit runs none of the
@@ -56,8 +57,8 @@ write now.
   from the committed `include/<serves>.settings.json` (start it as `{}`),
   checks the configuration against it again in the entry and hands `f` a `T`.
   The macro writes a test that fails when the committed file is not `T`'s
-  schema; `GUATIAO_WRITE_HEADER=1` writes it. The form with no `settings`
-  and a `&Map` stays. `examples/source_library` declares `ShelfSettings`.
+  schema; `GUATIAO_WRITE_HEADER=1` writes it. `examples/source_library`
+  declares `ShelfSettings`.
 - **Each bridge source declares its settings.** The JavaScript, Lua, Rhai,
   WebAssembly and Python sources export their settings as a schema a host
   reads before it maps the file (`include/<serves>.settings.json`, each

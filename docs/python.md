@@ -327,7 +327,8 @@ The bridge declares its settings as a schema a host reads before it maps
 the file (`dirs`, `manifests`, `kinds`, `limits`, `paths`, `isolation`,
 `home`), so a configuration that does not fit, a key it does not know
 included, is refused before any interpreter starts. The settings table
-comes from that schema. Where a setting gives something up it is marked
+comes from that schema
+(`crates/guatiao-source-py/include/python.settings.json`). Where a setting gives something up it is marked
 `x-weakens`: `dirs`, `manifests`, `paths` and `home` (the interpreter
 imports and runs what it finds there) and `isolation` when it is
 `inherit`. The registry tells a host that sets one with a note on the
