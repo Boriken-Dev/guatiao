@@ -286,16 +286,21 @@ Julia host adding a Python bridge needs; unix ignores it),
 (verified loading: every file the registry opens from now on is shown to
 `check(::Checked)` as its `role` (`:library`, `:source`, `:import`, `:file`),
 `path`, the exact `data` bytes and their `sha256` (`digest(c)` spells the hash
-as a report does); returning (`nothing` or `true`) accepts, throwing or
-answering `false` refuses and nothing of the file is mapped or run, a
+as a report does); only returning exactly `true` accepts: throwing, or
+any other answer (`nothing`, `false`, `1`), refuses (`CheckRefused`, the
+words name the answer) and nothing of the file is mapped or run, a
 `GuatiaoError` keeping its status and anything else `CheckRefused` with its
 words. `:held` maps the file itself, held; `:copy` maps a copy kept in
 `dir`; `allow` lists `:unheld`, `:shared_copy_dir`, `:copy_by_path`,
 `:changed_declaration`. A load's report is `Dict("failed", "digest")` when
 refused and carries `loaded["verified"]` (`digest`, `weakened`, `copy`) when
 accepted; `set_verify!(reg, nothing)` stops checking; a bad setting throws
-`GuatiaoError(BadValue)`, and the callback state is dropped when the core
-releases the setting),
+`GuatiaoError(BadValue)`. The check may run on any thread, two at once (a
+script source reads its libraries on its engine's own thread, Julia adopting
+it), so it guards what it shares; a check that calls its own registry is
+answered `Busy`. The callback state is kept until the core releases the
+setting, once after the last check, possibly on another thread and after
+`set_verify!` or `close` returned),
 `provider_table(reg, key; kind) -> (table, size, ctx)` (`C_NULL` for
 none; no `kind` for a single table), `provider_config(reg, key)` (a
 borrowed, read-only view of the schema, or `nothing`),

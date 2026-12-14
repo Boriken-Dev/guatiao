@@ -57,7 +57,7 @@ end
     else
         file = joinpath(greeter, Guatiao.library_filename("c_greeter"))
         Registry("julia-verify-accept", "1.0") do reg
-            Guatiao.set_verify!(reg, c -> nothing)
+            Guatiao.set_verify!(reg, c -> true)
             report = Guatiao.load_file(reg, file)
             @test report["loaded"]["verified"]["digest"] == digest_of(file)
             @test report["loaded"]["verified"]["weakened"] == []
@@ -75,7 +75,7 @@ end
         replacement = read(p.replacement)
         shown = Vector{Vector{UInt8}}()
         Registry("julia-verify-race", "1.0") do reg
-            Guatiao.set_verify!(reg, c -> (push!(shown, c.data); write(c.path, replacement); nothing);
+            Guatiao.set_verify!(reg, c -> (push!(shown, c.data); write(c.path, replacement); true);
                 placement = :copy, dir = joinpath(p.dir, "copies"))
             report = Guatiao.load_file(reg, p.library)
             @test report["loaded"]["id"] == "verified_checked"
@@ -113,7 +113,7 @@ end
             Guatiao.set_verify!(reg, c -> throw(GuatiaoError(Guatiao.BadValue, "bad bytes")))
             @test occursin("bad bytes", Guatiao.load_file(reg, p.library)["failed"])
             @test isempty(ran(p.marker))
-            Guatiao.set_verify!(reg, c -> nothing)
+            Guatiao.set_verify!(reg, c -> true)
             @test Guatiao.load_file(reg, p.library)["loaded"]["id"] == "verified_checked"
             @test ran(p.marker) == ["verified_checked"]
             Guatiao.set_verify!(reg, nothing)
@@ -123,7 +123,7 @@ end
 
 @testset "a setting the core cannot take is refused and changes nothing" begin
     Registry("julia-verify-bad", "1.0") do reg
-        accept = c -> nothing
+        accept = c -> true
         @test_throws GuatiaoError Guatiao.set_verify!(reg, accept; allow = [:everything])
         @test_throws GuatiaoError Guatiao.set_verify!(reg, accept; placement = :copy)
         @test_throws GuatiaoError Guatiao.set_verify!(reg, accept; placement = :nowhere)
@@ -134,9 +134,9 @@ end
 
 @testset "replacing the setting and closing the registry free the callback state" begin
     reg = Registry("julia-verify-release", "1.0")
-    Guatiao.set_verify!(reg, c -> nothing)
+    Guatiao.set_verify!(reg, c -> true)
     first_state = reg.verifying
-    Guatiao.set_verify!(reg, c -> nothing)
+    Guatiao.set_verify!(reg, c -> true)
     @test first_state.released
     second_state = reg.verifying
     @test !second_state.released
@@ -157,3 +157,4 @@ end
         @test named["PLACEMENT_" * uppercase(String(placement))] == code
     end
 end
+include("verify_threads.jl")

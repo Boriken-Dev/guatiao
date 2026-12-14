@@ -168,7 +168,9 @@ import_search(reg::Registry) =
 
 # ---- verified loading --------------------------------------------------------------
 
-const VERIFY_ROLES = (:library, :source, :import, :file)
+const VERIFY_SAME_THREAD = UInt32(1)
+const VERIFY_FLAGS = UInt32(0)
+const VERIFY_ROLES =(:library, :source, :import, :file)
 const VERIFY_PLACEMENTS = Dict(:held => UInt32(0), :copy => UInt32(1))
 const VERIFY_ALLOW = Dict(:shared_copy_dir => UInt32(1), :unheld => UInt32(2),
     :copy_by_path => UInt32(4), :changed_declaration => UInt32(8))
@@ -207,8 +209,8 @@ function verify_check(ctx::Ptr{Cvoid}, checked::Ptr{GChecked}, err::Ptr{GProvide
         data = c.len == 0 ? UInt8[] : copy(unsafe_wrap(Vector{UInt8}, c.bytes, Int(c.len)))
         sha = copy(unsafe_wrap(Vector{UInt8}, c.sha256, 32))
         answer = state.check(Checked(VERIFY_ROLES[Int(c.role) + 1], str_of(c.path), data, sha))
-        if answer === false
-            write_err(err, UInt32(CheckRefused), "the host's check refused it")
+        if answer !== true
+            write_err(err, UInt32(CheckRefused), "the host's check answered $(repr(answer)), not true")
             return UInt32(CheckRefused)
         end
         return UInt32(OK)
@@ -235,8 +237,8 @@ end
 
 Shows every file `reg` opens from now on to `check(::Checked)` before any of
 it is mapped or run: `load_file`, a scan, a watched directory and a source
-file. `check` accepts by returning (`nothing` or `true`) and refuses by
-throwing or answering `false`; a thrown `GuatiaoError` keeps its status,
+file. `check` accepts only by returning exactly `true`; it refuses by
+throwing or by any other answer (`nothing`, `false`, `1`); a thrown `GuatiaoError` keeps its status,
 anything else is `CheckRefused` with its words. A refused file maps nothing
 and its load's report is `Dict("failed" => ..., "digest" => ...)`; an
 accepted library's carries `"verified" => Dict("digest", "weakened",
@@ -245,8 +247,9 @@ kept in `dir`); `allow` lists the weakenings a load may use rather than
 refuse (`:shared_copy_dir`, `:unheld`, `:copy_by_path`,
 `:changed_declaration`). `check = nothing` stops checking. A bad setting
 throws `GuatiaoError` (`BadValue`), a placement the platform lacks `Unsupported`;
-a refused setting changes nothing. The check runs on the loading thread
-and must not call `reg`. Replacing the setting, or closing the registry,
+a refused setting changes nothing. The check may run on any thread, two at
+once (a script source's files are read on its engine's thread), and a call
+it makes on `reg` is answered `Busy`. Replacing the setting, or closing the registry,
 frees the callback state.
 """
 function set_verify!(reg::Registry, check_fn; placement::Symbol = :held, allow = Symbol[], dir = nothing)
@@ -274,7 +277,7 @@ function set_verify!(reg::Registry, check_fn; placement::Symbol = :held, allow =
     status = GC.@preserve reg state text begin
         setting = Ref(GVerify(sizeof(GVerify), code, bits, gstr(text), ctx,
             @cfunction(verify_check, UInt32, (Ptr{Cvoid}, Ptr{GChecked}, Ptr{GProviderError})),
-            @cfunction(verify_release, Cvoid, (Ptr{Cvoid},))))
+            @cfunction(verify_release, Cvoid, (Ptr{Cvoid},)), VERIFY_FLAGS))
         GC.@preserve setting guatiao_registry_set_verify(h, Ptr{Cvoid}(Base.unsafe_convert(Ptr{GVerify}, setting)))
     end
     if status != 0
