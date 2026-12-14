@@ -420,6 +420,14 @@ class Registry implements Finalizable {
   /// refuse. [BadValue] for a bad setting and [Unsupported] for a placement
   /// the platform lacks; a refused setting changes nothing. Replacing the
   /// setting, or closing the registry, frees the callbacks.
+  ///
+  /// The check is bound to the OS thread of the registry's latest call. A
+  /// file read outside any registry call (a lazy import inside a provider
+  /// call) is refused once the host's OS thread has changed since that
+  /// call; an isolate can move between OS threads, so the refusal can come
+  /// intermittently (it fails closed). A registry's providers are not
+  /// shared across isolates: calling them from another isolate on the old
+  /// thread could pass the thread check with the wrong isolate entered.
   void setVerify(
     Check? check, {
     Placement placement = Placement.held,

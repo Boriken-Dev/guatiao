@@ -299,7 +299,13 @@ accepts, throwing refuses and nothing of the file is mapped or run, a
 its text. The check is bound to the host's thread
 (`GUATIAO_VERIFY_SAME_THREAD`: a Dart callback called from another thread
 aborts, and an isolate may migrate threads, so the core follows the thread
-of the host's latest call): a file a JavaScript, Lua or Rhai source reads on
+of the host's latest call, so a file read outside any registry call, such
+as a lazy import inside a provider call, is refused once the host's OS
+thread has changed since that call, which with an isolate that migrates
+threads can come intermittently and always fails closed; a registry's
+providers are not shared across isolates, and calling them from another
+isolate on the old thread could pass the check with the wrong isolate
+entered): a file a JavaScript, Lua or Rhai source reads on
 its engine's own thread is refused ("own thread") before the check is
 called, such a library cannot load under a check, and the callbacks are
 released on the host's thread; a call the check makes on its own registry is

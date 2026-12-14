@@ -145,7 +145,13 @@ bound to the host's thread: a Dart callback called from another thread
 aborts the process, so the core never makes that call. A library written in
 JavaScript, Lua or Rhai is read by its source's engine on a thread of its
 own, so it is refused ("own thread") before the check is called and cannot
-load under a check; the check is also released on the host's thread. A call
+load under a check; the check is also released on the host's thread. A file
+read outside any registry call (a lazy import inside a provider call) is
+refused once the host's OS thread has changed since the registry's latest
+call; a Dart isolate can move between OS threads, so that refusal can come
+intermittently, and it always fails closed. A registry's providers are not
+shared across isolates: calling them from another isolate on the old thread
+could pass the check with the wrong isolate entered. A call
 the check makes on its own registry is answered `Busy`. What a check does
 not cover is in
 [what the check does not cover](index.md#what-the-check-does-not-cover).
