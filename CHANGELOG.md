@@ -1902,13 +1902,20 @@ write now.
 
 ### Changed
 
-- **Breaking: a Dart or MATLAB object handle ends with `destroy()`, so a
-  kind may have a slot named `close`.** The Dart `KindRemote.close()` and
-  `isClosed` are `destroy()` and `isDestroyed`, and `close`, `isClosed` leave
-  the reserved slot names for `destroy`, `isDestroyed`. `guatiao.Kind`'s
-  `close()` in MATLAB and Octave is `destroy()`, and so is the hook a
-  provider class defines to hear its object or instance destroyed.
-  *Migration:* rename the calls and the hook.
+- **Breaking: a Dart, MATLAB, Go, R or Fortran object handle ends with
+  `destroy()`, so a kind may have a slot named `close`.** The Dart
+  `KindRemote.close()` and `isClosed` are `destroy()` and `isDestroyed`, and
+  `close`, `isClosed` leave the reserved slot names for `destroy`,
+  `isDestroyed`. `guatiao.Kind`'s `close()` in MATLAB and Octave is
+  `destroy()`, and so is the hook a provider class defines to hear its
+  object or instance destroyed. A Go remote's `Close()` and `Closed()` are
+  `Destroy()` and `Destroyed()`, an object kind's interface declares
+  `Destroy() error`, and a Go value or instance is ended through
+  `Destroy() error`, not `io.Closer`. R's `close(remote)` is
+  `destroy(remote)`, an exported S3 generic, and the provider's hook is an
+  S3 `destroy` method. A Fortran kind remote's and provider type's
+  type-bound `close` is `destroy`. *Migration:* rename the calls and the
+  hook; regenerate Go and Fortran kind code with `guatiao-kind`.
 - **Breaking: a source table's `list` and `notes` carry the source's words,
   and `ABI_VERSION` is 2.** Both slots of `guatiao_source_info` gained a last
   argument, `guatiao_provider_error *err`, filled as `open`'s is; an exported

@@ -1322,15 +1322,18 @@ object whose kind has no `close` slot closes as before. A module written
 with a renamed slot (`close_`) keeps working; writing it again names the
 slot `close`.
 
-### Dart and MATLAB: an object handle ends with `destroy()`
+### Dart, MATLAB, Go, R and Fortran: an object handle ends with `destroy()`
 
-A kind may have a slot named `close` (or, in Dart, `isClosed`), as Python's
-and Node's may. The handle on an object of an object kind ends the object
-with `destroy()`, once; a Dart handle says `isDestroyed` where it said
-`isClosed`. In MATLAB and Octave a provider class's own hook for the end
-of an object it was handed, and of an instance built from a
-configuration, is `destroy()` too. A slot named `destroy` is refused
-where `close` was.
+A kind may have a slot named `close` (or, in Dart, `isClosed`; in Go,
+`Close` and `Closed`), as Python's and Node's may. The handle on an object
+of an object kind ends the object with `destroy()`, once; a Dart handle
+says `isDestroyed` where it said `isClosed`, a Go remote `Destroyed()`
+where it said `Closed()`. In MATLAB, Octave, R and Fortran a provider's
+own hook for the end of an object it was handed, and of an instance built
+from a configuration, is `destroy` too, and in Go a value or instance is
+ended through `Destroy() error` (an `io.Closer` no longer is). A slot
+named `destroy` (in Go, `Destroy` or `Destroyed`) is refused where `close`
+was. Regenerate Go and Fortran kind code with `guatiao-kind`.
 
 Before (Dart):
 
@@ -1348,6 +1351,21 @@ if (conversation.isDestroyed) {}
 
 Before (MATLAB): `chat.close()`, and `function close(self)` in a class
 serving an object kind. Now: `chat.destroy()` and `function destroy(self)`.
+
+Before (Go): `Close() error` on an object kind's interface and on every Go
+value implementing it, and `chat.Close()`, `chat.Closed()` on a remote.
+Now: `Destroy() error`, `chat.Destroy()`, `chat.Destroyed()`.
+
+Before (R): `close(chat)`, and an S3 `close.Chat <- function(con, ...)`
+hook. Now: `destroy(chat)` and `destroy.Chat <- function(x, ...)`; a
+package registering it writes `S3method(destroy, Chat)` and imports
+`destroy` from guatiao.
+
+Before (Fortran): `call chat%close()` on an object kind's remote, and
+`procedure :: close => ...` in a provider type extending a kind. Now:
+`call chat%destroy()` and `procedure :: destroy => ...`.
+`guatiao_remote%close()` and the registry's, instance's, value's and
+receiver's `close()` are unchanged.
 
 ### `create` checks the configuration first
 
