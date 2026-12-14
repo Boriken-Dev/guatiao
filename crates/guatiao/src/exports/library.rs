@@ -1198,8 +1198,8 @@ pub unsafe extern "C" fn guatiao_registry_add_source(
 /// `import_dirs` that is not a list of text, a table the checks refuse or
 /// a source already added, a configuration that does not fit the settings
 /// the file declares (`guatiao_source_settings`, checked before anything
-/// is mapped: see [`guatiao_registry_source_file_settings`]) and a
-/// settings declaration that cannot be used, and the source's own status
+/// is mapped: see [`guatiao_registry_source_file_settings`]), a file that
+/// declares none and a settings declaration that cannot be used, and the source's own status
 /// when it refuses the configuration.
 ///
 /// Under the registry's check (`guatiao_registry_set_verify`) the file is
@@ -1258,8 +1258,7 @@ pub unsafe extern "C" fn guatiao_registry_add_source_file(
 /// property. Read as data: nothing is mapped and nothing runs. Under the
 /// registry's check (`guatiao_registry_set_verify`) the file is read and
 /// shown to the check first, and the schema is read from the bytes the
-/// check saw. A file that declares no settings answers an object schema
-/// holding only `import_dirs`.
+/// check saw. A file that declares no settings is refused.
 ///
 /// `guatiao_registry_add_source_file` checks its configuration against
 /// the same schema before mapping the file, and
@@ -1269,8 +1268,8 @@ pub unsafe extern "C" fn guatiao_registry_add_source_file(
 /// carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
 /// file cannot be read or is not an object file, `GUATIAO_ERR_WRONG_KIND`
 /// when it declares no `source=`, `GUATIAO_ERR_BAD_VALUE` for a
-/// declaration that is not terminated, not UTF-8, past 64 KiB, not JSON,
-/// not a schema object or declaring `import_dirs`, a refusal by the
+/// declaration that is missing, not terminated, not UTF-8, past 64 KiB, not
+/// JSON, not a schema object or declaring `import_dirs`, a refusal by the
 /// registry's check, `GUATIAO_ERR_UNSUPPORTED` when it cannot be verified,
 /// `GUATIAO_ERR_ALLOC` for a null or unusable allocator. The caller frees
 /// the schema with `guatiao_value_free`.
