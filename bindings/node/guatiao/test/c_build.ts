@@ -6,8 +6,7 @@
 // `global_setup.ts` runs it once per run, before any test file starts.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { libraryFilename } from '../src/native.js';
@@ -76,11 +75,10 @@ export interface CLibraries {
   markerFile: string;
 }
 
-/** Every C library the suite calls, or `null` without a C compiler. */
-export function buildCLibraries(): CLibraries | null {
+/** Every C library the suite calls, built under `root`, or `null` without a C compiler. */
+export function buildCLibraries(root: string): CLibraries | null {
   const cc = compiler();
   if (cc === null) return null;
-  const root = mkdtempSync(path.join(tmpdir(), 'guatiao-node-c-'));
   const C_CONSUMER = path.join(REPO, 'crates', 'guatiao', 'tests', 'c_consumer');
   const markerFile = path.join(root, 'marker.txt');
   const marker = (id: string): string =>

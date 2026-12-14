@@ -5,8 +5,7 @@
 // Finds the builds the suite drives: the C libraries built for this run,
 // the Rust caller and the guatiao-source-py bridge.
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { inject, onTestFinished } from 'vitest';
@@ -21,12 +20,14 @@ export function cLibraries(): CLibraries | null {
 }
 
 /**
- * A fresh directory under the system's temporary one, removed when the
- * test ends. Kept on Windows, which refuses to delete a library a worker
- * still maps.
+ * A fresh directory under the run's root, removed when the test ends and
+ * again with the root when the run does. Kept until then on Windows, which
+ * refuses to delete a library a worker still maps.
  */
 export function scratch(name: string): string {
-  const dir = mkdtempSync(path.join(tmpdir(), `guatiao-node-${name}-`));
+  const root = path.join(inject('scratchRoot'), 'tests');
+  mkdirSync(root, { recursive: true });
+  const dir = mkdtempSync(path.join(root, `${name}-`));
   if (process.platform !== 'win32') {
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   }
