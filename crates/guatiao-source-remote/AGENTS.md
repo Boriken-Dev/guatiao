@@ -35,7 +35,7 @@ names none of them.
 
 ```rust
 RemoteSource::new(connect: Box<dyn Connect>, options: LinkOptions) -> RemoteSource   // Clone: one source
-RemoteSource::from_config(&Map) -> Result<RemoteSource, ProviderError>  // as the source file reads it
+RemoteSource::from_settings(RemoteSettings) -> Result<RemoteSource, ProviderError>  // as the source file reads it; the schema is include/remote.settings.json
 impl Source for RemoteSource                       // registry.add_source(name, source)
 source.link() -> Result<Arc<Link>, ProviderError> // connects unless connected; NOT_FOUND for described peers
 source.disconnect(); source.objects_out() -> usize  // every peer's
@@ -61,7 +61,7 @@ source.weakened() -> Vec<(String, Weakening)>      // `tls`: the configured poli
   it opened, so a new peer that cannot be listed or opened leaves the old
   library listed and answering. One that vanished takes its peer's
   libraries with it. The source's own settings are checked once, by
-  `from_config`. Peers are listed at once, up to 16 on threads of their
+  `from_settings`. Peers are listed at once, up to 16 on threads of their
   own; a connection and its handshake run outside the peer's lock, so
   `disconnect()` never waits for one (a `connect` peer's connection under
   way when it is called is ended, its `link()` answering `GONE`).
@@ -546,7 +546,20 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   I/O in flight (`CancelIoEx`); a read started between the two ends at
   once on the shut socket.
 
-## Configuration of the source file (`config::client_of`)
+## Configuration of the source file (`config::RemoteSettings`)
+
+The settings are `config::RemoteSettings`, one struct with every key whatever
+features are built, and its schema is committed as
+`include/remote.settings.json` (`GUATIAO_WRITE_HEADER=1 cargo test -p
+guatiao-source-remote --lib` rewrites it; a test compares). A key outside it
+is refused before the file is mapped. Fields marked `x-weakens`:
+`plain_beyond_loopback` (true), `security` (`none`), `roots`, `timeout_ms`
+(0), `max_frame` and `max_calls` (above 64 MiB, above 64), `dirs`, `manifests`,
+`policy` (profile `intermediate` or `legacy`, `check_validity` false,
+`allow_chain_when_pinned` true; the rest a policy loosens stay the run-time
+notes). `key` and `token` are `sensitive`; `pins` has a pattern. The
+exclusive groups and the scheme/security rules below are the source's own
+checks, read from a map `RemoteSettings` converts to.
 
 | key | holds |
 | --- | --- |

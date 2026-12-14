@@ -32,7 +32,18 @@ for greeter in registry.offers::<dyn Greeter>() { /* … */ }
 ```
 
 In any language, add the crate's library file as a source, with a
-configuration map:
+configuration map. The keys are the schema the file declares
+(`crates/guatiao-source-remote/include/remote.settings.json`, `RemoteSettings`
+in Rust), which a host reads with `Registry::source_file_settings` before it maps the
+file and which refuses any other key. These keys are marked `x-weakens`, so
+a host tells them from the schema: `plain_beyond_loopback` when `true`,
+`security` when `none`, `roots`, `timeout_ms` when `0`, `max_frame` and
+`max_calls` above their defaults, `dirs` and `manifests`, and `policy` when it
+names the `intermediate` or `legacy` profile, `check_validity: false` or
+`allow_chain_when_pinned: true`; the other settings of a policy that are
+looser than modern are told as notes at run time. That `connect`, `child` and
+`dirs`/`manifests` are exclusive, and which scheme takes which security,
+stay the source's own checks when it starts:
 
 | key | holds |
 | --- | --- |

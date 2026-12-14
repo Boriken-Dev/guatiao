@@ -1622,6 +1622,29 @@ source does not declare refused, where it was passed through: drop the key.
 The reasons for a wrong value come in the schema's words (a `limits` key
 that is not a limit, an `isolation` that is not a mode).
 
+### The remote source takes `RemoteSettings`
+
+`RemoteSource::from_config(&Map)` is `RemoteSource::from_settings(RemoteSettings)`:
+a struct of the keys the source reads (`connect`, `child`, `security`,
+`key`, ...), each `Option`. A source file's configuration is checked
+against that schema before the file is mapped, so a key the source does not
+read is refused.
+
+```rust,ignore
+// before
+let mut config = Map::new();
+config.set("connect", "tcp://192.0.2.21:7000");
+config.set("security", "none");
+let source = RemoteSource::from_config(&config)?;
+// now
+let mut settings = RemoteSettings::default();
+settings.connect = Some("tcp://192.0.2.21:7000".into());
+settings.security = Some(Security::None);
+let source = RemoteSource::from_settings(settings)?;
+```
+
+A configuration held as a map reads as `RemoteSettings::from_value(&value)`.
+
 ## Needs nothing from you
 
 - **A required method may follow one with a default body** in

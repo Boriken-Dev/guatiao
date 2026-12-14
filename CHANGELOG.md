@@ -53,6 +53,14 @@ write now.
   tells a host that sets one. `guatiao-bridge` gains `BridgeSettings<S>`
   (the shared keys with the engine's own `S` beside them), `LimitsSettings`,
   `NoSettings` and `BridgeSettings::from_map`.
+- **The remote source declares its settings.** `RemoteSettings` is the
+  schema committed as `crates/guatiao-source-remote/include/remote.settings.json`:
+  `security` a choice, `key` and `token` sensitive, `pins` fingerprints,
+  `policy` an open map, the numbers with their defaults. It marks `x-weakens`
+  on `plain_beyond_loopback` (true), `security` (`none`), `roots`,
+  `timeout_ms` (0), `max_frame` and `max_calls` (above their defaults),
+  `dirs`, `manifests` and `policy` (an older profile, or a validity check
+  off), so a host tells them before it runs the source.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new
@@ -1956,6 +1964,18 @@ write now.
   on `source!` names `settings = BridgeSettings<..>`. Python's note
   `isolation` is told only for a joined interpreter: a configuration that
   sets `inherit` is told by the setting's own mark.
+- **Breaking: `RemoteSource::from_settings(RemoteSettings)` replaces
+  `RemoteSource::from_config(&Map)`, and a key the remote source does not
+  read is refused.** `RemoteSettings` (`guatiao_source_remote::config`) is
+  a struct of every key the source reads, whatever features the build has;
+  it is `Default`, `Schema`, `FromValue` and `ToValue`, and `Security`
+  gained the same three derives. A source file's configuration is checked
+  against its schema before the file is mapped, so a key outside it, or one
+  of the wrong kind, is `BAD_VALUE` before any code of the file runs
+  (`connect`, `child` and `dirs`/`manifests` stay exclusive, and a
+  transport missing from the build stays `UNSUPPORTED`, both as the source
+  starts).
+
 - **Breaking: a Dart, MATLAB, Go, R or Fortran object handle ends with
   `destroy()`, so a kind may have a slot named `close`.** The Dart
   `KindRemote.close()` and `isClosed` are `destroy()` and `isDestroyed`, and
