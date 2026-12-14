@@ -52,8 +52,9 @@ use crate::value::types::Text;
 /// already loaded answers an import of its name wherever it came from,
 /// under either search.
 ///
-/// **Only Windows has a per-load choice; elsewhere this is ignored.** On
-/// Linux and FreeBSD `dlopen` finds a library's imports on
+/// **Only Windows has a per-load choice; elsewhere this is ignored** (a
+/// source file's `import_dirs` apply on Linux and FreeBSD as well, whatever
+/// this says). On Linux and FreeBSD `dlopen` finds a library's imports on
 /// `LD_LIBRARY_PATH`, in the directories its own `RUNPATH` names
 /// (`$ORIGIN` is its directory) and in the system's, never in its own
 /// directory unless the `RUNPATH` says so: a plugin built with

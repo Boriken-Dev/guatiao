@@ -1185,8 +1185,12 @@ pub unsafe extern "C" fn guatiao_registry_add_source(
 /// beside the host, in a directory the process added or in the system
 /// directory is looked for, in order, and mapped from the first holding it
 /// (with what it forwards to beside it, as `python3.dll` forwards to
-/// `python3XX.dll`). Once mapped it is the process's: a library loaded
-/// later that imports the same name binds to it. Ignored elsewhere. `err` is written empty first and,
+/// `python3XX.dll`); on Linux and FreeBSD, a `DT_NEEDED` library of the
+/// file that the dynamic loader does not find (`LD_LIBRARY_PATH`, the run
+/// path, the system's) is mapped by its full path from the first directory
+/// holding it, in the global scope. Once mapped it is the process's: a
+/// library loaded later that imports the same name binds to it. Ignored on
+/// macOS. `err` is written empty first and,
 /// on a refusal, carries words to free like any text:
 /// `GUATIAO_ERR_NOT_FOUND` when the file cannot be mapped (the words name
 /// an import nowhere found), `GUATIAO_ERR_WRONG_KIND` when it exports no
@@ -1917,7 +1921,8 @@ pub const GUATIAO_IMPORT_SEARCH_PATH: u32 = 1;
 ///
 /// **Windows only**: elsewhere there is no per-load search, and on Linux
 /// a library's own `RUNPATH` (`$ORIGIN` for its directory) and
-/// `LD_LIBRARY_PATH` decide whatever this says. A library the process
+/// `LD_LIBRARY_PATH` decide whatever this says (a source file's
+/// `import_dirs` add to them on Linux and FreeBSD). A library the process
 /// already loaded answers an import of its name under either search.
 ///
 /// # Safety
@@ -1983,8 +1988,9 @@ pub const GUATIAO_ROLE_SOURCE: u32 = 1;
 /// `GUATIAO_IMPORT_SEARCH_PATH`, the wider search, or from the library's own
 /// directory where the loader would take it first; held in place, never
 /// copied. On Linux and FreeBSD, a `DT_NEEDED` file in a directory the run
-/// path gives relative to `$ORIGIN`, mapped from the bytes shown (it binds by
-/// `DT_SONAME`). What the loader finds elsewhere (beside the host, the system
+/// path gives relative to `$ORIGIN`, or one in a source file's
+/// `import_dirs` that the loader does not find, mapped from the bytes shown
+/// (it binds by `DT_SONAME`). What the loader finds elsewhere (beside the host, the system
 /// directory, `LD_LIBRARY_PATH`, a library already loaded, anything on macOS)
 /// is not shown to the check.
 pub const GUATIAO_ROLE_IMPORT: u32 = 2;

@@ -300,7 +300,7 @@ old build still answer.
 | OS | one bridge build serves |
 | --- | --- |
 | Windows | every CPython from 3.9 on (it links `python3.dll`: a host that is not Python names the Python installation in the bridge's `import_dirs`, or puts it on `PATH` and sets its registry's import search to `path`) |
-| Linux, macOS | the CPython minor it was built with: build one per minor |
+| Linux, macOS | the CPython minor it was built with: build one per minor (on Linux a host that is not Python names that Python's `lib` directory in the bridge's `import_dirs` when the loader does not find libpython) |
 
 The interpreter the bridge starts in a host that is not Python takes
 nothing from the environment by default. Its configuration's `isolation`

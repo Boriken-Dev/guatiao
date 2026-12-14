@@ -36,7 +36,7 @@ over the one interpreter.
 | `paths` | put first on `sys.path` once, when the source is added: where `guatiao` and shared kind modules are | none |
 | `isolation` | how much the interpreter this file starts takes from outside the configuration: `shipped`, `inherit` or `isolated` (below) | `shipped` |
 | `home` | the Python installation that interpreter runs from (`sys.base_prefix`): an existing directory, relative to this file's; not taken under `inherit`. It does not decide where `python3.dll` comes from: that is mapped before this file runs (`import_dirs`) | CPython's own answer; under `isolated`, libpython's directory (Windows) or the one above its `lib` |
-| `import_dirs` | the registry's, not this file's: on Windows, where `python3.dll` (and the `python3XX.dll` it forwards to) is found when it is not beside the file or the host, as `[sys.base_prefix]`; relative to this file's directory | none |
+| `import_dirs` | the registry's, not this file's: on Windows, where `python3.dll` (and the `python3XX.dll` it forwards to) is found when it is not beside the file or the host, as `[sys.base_prefix]`; on Linux and FreeBSD, where `libpython3.X.so.1.0` is found when the dynamic loader does not find it (the Python's `lib` directory); relative to this file's directory | none |
 
 A list key holding anything but a list of text, `isolation` naming no
 mode, or `home` under `inherit` or naming no directory is
@@ -240,15 +240,18 @@ pyo3's embedding links one `libpython` at build:
   refused, in CPython's words).
 - **Linux**: the build has `NEEDED libpython3.X.so.1.0`, the minor of the
   Python it was built with (`PYO3_PYTHON`), abi3 or not; build one per
-  minor, against the host's own when the host is Python.
+  minor, against the host's own when the host is Python. A host that is
+  not Python names that Python's `lib` directory in the configuration's
+  `import_dirs`: the registry maps libpython from there, in the global
+  scope, when the loader does not find it.
 - **macOS**: links that Python's framework
   (`/Library/Frameworks/Python.framework/Versions/3.X/Python`) or
   `libpython3.X.dylib` likewise; one build per minor.
 
 A host that is not Python must find that library: a system Python's is
 where the loader looks; another (pyenv, a CI toolchain cache) needs its
-`lib` directory on `LD_LIBRARY_PATH` (Linux) or
-`DYLD_FALLBACK_LIBRARY_PATH` (macOS).
+`lib` directory in the configuration's `import_dirs` (Linux) or on
+`LD_LIBRARY_PATH` (Linux) or `DYLD_FALLBACK_LIBRARY_PATH` (macOS).
 
 On Linux and macOS a host maps the bridge, and libpython with it,
 `RTLD_LOCAL`, where an extension module (`_ctypes`, any compiled package)

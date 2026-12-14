@@ -180,7 +180,7 @@ ships beside itself, is found where the platform's loader looks:
 | --- | --- |
 | Windows, the default (`library`) | beside the file, beside the host's executable, in the system directory and in directories the process added (`AddDllDirectory`, Python's `os.add_dll_directory`); never the current directory or `PATH` |
 | Windows, `path` | the same first; a library the file imports itself that they leave missing is then looked for in a source file's `import_dirs`, the Windows directory, the current directory and `PATH`, and mapped from there; everything else it imports is found as under `library` |
-| Linux, FreeBSD | `LD_LIBRARY_PATH`, the directories the file's own `RUNPATH` names (`$ORIGIN` is the file's directory) and the system's; not the file's directory unless its `RUNPATH` names it, and not the current directory |
+| Linux, FreeBSD | `LD_LIBRARY_PATH`, the directories the file's own `RUNPATH` names (`$ORIGIN` is the file's directory) and the system's; not the file's directory unless its `RUNPATH` names it, and not the current directory; then, for a source file, what its `import_dirs` hold of a needed library none of these finds |
 | macOS | an import named `@rpath/...` on `DYLD_LIBRARY_PATH` and in the file's run paths (`@loader_path` is the file's directory), then the system's; not the file's directory unless a run path names it, and not the current directory |
 
 A library the process has already loaded answers an import of its name
@@ -193,9 +193,14 @@ Windows, the plugin's imports to its directory, the host's and the
 system's.
 
 A source file whose imports live in a directory of their own, such as
-the Python bridge, which imports `python3.dll` from a Python installation,
-names it in its configuration's `import_dirs`, which the registry takes
-for itself: on Windows a library the file imports itself and the search
+the Python bridge, which imports `python3.dll` from a Python installation
+(or `libpython` on Linux and FreeBSD), names it in its configuration's
+`import_dirs`, which the registry takes for itself: on Linux and FreeBSD a
+bare `DT_NEEDED` name of the file that no loaded library answers to and
+the dynamic loader does not find is mapped by its full path from the first
+directory holding it (in the global scope, so a Python extension module
+finds the interpreter's symbols), with what it needs and is missing in
+turn; on Windows a library the file imports itself and the search
 leaves missing is mapped from the first of them holding it, with what it
 forwards to beside it (`python3XX.dll`), under either setting; a relative
 one is the file's directory's. A library mapped that way, or from `PATH`
@@ -278,7 +283,9 @@ checked before the first is mapped; each is then mapped from the bytes the
 check saw, before the library, which binds to them by `DT_SONAME` (a needed
 file with none is not bound, and the load fails). This holds under either
 placement. A refusal runs none of them and not the library, and the
-reason names the file. macOS is not covered: its `@loader_path` and
+reason names the file. The same holds for the files a source file's
+`import_dirs` supply for a needed name nothing else answers (they are
+mapped in the global scope). macOS is not covered: its `@loader_path` and
 `@rpath` imports are not shown.
 
 A source reads its libraries' own files (manifests, scripts, the modules
@@ -333,7 +340,8 @@ bytes between the check and their use. It does not cover:
 - imports the platform's loader finds by itself: every import on macOS;
   on Linux and FreeBSD what it finds through `LD_LIBRARY_PATH`, an
   absolute `RUNPATH`, the loader's cache, the system directories or an
-  object already loaded (libpython among them), and anything a needed
+  object already loaded (libpython among them, unless a source file's
+  `import_dirs` supply it), and anything a needed
   file's name with a `/` names; on Windows
   what it finds beside the host, in a directory the process added, in the
   system directory or already loaded, what an import mapped from

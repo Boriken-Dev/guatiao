@@ -96,6 +96,10 @@ pub enum Role {
     /// (beside the host, a directory the process added, the system
     /// directory, `LD_LIBRARY_PATH`, an absolute run-path entry, a library
     /// already loaded) is not shown to the check, nor is anything on macOS.
+    /// Also on Linux and FreeBSD, a bare `DT_NEEDED` name of a source file
+    /// that no library loaded answers to and the loader does not find, in a
+    /// directory of the source file's `import_dirs`, and what such a file
+    /// needs the same way; mapped from the bytes shown too.
     Import,
     /// One of a library's own files a source reads through its host
     /// (`Host::read_file`): a script, a module it imports, wasm bytes, a

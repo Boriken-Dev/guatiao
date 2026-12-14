@@ -438,7 +438,8 @@ and the Python suite's bridge tests find it in its own `target/debug`
 (or `GUATIAO_PY_BRIDGE`); on Windows a host that is not Python names the
 directory holding `python3.dll` in the bridge's `import_dirs`, or puts it
 on `PATH` and sets its registry's import search to `path` before adding
-the bridge. `tests/isolation.rs` uses the Python whose `python3.dll` is
+the bridge; on Linux `import_dirs` names the directory holding libpython
+when the loader does not find it. `tests/isolation.rs` uses the Python whose `python3.dll` is
 first on `PATH` (Windows) or `PYO3_PYTHON` (elsewhere):
 
 ```bash

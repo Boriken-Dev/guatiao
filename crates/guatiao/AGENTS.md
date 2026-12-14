@@ -1567,7 +1567,8 @@ reg.set_import_search(ImportSearch::Path)  // Windows: what files opened from no
                                            // is missing may also come from the current directory
                                            // and PATH (default Library: beside the file, beside
                                            // the host, System32, AddDllDirectory dirs, a source
-                                           // file's import_dirs); ignored elsewhere
+                                           // file's import_dirs); ignored elsewhere (a source
+                                           // file's import_dirs also serve Linux and FreeBSD)
 reg.import_search()                        // ImportSearch
 reg.set_verify(Some(Verify::new(Placement::Held, check)))?  // every file opened from now on read once,
                                            // shown to `check`, mapped from the bytes read;
@@ -2415,7 +2416,16 @@ answers its name to every library the process loads, under either search. A modu
 loaded answers an import of its name under either. A refusal's reason
 carries the system's words and names each import found nowhere. Elsewhere the setting is
 ignored: on Linux the file's `RUNPATH` (`$ORIGIN`) and `LD_LIBRARY_PATH`
-decide. In C: `guatiao_registry_set_import_search(reg,
+decide, and a source file's `import_dirs` hold what they leave missing: a
+bare `DT_NEEDED` name of the file that no loaded library answers to and
+that `dlopen` of the name does not find is mapped by its full path from the
+first directory holding it (`RTLD_NOW | RTLD_GLOBAL`: what it leaves
+unresolved fails there, and its symbols serve a library loaded later that
+expects them from the process, as an extension module does libpython's),
+and what it needs and is missing in turn, then the file again (unchecked,
+tried only after a plain open of the file fails; `verify/needed.rs`
+`open_with_dirs`; checked, see "Needed libraries beside it"). macOS ignores
+`import_dirs`. In C: `guatiao_registry_set_import_search(reg,
 GUATIAO_IMPORT_SEARCH_LIBRARY | GUATIAO_IMPORT_SEARCH_PATH)` (any other
 value `BAD_VALUE`), `guatiao_registry_import_search(reg)`.
 
@@ -2495,7 +2505,13 @@ reg.set_verify(None)?;                                 // off again; never Err
   to the check, and its own needed entries followed the same way from its
   own directory (depth 64; `DT_RPATH` also applies to what its needed files
   need). The dynamic segment is read from the program headers, as the
-  loader reads it. Every one is checked before the first is mapped, then
+  loader reads it. The same walk takes, after the `$ORIGIN` directories, a
+  source file's `import_dirs`: a needed name that no library loaded answers
+  to, that no `$ORIGIN` directory holds and that `dlopen` of the bare name
+  does not find, found as a file in an import directory, is read and shown
+  the same way (and, as everything the walk finds, so are its own needed
+  files from its own directory); these are mapped `RTLD_NOW | RTLD_GLOBAL`.
+  Every one is checked before the first is mapped, then
   each is mapped bottom-up from a sealed anonymous file of the bytes shown
   (a copy in the host's directory where `/proc` is not mounted and the
   placement is a copy), lazily and locally, so the library's own load
@@ -2665,9 +2681,9 @@ reg.set_verify(None)?;                                 // off again; never Err
     Linux and macOS the host's account can rewrite a copy after it is
     mapped (its pages are read from the file later);
   - imports the platform's loader finds by itself: on Linux, macOS and
-    FreeBSD every import (`DT_NEEDED` through `RUNPATH`,
-    `LD_LIBRARY_PATH`, the loader's cache, an object already loaded,
-    libpython among them); on Windows what the loader finds beside the
+    FreeBSD every import the walk does not take (`DT_NEEDED` through
+    an absolute `RUNPATH`, `LD_LIBRARY_PATH`, the loader's cache, an object
+    already loaded, libpython among them unless `import_dirs` supply it); on Windows what the loader finds beside the
     host, in a directory the process added, in the system directory or
     already loaded, what an import mapped from `import_dirs` or `PATH`
     imports itself (found beside it), and delay-loaded imports and any `LoadLibrary` a library makes as it runs,
@@ -2956,7 +2972,8 @@ a scan reports it as `Skipped::Source { serves }` and never loads it.
 directories, a relative one the file's directory's) is the registry's,
 taken out before the source sees the rest: where, on Windows, a library
 the file imports itself and the import search leaves missing is looked
-for (see "Where a loaded file's imports are found"); ignored elsewhere. `SourceError`: `Open`, `NotASource`,
+for, and on Linux and FreeBSD a needed library `dlopen` does not find
+(see "Where a loaded file's imports are found"); ignored on macOS. `SourceError`: `Open`, `NotASource`,
 `Refused { status, message }`, `Malformed`, `Duplicate`, `Config { path,
 key, why }` (`import_dirs` not a list of text); `.status()` is what it
 crosses C as.

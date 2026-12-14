@@ -409,10 +409,18 @@ impl Registry {
     /// it, beside the host, in a directory the process added or in the
     /// system directory is looked for there, in order, and mapped from the
     /// first holding it (with what it forwards to beside it), as a Python
-    /// installation's `python3.dll` is for a bridge that imports it.
-    /// **Mapped, it is the process's**: a library loaded later that imports
-    /// the same name binds to it under any search, as to any library the
-    /// process loaded. Ignored elsewhere. Anything but a list of text is
+    /// installation's `python3.dll` is for a bridge that imports it. On
+    /// Linux and FreeBSD, a bare `DT_NEEDED` name of the file that no
+    /// loaded library answers to and the dynamic loader does not find
+    /// (`LD_LIBRARY_PATH`, the file's run path, the system's) is mapped by
+    /// its full path from the first directory holding it, and what that
+    /// file needs and is missing in turn, as `libpython` is for a bridge
+    /// that needs it. **Mapped, it is the process's**: a library loaded
+    /// later that imports the same name binds to it under any search, as to
+    /// any library the process loaded; on Linux and FreeBSD it is also in
+    /// the global scope, so a library loaded later that expects its
+    /// symbols from the process (a Python extension module) finds them.
+    /// Ignored on macOS. Anything but a list of text is
     /// [`SourceError::Config`].
     ///
     /// **The file is never unmapped**, whatever happens to the libraries it
