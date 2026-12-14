@@ -47,9 +47,12 @@ library is then found in this order:
    `libguatiao.so` / `libguatiao.dylib` (or `guatiao_serde.dll` and so
    on), or a file: taken as it is for `guatiao`, and for the others when
    it exports their functions, else their library beside it.
-4. The platform's own search, by file name.
+4. The platform's own search, by file name, only when none of the above
+   names anything.
 
-Not found signals `guatiao_library_not_found` (`basename`, `looked`). An
+Not found signals `guatiao_library_not_found` (`basename`, `looked`, every
+path tried); its message gives each path with why it failed (not found,
+another architecture, lacks an export). An
 export the loaded build lacks signals `guatiao_missing_symbol` (`path`,
 `symbol`, `feature`) when it is used. `has_export(symbol, library =
 "guatiao")` asks. A library stays loaded for the session, and so does

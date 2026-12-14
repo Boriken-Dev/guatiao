@@ -16,8 +16,9 @@ Installing needs R's compiler setup (Rtools on Windows) and libffi
 (`libffi-dev` on Debian and Ubuntu, `libffi-devel` on Fedora; macOS and
 Rtools carry their own). The package loads the guatiao library on its
 first native call: the one `use_library(path)` named, else
-`GUATIAO_LIBRARY` (a file or a directory), else the platform's library
-search. The library must be built for the R process's architecture; CRAN's
+`GUATIAO_LIBRARY` (a file or a directory), else, when none was named,
+the platform's library search. A named library that cannot be loaded is
+reported with its path and why, and nothing else is tried. The library must be built for the R process's architecture; CRAN's
 R for Windows is x64, so on Windows ARM64 it needs an x64 build.
 
 ## A kind, declared once

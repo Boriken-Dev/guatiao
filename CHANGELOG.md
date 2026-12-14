@@ -2460,6 +2460,15 @@ write now.
   `serverCertificateHashes` or wtransport's verifier, refused every one. They
   are made on ECDSA P-256 here, with the same name and extensions.
 
+- **The R binding reports a named library that fails to load, and tries
+  nothing else.** The platform's search by file name is a candidate only
+  when no `use_library`, surface variable or `GUATIAO_LIBRARY` named one,
+  and the error lists each path tried with its reason, so a
+  `GUATIAO_LIBRARY` built for another architecture is no longer blamed on a
+  `guatiao.dll` found on `PATH`.
+- **Python loads a kind whose slots open objects of its own kind, or of a
+  kind that opens it** (`kinds_of`, `generate`); such a description was
+  refused as a cycle.
 - **A function pointer read from a vtable or descriptor keeps its provenance.**
   `Alloc::from_raw`, a provider's slots, an object's `destroy` and a foreign
   library's entry, `unload` and imports were each rebuilt from an integer
