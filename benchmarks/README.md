@@ -1147,3 +1147,22 @@ that the keys are copied into one buffer under an index of their own, and
 `json_keys_tree`, a single map of 200 keys, pays about 30 ns a key for it: the
 builder indexes the same keys again for its own replace-in-place, and the check
 cannot share that index. Local and provisional.
+
+## A wasm guest's greet from a thread with a small stack
+
+A guest needs 1 MiB of stack, so an entry from a thread with less (the Windows
+main thread's 1 MiB) runs on a segment of its own, which was made and freed on
+every call and is now kept for the thread's life. `cargo run --release
+--manifest-path crates/guatiao-source-wasm/Cargo.toml --example greet_stack`
+times a hand-written guest's `greet` from a thread of 1 MiB and one of 16 MiB
+(microseconds a call, the median of five rounds of 5 000 after 200 warm-up
+calls; the example lives in the source's own workspace, which `guatiao-bench`
+does not build). One run each, other builds running, before and after:
+
+| thread | Windows ARM64 before | after | WSL aarch64 before | after |
+| --- | --- | --- | --- | --- |
+| 1 MiB | 30.0 | 1.3 | 6.4 | 0.7 |
+| 16 MiB (untouched: the stack is large enough, no segment) | 1.3 | 1.2 | 0.8 | 0.9 |
+
+The 1 MiB row is within 2x of the 16 MiB row on both. No `guatiao-bench` row
+runs a wasm guest, so none moved. Local and provisional.
