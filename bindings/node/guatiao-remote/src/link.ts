@@ -23,6 +23,7 @@ import {
   Goodbye,
   HANDSHAKE_MAX_FRAME,
   Hello,
+  Instantiate,
   ListCatalog,
   MalformedFrame,
   Open,
@@ -1022,6 +1023,8 @@ export class RemoteLink {
       this.inbound(frame);
     } else if (frame instanceof ListCatalog || frame instanceof Open) {
       this.refuse(frame.call, Status.ERR_UNSUPPORTED, 'this side serves no catalog');
+    } else if (frame instanceof Instantiate) {
+      this.refuse(frame.call, Status.ERR_UNSUPPORTED, 'this side serves no providers');
     } else if (frame instanceof Cancel) {
       if (this.running.has(frame.call)) this.running.set(frame.call, true);
     } else if (frame instanceof Release) {

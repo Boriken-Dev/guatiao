@@ -72,12 +72,14 @@ pub fn guatiao_source_remote::link::Link::alive(&self) -> bool
 pub fn guatiao_source_remote::link::Link::close(&self, &str, &str)
 pub fn guatiao_source_remote::link::Link::datagrams(&self) -> core::option::Option<alloc::sync::Arc<dyn guatiao_source_remote::transport::Datagrams>>
 pub fn guatiao_source_remote::link::Link::end(&self)
+pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<(u64, u64)>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::link::Link::release(&self, u64)
 pub fn guatiao_source_remote::link::Link::trust(&self) -> guatiao_source_remote::protocol::Trust
 pub fn guatiao_source_remote::link::Link::why(&self) -> alloc::string::String
 impl core::fmt::Debug for guatiao_source_remote::link::Link
@@ -166,9 +168,12 @@ impl core::fmt::Debug for guatiao_source_remote::protocol::catalog::LibraryEntry
 pub fn guatiao_source_remote::protocol::catalog::LibraryEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao_source_remote::protocol::catalog::LibraryEntry
 pub struct guatiao_source_remote::protocol::catalog::ProviderEntry
+pub guatiao_source_remote::protocol::catalog::ProviderEntry::config: core::option::Option<guatiao::value::value::Value>
+pub guatiao_source_remote::protocol::catalog::ProviderEntry::create: bool
 pub guatiao_source_remote::protocol::catalog::ProviderEntry::id: alloc::string::String
 pub guatiao_source_remote::protocol::catalog::ProviderEntry::meta: core::option::Option<guatiao::value::types::map::Map>
 pub guatiao_source_remote::protocol::catalog::ProviderEntry::name: alloc::string::String
+pub guatiao_source_remote::protocol::catalog::ProviderEntry::only_instances: bool
 pub guatiao_source_remote::protocol::catalog::ProviderEntry::tables: alloc::vec::Vec<guatiao_source_remote::protocol::catalog::TableEntry>
 impl core::clone::Clone for guatiao_source_remote::protocol::catalog::ProviderEntry
 pub fn guatiao_source_remote::protocol::catalog::ProviderEntry::clone(&self) -> Self
@@ -200,6 +205,7 @@ pub const guatiao_source_remote::protocol::kind::CANCEL: u8
 pub const guatiao_source_remote::protocol::kind::CLOSE: u8
 pub const guatiao_source_remote::protocol::kind::GOODBYE: u8
 pub const guatiao_source_remote::protocol::kind::HELLO: u8
+pub const guatiao_source_remote::protocol::kind::INSTANTIATE: u8
 pub const guatiao_source_remote::protocol::kind::LIST: u8
 pub const guatiao_source_remote::protocol::kind::OPEN: u8
 pub const guatiao_source_remote::protocol::kind::PING: u8
@@ -241,6 +247,10 @@ pub guatiao_source_remote::protocol::Frame::Hello
 pub guatiao_source_remote::protocol::Frame::Hello::nonce: [u8; 16]
 pub guatiao_source_remote::protocol::Frame::Hello::options: guatiao::value::value::Value
 pub guatiao_source_remote::protocol::Frame::Hello::trust: guatiao_source_remote::protocol::Trust
+pub guatiao_source_remote::protocol::Frame::Instantiate
+pub guatiao_source_remote::protocol::Frame::Instantiate::call: u64
+pub guatiao_source_remote::protocol::Frame::Instantiate::config: guatiao::value::value::Value
+pub guatiao_source_remote::protocol::Frame::Instantiate::table: u64
 pub guatiao_source_remote::protocol::Frame::List
 pub guatiao_source_remote::protocol::Frame::List::call: u64
 pub guatiao_source_remote::protocol::Frame::Open
@@ -364,11 +374,14 @@ pub fn guatiao_source_remote::protocol::encode_answer(&guatiao::library::kind::d
 pub fn guatiao_source_remote::protocol::encode_args(&guatiao::library::kind::description::SlotDescription, &[guatiao::library::kind::runtime::Arg<'_>], &[core::option::Option<guatiao_source_remote::protocol::args::ObjectRef>], &mut alloc::vec::Vec<u8>) -> core::result::Result<(), guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::finish(&mut [u8], usize, usize) -> core::result::Result<(), guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::finish_with(&mut [u8], usize, usize, usize) -> core::result::Result<(), guatiao_source_remote::protocol::ProtocolError>
+pub fn guatiao_source_remote::protocol::instances_of(&[u8]) -> core::result::Result<alloc::vec::Vec<(u64, u64)>, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::put_catalog(&mut alloc::vec::Vec<u8>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao_source_remote::protocol::ProtocolError>
+pub fn guatiao_source_remote::protocol::put_instances(&mut alloc::vec::Vec<u8>, &[(u64, u64)])
 pub fn guatiao_source_remote::protocol::refusal(&mut alloc::vec::Vec<u8>, u64, u32, &str)
 pub fn guatiao_source_remote::protocol::refusal_words(&[u8]) -> core::result::Result<&str, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::start(&mut alloc::vec::Vec<u8>, u8) -> usize
 pub fn guatiao_source_remote::protocol::start_call(&mut alloc::vec::Vec<u8>, u64, u64, guatiao_source_remote::protocol::Target, u64) -> usize
+pub fn guatiao_source_remote::protocol::start_instantiate(&mut alloc::vec::Vec<u8>, u64, u64, &guatiao::value::value::Value) -> core::result::Result<usize, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::start_reply(&mut alloc::vec::Vec<u8>, u64, u32) -> usize
 pub mod guatiao_source_remote::server
 pub struct guatiao_source_remote::server::Server
@@ -776,12 +789,14 @@ pub fn guatiao_source_remote::link::Link::alive(&self) -> bool
 pub fn guatiao_source_remote::link::Link::close(&self, &str, &str)
 pub fn guatiao_source_remote::link::Link::datagrams(&self) -> core::option::Option<alloc::sync::Arc<dyn guatiao_source_remote::transport::Datagrams>>
 pub fn guatiao_source_remote::link::Link::end(&self)
+pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<(u64, u64)>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::link::Link::release(&self, u64)
 pub fn guatiao_source_remote::link::Link::trust(&self) -> guatiao_source_remote::protocol::Trust
 pub fn guatiao_source_remote::link::Link::why(&self) -> alloc::string::String
 impl core::fmt::Debug for guatiao_source_remote::link::Link

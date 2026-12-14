@@ -66,6 +66,7 @@ export const FrameType = {
   LIST: 0x04,
   OPEN: 0x05,
   CLOSE: 0x06,
+  INSTANTIATE: 0x07,
   CALL: 0x10,
   REPLY: 0x11,
   CANCEL: 0x12,
@@ -369,6 +370,9 @@ export abstract class Frame {
       case FrameType.CLOSE:
         frame = new Close(r.text(), r.text());
         break;
+      case FrameType.INSTANTIATE:
+        frame = new Instantiate(r.small('a call id'), r.small('a table'), r.value());
+        break;
       case FrameType.CALL: {
         const call = r.small('a call id');
         const parent = r.small('a call id');
@@ -499,6 +503,25 @@ export class Close extends Frame {
   }
 }
 
+/**
+ * Builds an instance of the provider a table belongs to from `config`; the
+ * peer answers a REPLY whose body counts the objects the instance is held
+ * as, each with the table it is for.
+ */
+export class Instantiate extends Frame {
+  readonly type = FrameType.INSTANTIATE;
+  constructor(
+    readonly call: number,
+    readonly table: number,
+    readonly config: unknown,
+  ) {
+    super();
+  }
+  protected fields(out: FrameWriter): void {
+    out.uint(this.call).uint(this.table).value(this.config);
+  }
+}
+
 /** A call of a slot; `args` are typed by the slot's description. */
 export class Call extends Frame {
   readonly type = FrameType.CALL;
@@ -605,6 +628,7 @@ export type AnyFrame =
   | ListCatalog
   | Open
   | Close
+  | Instantiate
   | Call
   | Reply
   | Cancel

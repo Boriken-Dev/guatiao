@@ -197,6 +197,27 @@
    "hex": "1700000006067368617065730e73686170657323312e302e302330"
   },
   {
+   "name": "instantiate the provider of table 3 from a configuration",
+   "frame": {
+    "type": "instantiate",
+    "call": 4,
+    "table": 3,
+    "config": [
+     "map",
+     [
+      [
+       "word",
+       [
+        "string",
+        "hola"
+       ]
+      ]
+     ]
+    ]
+   },
+   "hex": "110000000704030d070104776f72640404686f6c61"
+  },
+  {
    "name": "greet(\"world\") on table 1",
    "frame": {
     "type": "call",
@@ -260,6 +281,16 @@
     "body": "0f6e6f626f647920746f206772656574"
    },
    "hex": "130000001103070f6e6f626f647920746f206772656574"
+  },
+  {
+   "name": "instances answered: the objects 2 and 7 for tables 3 and 5",
+   "frame": {
+    "type": "reply",
+    "call": 4,
+    "status": 0,
+    "body": "020304050e"
+   },
+   "hex": "08000000110400020304050e"
   },
   {
    "name": "cancel",
@@ -612,6 +643,18 @@
    "body": "040100",
    "error": "trailing",
    "at": 2
+  },
+  {
+   "name": "an instantiate with no configuration",
+   "body": "070403",
+   "error": "truncated",
+   "at": 3
+  },
+  {
+   "name": "bytes after an instantiate's configuration",
+   "body": "0704030d070104776f72640404686f6c61ff",
+   "error": "trailing",
+   "at": 17
   },
   {
    "name": "text that is not UTF-8",

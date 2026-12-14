@@ -18,6 +18,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+use guatiao::library::kind::InstantiateError;
 use guatiao::library::kind::{
     Answer, Arg, Caller, DescribedRemote, KindDescription, SlotDescription,
 };
@@ -27,13 +28,13 @@ use guatiao::{Status, Value};
 use guatiao_bridge::Kinds;
 use guatiao_libffi::Libffi;
 
-use crate::link::{Handler, Inner, Link, LinkError, LinkOptions, Proxies, Setup, Table};
+use crate::link::{Handler, Inner, Instance, Link, LinkError, LinkOptions, Proxies, Setup, Table};
 use crate::lock;
 use crate::protocol::catalog::{Catalog, LibraryEntry, ProviderEntry, TableEntry};
 use crate::transport::Connection;
 
-/// A library's tables held for a link, by id.
-type HeldTables = Vec<(u64, Arc<dyn Table>)>;
+/// A library's tables held for a link, by id and where each is served from.
+type HeldTables = Vec<(u64, TableKey, Arc<dyn Table>)>;
 
 /// Whether two slots are called alike: their docs aside.
 fn same_call(a: &SlotDescription, b: &SlotDescription) -> bool {
@@ -128,12 +129,30 @@ impl Table for Held {
     }
 }
 
+/// One table of an instance a link's peer asked for: it calls through the
+/// instance, which stays built until the last table over it is dropped.
+struct InstanceTable {
+    remote: DescribedRemote,
+}
+
+impl Table for InstanceTable {
+    fn kind(&self) -> &Arc<KindDescription> {
+        self.remote.kind()
+    }
+
+    fn call(&self, slot: usize, args: Vec<Arg<'_>>) -> Result<Answer, ProviderError> {
+        self.remote.call(slot, args)
+    }
+}
+
 /// What one link has opened.
 #[derive(Default)]
 struct Opened {
     /// By library id and stamp: the table ids it holds.
     libraries: BTreeMap<(String, String), Vec<u64>>,
     tables: BTreeMap<u64, Arc<dyn Table>>,
+    /// Where each table of `tables` is served from.
+    origins: BTreeMap<u64, TableKey>,
 }
 
 /// A table's place in the catalog.
@@ -310,6 +329,9 @@ impl ServerInner {
                     id: p.id().to_string(),
                     name: p.display_name().to_string(),
                     meta: p.meta().cloned(),
+                    create: p.view().builds_instances(),
+                    config: p.config_schema().cloned(),
+                    only_instances: !p.view().has_default_instance(),
                     tables,
                 });
             }
@@ -342,7 +364,7 @@ impl ServerInner {
                 )
             })?;
         let key: &str = &loaded.key;
-        let mut held: Vec<(u64, Arc<dyn Table>)> = Vec::new();
+        let mut held: HeldTables = Vec::new();
         for p in registry.all().iter().filter(|p| p.library() == key) {
             let Some(kinds) = self.kinds_for(p) else {
                 continue;
@@ -357,13 +379,14 @@ impl ServerInner {
                 let Ok(remote) = DescribedRemote::new(p.view(), self.caller(kind)?) else {
                     continue;
                 };
-                let id = self.table_id(TableKey {
+                let at = TableKey {
                     library: library.to_string(),
                     stamp: stamp.to_string(),
                     provider: p.id().to_string(),
                     kind: kind_name.clone(),
-                });
-                held.push((id, Arc::new(Held { remote })));
+                };
+                let id = self.table_id(at.clone());
+                held.push((id, at, Arc::new(Held { remote })));
             }
         }
         Ok(held)
@@ -381,16 +404,17 @@ impl Handler for ServerInner {
     fn open(&self, link: &Arc<Inner>, library: &str, stamp: &str) -> Result<(), ProviderError> {
         let held = self.hold(library, stamp)?;
         self.give_kinds(link);
-        link.note_kinds(held.iter().map(|(_, t)| Arc::clone(t.kind())).collect());
+        link.note_kinds(held.iter().map(|(_, _, t)| Arc::clone(t.kind())).collect());
         let mut links = lock(&self.links);
         let opened = links.entry(link_key(link)).or_default();
         let key = (library.to_string(), stamp.to_string());
         if opened.libraries.contains_key(&key) {
             return Ok(());
         }
-        let ids = held.iter().map(|(id, _)| *id).collect();
-        for (id, table) in held {
+        let ids = held.iter().map(|(id, _, _)| *id).collect();
+        for (id, at, table) in held {
             opened.tables.insert(id, table);
+            opened.origins.insert(id, at);
         }
         opened.libraries.insert(key, ids);
         Ok(())
@@ -407,10 +431,105 @@ impl Handler for ServerInner {
                 .remove(&(library.to_string(), stamp.to_string()))
                 .unwrap_or_default();
             ids.into_iter()
-                .filter_map(|id| opened.tables.remove(&id))
+                .filter_map(|id| {
+                    opened.origins.remove(&id);
+                    opened.tables.remove(&id)
+                })
                 .collect::<Vec<_>>()
         };
         drop(dropped);
+    }
+
+    fn instantiate(
+        &self,
+        link: &Arc<Inner>,
+        table: u64,
+        config: &Value,
+    ) -> Result<Instance, ProviderError> {
+        // Only a provider of a library this link opened.
+        let at = lock(&self.links)
+            .get(&link_key(link))
+            .and_then(|o| o.origins.get(&table))
+            .cloned()
+            .ok_or_else(|| {
+                ProviderError::new(
+                    Status::GUATIAO_ERR_NOT_FOUND,
+                    "no such table on this link: the library is not open, or has gone",
+                )
+            })?;
+        let registry = lock(&self.registry);
+        let loaded = registry
+            .loaded()
+            .iter()
+            .find(|l| l.id == at.library && self.stamp(&l.key, &l.version) == at.stamp)
+            .ok_or_else(|| {
+                ProviderError::new(
+                    Status::GUATIAO_ERR_GONE,
+                    &format!("`{}` is not served under that stamp any more", at.library),
+                )
+            })?;
+        let key: &str = &loaded.key;
+        let p = registry
+            .all()
+            .iter()
+            .find(|p| p.library() == key && p.id() == at.provider)
+            .ok_or_else(|| {
+                ProviderError::new(Status::GUATIAO_ERR_GONE, "the provider is not served now")
+            })?;
+        let kinds = self.kinds_for(p).ok_or_else(|| {
+            ProviderError::new(Status::GUATIAO_ERR_GONE, "the provider is not served now")
+        })?;
+        // The kinds the catalog lists for it, as `hold` serves them.
+        let mut served = Vec::new();
+        for kind_name in p.kinds() {
+            let Some(kind) = kinds.get(kind_name) else {
+                continue;
+            };
+            if kind.object() {
+                continue;
+            }
+            let caller = self.caller(kind)?;
+            // A kind whose table does not fit is not in the catalog either.
+            if DescribedRemote::new(p.view(), Arc::clone(&caller)).is_err() {
+                continue;
+            }
+            served.push((kind_name.clone(), caller));
+        }
+        let mut served = served.into_iter();
+        let (first_kind, first_caller) = served.next().ok_or_else(|| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "the provider serves no table",
+            )
+        })?;
+        let first = DescribedRemote::instantiate(p.view(), first_caller, config).map_err(
+            |e: InstantiateError| match e {
+                InstantiateError::Refused(e) => e,
+                other => ProviderError::new(other.status(), &other.to_string()),
+            },
+        )?;
+        let key_of = |kind: &str| TableKey {
+            kind: kind.to_string(),
+            ..at.clone()
+        };
+        let mut siblings = Vec::new();
+        for (kind_name, caller) in served {
+            let remote = first
+                .sibling(p.view(), caller)
+                .map_err(|e| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &e.to_string()))?;
+            siblings.push((kind_name, remote));
+        }
+        let mut made: Instance = vec![(
+            self.table_id(key_of(&first_kind)),
+            Arc::new(InstanceTable { remote: first }),
+        )];
+        for (kind_name, remote) in siblings {
+            made.push((
+                self.table_id(key_of(&kind_name)),
+                Arc::new(InstanceTable { remote }),
+            ));
+        }
+        Ok(made)
     }
 
     fn table(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<dyn Table>> {
@@ -449,6 +568,14 @@ impl Handler for Handle {
     }
     fn close(&self, link: &Arc<Inner>, library: &str, stamp: &str) {
         self.0.close(link, library, stamp);
+    }
+    fn instantiate(
+        &self,
+        link: &Arc<Inner>,
+        table: u64,
+        config: &Value,
+    ) -> Result<Instance, ProviderError> {
+        self.0.instantiate(link, table, config)
     }
     fn table(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<dyn Table>> {
         self.0.table(link, id)

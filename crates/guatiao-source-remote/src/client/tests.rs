@@ -105,6 +105,7 @@ impl Handler for Undescribed {
             name: "Hello".to_string(),
             meta: None,
             tables: vec![table],
+            ..ProviderEntry::default()
         };
         let library = LibraryEntry {
             id: "shapes".to_string(),

@@ -275,6 +275,9 @@ pub(crate) trait Table: Send + Sync {
     fn call(&self, slot: usize, args: Vec<Arg<'_>>) -> Result<Answer, ProviderError>;
 }
 
+/// The tables of one instance, by the id each is served under.
+pub(crate) type Instance = Vec<(u64, Arc<dyn Table>)>;
+
 /// What one side serves of its own: its catalog, the libraries a peer
 /// opens, their tables.
 pub(crate) trait Handler: Send + Sync + 'static {
@@ -296,6 +299,21 @@ pub(crate) trait Handler: Send + Sync + 'static {
 
     fn close(&self, link: &Arc<Inner>, library: &str, stamp: &str) {
         let _ = (link, library, stamp);
+    }
+
+    /// Builds an instance of the provider `table` belongs to from `config`,
+    /// answering a table of it for each kind it serves, by id.
+    fn instantiate(
+        &self,
+        link: &Arc<Inner>,
+        table: u64,
+        config: &Value,
+    ) -> Result<Instance, ProviderError> {
+        let _ = (link, table, config);
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "this side serves no providers",
+        ))
     }
 
     fn table(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<dyn Table>> {
@@ -338,12 +356,16 @@ enum Export {
         handle: LentHandle,
         caller: Arc<Caller>,
     },
+    /// An instance of a provider this side built for the peer, one table
+    /// of it: held until the peer releases it, called as a table is.
+    Instance(Arc<dyn Table>),
 }
 
 impl Export {
     fn kind(&self) -> &Arc<KindDescription> {
         match self {
             Export::Owned { caller, .. } | Export::Lent { caller, .. } => caller.kind(),
+            Export::Instance(table) => table.kind(),
         }
     }
 }
@@ -987,6 +1009,28 @@ impl Link {
             .map(|_| ())
     }
 
+    /// Asks the peer to build an instance of the provider `table` (a
+    /// number its catalog gave) belongs to from `config`, which the peer
+    /// checks against the provider's schema. Answers, for each table of the
+    /// provider, the number of the object the instance is held as for it:
+    /// call one with a CALL targeting [`Target::Object`], and let each go
+    /// with [`release`](Link::release); the peer destroys the instance
+    /// when the last is gone. A typed client does this through the offer a
+    /// registry makes of a provider that builds instances.
+    pub fn instantiate(
+        &self,
+        table: u64,
+        config: &Value,
+    ) -> Result<Vec<(u64, u64)>, ProviderError> {
+        self.inner.instantiate(table, config)
+    }
+
+    /// Lets an object the peer holds for this side go: an instance
+    /// [`instantiate`](Link::instantiate) answered, or any other.
+    pub fn release(&self, object: u64) {
+        self.inner.release(object);
+    }
+
     /// Lets a library opened on the peer go.
     pub fn close(&self, library: &str, stamp: &str) {
         let mut out = Vec::new();
@@ -1315,6 +1359,10 @@ impl Inner {
                 Status::GUATIAO_ERR_WRONG_KIND,
                 "an object lent for a call cannot be handed over",
             )),
+            Export::Instance(_) => Err(ProviderError::new(
+                Status::GUATIAO_ERR_WRONG_KIND,
+                "an instance cannot be handed over",
+            )),
         }
     }
 
@@ -1397,6 +1445,18 @@ impl Inner {
         self: &Arc<Self>,
         build: impl FnOnce(u64, &mut Vec<u8>) -> Result<(), ProtocolError>,
     ) -> Result<Vec<u8>, ProviderError> {
+        self.request_with(false, 32, build)
+    }
+
+    /// [`request`](Inner::request) for a frame built in one block of
+    /// `capacity` bytes, overwritten once written when it carries a
+    /// `secret`.
+    fn request_with(
+        self: &Arc<Self>,
+        secret: bool,
+        capacity: usize,
+        build: impl FnOnce(u64, &mut Vec<u8>) -> Result<(), ProtocolError>,
+    ) -> Result<Vec<u8>, ProviderError> {
         let deadline = self.timeout.map(|t| Instant::now() + t);
         let id = self.next_call();
         let (mailbox, rx) = Mailbox::new();
@@ -1408,12 +1468,15 @@ impl Inner {
             }
             state.calls.insert(id, mailbox);
         }
-        let mut frame = Vec::with_capacity(32);
+        let mut frame = Vec::with_capacity(capacity);
         if let Err(e) = build(id, &mut frame) {
             lock(&self.state).calls.remove(&id);
+            if secret {
+                Wipe::wipe(&mut frame);
+            }
             return Err(bad(e));
         }
-        self.write_call(id, frame, false)?;
+        self.write_call(id, frame, secret)?;
         let reply = self.wait(id, &rx, &queued, deadline, None)?;
         let Frame::Reply { status, body, .. } =
             Frame::decode(&reply, Alloc::rust()).map_err(bad)?
@@ -1428,6 +1491,34 @@ impl Inner {
             return Err(ProviderError::new(Status::from(status), words));
         }
         Ok(reply)
+    }
+
+    /// Asks the peer to build an instance of the provider `table` belongs
+    /// to from `config`. It answers the objects the instance is held as, by
+    /// the table of the provider's each is for: call one with
+    /// [`Target::Object`], and let it go with [`release`](Inner::release)
+    /// once per object. A configuration that carries a secret is encoded in
+    /// one block and overwritten once written.
+    pub(crate) fn instantiate(
+        self: &Arc<Self>,
+        table: u64,
+        config: &Value,
+    ) -> Result<Vec<(u64, u64)>, ProviderError> {
+        let reply = self.request_with(
+            config.is_sensitive(),
+            tree_bound(config) + 64,
+            |call, out| {
+                let at = protocol::start_instantiate(out, call, table, config)?;
+                protocol::finish(out, at, usize::MAX)
+            },
+        )?;
+        let Frame::Reply { body, .. } = Frame::decode(&reply, Alloc::rust()).map_err(bad)? else {
+            return Err(bad(ProtocolError::Field {
+                at: 0,
+                why: "a REPLY",
+            }));
+        };
+        protocol::instances_of(body).map_err(bad)
     }
 
     /// Waits for call `id`'s reply, running what the peer calls during it.
@@ -1523,6 +1614,9 @@ impl Inner {
     /// Routes one frame the reader took off the transport. An error ends
     /// the link with its words.
     fn route(self: &Arc<Self>, mut frame: Vec<u8>) -> Result<(), String> {
+        if frame.first() == Some(&protocol::kind::INSTANTIATE) {
+            return self.route_instantiate(frame);
+        }
         let decoded = match Frame::decode(&frame, Alloc::rust()) {
             Ok(f) => f,
             Err(e) => {
@@ -1675,6 +1769,94 @@ impl Inner {
             }
         }
         Ok(())
+    }
+
+    /// Routes an INSTANTIATE: the configuration may carry a secret this
+    /// side cannot tell from one that does not, so it is decoded into the
+    /// wiping allocator and the frame is overwritten before anything runs.
+    fn route_instantiate(self: &Arc<Self>, mut frame: Vec<u8>) -> Result<(), String> {
+        // A small frame was read into the reader's own buffer, which still
+        // holds it.
+        self.wipe_read.store(true, Ordering::Release);
+        let decoded = match Frame::decode(&frame, Alloc::wiping()) {
+            Ok(Frame::Instantiate {
+                call,
+                table,
+                config,
+            }) => Ok((call, table, config)),
+            Ok(_) => unreachable!("the frame type was checked"),
+            Err(e) => Err(e),
+        };
+        Wipe::wipe(&mut frame);
+        let (call, table, config) = match decoded {
+            Ok(parts) => parts,
+            Err(e) => {
+                let why = format!("the peer sent a malformed frame: {e}");
+                self.goodbye(Status::GUATIAO_ERR_BAD_VALUE, &why);
+                return Err(why);
+            }
+        };
+        let inner = Arc::clone(self);
+        let job = Box::new(move |place| {
+            inner.answering(call, || {
+                inner.answer_instantiate(call, table, config, place)
+            });
+        });
+        if let Err(busy) = self.pool.run(job) {
+            self.refuse(
+                call,
+                Status::GUATIAO_ERR_BUSY,
+                &busy.words("the peer is busy"),
+            );
+        }
+        Ok(())
+    }
+
+    /// Answers the peer's INSTANTIATE, giving `place` back before the
+    /// answer goes. A refusal may quote the configuration, so it is built
+    /// in one block sized for its words and overwritten once written.
+    fn answer_instantiate(self: &Arc<Self>, call: u64, table: u64, config: Value, place: Place) {
+        let built = self.handler.instantiate(self, table, &config);
+        drop(config);
+        let mut exported = Vec::new();
+        let outcome = built.and_then(|tables| {
+            for (id, instance) in tables {
+                match self.export(Export::Instance(instance)) {
+                    Ok(object) => exported.push((id, object)),
+                    Err(e) => {
+                        for (_, object) in &exported {
+                            self.unexport(*object);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(())
+        });
+        let mut out = Vec::new();
+        match outcome {
+            Ok(()) => {
+                let at = protocol::start_reply(&mut out, call, 0);
+                protocol::put_instances(&mut out, &exported);
+                if protocol::finish(&mut out, at, self.send_max).is_err() {
+                    out.clear();
+                    protocol::refusal(
+                        &mut out,
+                        call,
+                        Status::GUATIAO_ERR_BAD_VALUE.into(),
+                        "the instances do not fit a frame",
+                    );
+                }
+                drop(place);
+                let _ = self.write(out);
+            }
+            Err(e) => {
+                let mut refusal = Vec::with_capacity(e.message().len() + 32);
+                protocol::refusal(&mut refusal, call, e.status.into(), e.message());
+                drop(place);
+                let _ = self.gate_secret(refusal);
+            }
+        }
     }
 
     fn goodbye(self: &Arc<Self>, status: Status, why: &str) {
@@ -1927,7 +2109,10 @@ impl Inner {
                 .exports
                 .get(&id)
                 .cloned()
-                .map(Callee::Export)
+                .map(|export| match &*export {
+                    Export::Instance(table) => Callee::Table(Arc::clone(table)),
+                    _ => Callee::Export(export),
+                })
                 .ok_or_else(|| gone("the object has been let go")),
         }
     }
@@ -2023,7 +2208,7 @@ impl Inner {
                 Export::Owned { object, inside, .. } => {
                     guards.push((enter(object, inside)?, inside));
                 }
-                Export::Lent { .. } => {
+                Export::Lent { .. } | Export::Instance(_) => {
                     return Err(ProviderError::new(
                         Status::GUATIAO_ERR_UNSUPPORTED,
                         "an object lent to the peer cannot be lent back to this side",
@@ -2107,6 +2292,7 @@ impl Inner {
             Callee::Export(e) => match &**e {
                 Export::Owned { _keep, .. } => _keep.clone(),
                 Export::Lent { .. } => None,
+                Export::Instance(table) => Some(Arc::clone(table)),
             },
         };
         if desc.sensitive() {
@@ -2549,5 +2735,6 @@ fn call_export(export: &Export, slot: usize, args: Vec<Arg<'_>>) -> Result<Answe
             answer
         }
         Export::Lent { handle, caller } => handle.call(caller, slot, args),
+        Export::Instance(table) => table.call(slot, args),
     }
 }

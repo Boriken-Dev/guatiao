@@ -7,12 +7,17 @@
 //! ```text
 //! {"kinds": [<kind description>, ...],
 //!  "libraries": [{"id", "version", "stamp",
-//!                 "providers": [{"id", "name", "meta"?,
+//!                 "providers": [{"id", "name", "meta"?, "create"?, "config"?,
+//!                                "only_instances"?,
 //!                                "tables": [{"kind", "table", "slots": [..]}]}]}]}
 //! ```
 //!
 //! `table` is the number a CALL names; `slots` the slots the table fills,
-//! by name (a caller runs its own default for the others).
+//! by name (a caller runs its own default for the others). A provider that
+//! builds instances from a configuration says `"create": true`, with the
+//! schema of that configuration as `"config"` when it has one, and
+//! `"only_instances": true` when it has no default instance of its own:
+//! its tables are then reached only through an INSTANTIATE.
 
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{List, Map, Value};
@@ -48,6 +53,13 @@ pub struct ProviderEntry {
     pub name: String,
     /// What else it declares.
     pub meta: Option<Map>,
+    /// Whether it builds instances from a configuration (an INSTANTIATE).
+    pub create: bool,
+    /// The schema of that configuration, when it has one.
+    pub config: Option<Value>,
+    /// Whether it has no default instance: only the instances it builds
+    /// are called.
+    pub only_instances: bool,
     /// One per kind it serves.
     pub tables: Vec<TableEntry>,
 }
@@ -68,6 +80,16 @@ fn text(map: &Map, key: &str, at: &str) -> Result<String, String> {
         .and_then(TryAsRef::<str>::try_as_ref)
         .map(str::to_string)
         .ok_or_else(|| format!("{at}: `{key}` is not text"))
+}
+
+/// An optional flag: absent is false.
+fn flag(map: &Map, key: &str, at: &str) -> Result<bool, String> {
+    match map.get(key) {
+        None => Ok(false),
+        Some(v) => TryAsRef::<bool>::try_as_ref(v)
+            .copied()
+            .ok_or_else(|| format!("{at}: `{key}` is not a flag")),
+    }
 }
 
 fn list<'a>(map: &'a Map, key: &str, at: &str) -> Result<&'a List, String> {
@@ -112,6 +134,15 @@ impl Catalog {
                 provider.set("name", p.name.as_str());
                 if let Some(meta) = &p.meta {
                     provider.set("meta", meta.clone());
+                }
+                if p.create {
+                    provider.set("create", true);
+                }
+                if let Some(config) = &p.config {
+                    provider.set("config", config.clone());
+                }
+                if p.only_instances {
+                    provider.set("only_instances", true);
                 }
                 provider.set("tables", tables);
                 providers.push(provider);
@@ -168,6 +199,9 @@ impl Catalog {
                         .unwrap_or_default()
                         .to_string(),
                     meta: p.get("meta").and_then(TryAsRef::<Map>::try_as_ref).cloned(),
+                    create: flag(p, "create", &pat)?,
+                    config: p.get("config").cloned(),
+                    only_instances: flag(p, "only_instances", &pat)?,
                     id: pid,
                     tables,
                 });
@@ -199,6 +233,9 @@ mod tests {
                     id: "p".into(),
                     name: "P".into(),
                     meta: None,
+                    create: true,
+                    config: Some(Value::from("a schema, not checked here")),
+                    only_instances: true,
                     tables: vec![TableEntry {
                         kind: "greeter".into(),
                         table: 3,

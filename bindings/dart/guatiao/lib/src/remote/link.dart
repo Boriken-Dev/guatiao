@@ -1104,6 +1104,14 @@ final class RemoteLink {
             (FrameWriter()..text('this side serves no catalog')).done(),
           ),
         );
+      case Instantiate(:final call):
+        _send(
+          Reply(
+            call,
+            Status.unsupported.code,
+            (FrameWriter()..text('this side serves no providers')).done(),
+          ),
+        );
       case Close():
         break;
       case Cancel(:final call):

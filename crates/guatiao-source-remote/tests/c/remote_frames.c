@@ -53,6 +53,11 @@ static void encode(const gr_vector *v, gr_buf *b) {
     gr_text(b, v->s1);
     gr_text(b, v->s2);
     break;
+  case 0x07: /* the table is carried as the slot, the configuration as the options */
+    gr_uint(b, v->call);
+    gr_uint(b, v->slot);
+    gr_bytes(b, v->options, v->options_len);
+    break;
   case 0x10:
     gr_uint(b, v->call);
     gr_uint(b, v->parent);
@@ -157,6 +162,17 @@ static void decode(const gr_vector *v) {
     }
     if (gr_get_bytes(&r, &p, &n) || !text_is(p, n, v->s2)) {
       fail(v->name, "stamp");
+    }
+    break;
+  case 0x07:
+    if (gr_get_uint(&r, &x) || x != v->call) {
+      fail(v->name, "call");
+    }
+    if (gr_get_uint(&r, &x) || x != v->slot) {
+      fail(v->name, "table");
+    }
+    if (gr_get_bytes(&r, &p, &n) || !same(p, n, v->options, v->options_len)) {
+      fail(v->name, "configuration");
     }
     break;
   case 0x10:

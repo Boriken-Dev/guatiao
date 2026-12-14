@@ -107,6 +107,7 @@ fn vectors_header() -> String {
             "list" => 0x04,
             "open" => 0x05,
             "close" => 0x06,
+            "instantiate" => 0x07,
             "call" => 0x10,
             "reply" => 0x11,
             "cancel" => 0x12,
@@ -122,8 +123,11 @@ fn vectors_header() -> String {
             .find_map(|k| f.get(*k).and_then(Json::as_str))
             .map(unhex)
             .unwrap_or_default();
+        // An INSTANTIATE's configuration travels as the options do, and its
+        // table as the slot.
         let options = f
             .get("options")
+            .or_else(|| f.get("config"))
             .map(|o| wire::to_bytes(&tree(o)).unwrap())
             .unwrap_or_default();
         let target = f.get("target").map_or(0, |t| {
@@ -156,7 +160,7 @@ fn vectors_header() -> String {
             frame.len(),
             n("call"),
             n("parent"),
-            n("slot"),
+            if ty == 0x07 { n("table") } else { n("slot") },
             n("status"),
             n("n"),
             n("object"),

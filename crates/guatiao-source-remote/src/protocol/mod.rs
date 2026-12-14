@@ -20,6 +20,7 @@
 //! LIST     0x04 call:uint
 //! OPEN     0x05 call:uint library:text stamp:text
 //! CLOSE    0x06 library:text stamp:text
+//! INSTANTIATE 0x07 call:uint table:uint config:value
 //! CALL     0x10 call:uint parent:uint target:uint slot:uint args
 //! REPLY    0x11 call:uint status:uint (status 0: answer, else message:text)
 //! CANCEL   0x12 call:uint
@@ -66,6 +67,8 @@ pub mod kind {
     pub const OPEN: u8 = 0x05;
     /// Lets an opened library go.
     pub const CLOSE: u8 = 0x06;
+    /// Builds an instance of a provider from a configuration.
+    pub const INSTANTIATE: u8 = 0x07;
     /// A call of a slot.
     pub const CALL: u8 = 0x10;
     /// The answer to a call, a list or an open.
@@ -306,6 +309,15 @@ pub enum Frame<'a> {
         /// The stamp it was opened under.
         stamp: &'a str,
     },
+    /// Builds an instance of the provider a table belongs to.
+    Instantiate {
+        /// The asker's id for it.
+        call: u64,
+        /// A table of the provider, by the id the catalog gave it.
+        table: u64,
+        /// What the instance is built from.
+        config: Value,
+    },
     /// A call.
     Call {
         /// The caller's id for it.
@@ -439,6 +451,11 @@ impl<'a> Frame<'a> {
                 library: r.text()?,
                 stamp: r.text()?,
             },
+            kind::INSTANTIATE => Frame::Instantiate {
+                call: r.uint()?,
+                table: r.uint()?,
+                config: r.value(alloc)?,
+            },
             kind::CALL => {
                 let call = r.uint()?;
                 let parent = r.uint()?;
@@ -536,6 +553,11 @@ impl<'a> Frame<'a> {
                 put_text(out, stamp);
                 at
             }
+            Frame::Instantiate {
+                call,
+                table,
+                config,
+            } => start_instantiate(out, *call, *table, config)?,
             Frame::Call {
                 call,
                 parent,
@@ -581,6 +603,58 @@ impl<'a> Frame<'a> {
         };
         finish(out, at, max)
     }
+}
+
+/// Writes an INSTANTIATE frame's body into `out`, the configuration
+/// encoded from where it is held, and answers where the frame starts for
+/// [`finish`]. Nothing is copied out of `config` but its bytes.
+pub fn start_instantiate(
+    out: &mut Vec<u8>,
+    call: u64,
+    table: u64,
+    config: &Value,
+) -> Result<usize, ProtocolError> {
+    let at = start(out, kind::INSTANTIATE);
+    put_uint(out, call);
+    put_uint(out, table);
+    put_value(out, config)?;
+    Ok(at)
+}
+
+/// Appends what an INSTANTIATE is answered with, as a REPLY's body: how
+/// many instances' objects, then for each the table of the provider's it
+/// answers for and the object's id in the sender's numbering.
+pub fn put_instances(out: &mut Vec<u8>, made: &[(u64, u64)]) {
+    put_uint(out, made.len() as u64);
+    for (table, object) in made {
+        put_uint(out, *table);
+        put_uint(out, ObjectRef::Senders(*object).code());
+    }
+}
+
+/// The tables and the objects answering them, read from the body of the
+/// REPLY to an INSTANTIATE.
+pub fn instances_of(body: &[u8]) -> Result<Vec<(u64, u64)>, ProtocolError> {
+    let mut r = Reader::new(body);
+    let n = r.uint()?;
+    // Each pair is at least two bytes.
+    let room = usize::try_from(n).unwrap_or(usize::MAX).min(body.len() / 2);
+    let mut made = Vec::with_capacity(room);
+    for _ in 0..n {
+        let table = r.uint()?;
+        let at = r.at();
+        match ObjectRef::from_code(r.uint()?) {
+            ObjectRef::Senders(object) => made.push((table, object)),
+            ObjectRef::Receivers(_) => {
+                return Err(ProtocolError::Field {
+                    at,
+                    why: "an object of the sender's",
+                });
+            }
+        }
+    }
+    r.end()?;
+    Ok(made)
 }
 
 /// Starts a CALL frame: everything up to its arguments, which the caller
@@ -674,6 +748,13 @@ mod tests {
             library: "derived_greeter",
             stamp: "s1",
         });
+        let mut config = Map::new();
+        config.set("word", "hola");
+        round_trip(Frame::Instantiate {
+            call: 4,
+            table: 3,
+            config: Value::from(config),
+        });
         round_trip(Frame::Call {
             call: 300,
             parent: 0,
@@ -733,6 +814,22 @@ mod tests {
             Frame::decode(&[kind::LIST, 1, 0], Alloc::rust()),
             Err(ProtocolError::Trailing { at: 2 })
         );
+    }
+
+    #[test]
+    fn the_instances_an_instantiate_is_answered_with_round_trip() {
+        let mut body = Vec::new();
+        put_instances(&mut body, &[(3, 2), (5, 7)]);
+        assert_eq!(body, [2, 3, 4, 5, 14]);
+        assert_eq!(instances_of(&body), Ok(vec![(3, 2), (5, 7)]));
+        // An object of the receiver's own cannot be an instance made for it.
+        assert!(instances_of(&[1, 3, 5]).is_err());
+        // A count past what follows is a truncated body, not an allocation.
+        assert!(matches!(
+            instances_of(&[0xff, 0xff, 0xff, 0xff, 0x0f]),
+            Err(ProtocolError::Truncated { .. })
+        ));
+        assert!(instances_of(&[0, 0]).is_err(), "bytes after the last pair");
     }
 
     #[test]

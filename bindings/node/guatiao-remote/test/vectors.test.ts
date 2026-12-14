@@ -18,6 +18,7 @@ import {
   FrameWriter,
   Goodbye,
   Hello,
+  Instantiate,
   ListCatalog,
   MalformedFrame,
   Open,
@@ -93,6 +94,8 @@ function frameOf(f: Case): Frame {
       return new Open(f['call'] as number, f['library'] as string, f['stamp'] as string);
     case 'close':
       return new Close(f['library'] as string, f['stamp'] as string);
+    case 'instantiate':
+      return new Instantiate(f['call'] as number, f['table'] as number, tree(f['config'] as unknown[]));
     case 'call': {
       const [kind, id] = f['target'] as [string, number];
       return new Call(
@@ -154,7 +157,7 @@ function same(got: unknown, want: unknown, name: string): void {
 describe('the shared vectors', () => {
   test('every frame decodes to its fields and encodes to its bytes', () => {
     const cases = list('frames');
-    expect(cases).toHaveLength(20);
+    expect(cases).toHaveLength(22);
     for (const c of cases) {
       const name = c['name'] as string;
       const whole = hex(c['hex'] as string);
@@ -189,7 +192,7 @@ describe('the shared vectors', () => {
 
   test('every malformed body is refused where the file says', () => {
     const cases = list('malformed');
-    expect(cases).toHaveLength(8);
+    expect(cases).toHaveLength(10);
     for (const c of cases) {
       const name = c['name'] as string;
       let refused: unknown;

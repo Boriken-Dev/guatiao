@@ -100,6 +100,11 @@ fn frame_of<'a>(f: &Json, keep: &'a [Vec<u8>]) -> Frame<'a> {
             library: leak(f["library"].as_str().unwrap()),
             stamp: leak(f["stamp"].as_str().unwrap()),
         },
+        "instantiate" => Frame::Instantiate {
+            call: n("call"),
+            table: n("table"),
+            config: tree(&f["config"]),
+        },
         "call" => {
             let t = f["target"].as_array().unwrap();
             let id = t[1].as_u64().unwrap();
@@ -375,4 +380,25 @@ fn every_answer_encodes_to_its_bytes_and_decodes_with_its_writebacks() {
             }
         }
     }
+}
+
+#[test]
+fn the_instances_a_vector_answers_read_as_tables_and_objects() {
+    let doc = doc();
+    let v = doc["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| {
+            v["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("instances answered")
+        })
+        .expect("the vector");
+    let body = unhex(v["frame"]["body"].as_str().unwrap());
+    assert_eq!(
+        guatiao_source_remote::protocol::instances_of(&body),
+        Ok(vec![(3, 2), (5, 7)])
+    );
 }

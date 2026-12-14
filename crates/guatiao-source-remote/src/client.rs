@@ -27,10 +27,10 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use guatiao::library::kind::{
-    Answer, Arg, KindDescription, LibraryParts, ProviderParts, Serve, ServedTable,
+    Answer, Arg, KindDescription, LibraryParts, ProviderParts, Serve, ServedProvider, ServedTable,
 };
 use guatiao::library::{Candidate, Host, LocalLibrary, ProviderError, Source};
-use guatiao::{Map, Status};
+use guatiao::{Map, Status, Value};
 use guatiao_bridge::Kinds;
 use guatiao_bridge::manifest::{self, Found};
 use guatiao_libffi::Libffi;
@@ -162,31 +162,79 @@ impl core::fmt::Debug for RemoteSource {
     }
 }
 
+/// What a table's slots are called with for the provider itself, rather
+/// than for an instance it built.
+const PROVIDER_CTX: usize = 1;
+
 /// Every table of one provider calls through here.
 struct Tables {
     link: Weak<Inner>,
     /// The peer's table id, by kind.
     ids: BTreeMap<String, u64>,
+    /// The instances the peer built for this side, by the `ctx` their
+    /// tables are called with: the object each table of them is held as
+    /// on the peer, by the table's id. Never `PROVIDER_CTX`.
+    instances: Mutex<BTreeMap<usize, BTreeMap<u64, u64>>>,
+    next_instance: AtomicUsize,
+}
+
+impl Tables {
+    fn link(&self) -> Result<Arc<Inner>, ProviderError> {
+        self.link.upgrade().ok_or_else(|| {
+            ProviderError::new(
+                Status::GUATIAO_ERR_GONE,
+                "the link this provider came through has ended; refresh to reconnect",
+            )
+        })
+    }
 }
 
 impl Serve for Tables {
     fn call(
         &self,
-        _ctx: usize,
+        ctx: usize,
         kind: &KindDescription,
         slot: usize,
         args: Vec<Arg<'_>>,
     ) -> Result<Answer, ProviderError> {
-        let link = self.link.upgrade().ok_or_else(|| {
-            ProviderError::new(
-                Status::GUATIAO_ERR_GONE,
-                "the link this provider came through has ended; refresh to reconnect",
-            )
-        })?;
+        let link = self.link()?;
         let id = self.ids.get(kind.name()).copied().ok_or_else(|| {
             ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "no table of this kind")
         })?;
-        link.call(Target::Table(id), kind, slot, args)
+        if ctx == PROVIDER_CTX {
+            return link.call(Target::Table(id), kind, slot, args);
+        }
+        let object = lock(&self.instances)
+            .get(&ctx)
+            .and_then(|tables| tables.get(&id))
+            .copied()
+            .ok_or_else(|| {
+                ProviderError::new(
+                    Status::GUATIAO_ERR_GONE,
+                    "the instance went with the link that built it",
+                )
+            })?;
+        link.call(Target::Object(object), kind, slot, args)
+    }
+
+    fn create(&self, _provider: usize, config: &Value) -> Result<usize, ProviderError> {
+        let link = self.link()?;
+        let table = self.ids.values().next().copied().ok_or_else(|| {
+            ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "the provider has no table")
+        })?;
+        let made = link.instantiate(table, config)?;
+        let ctx = self.next_instance.fetch_add(1, Ordering::Relaxed);
+        lock(&self.instances).insert(ctx, made.into_iter().collect());
+        Ok(ctx)
+    }
+
+    fn destroy_instance(&self, _provider: usize, instance: usize) {
+        let tables = lock(&self.instances).remove(&instance);
+        if let (Some(tables), Ok(link)) = (tables, self.link()) {
+            for object in tables.into_values() {
+                link.release(object);
+            }
+        }
     }
 }
 
@@ -402,6 +450,9 @@ impl Peer {
             let serve: Arc<dyn Serve> = Arc::new(Tables {
                 link: Arc::downgrade(link.inner()),
                 ids: p.tables.iter().map(|t| (t.kind.clone(), t.table)).collect(),
+                instances: Mutex::new(BTreeMap::new()),
+                // 0 is no instance, `PROVIDER_CTX` the provider.
+                next_instance: AtomicUsize::new(PROVIDER_CTX + 1),
             });
             let mut builder = ProviderParts::builder(&named(peer, &p.id)).name(&p.name);
             if let Some(meta) = &p.meta {
@@ -443,10 +494,27 @@ impl Peer {
                 )
                 .map_err(|e| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &e.to_string()))?;
             // Any non-null ctx: a provider's tables share one, and these
-            // find their peer table by kind.
-            builder = builder
-                .ctx(core::ptr::without_provenance_mut(1))
-                .kind_descriptions(document);
+            // find their peer table by kind. A provider that keeps no
+            // default instance has none.
+            let ctx = if p.only_instances {
+                core::ptr::null_mut()
+            } else {
+                core::ptr::without_provenance_mut(PROVIDER_CTX)
+            };
+            builder = builder.ctx(ctx).kind_descriptions(document);
+            if let Some(schema) = &p.config {
+                builder = builder.config(schema.clone());
+            }
+            if p.create {
+                builder = ServedProvider::new(0, true, false, Arc::clone(&serve), &Libffi)
+                    .map_err(|e| {
+                        ProviderError::new(
+                            Status::GUATIAO_ERR_BAD_VALUE,
+                            &format!("`{}` cannot be built from a configuration: {e}", p.id),
+                        )
+                    })?
+                    .slots(builder);
+            }
             for table in tables {
                 builder = builder.keep(table);
             }

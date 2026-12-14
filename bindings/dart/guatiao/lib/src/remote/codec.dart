@@ -65,6 +65,7 @@ abstract final class FrameType {
   static const int list = 0x04;
   static const int open = 0x05;
   static const int close = 0x06;
+  static const int instantiate = 0x07;
   static const int call = 0x10;
   static const int reply = 0x11;
   static const int cancel = 0x12;
@@ -417,6 +418,8 @@ sealed class Frame {
         frame = Open(r.small('a call id'), r.text(), r.text());
       case FrameType.close:
         frame = Close(r.text(), r.text());
+      case FrameType.instantiate:
+        frame = Instantiate(r.small('a call id'), r.small('a table'), r.value());
       case FrameType.call:
         final call = r.small('a call id');
         final parent = r.small('a call id');
@@ -559,6 +562,25 @@ final class Close extends Frame {
   void _fields(FrameWriter out) => out
     ..text(library)
     ..text(stamp);
+}
+
+/// Builds an instance of the provider a table belongs to from [config]; the
+/// peer answers a REPLY whose body counts the objects the instance is held
+/// as, each with the table it is for.
+final class Instantiate extends Frame {
+  const Instantiate(this.call, this.table, this.config);
+  final int call;
+  final int table;
+  final Object? config;
+
+  @override
+  int get type => FrameType.instantiate;
+
+  @override
+  void _fields(FrameWriter out) => out
+    ..uint(call)
+    ..uint(table)
+    ..value(config);
 }
 
 /// A call of a slot; [args] are typed by the slot's description.

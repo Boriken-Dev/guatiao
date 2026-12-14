@@ -106,6 +106,12 @@ Frame _frameOf(Map<String, Object?> f) {
       );
     case 'close':
       return Close(f['library'] as String, f['stamp'] as String);
+    case 'instantiate':
+      return Instantiate(
+        f['call'] as int,
+        f['table'] as int,
+        _tree(f['config'] as List<Object?>),
+      );
     case 'call':
       final target = f['target'] as List;
       final id = target[1] as int;
@@ -296,7 +302,7 @@ void main() {
 
   test('every frame decodes to its fields and encodes to its bytes', () {
     final cases = _list('frames');
-    expect(cases, hasLength(20));
+    expect(cases, hasLength(22));
     for (final c in cases) {
       final name = c['name'] as String;
       final whole = _hex(c['hex'] as String);
@@ -332,7 +338,7 @@ void main() {
 
   test('every malformed body is refused where the file says', () {
     final cases = _list('malformed');
-    expect(cases, hasLength(8));
+    expect(cases, hasLength(10));
     for (final c in cases) {
       final name = c['name'] as String;
       try {
