@@ -176,7 +176,7 @@ contains
         text = transfer(buf(1:n), repeat(' ', int(n)))
         call chat%turns(n, error)
         print '(a,i0,a)', '  conversation: ', n, ' turns, transcript "' // text // '"'
-        call chat%close()
+        call chat%destroy()
       end if
     end if
   end subroutine

@@ -61,8 +61,8 @@ contains
     call refused('{"kinds": [{"name": "k", "floor_hash": 1, "object": false, "slots": []}]}', &
                  'an empty table serves nothing')
     call refused(HEAD // ']}, {"name": "f", "required": true, "fallible": false, "args": []}]}]}', 'names `f` a second time')
-    call refused(HEAD // ']}, {"name": "close", "required": true, "fallible": false, "args": []}]}]}', &
-                 'close names no method')
+    call refused(HEAD // ']}, {"name": "destroy", "required": true, "fallible": false, "args": []}]}]}', &
+                 'destroy names no method')
     call refused(HEAD // '], "answer": {"type": "bytes"}}]}]}', 'which no answer is')
     call refused(HEAD // '{"name": "a", "type": "i8"}, {"name": "A", "type": "i8"}]}]}]}', 'which ignores case')
     call refused(HEAD // ']}, {"name": "kind", "required": true, "fallible": false, "args": []}]}]}', &

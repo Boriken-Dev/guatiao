@@ -16,17 +16,18 @@ module shape_kinds
   implicit none
   private
 
-  public :: note, shapes
-  public :: note_remote, shapes_remote
-  public :: note_kind, shapes_kind
+  public :: note, shapes, session
+  public :: note_remote, shapes_remote, session_remote
+  public :: note_kind, shapes_kind, session_kind
   public :: shapes_serving
   public :: shapes_bind
   public :: shapes_bind_instance
-  public :: NOTE_FLOOR_HASH, SHAPES_FLOOR_HASH
+  public :: NOTE_FLOOR_HASH, SHAPES_FLOOR_HASH, SESSION_FLOOR_HASH
 
   ! The kinds' floor hashes, as the uint32 bits an int32 holds.
   integer(c_int32_t), parameter :: NOTE_FLOOR_HASH = -1451907028_c_int32_t  ! 2843060268
   integer(c_int32_t), parameter :: SHAPES_FLOOR_HASH = -825009650_c_int32_t  ! 3469957646
+  integer(c_int32_t), parameter :: SESSION_FLOOR_HASH = -578092698_c_int32_t  ! 3716874598
 
   ! ---- the tables ------------------------------------------------------
 
@@ -55,6 +56,13 @@ module shape_kinds
     type(c_funptr) :: quiet = c_null_funptr
   end type
 
+  type, bind(c) :: session_vtable
+    type(gt_kind_header) :: header
+    type(c_funptr) :: destroy = c_null_funptr
+    type(c_funptr) :: session_id = c_null_funptr
+    type(c_funptr) :: close = c_null_funptr
+  end type
+
   ! ---- the kinds -------------------------------------------------------
 
   !> Something told what is said: an object kind.
@@ -81,6 +89,13 @@ module shape_kinds
     procedure(shapes_poke), deferred :: poke
     procedure(shapes_make), deferred :: make
     procedure :: quiet => shapes_quiet
+  end type
+
+  !> A session whose slots are named as an agent's are, close among them.
+  type, abstract, extends(guatiao_impl) :: session
+  contains
+    procedure(session_session_id), deferred :: session_id
+    procedure(session_close), deferred :: close
   end type
 
   abstract interface
@@ -205,6 +220,19 @@ module shape_kinds
       class(note), allocatable, intent(out) :: answer
       type(guatiao_error), allocatable, intent(out) :: error
     end subroutine
+    !> What names the session.
+    subroutine session_session_id(self, answer, error)
+      import
+      class(session), intent(inout) :: self
+      character(:), allocatable, intent(out) :: answer
+      type(guatiao_error), allocatable, intent(out) :: error
+    end subroutine
+    !> Ends the conversation, not the object.
+    subroutine session_close(self, error)
+      import
+      class(session), intent(inout) :: self
+      type(guatiao_error), allocatable, intent(out) :: error
+    end subroutine
   end interface
 
   ! ---- the remotes -----------------------------------------------------
@@ -218,7 +246,7 @@ module shape_kinds
     procedure :: fill => note_remote_fill
     procedure :: last => note_remote_last
     procedure :: has => note_remote_has
-    procedure :: close => note_remote_close
+    procedure :: destroy => note_remote_destroy
   end type
 
   !> A shapes another side serves. A slot its table lacks answers
@@ -240,6 +268,17 @@ module shape_kinds
     procedure :: make => shapes_remote_make
     procedure :: quiet => shapes_remote_quiet
     procedure :: has => shapes_remote_has
+  end type
+
+  !> Another side's session: owned (handed over, destroyed when the last
+  !> copy goes or on close) or lent for one call.
+  type, extends(session) :: session_remote
+    type(guatiao_remote) :: r
+  contains
+    procedure :: session_id => session_remote_session_id
+    procedure :: close => session_remote_close
+    procedure :: has => session_remote_has
+    procedure :: destroy => session_remote_destroy
   end type
 
   ! ---- the C slots -----------------------------------------------------
@@ -407,12 +446,24 @@ module shape_kinds
       type(c_ptr), value :: err
       integer(c_int32_t) :: status
     end function
+    function session_session_id_c(ctx, out) bind(c) result(status)
+      import
+      type(c_ptr), value :: ctx
+      type(c_ptr), value :: out
+      integer(c_int32_t) :: status
+    end function
+    function session_close_c(ctx) bind(c) result(status)
+      import
+      type(c_ptr), value :: ctx
+      integer(c_int32_t) :: status
+    end function
   end interface
 
   ! The tables this module serves: a provider kind's per set of optional
   ! slots, one for every object of an object kind.
   type(note_vtable), target, save :: note_table
   type(shapes_vtable), target, save :: shapes_tables(0:3)
+  type(session_vtable), target, save :: session_table
 
 contains
 
@@ -443,6 +494,21 @@ contains
     gk_k%accepts => is_shapes
   end function
 
+  recursive function session_kind() result(gk_k)
+    type(guatiao_kind) :: gk_k
+    gk_k%name = 'session'
+    gk_k%floor_hash = SESSION_FLOOR_HASH
+    gk_k%size = c_sizeof(session_table)
+    gk_k%object = .true.
+    session_table%header%struct_size = int(gk_k%size, c_int32_t)
+    session_table%header%floor_hash = SESSION_FLOOR_HASH
+    session_table%destroy = c_funloc(gk_destroy_slot)
+    session_table%session_id = c_funloc(session_session_id_slot)
+    session_table%close = c_funloc(session_close_slot)
+    gk_k%object_table = c_loc(session_table)
+    gk_k%accepts => is_session
+  end function
+
   recursive logical function is_note(impl)
     class(guatiao_impl), intent(in) :: impl
     select type (impl)
@@ -460,6 +526,16 @@ contains
       is_shapes = .true.
     class default
       is_shapes = .false.
+    end select
+  end function
+
+  recursive logical function is_session(impl)
+    class(guatiao_impl), intent(in) :: impl
+    select type (impl)
+    class is (session)
+      is_session = .true.
+    class default
+      is_session = .false.
     end select
   end function
 
@@ -1063,6 +1139,44 @@ contains
     status = guatiao_failed(error, err)
   end function
 
+  recursive function session_session_id_slot(ctx, out) bind(c) result(status)
+    type(c_ptr), value :: ctx
+    type(c_ptr), value :: out
+    integer(c_int32_t) :: status
+    class(guatiao_impl), pointer :: impl
+    character(:), allocatable :: ans
+    type(guatiao_error), allocatable :: error
+    integer :: st
+    impl => guatiao_impl_at(ctx, 'session')
+    status = GUATIAO_ERR_GONE
+    if (.not. associated(impl)) return
+    select type (impl)
+    class is (session)
+      call impl%session_id(ans, error)
+    end select
+    status = guatiao_warn(error, 'session_id')
+    if (status /= GUATIAO_OK) return
+    if (.not. allocated(ans)) ans = ''
+    call guatiao_string_out(ans, out, st)
+    status = int(st, c_int32_t)
+  end function
+
+  recursive function session_close_slot(ctx) bind(c) result(status)
+    type(c_ptr), value :: ctx
+    integer(c_int32_t) :: status
+    class(guatiao_impl), pointer :: impl
+    type(guatiao_error), allocatable :: error
+    integer :: st
+    impl => guatiao_impl_at(ctx, 'session')
+    status = GUATIAO_ERR_GONE
+    if (.not. associated(impl)) return
+    select type (impl)
+    class is (session)
+      call impl%close(error)
+    end select
+    status = guatiao_warn(error, 'close')
+  end function
+
   ! An object's destroy: the holder lets it go.
   recursive subroutine gk_destroy_slot(ctx) bind(c)
     type(c_ptr), value :: ctx
@@ -1164,7 +1278,7 @@ contains
   end function
 
   !> Destroys the object, once, when this side owns it.
-  recursive subroutine note_remote_close(self)
+  recursive subroutine note_remote_destroy(self)
     class(note_remote), intent(inout) :: self
     call self%r%close()
   end subroutine
@@ -1612,5 +1726,59 @@ contains
     shapes_remote_has = .false.
     if (i > 0) shapes_remote_has = self%r%has(i)
   end function
+
+  recursive subroutine session_remote_session_id(self, answer, error)
+    class(session_remote), intent(inout) :: self
+    character(:), allocatable, intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    procedure(session_session_id_c), pointer :: gk_f
+    integer(c_int32_t) :: gk_st
+    integer :: gk_ist
+    type(gt_owned), target :: gk_out
+    type(gt_value), target :: gk_node
+    type(guatiao_value) :: gk_said
+    answer = ''
+    if (gk_lacks(self%r, 2, error)) return
+    call c_f_procpointer(self%r%slot(2), gk_f)
+    gk_st = gk_f(self%r%ctx, c_loc(gk_out))
+    if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), 'session_id failed')
+    if (gk_st /= GUATIAO_OK) return
+    gk_node%tag = GUATIAO_TAG_STRING
+    gk_node%payload = gk_out
+    gk_said = guatiao_value_from_raw(c_loc(gk_node))
+    answer = gk_said%string_or('')
+  end subroutine
+
+  recursive subroutine session_remote_close(self, error)
+    class(session_remote), intent(inout) :: self
+    type(guatiao_error), allocatable, intent(out) :: error
+    procedure(session_close_c), pointer :: gk_f
+    integer(c_int32_t) :: gk_st
+    integer :: gk_ist
+    if (gk_lacks(self%r, 3, error)) return
+    call c_f_procpointer(self%r%slot(3), gk_f)
+    gk_st = gk_f(self%r%ctx)
+    if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), 'close failed')
+  end subroutine
+
+  !> Whether the table has the slot named `slot`.
+  recursive logical function session_remote_has(self, slot)
+    class(session_remote), intent(in) :: self
+    character(*), intent(in) :: slot
+    integer :: i
+    select case (slot)
+    case ('session_id'); i = 2
+    case ('close'); i = 3
+    case default; i = 0
+    end select
+    session_remote_has = .false.
+    if (i > 0) session_remote_has = self%r%has(i)
+  end function
+
+  !> Destroys the object, once, when this side owns it.
+  recursive subroutine session_remote_destroy(self)
+    class(session_remote), intent(inout) :: self
+    call self%r%close()
+  end subroutine
 
 end module shape_kinds

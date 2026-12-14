@@ -323,7 +323,7 @@ contains
       do j = 1, size(kinds(i)%slots)
         associate (s => kinds(i)%slots(j))
           where = kinds(i)%name // '.' // s%name
-          if (ident(s%name) /= s%name .or. any(lower(s%name) == [character(12) :: 'r', 'has', 'close', 'destroy', &
+          if (ident(s%name) /= s%name .or. any(lower(s%name) == [character(12) :: 'r', 'has', 'destroy', &
               'impl', 'header', 'guatiao_impl']) .or. lower(s%name) == lower(kinds(i)%id)) then
             why = where // ': ' // s%name // ' names no method a kind type may have'
             return
@@ -434,7 +434,7 @@ contains
         call add('is_' // id)
         call add(id // '_floor_hash')
         call add(id // '_remote_has')
-        call add(id // '_remote_close')
+        call add(id // '_remote_destroy')
         do j = 1, size(kinds(i)%slots)
           call add(id // '_' // kinds(i)%slots(j)%name)
           call add(id // '_' // kinds(i)%slots(j)%name // '_c')
@@ -1037,7 +1037,7 @@ contains
                  kinds(i)%slots(j)%name)
       end do
       call put(o, '    procedure :: has => ' // kinds(i)%id // '_remote_has')
-      if (kinds(i)%object) call put(o, '    procedure :: close => ' // kinds(i)%id // '_remote_close')
+      if (kinds(i)%object) call put(o, '    procedure :: destroy => ' // kinds(i)%id // '_remote_destroy')
       call put(o, '  end type')
     end do
 
@@ -1161,7 +1161,7 @@ contains
       if (kinds(i)%object) then
         call put(o, '')
         call put(o, '  !> Destroys the object, once, when this side owns it.')
-        call put(o, '  recursive subroutine ' // kinds(i)%id // '_remote_close(self)')
+        call put(o, '  recursive subroutine ' // kinds(i)%id // '_remote_destroy(self)')
         call put(o, '    class(' // kinds(i)%id // '_remote), intent(inout) :: self')
         call put(o, '    call self%r%close()')
         call put(o, '  end subroutine')

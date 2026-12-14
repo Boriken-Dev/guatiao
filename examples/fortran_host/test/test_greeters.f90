@@ -201,7 +201,7 @@ contains
         call chat%turns(n, error)
         call check(n == 2, who // ': two turns')
         call check(size(told%state%heard) == 2, who // ': the listener heard both')
-        call chat%close()
+        call chat%destroy()
         call check(told%state%closed, who // ': closed with the conversation')
         deallocate(chat)
       end if

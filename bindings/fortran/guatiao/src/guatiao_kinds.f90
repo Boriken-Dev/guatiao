@@ -34,12 +34,12 @@ module guatiao_kinds
             guatiao_lend_tree, guatiao_settle_lent, guatiao_lent_refusal, guatiao_hand_over, guatiao_object_arg, &
             guatiao_list_out, guatiao_value_out, guatiao_borrow_tree
 
-  !> What every kind's abstract type extends. `close` runs when the side
+  !> What every kind's abstract type extends. `destroy` runs when the side
   !> holding the object last lets it go (an instance its host destroys,
   !> an object its holder destroys); it does nothing unless overridden.
   type, abstract :: guatiao_impl
   contains
-    procedure :: close => impl_close
+    procedure :: destroy => impl_destroy
   end type
 
   abstract interface
@@ -111,7 +111,7 @@ module guatiao_kinds
 
 contains
 
-  recursive subroutine impl_close(self)
+  recursive subroutine impl_destroy(self)
     class(guatiao_impl), intent(inout) :: self
   end subroutine
 
@@ -366,10 +366,10 @@ contains
     do i = 1, size(box%servings)
       if (.not. box%servings(i)%owned) cycle
       if (allocated(box%servings(i)%kept)) then
-        if (closing) call box%servings(i)%kept%close()
+        if (closing) call box%servings(i)%kept%destroy()
         deallocate(box%servings(i)%kept)
       else if (associated(box%servings(i)%impl)) then
-        if (closing) call box%servings(i)%impl%close()
+        if (closing) call box%servings(i)%impl%destroy()
         deallocate(box%servings(i)%impl)
       end if
     end do

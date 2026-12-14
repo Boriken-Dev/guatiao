@@ -12,7 +12,7 @@ module shape_providers
   implicit none
   private
 
-  public :: pad, every_shape, heard
+  public :: pad, every_shape, heard, talk, talk_ended, talk_destroyed
 
   !> What a note served from here was told last, wherever it went.
   character(64), save :: heard = ''
@@ -23,6 +23,16 @@ module shape_providers
     procedure :: told => pad_told
     procedure :: fill => pad_fill
     procedure :: last => pad_last
+  end type
+
+  !> A session: `close` is its own slot, `destroy` ends the object.
+  integer, save :: talk_ended = 0, talk_destroyed = 0
+
+  type, extends(session) :: talk
+  contains
+    procedure :: session_id => talk_session_id
+    procedure :: close => talk_close
+    procedure :: destroy => talk_destroy
   end type
 
   type, extends(shapes) :: every_shape
@@ -70,6 +80,24 @@ contains
     type(guatiao_error), allocatable, intent(out) :: error
     answer = ''
     if (allocated(self%said)) answer = self%said
+  end subroutine
+
+  recursive subroutine talk_session_id(self, answer, error)
+    class(talk), intent(inout) :: self
+    character(:), allocatable, intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    answer = 'abc-1'
+  end subroutine
+
+  recursive subroutine talk_close(self, error)
+    class(talk), intent(inout) :: self
+    type(guatiao_error), allocatable, intent(out) :: error
+    talk_ended = talk_ended + 1
+  end subroutine
+
+  recursive subroutine talk_destroy(self)
+    class(talk), intent(inout) :: self
+    talk_destroyed = talk_destroyed + 1
   end subroutine
 
   recursive subroutine shape_scalars(self, b, a, c, d, e, f, g, h, i, j, k, l, m, answer, error)
@@ -207,7 +235,8 @@ program test_shape_kinds
   use, intrinsic :: iso_c_binding
   use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64
   use guatiao
-  use guatiao_kinds, only: guatiao_borrow_tree
+  use guatiao_c, only: gt_object
+  use guatiao_kinds, only: guatiao_borrow_tree, guatiao_serve_object, guatiao_take_object
   use shape_kinds
   use shape_providers
   use harness
@@ -236,6 +265,7 @@ program test_shape_kinds
     call objects_handed_lent_and_answered()
     call optional_slots()
   end if
+  call a_slot_named_close()
   call reg%close()
   call finish('shape_kinds')
 
@@ -367,7 +397,30 @@ contains
     call made%last(text, error)
     call check(.not. allocated(error), 'last: an optional slot of an object kind')
     if (allocated(text)) call check_text(text, 'hello', 'last: answers what it was told')
-    call made%close()
+    call made%destroy()
+  end subroutine
+
+  ! A kind may have a slot named close: the remote's destroy ends the object.
+  subroutine a_slot_named_close()
+    class(guatiao_impl), allocatable :: impl
+    type(gt_object) :: obj
+    type(session_remote) :: s
+    character(:), allocatable :: text
+    integer :: st1
+    allocate(talk :: impl)
+    call guatiao_serve_object(impl, session_kind(), obj)
+    call guatiao_take_object(obj, session_kind(), s%r, st1)
+    call check(st1 == GUATIAO_OK, 'close: a kind with a slot named close binds')
+    call s%session_id(text, error)
+    call check(.not. allocated(error) .and. allocated(text), 'close: the other slot answers')
+    if (allocated(text)) call check_text(text, 'abc-1', 'close: and says what it is')
+    call s%close(error)
+    call check(.not. allocated(error) .and. talk_ended == 1, 'close: the slot is called')
+    call check(talk_destroyed == 0, 'close: and the object lives on')
+    call s%destroy()
+    call check(talk_destroyed == 1, 'destroy: ends the object')
+    call s%destroy()
+    call check(talk_destroyed == 1, 'destroy: once')
   end subroutine
 
   ! `echo` stands between required slots, `quiet` after them.

@@ -51,7 +51,7 @@ module fortran_greeter
     procedure :: say => chat_say
     procedure :: read => chat_read
     procedure :: turns => chat_turns
-    procedure :: close => chat_close
+    procedure :: destroy => chat_destroy
   end type
 
   !> What a shouter is built from.
@@ -227,9 +227,9 @@ contains
     answer = size(self%transcript)
   end subroutine
 
-  recursive subroutine chat_close(self)
+  recursive subroutine chat_destroy(self)
     class(chat), intent(inout) :: self
-    if (allocated(self%heard_by)) call self%heard_by%close()
+    if (allocated(self%heard_by)) call self%heard_by%destroy()
   end subroutine
 
   ! ---- shouter ---------------------------------------------------------

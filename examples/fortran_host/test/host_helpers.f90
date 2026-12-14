@@ -63,7 +63,7 @@ module host_helpers
     type(ear_state), pointer :: state => null()
   contains
     procedure :: heard => ear_heard
-    procedure :: close => ear_close
+    procedure :: destroy => ear_destroy
   end type
 
   !> Answers the 64-bit integer it is given, and refuses 7.
@@ -103,7 +103,7 @@ contains
     call move_alloc(grown, self%state%heard)
   end subroutine
 
-  subroutine ear_close(self)
+  subroutine ear_destroy(self)
     class(ear), intent(inout) :: self
     self%state%closed = .true.
   end subroutine

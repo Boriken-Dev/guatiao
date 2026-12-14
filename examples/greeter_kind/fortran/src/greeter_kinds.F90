@@ -199,7 +199,7 @@ module greeter_kinds
   contains
     procedure :: heard => listener_remote_heard
     procedure :: has => listener_remote_has
-    procedure :: close => listener_remote_close
+    procedure :: destroy => listener_remote_destroy
   end type
 
   !> Another side's conversation: owned (handed over, destroyed when the last
@@ -211,7 +211,7 @@ module greeter_kinds
     procedure :: read => conversation_remote_read
     procedure :: turns => conversation_remote_turns
     procedure :: has => conversation_remote_has
-    procedure :: close => conversation_remote_close
+    procedure :: destroy => conversation_remote_destroy
   end type
 
   !> A counter another side serves. A slot its table lacks answers
@@ -1294,7 +1294,7 @@ contains
   end function
 
   !> Destroys the object, once, when this side owns it.
-  recursive subroutine listener_remote_close(self)
+  recursive subroutine listener_remote_destroy(self)
     class(listener_remote), intent(inout) :: self
     call self%r%close()
   end subroutine
@@ -1374,7 +1374,7 @@ contains
   end function
 
   !> Destroys the object, once, when this side owns it.
-  recursive subroutine conversation_remote_close(self)
+  recursive subroutine conversation_remote_destroy(self)
     class(conversation_remote), intent(inout) :: self
     call self%r%close()
   end subroutine
