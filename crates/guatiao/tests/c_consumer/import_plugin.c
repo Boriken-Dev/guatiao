@@ -8,7 +8,10 @@
  * every host and its source refuses every configuration: the answer a
  * host gets back says the file mapped, and nothing else is needed.
  *
- * With IMPORT_PLUGIN_TWO it imports `import_dep2` as well. With
+ * With IMPORT_PLUGIN_DELAY (Windows) `import_dep` is delay-loaded, and with
+ * IMPORT_PLUGIN_OWN_DIR as well the plugin adds its own directory to the
+ * search before the first call. With IMPORT_PLUGIN_TWO it imports
+ * `import_dep2` as well. With
  * IMPORT_PLUGIN_LIBRARY its entry point answers a library with one
  * provider (a library listing none is refused) whose `unload` slot agrees,
  * so a host can unload it.
@@ -45,6 +48,46 @@ IMPORT int import_dep_mark(void);
 IMPORT int import_dep_second_mark(void);
 #endif
 
+#if defined(IMPORT_PLUGIN_DELAY)
+#include <string.h>
+#include <windows.h>
+#include <delayimp.h>
+
+/* `import_dep` is delay-loaded: the loader's helper asks for it by name at
+ * the first call and raises an exception when it finds none. Asking the
+ * same way first turns that into a failure the plugin names in the marker
+ * file. */
+static int call_dep(void) {
+#if defined(IMPORT_PLUGIN_OWN_DIR)
+  char path[MAX_PATH];
+  HMODULE self;
+  if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         (LPCSTR)&call_dep, &self) &&
+      GetModuleFileNameA(self, path, MAX_PATH) > 0) {
+    char *dir = strncmp(path, "\\\\?\\", 4) == 0 ? path + 4 : path;
+    char *slash = strrchr(dir, '\\');
+    if (slash) {
+      *slash = 0;
+      SetDllDirectoryA(dir);
+    }
+  }
+#endif
+  if (!LoadLibraryA("import_dep.dll")) {
+    const char *marker = getenv("GUATIAO_IMPORT_MARKER");
+    FILE *f = marker ? fopen(marker, "a") : NULL;
+    if (f) {
+      fputs("import_plugin_delay_failed\n", f);
+      fclose(f);
+    }
+    return -1;
+  }
+  return import_dep_mark();
+}
+#else
+#define call_dep() import_dep_mark()
+#endif
+
 #if defined(IMPORT_PLUGIN_LIBRARY)
 #include <string.h>
 
@@ -56,7 +99,7 @@ static guatiao_library_info LIBRARY;
 
 EXPORT const guatiao_library_info *guatiao_library_entry(const guatiao_host_info *host) {
   (void)host;
-  (void)import_dep_mark();
+  (void)call_dep();
 #if defined(IMPORT_PLUGIN_TWO)
   (void)import_dep_second_mark();
 #endif
@@ -87,5 +130,5 @@ EXPORT guatiao_status guatiao_source(const guatiao_host_info *host, const guatia
   (void)config;
   (void)out;
   (void)err;
-  return import_dep_mark() == 7 ? GUATIAO_ERR_UNSUPPORTED : GUATIAO_ERR_INTERNAL;
+  return call_dep() == 7 ? GUATIAO_ERR_UNSUPPORTED : GUATIAO_ERR_INTERNAL;
 }

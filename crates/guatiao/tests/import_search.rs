@@ -300,6 +300,10 @@ struct Fixtures {
     plugin_two: Option<PathBuf>,
     /// Windows: the plugin as a library that loads and may be unloaded.
     plugin_unloads: Option<PathBuf>,
+    /// Windows, with the MSVC delay-load library: the plugin importing
+    /// `import_dep` as a delay-load, and the same adding its own directory
+    /// to the process's search before the first call.
+    plugin_delay: Option<(PathBuf, PathBuf)>,
     /// Windows, where the linker writes forwarders: a library forwarding
     /// the dependency's export, and a plugin importing it from there.
     forwarding: Option<(PathBuf, PathBuf)>,
@@ -420,6 +424,7 @@ impl Fixtures {
                 second_dep: None,
                 plugin_two: None,
                 plugin_unloads: None,
+                plugin_delay: None,
                 forwarding: None,
                 chain_dep: None,
                 fake_system: None,
@@ -449,6 +454,26 @@ impl Fixtures {
             "import_plugin.c",
             &["-DIMPORT_PLUGIN_LIBRARY", &link_to(&dep)],
         );
+        let delay_build = |sub: &str, extra: &[&str]| -> Result<PathBuf, String> {
+            let dir = build.join(sub);
+            std::fs::create_dir_all(&dir).unwrap();
+            let out = dir.join(dll("import_plugin"));
+            let link = link_to(&dep);
+            let mut args = vec!["-DIMPORT_PLUGIN_DELAY", &link];
+            args.extend_from_slice(extra);
+            args.extend(["-Wl,/DELAYLOAD:import_dep.dll", "-Wl,delayimp.lib"]);
+            try_compile(&out, "import_plugin.c", &args).map(|()| out)
+        };
+        let plugin_delay = match (
+            delay_build("delay", &[]),
+            delay_build("delay_dir", &["-DIMPORT_PLUGIN_OWN_DIR"]),
+        ) {
+            (Ok(plain), Ok(own_dir)) => Some((plain, own_dir)),
+            (Err(why), _) | (_, Err(why)) => {
+                println!("skipped: the delay-load cases; no delay-load import built:\n{why}");
+                None
+            }
+        };
         let dir = build.join("chain");
         std::fs::create_dir_all(&dir).unwrap();
         let chain_dep = dir.join(dll("import_dep"));
@@ -488,6 +513,7 @@ impl Fixtures {
             second_dep: Some(second_dep),
             plugin_two: Some(plugin_two),
             plugin_unloads: Some(plugin_unloads),
+            plugin_delay,
             forwarding,
             chain_dep: Some(chain_dep),
             fake_system: Some(fake_system),
@@ -1239,6 +1265,80 @@ fn windows_verified_cases<'a>(
         ),
         &mut failures,
     );
+
+    // A delay-loaded import counts as an import: the file beside the
+    // plugin is shown to the check, held and mapped first, then let go like
+    // the others. The loader's delay-load helper does not look beside the
+    // plugin, so unless the plugin adds its directory to the search it asks
+    // for the file in vain; refused, nothing of it or the plugin ran.
+    if let Some((delayed, own_dir)) = f.plugin_delay.as_ref() {
+        let checked = ["import:plugin/import_dep.dll"];
+        let beside = Case {
+            plugin: delayed,
+            beside: &[dep],
+            verify: &held,
+            ..case("verified_delay_beside")
+        };
+        beside.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            true,
+            "",
+            &shown(
+                &["import_dep", "import_plugin", "import_plugin_delay_failed"],
+                &checked,
+            ),
+            &mut failures,
+        );
+        let refused = Case {
+            verify: &["verify=held", "refuse=import_dep.dll"],
+            name: "verified_delay_beside_refused",
+            ..beside
+        };
+        refused.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            false,
+            "import_dep.dll is not pinned",
+            &shown(&[], &checked),
+            &mut failures,
+        );
+        // The plugin adds its own directory: the call loads the file that
+        // was checked and is still held, so its initialiser runs again.
+        let searched = Case {
+            plugin: own_dir,
+            name: "verified_delay_own_dir",
+            ..beside
+        };
+        searched.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            true,
+            "",
+            &shown(&["import_dep", "import_plugin", "import_dep"], &checked),
+            &mut failures,
+        );
+        // What the helper finds by the standard search alone (here PATH)
+        // is a runtime load the check is not shown.
+        let on_path = Case {
+            beside: &[],
+            on_path: &[dep],
+            name: "verified_delay_on_path",
+            ..beside
+        };
+        on_path.expect_verified(
+            &f.root,
+            "library",
+            &both,
+            true,
+            "",
+            &shown(&["import_plugin", "import_dep"], &[]),
+            &mut failures,
+        );
+    }
 
     // An import another handle writes cannot be held: strictly the load is
     // unverifiable before the import is shown; with `unheld` it is read,
