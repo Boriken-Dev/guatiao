@@ -242,6 +242,7 @@ const P = Ptr{Cvoid}
 @cdef "guatiao" "" :plain guatiao_list_clear(node::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_schema_validate(schema::PV, config::PV, a::PA, out::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_schema_redact(schema::PV, value::PV, placeholder::GStr, a::PA, out::PV)::UInt32
+@cdef "guatiao" "" :plain guatiao_schema_weakened(schema::PV, config::PV, a::PA, out::PV)::UInt32
 
 # ---- the wire encoding and channels --------------------------------------------
 @cdef "guatiao" "" :plain guatiao_wire_encode(a::PA, value::PV, out::PV)::UInt32
@@ -278,6 +279,7 @@ end
 @cdef "guatiao" "load" :safe guatiao_registry_unload(reg::P, key::GStr)::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_unload_unchecked(reg::P, key::GStr)::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_collect(reg::P, a::PA, out::PV)::UInt32
+@cdef "guatiao" "load" :safe guatiao_registry_source_file_settings(reg::P, path::GStr, a::PA, out::PV, err::Ptr{GProviderError})::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_add_source_file(reg::P, path::GStr, config::PV, err::Ptr{GProviderError})::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_watch_dir(reg::P, dir::GStr, rules::GStr)::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_refresh(reg::P, a::PA, out::PV)::UInt32

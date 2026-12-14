@@ -119,7 +119,14 @@ library's `digest` or a `digest_error`), and takes the form to show one with
 Libraries that come and go are a **source**: `watch_dir!` makes a
 directory one, `add_source_file!` adds a bridge to another language (the
 guatiao-source-py bridge serves Python modules), and `refresh!` makes the
-registry agree with every source when the host asks. `retire!`, `unload!`
+registry agree with every source when the host asks. A source file may
+declare the settings it accepts: `Guatiao.source_file_settings(reg, path)`
+answers that JSON Schema as a `Dict` without mapping the file (the
+registry's `import_dirs` property is added), `add_source_file!` refuses a
+configuration that does not fit it with `BadValue`, in the schema's words,
+before running any of the file's code, and `weakened(schema, config)`
+lists the settings a configuration gives that the schema marks
+`x-weakens`. `retire!`, `unload!`
 and `collect!` take a library out, unmapping it when it agrees.
 
 ## As a provider

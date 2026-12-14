@@ -470,6 +470,28 @@ function add_source_file!(reg::Registry, path::AbstractString, config = Dict{Str
 end
 
 """
+    source_file_settings(reg, path) -> Dict
+
+The JSON Schema of the configuration the source file at `path` accepts,
+read as data (nothing is mapped), with the registry's `import_dirs`
+property added; a file that declares none answers a schema holding
+`import_dirs` alone. `NotFound` for a file that cannot be read,
+`WrongKind` for one that is not a source, `BadValue` for a malformed
+declaration, with its words.
+"""
+function source_file_settings(reg::Registry, path::AbstractString)
+    out = new_root()
+    err = Ref(GProviderError(0, NO_STRING))
+    try
+        status = GC.@preserve reg err with_text(p -> guatiao_registry_source_file_settings(handle(reg), p, reg.alloc, out, err), string(path))
+        finish_call(status, err, true, "source_file_settings")
+        return plain(out)
+    finally
+        free_root(out)
+    end
+end
+
+"""
     watch_dir!(reg, dir; rules = nothing)
 
 Watches a directory: each `refresh!` loads a library file that appeared

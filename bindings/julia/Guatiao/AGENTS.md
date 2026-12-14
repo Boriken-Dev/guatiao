@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `weakened`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,7 +23,7 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
+`absent`, `decode`, `schema`, `redact`, `weakened`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
 `Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
 `Instance`, `@kind`, `@provider`, `@required`, `@fallible`, `Lent`,
@@ -339,7 +339,13 @@ is used again.
 
 **Sources**: `add_source_file!(reg, path, config = Dict())` maps a file
 exporting `guatiao_source` (a bridge to another language) and adds the
-source it answers, refusing with its own words; `watch_dir!(reg, dir;
+source it answers, refusing with its own words (a configuration that does
+not fit the file's declared settings is `BadValue`, before anything is
+mapped); `source_file_settings(reg, path)` answers that settings schema as
+a `Dict` without mapping the file (`NotFound` unreadable, `WrongKind` not
+a source), the registry's `import_dirs` property added; `weakened(schema,
+config)` is a `Value` listing the `{path, key, text}` of each setting a
+configuration gives that the schema marks `x-weakens`; `watch_dir!(reg, dir;
 rules)` watches a directory; `refresh!(reg)` makes the registry agree with
 every source, answering `Dict("loaded" => [...], "retired" => [...],
 "skipped" => [...], "refused" => [...])`, and `"notes" => [Dict("source",

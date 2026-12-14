@@ -333,7 +333,7 @@ end
     else
         Registry("julia-sources", "0.1") do reg
             e = try Guatiao.add_source_file!(reg, shelf, Dict()) catch e; e end
-            @test e isa GuatiaoError && occursin("`ids`", e.message)
+            @test e isa GuatiaoError && occursin("'ids'", e.message)
             Guatiao.add_source_file!(reg, shelf, Dict("ids" => String[]))
             e = try Guatiao.add_source_file!(reg, shelf, Dict("ids" => String[])) catch e; e end
             @test occursin("already added", e.message)
@@ -343,6 +343,34 @@ end
             @test e.status == Guatiao.NotFound
         end
     end
+end
+
+@testset "answers a source file's settings before mapping it" begin
+    shelf = build_c_source("julia_shelf_c")
+    if shelf === nothing
+        absent_greeter(:c_source, "no C compiler: the source written in C is not built")
+    else
+        Registry("julia-sources", "0.1") do reg
+            schema = Guatiao.source_file_settings(reg, shelf)
+            @test haskey(schema["properties"], "ids") && haskey(schema["properties"], "import_dirs")
+            e = try Guatiao.add_source_file!(reg, shelf, Dict()) catch e; e end
+            @test e isa GuatiaoError && e.status == Guatiao.BadValue && occursin("'ids'", e.message)
+            e = try Guatiao.source_file_settings(reg, workspace_library("derived_greeter")) catch e; e end
+            @test e.status == Guatiao.WrongKind
+            e = try Guatiao.source_file_settings(reg, joinpath(TARGET, "no-such-file")) catch e; e end
+            @test e.status == Guatiao.NotFound
+        end
+    end
+end
+
+@testset "lists the weakened settings of a configuration" begin
+    schema = Dict("type" => "object", "properties" => Dict(
+        "verify" => Dict("type" => "boolean", "x-weakens" => Dict("text" => "skips certificate checks")),
+        "name" => Dict("type" => "string")))
+    listed = weakened(schema, Dict("verify" => false, "name" => "a"))
+    @test Guatiao.plain(Guatiao.require_node(listed)) == [Dict("path" => ["verify"], "key" => "verify", "text" => "skips certificate checks")]
+    close(listed)
+    @test_throws GuatiaoError weakened(5, Dict())
 end
 
 @testset "follows the files of a watched directory" begin
