@@ -190,8 +190,8 @@ one such a library is refused, `Unavailable`), `config()`, `kinds()`,
 `kinds` here is a list of **paths** of description documents, read when the
 source starts (an unreadable one refuses the source); a manifest's `kinds`
 is a different key, the kind names its providers serve. Manifest naming and
-versions (the later of two manifests with one id is refused, `the source
-listed it twice`; no version is chosen among them), every reason a refresh
+versions (of the manifests with one id the highest `(major, minor)` in the
+name is served, each other refused naming it), every reason a refresh
 can refuse a library, and what the configuration's `kinds` does are written
 up in `docs/language-bridges.md`, "Many providers from one source"
 (<https://github.com/Boriken-Dev/guatiao/blob/main/docs/language-bridges.md>).

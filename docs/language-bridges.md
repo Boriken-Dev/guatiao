@@ -188,19 +188,22 @@ guatiao source is. A repeated key in one table is refused in every
 format. `type` is required and names the source that serves the library
 (`python`, `js`, `lua`, `wasm`, `rhai`).
 
-The numbers in the name are checked, and chosen from nothing:
+The numbers in the name are checked, and they choose between manifests:
 
 - When the manifest states a `version`, its major must be the name's major,
   and its minor the name's minor when the name has one. `1.0.0` in
   `a.guatiao.1` and `2.7.1` in `a.guatiao.2.7` agree; `3.0.0` in
   `a.guatiao.2` does not, and the manifest is refused naming both. With no
   `version`, or no numbers in the name, nothing is compared.
-- A source does **not** pick among versions. Manifests are read in path
-  order, as text (`a.guatiao.10` comes before `a.guatiao.2`), and the
-  library id is what makes them one library: the first manifest with an
-  id is served, and each later one with the same id is refused on every
-  refresh with `the source listed it twice`. To serve two versions of a
-  script side by side, give them different ids.
+- Manifests that name one library id are one library, and the source serves
+  the one with the highest `(major, minor)` in its name, compared as numbers
+  (`a.guatiao.10` over `a.guatiao.2`, `a.guatiao.2.1` over `a.guatiao.2`). A
+  name with no numbers is lowest, a missing minor counts as 0, and of
+  `a.guatiao.2` and `a.guatiao.2.0` the one stating more numbers wins. Each
+  other is refused, once, naming the one served (``a.guatiao.1: a.guatiao.2
+  is served for the library id `a` ``); remove the highest and the next
+  refresh serves the next. Path order never picks. To serve two versions at
+  once, give them different ids.
 - A library with no `version` in its manifest has its engine read it from
   the code without running it (Python reads the module's literal
   `__version__`; JavaScript the `package.json` beside the manifest). One it
@@ -253,7 +256,8 @@ Reasons that name a library, listed under its id:
   names for the provider).
 - A kind with no description in the source's `kinds`: ``no description of
   the kind `counter` was given``.
-- Two manifests with one id, the later one: `the source listed it twice`.
+- Two manifests with one id, each but the highest-numbered: ``a.guatiao.1:
+  a.guatiao.2 is served for the library id `a` ``.
 - A library that opens as another id than its manifest's: ``the source
   listed `a` and opened a library that calls itself `b```.
 - Described providers on a source that was given no mechanism: ``serving
