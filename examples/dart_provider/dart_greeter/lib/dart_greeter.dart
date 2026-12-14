@@ -31,7 +31,7 @@ final class Chat implements Conversation, Disposable {
   final List<String> _transcript = <String>[];
 
   @override
-  void dispose() => _listener.close();
+  void dispose() => _listener.destroy();
 
   @override
   void say(String what) {

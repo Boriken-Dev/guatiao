@@ -132,7 +132,7 @@ abstract class Kind<R extends KindRemote> {
   /// table, one smaller than the kind's, or another kind's hash.
   R bind(ProviderTable found) => remote(found.table, found.size, found.ctx);
 
-  /// An object of this kind the caller owns: its `close()` destroys it.
+  /// An object of this kind the caller owns: its `destroy()` ends it.
   R handle(Pointer<Void> table, int size, Pointer<Void> ctx) =>
       remote(table, size, ctx, owned: true);
 
@@ -236,8 +236,9 @@ void _destroy(Pointer<Void> table, int size, Pointer<Void> ctx) {
 ///
 /// A remote of a provider's table is valid while its library is; one lent
 /// to a method is valid for that call. An object handle, an object of an
-/// object kind the caller owns, is destroyed by [close], once, or when it
-/// is collected unclosed.
+/// object kind the caller owns, is destroyed by [destroy], once, or when it
+/// is collected undestroyed. The name leaves `close` and `isClosed` to a
+/// kind's own slots.
 abstract class KindRemote {
   KindRemote(
     this.kind,
@@ -290,7 +291,9 @@ abstract class KindRemote {
 
   void _checkOpen() {
     _scope?.checkOpen();
-    if (_closed) throw StateError('this object is closed, or was handed over');
+    if (_closed) {
+      throw StateError('this object is destroyed, or was handed over');
+    }
   }
 
   Pointer<Void> _slotAt(int index) {
@@ -312,12 +315,12 @@ abstract class KindRemote {
     return fn;
   }
 
-  /// Whether this handle was closed or handed over.
-  bool get isClosed => _closed;
+  /// Whether this handle was destroyed or handed over.
+  bool get isDestroyed => _closed;
 
   /// Destroys an object this side owns; does nothing for any other remote.
   /// A second call does nothing.
-  void close() {
+  void destroy() {
     final held = _held;
     if (held == null || _closed) return;
     _closed = true;
@@ -1269,7 +1272,7 @@ final class ServeScope extends SlotCall {
     if (!_ran) {
       for (final v in _received) {
         if (v is Value) v.close();
-        if (v is KindRemote) v.close();
+        if (v is KindRemote) v.destroy();
       }
     }
     try {

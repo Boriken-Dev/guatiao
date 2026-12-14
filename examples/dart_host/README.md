@@ -46,6 +46,6 @@ build/host/bundle/bin/host ../../target/debug --caller ../../target/debug/libgre
   throws `Unsupported`.
 - **Dart objects cross both ways**: the listener is a plain class
   implementing `Listener`; the conversation a greeter hands back is a
-  `ConversationRemote` whose `close()` destroys it.
+  `ConversationRemote` whose `destroy()` ends it.
 - **Rust calls Dart**: the Rust caller reaches the Dart greeter through
   the registry's host services and calls every slot of it.

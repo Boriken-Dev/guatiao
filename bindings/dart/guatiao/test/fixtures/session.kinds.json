@@ -1,0 +1,29 @@
+{
+  "kinds": [
+    {
+      "name": "session",
+      "floor_hash": 3716874598,
+      "object": true,
+      "doc": "A session whose slots are named as an agent's are, close among them.",
+      "slots": [
+        {
+          "name": "session_id",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "What names the session."
+        },
+        {
+          "name": "close",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "doc": "Ends the conversation, not the object."
+        }
+      ]
+    }
+  ]
+}

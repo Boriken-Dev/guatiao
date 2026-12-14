@@ -465,9 +465,9 @@ would refuse.
 | `void` | no answer |
 
 **A remote** (`KindRemote`): a method per slot, `has(slotName)` (the C
-name: `has('greet_into')`), `kind`, `table`, `size`, `ctx`, `close()`
+name: `has('greet_into')`), `kind`, `table`, `size`, `ctx`, `destroy()`
 (destroys an object this side owns, once; does nothing otherwise),
-`isClosed`. A slot the provider left null throws `Unsupported`; a refusal
+`isDestroyed`; a kind's slots may be named `close` or `isClosed`. A slot the provider left null throws `Unsupported`; a refusal
 throws its status's `GuatiaoException` with the provider's words.
 A handle dropped unclosed is destroyed when it is collected.
 

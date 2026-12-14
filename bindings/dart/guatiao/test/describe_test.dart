@@ -294,8 +294,8 @@ abstract interface class Store {
           'on a fallible slot only',
       'abstract interface class A { B f(); }\nabstract interface class B implements ObjectKind {}':
           'on a fallible slot only',
-      'abstract interface class A { void close(); }':
-          'close is a remote\'s own',
+      'abstract interface class A { void isDestroyed(); }':
+          'isDestroyed is a remote\'s own',
       'abstract interface class A { void _hidden(); }':
           'no slot\'s name comes back',
       'abstract interface class Ref {}': 'one of the marks',

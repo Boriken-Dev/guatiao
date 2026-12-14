@@ -55,7 +55,7 @@ final class Chat implements Conversation, Disposable {
   @override
   void dispose() {
     disposed++;
-    _listener.close();
+    _listener.destroy();
   }
 
   @override
@@ -349,8 +349,8 @@ void main() {
       expect(utf8.decode(transcript.sublist(0, n)), 'hi\nagain');
       expect(conversation.turns(), 2);
       expect(ear.heardSoFar, ['hi', 'again']);
-      conversation.close();
-      expect(conversation.isClosed, isTrue);
+      conversation.destroy();
+      expect(conversation.isDestroyed, isTrue);
       expect(
         liveObjects(),
         0,
@@ -725,7 +725,7 @@ void main() {
       conversation.say('hi');
       expect(conversation.turns(), 1);
       final before = Chat.disposed;
-      conversation.close();
+      conversation.destroy();
       expect(Chat.disposed, before + 1, reason: 'destroy disposes the object');
       expect(
         liveObjects(),

@@ -83,7 +83,7 @@ void exercise(GreeterRemote greeter, void Function(String) say) {
           'heard ${jsonEncode(ear.heardSoFar)}',
         );
       } finally {
-        conversation.close();
+        conversation.destroy();
       }
     }
   }
