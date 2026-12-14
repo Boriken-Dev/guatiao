@@ -441,7 +441,9 @@ contains
     if (gt_windows) then
       call execute_command_line('if exist "' // folder // '/moved_away.bin" del /q "' // folder // '/moved_away.bin"', &
                                 exitstat=code)
-      call execute_command_line('move /y "' // folder // '\' // first // '" "' // folder // '\moved_away.bin" > NUL', &
+      ! achar(92): LLVM flang's preprocessed build doubles a backslash written in a literal.
+      call execute_command_line('move /y "' // folder // achar(92) // first // '" "' // folder // achar(92) // &
+                                'moved_away.bin" > NUL', &
                                 exitstat=code)
     else
       call execute_command_line('rm -f ' // aside, exitstat=code)

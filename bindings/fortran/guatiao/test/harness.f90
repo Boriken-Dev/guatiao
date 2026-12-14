@@ -284,7 +284,7 @@ contains
     character(*), intent(in), optional :: defines
     character(:), allocatable :: built
     character(:), allocatable :: cc, command, folder
-    integer :: code, cut
+    integer :: code, cut, st
     built = ''
     cc = c_compiler()
     if (len(cc) == 0) return
@@ -301,8 +301,9 @@ contains
     command = command // ' -I ' // repo_path('crates/guatiao/include') // &
               ' -I ' // repo_path('examples/greeter_kind/include') // ' -o ' // out // ' ' // &
               repo_path('crates/guatiao/tests/c_consumer/' // source)
-    call execute_command_line(command, exitstat=code)
-    if (code /= 0) then
+    ! cmdstat: without it LLVM flang stops the program on a command that fails.
+    call execute_command_line(command, exitstat=code, cmdstat=st)
+    if (st /= 0 .or. code /= 0) then
       write (output_unit, '(a)') '  the C build failed: ' // command
       return
     end if

@@ -112,7 +112,8 @@ contains
     logical :: found
     msg = ''
     base = document
-    cut = max(index(base, '/', back=.true.), index(base, '\', back=.true.))
+    ! achar(92), a backslash: LLVM flang's preprocessed build doubles one written in a literal.
+    cut = max(index(base, '/', back=.true.), index(base, achar(92), back=.true.))
     base = base(cut + 1:)
     name = base
     if (index(name, '.') > 0) name = name(:index(name, '.') - 1)

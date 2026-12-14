@@ -92,10 +92,13 @@ contains
   !> initialiser appends the id to build/verify_marker.txt. '' without a compiler.
   function marker_library(id) result(file)
     character(*), intent(in) :: id
-    character(:), allocatable :: file, first, second
+    character(:), allocatable :: file, first, second, q
+    ! An escaped quote for the shell; achar(92), since LLVM flang's preprocessed
+    ! build doubles a backslash written in a literal.
+    q = achar(92) // '"'
     call gt_library_file_names(id, first, second)
     file = build_c('ctor_marker.c', 'build/verify/' // first, &
-                   '-DMARKER_FILE=\"build/verify_marker.txt\" -DMARKER_ID=\"' // id // '\"')
+                   '-DMARKER_FILE=' // q // 'build/verify_marker.txt' // q // ' -DMARKER_ID=' // q // id // q)
   end function
 
   function ran() result(text)

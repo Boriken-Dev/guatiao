@@ -2480,6 +2480,11 @@ write now.
 
 ### Fixed
 
+- **The Fortran `guatiao-kind` built by CMake with LLVM flang finds a
+  Windows path's last `\`**: CMake's Ninja build preprocesses each source
+  with `flang -E`, which writes a backslash in a literal as two, so the
+  writer looked for `\\` and named a module after the whole path. It now
+  spells the backslash `achar(92)`.
 - **A Node process using the binding no longer aborts at exit on Windows**
   with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
   src\win\async.c`. Every read and write of native memory made a koffi
