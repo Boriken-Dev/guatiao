@@ -124,6 +124,63 @@ void main() {
     expect(reg.refresh().containsKey('notes'), isFalse);
   });
 
+  test('a source file answers the settings it declares', () {
+    final reg = Registry('dart-sources', '0.1');
+    addTearDown(reg.close);
+    final file = join([libraryDir(), libraryName('source_library')]);
+    final schema = reg.sourceFileSettings(file);
+    final props = (schema['properties']! as Map).keys;
+    expect(props, containsAll(['greetings', 'import_dirs']));
+    expect(reg.libraries(), isEmpty);
+    expect(
+      () => reg.addSourceFile(file, <String, Object?>{}),
+      throwsA(
+        isA<BadValue>().having(
+          (e) => e.message,
+          'message',
+          contains('greetings'),
+        ),
+      ),
+    );
+    expect(
+      () => reg.sourceFileSettings(
+        join([libraryDir(), libraryName('hello_library')]),
+      ),
+      throwsA(isA<WrongKind>()),
+    );
+    expect(
+      () => reg.sourceFileSettings(join([libraryDir(), 'no-such-file'])),
+      throwsA(isA<NotFound>()),
+    );
+  });
+
+  test('weakened lists the settings that give up a protection', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'loose': {
+          'type': 'boolean',
+          'x-weakens': {
+            'text': 'checks are skipped',
+            'when': {'const': true},
+          },
+        },
+      },
+    };
+    final found = weakened(schema, {'loose': true});
+    addTearDown(found.close);
+    expect(found.toDart(), [
+      {
+        'path': ['loose'],
+        'key': 'loose',
+        'text': 'checks are skipped',
+      },
+    ]);
+    final none = weakened(schema, {'loose': false});
+    addTearDown(none.close);
+    expect(none.toDart(), isEmpty);
+  });
+
   test('a file that is no source is refused with words', () {
     final reg = Registry('dart-sources', '0.1');
     addTearDown(reg.close);

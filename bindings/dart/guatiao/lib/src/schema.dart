@@ -65,6 +65,51 @@ Value redact(
   return Value.adopt(out, alloc: allocator);
 }
 
+/// The settings of [config] that give up a protection the schema marks
+/// (`x-weakens`): a list of `{path, key, text}`, `text` being what the
+/// setting gives up. A field is listed when [config] gives it and the
+/// mark's `when` accepts it.
+///
+/// [schema] and [config] are [Ref]s or [Value]s, or what [Value.fromDart]
+/// takes. The answer is a new [Value] the caller closes. Throws
+/// [WrongKind] for a schema that is not a map.
+Value weakened(
+  Object? schema,
+  Object? config, {
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = native.core();
+  final allocator = alloc ?? lib.alloc;
+  final built = <Value>[];
+  Pointer<guatiao_value> nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = calloc<guatiao_value>();
+  try {
+    checkStatus(
+      lib.bindings.guatiao_schema_weakened(
+        nodeOf(schema),
+        nodeOf(config),
+        allocator,
+        out,
+      ),
+    );
+  } catch (_) {
+    lib.bindings.guatiao_value_free(out);
+    calloc.free(out);
+    rethrow;
+  } finally {
+    for (final v in built) {
+      v.close();
+    }
+  }
+  return Value.adopt(out, alloc: allocator);
+}
+
 /// Where [value] differs from [baseline], or from the schema's defaults
 /// when [baseline] is null.
 ///

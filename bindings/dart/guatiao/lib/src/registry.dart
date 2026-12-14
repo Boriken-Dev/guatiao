@@ -748,6 +748,42 @@ class Registry implements Finalizable {
     }
   }
 
+  /// What a source file accepts as its configuration: a JSON Schema as
+  /// plain Dart data, read from the file with this registry's `import_dirs`
+  /// added. Nothing is mapped or run. [NotFound] when the file cannot be
+  /// read, [WrongKind] when it is no source, [BadValue] for a declaration
+  /// that cannot be used.
+  Map<String, Object?> sourceFileSettings(String path) {
+    _checkOpen();
+    final lib = native.core();
+    lib.require('guatiao_registry_source_file_settings', feature: 'load');
+    final bindings = lib.bindings;
+    final out = calloc<guatiao_value>();
+    final err = calloc<guatiao_provider_error>();
+    var filled = false;
+    try {
+      final status = using(
+        (arena) => bindings.guatiao_registry_source_file_settings(
+          _handle,
+          strOf(arena, path).ref,
+          _allocator,
+          out,
+          err,
+        ),
+      );
+      filled = true;
+      final schema = takeValue(out);
+      checkProviderStatus(bindings, status, err);
+      return (schema! as Map).cast<String, Object?>();
+    } finally {
+      if (!filled) {
+        bindings.guatiao_value_free(out);
+        calloc.free(out);
+      }
+      calloc.free(err);
+    }
+  }
+
   /// Watches a directory: each [refresh] loads a library file that
   /// appeared there (filtered by `rules`, one `[!]KEY=VALUE` per line, as
   /// [scanDir] takes them), retires one that vanished, and retires and

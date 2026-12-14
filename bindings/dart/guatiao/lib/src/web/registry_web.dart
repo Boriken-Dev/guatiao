@@ -82,6 +82,7 @@ class Registry {
   void retire(String key) => _no();
   List<String> collect() => _no();
   String addSourceFile(String path, [Object? config]) => _no();
+  Map<String, Object?> sourceFileSettings(String path) => _no();
   void watchDir(String directory, {String? rules}) => _no();
   Map<String, Object?> refresh() => _no();
   void unload(String key, {bool unchecked = false}) => _no();

@@ -41,7 +41,7 @@ export 'src/registry.dart'
     show Instance, ProviderTable, Registry;
 export 'src/schema.dart'
     if (dart.library.js_interop) 'src/web/schema_web.dart'
-    show differences, redact;
+    show differences, redact, weakened;
 export 'src/status.dart'
     show
         AllocFailed,
