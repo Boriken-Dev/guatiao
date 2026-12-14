@@ -740,7 +740,18 @@ mod module {
 /// directory, delete one, or change the list or the owner; or why not.
 #[cfg(windows)]
 pub(crate) fn owned_alone(dir: &Path) -> Result<(), String> {
-    acl::owned_alone(dir)
+    acl::owned_alone(dir, false)
+}
+
+/// `Ok` when no account but this process's own, the system, the
+/// administrators and the installer can replace the directory at `dir`,
+/// judged for one that sits above the directory being relied on: they own
+/// it, and its access list gives no one else the right to delete a child,
+/// rewrite the list or take ownership. Adding an entry swaps nothing, so a
+/// list that only allows that passes.
+#[cfg(windows)]
+pub(crate) fn holds_alone(dir: &Path) -> Result<(), String> {
+    acl::owned_alone(dir, true)
 }
 
 /// Makes the directory `dir` (its parent must exist) with an access list
@@ -880,6 +891,43 @@ mod acl {
         | 0x1000_0000 // GENERIC_ALL
         | 0x4000_0000; // GENERIC_WRITE
 
+    /// What lets another account swap a directory below this one for its own
+    /// or take this one over: delete a child, rewrite the access list or the
+    /// owner, or everything.
+    const REPLACES: u32 = 0x0000_0040 // FILE_DELETE_CHILD
+        | 0x0001_0000 // DELETE
+        | 0x0004_0000 // WRITE_DAC
+        | 0x0008_0000 // WRITE_OWNER
+        | 0x0200_0000 // MAXIMUM_ALLOWED
+        | 0x1000_0000 // GENERIC_ALL
+        | 0x4000_0000; // GENERIC_WRITE
+
+    /// Whether `sid` is the TrustedInstaller service account, which owns
+    /// the system drive's root: S-1-5-80-956008885-3418522649-1831038044-
+    /// 1853292631-2271478464.
+    ///
+    /// # Safety
+    /// `sid` points at a valid SID.
+    unsafe fn is_installer(sid: *mut c_void) -> bool {
+        const INSTALLER: [u32; 5] = [
+            956_008_885,
+            3_418_522_649,
+            1_831_038_044,
+            1_853_292_631,
+            2_271_478_464,
+        ];
+        // `SID`: revision, sub-authority count, a 6-byte authority, then
+        // the sub-authorities (80 first).
+        let at = sid.cast::<u8>();
+        // SAFETY: a valid SID is its 8-byte header plus its sub-authorities.
+        unsafe {
+            usize::from(*at.add(1)) == 6
+                && core::slice::from_raw_parts(at.add(2), 6) == [0, 0, 0, 0, 0, 5]
+                && at.add(8).cast::<u32>().read_unaligned() == 80
+                && (0..5).all(|i| at.add(12 + 4 * i).cast::<u32>().read_unaligned() == INSTALLER[i])
+        }
+    }
+
     /// Owns what `LocalFree` gives back.
     struct Local(*mut c_void);
 
@@ -945,7 +993,7 @@ mod acl {
         name
     }
 
-    pub(super) fn owned_alone(dir: &std::path::Path) -> Result<(), String> {
+    pub(super) fn owned_alone(dir: &std::path::Path, ancestor: bool) -> Result<(), String> {
         let account = this_account()?;
         // `TOKEN_USER` starts with the account's SID pointer.
         // SAFETY: the buffer holds a `TOKEN_USER`, aligned as the system
@@ -958,8 +1006,10 @@ mod acl {
                 EqualSid(sid, me) != 0
                     || IsWellKnownSid(sid, WIN_LOCAL_SYSTEM_SID) != 0
                     || IsWellKnownSid(sid, WIN_BUILTIN_ADMINISTRATORS_SID) != 0
+                    || (ancestor && is_installer(sid))
             }
         };
+        let changes = if ancestor { REPLACES } else { CHANGES };
         let mut wide: Vec<u16> = dir.as_os_str().encode_wide().collect();
         wide.push(0);
         let (mut owner, mut dacl, mut descriptor) = (
@@ -1019,7 +1069,7 @@ mod acl {
             {
                 continue;
             }
-            if mask & CHANGES == 0 {
+            if mask & changes == 0 {
                 continue;
             }
             // The plain allow entry (type 0) and its callback form (9)

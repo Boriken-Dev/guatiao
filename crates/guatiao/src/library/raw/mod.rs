@@ -75,7 +75,7 @@ pub(crate) use self::verify::{
     MapError, ReadError, ReadFile, open_read, open_regular, read as read_file,
 };
 #[cfg(all(feature = "loader", windows))]
-pub(crate) use self::verify::{owned_alone, private_dir};
+pub(crate) use self::verify::{holds_alone, owned_alone, private_dir};
 
 /// Runs `f` on a host thread: here, unless this is one of a foreign C
 /// library's threads (`static-dlopen`), which hands it to the host thread

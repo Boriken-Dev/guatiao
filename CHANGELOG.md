@@ -2487,6 +2487,14 @@ write now.
   served, instead of `the source listed it twice` on every refresh. A
   library whose version cannot be read is refused naming its manifest's
   path.
+- **Verified loading on Windows checks the directories above a copy
+  directory.** `Placement::Copy` judged only the copy directory and each
+  `<hex>` folder, so an account that could delete or rename inside the
+  parent could swap the directory between the check and the open. Every
+  directory above it (and the one holding each junction or link on the way)
+  must now be owned by this account, SYSTEM, the Administrators or
+  TrustedInstaller and give no one else the right to delete a child or
+  change its list or owner, as on unix; `shared-copy-dir` admits otherwise.
 - **The Fortran `guatiao-kind` built by CMake with LLVM flang finds a
   Windows path's last `\`**: CMake's Ninja build preprocesses each source
   with `flang -E`, which writes a backslash in a literal as two, so the

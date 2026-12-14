@@ -618,12 +618,38 @@ fn owned_alone(dir: &Path) -> Result<(), String> {
 
 /// `dir` judged as [`owned_alone`], and not a junction or a link: what it
 /// points at would be where copies sit and where their imports are found.
+/// Every directory above it as it resolves, and the directory holding each
+/// link or junction on the way to it as named, must be held by no one else
+/// either, as on unix: another account that could rename one could put a
+/// tree of its own in its place between this check and the copy's opening.
 #[cfg(windows)]
 fn dir_alone(dir: &Path) -> Result<(), String> {
     if !std::fs::symlink_metadata(dir).is_ok_and(|m| is_real_dir(&m)) {
         return Err("is a junction or a link, not a directory".to_string());
     }
-    owned_alone(dir)
+    owned_alone(dir)?;
+    let real = std::fs::canonicalize(dir).map_err(|e| format!("cannot be resolved ({e})"))?;
+    let mut above: Vec<PathBuf> = real.ancestors().skip(1).map(Path::to_path_buf).collect();
+    let mut named = PathBuf::new();
+    let mut rooted = !dir.has_root();
+    for part in dir.components() {
+        named.push(part);
+        rooted |= matches!(part, std::path::Component::RootDir);
+        if rooted
+            && std::fs::symlink_metadata(&named).is_ok_and(|m| !is_real_dir(&m))
+            && let Some(holder) = named.parent().and_then(|p| std::fs::canonicalize(p).ok())
+        {
+            above.push(holder);
+        }
+    }
+    for above in &above {
+        if above.as_os_str().is_empty() {
+            continue;
+        }
+        super::raw::holds_alone(above)
+            .map_err(|why| format!("lies under {}, which {why}", above.display()))?;
+    }
+    Ok(())
 }
 
 /// Nothing to judge where neither applies.
@@ -666,7 +692,10 @@ mod tests {
                 std::fs::remove_dir(copy.parent().unwrap()).unwrap();
             }
         };
-        let placed = place_with(&dir, &digest, OsStr::new("lib.bin"), bytes, false, &take)
+        // The temp directory's own parents may be shared (Windows), which
+        // this test is not about.
+        let shared = cfg!(windows);
+        let placed = place_with(&dir, &digest, OsStr::new("lib.bin"), bytes, shared, &take)
             .expect("placed on the second try");
         assert!(taken.get(), "the race ran");
         assert!(!placed.reused);

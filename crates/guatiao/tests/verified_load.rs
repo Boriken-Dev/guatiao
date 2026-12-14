@@ -2262,6 +2262,64 @@ fn a_windows_copy_directory_others_may_write_is_unverifiable_unless_allowed() {
     assert!(ran(&q.marker).is_empty());
 }
 
+/// Windows: a copy directory whose parent another account may delete
+/// children of (so it could swap the directory) is refused naming the
+/// parent and `shared-copy-dir`; allowed, it loads reporting it. A parent
+/// others may only add to is no swap, and passes.
+#[cfg(windows)]
+#[test]
+fn a_windows_copy_directory_is_judged_with_every_directory_above_it() {
+    let Some(cc) = compiler() else { return };
+    let p = pair(&cc, "copy-above");
+    let above = p.dir.join("above");
+    let dir = above.join("copies");
+    std::fs::create_dir_all(&dir).unwrap();
+    let grant = |what: &str| {
+        let granted = std::process::Command::new("icacls")
+            .arg(&above)
+            .args(["/grant", what])
+            .output()
+            .expect("icacls runs");
+        assert!(
+            granted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&granted.stdout)
+        );
+    };
+
+    // Adding to the parent replaces nothing.
+    grant("*S-1-5-32-545:(W)");
+    let mut adding = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    let loaded = adding.load_file(&p.library).unwrap().loaded().unwrap();
+    assert!(loaded.verified().unwrap().weakened.is_empty());
+    drop(adding);
+    std::fs::remove_file(&p.marker).unwrap();
+
+    grant("*S-1-5-32-545:(DC)");
+    let mut strict = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
+    match strict.load_file(&p.library) {
+        Err(LoadError::Unverifiable { reason, .. }) => {
+            assert!(reason.contains("lies under"), "{reason}");
+            assert!(reason.contains("above"), "{reason}");
+            assert!(reason.contains("`shared-copy-dir`"), "{reason}");
+        }
+        other => panic!("expected unverifiable, got {other:?}"),
+    }
+    assert!(ran(&p.marker).is_empty());
+
+    let mut registry = Registry::new("verified-load-above", "1.0");
+    registry
+        .set_verify(Some(
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+        ))
+        .unwrap();
+    let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
+    assert_eq!(
+        loaded.verified().unwrap().weakened,
+        [Weakening::SharedCopyDir]
+    );
+}
+
 /// Unix: a copy directory under a directory another account may write
 /// (and that is not sticky) is refused; under a sticky one (as `/tmp`) it
 /// is not. A reused copy another account may write is replaced.
