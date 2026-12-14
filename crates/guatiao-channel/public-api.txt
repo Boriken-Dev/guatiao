@@ -1,5 +1,6 @@
 pub mod guatiao_channel
 pub use guatiao_channel::guatiao
+pub const guatiao_channel::KINDS: &[guatiao::library::kind::parts::Describe]
 pub trait guatiao_channel::Channel: core::marker::Send + core::marker::Sync
 pub fn guatiao_channel::Channel::close(&self, u32, &str)
 pub fn guatiao_channel::Channel::into_object(self) -> guatiao::library::kind::object::Object<dyn guatiao_channel::Channel> where Self: core::marker::Sized + core::marker::Send + 'static

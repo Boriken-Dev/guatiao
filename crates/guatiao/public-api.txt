@@ -1392,6 +1392,7 @@ pub const guatiao::library::kind::Kind::REQUIRED: &'static [(&'static str, usize
 pub fn guatiao::library::kind::Kind::as_dyn(&guatiao::library::kind::Remote<Self>) -> &Self
 pub fn guatiao::library::kind::Kind::as_dyn_mut(&mut guatiao::library::kind::Remote<Self>) -> &mut Self
 pub fn guatiao::library::kind::Kind::boxed(guatiao::library::kind::Remote<Self>) -> alloc::boxed::Box<Self>
+pub fn guatiao::library::kind::Kind::describe(&mut alloc::vec::Vec<&'static str>, &mut alloc::vec::Vec<alloc::string::String>)
 pub fn guatiao::library::kind::Kind::shared(guatiao::library::kind::Remote<Self>) -> alloc::sync::Arc<Self>
 pub unsafe trait guatiao::library::kind::Mechanism: core::marker::Send + core::marker::Sync + 'static
 pub fn guatiao::library::kind::Mechanism::prepare(&self, &guatiao::library::kind::CSignature) -> core::result::Result<alloc::sync::Arc<dyn guatiao::library::kind::Prepared>, guatiao::library::kind::TableError>
@@ -1408,6 +1409,7 @@ pub fn guatiao::library::kind::Serve::create(&self, usize, &guatiao::value::valu
 pub fn guatiao::library::kind::Serve::destroy(&self, usize)
 pub fn guatiao::library::kind::Serve::destroy_instance(&self, usize, usize)
 pub fn guatiao::library::kind::kind_document(&[guatiao::library::kind::Describe]) -> alloc::string::String
+pub fn guatiao::library::kind::undescribed_kinds<S: core::convert::AsRef<str>>(&str, impl core::iter::traits::collect::IntoIterator<Item = S>) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, guatiao::library::kind::DescriptionError>
 pub type guatiao::library::kind::Describe = fn(&mut alloc::vec::Vec<&'static str>, &mut alloc::vec::Vec<alloc::string::String>)
 pub mod guatiao::library::notices
 pub struct guatiao::library::notices::Notice<'a>
@@ -3165,6 +3167,7 @@ pub const guatiao::library::Kind::REQUIRED: &'static [(&'static str, usize)]
 pub fn guatiao::library::Kind::as_dyn(&guatiao::library::kind::Remote<Self>) -> &Self
 pub fn guatiao::library::Kind::as_dyn_mut(&mut guatiao::library::kind::Remote<Self>) -> &mut Self
 pub fn guatiao::library::Kind::boxed(guatiao::library::kind::Remote<Self>) -> alloc::boxed::Box<Self>
+pub fn guatiao::library::Kind::describe(&mut alloc::vec::Vec<&'static str>, &mut alloc::vec::Vec<alloc::string::String>)
 pub fn guatiao::library::Kind::shared(guatiao::library::kind::Remote<Self>) -> alloc::sync::Arc<Self>
 pub trait guatiao::library::Source: core::marker::Send + core::marker::Sync
 pub fn guatiao::library::Source::close(&self, &str, &str)
