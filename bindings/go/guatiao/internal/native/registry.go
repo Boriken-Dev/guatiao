@@ -223,6 +223,13 @@ func RegistryAddSourceFile(r unsafe.Pointer, path string, config, err unsafe.Poi
 		(*C.guatiao_provider_error)(err)))
 }
 
+// RegistrySourceFileSettings answers a source file's settings schema
+// through (alloc, out); err is a provider error slot.
+func RegistrySourceFileSettings(r unsafe.Pointer, path string, alloc, out, err unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_registry_source_file_settings(reg(r), str(path), a(alloc), n(out),
+		(*C.guatiao_provider_error)(err)))
+}
+
 func RegistryWatchDir(r unsafe.Pointer, dir, rules string) uint32 {
 	return uint32(C.gt_core_guatiao_registry_watch_dir(reg(r), str(dir), str(rules)))
 }

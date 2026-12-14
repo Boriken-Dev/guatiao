@@ -559,7 +559,7 @@ func TestASourceRefusesWithItsOwnWords(t *testing.T) {
 		t.Skip("the source written in C is not built: " + err.Error())
 	}
 	reg := registry(t)
-	if err := reg.AddSourceFile(shelf, nil); err == nil || !strings.Contains(err.Error(), "`ids`") {
+	if err := reg.AddSourceFile(shelf, nil); err == nil || !strings.Contains(err.Error(), "'ids'") {
 		t.Fatalf("%v", err)
 	}
 	if err := reg.AddSourceFile(shelf, map[string]any{"ids": []string{}}); err != nil {
@@ -572,6 +572,31 @@ func TestASourceRefusesWithItsOwnWords(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	if err := reg.AddSourceFile(filepath.Join(testenv.Workspace(), "no-such-file"), nil); !errors.Is(err, guatiao.ErrNotFound) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestAnswersASourceFilesSettingsBeforeMappingIt(t *testing.T) {
+	shelf, err := testenv.BuildC("source_in_c.c", mappedDir(t), "go_shelf_c")
+	if err != nil {
+		t.Skip("the source written in C is not built: " + err.Error())
+	}
+	reg := registry(t)
+	schema, err := reg.SourceFileSettings(shelf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	if props["ids"] == nil || props["import_dirs"] == nil {
+		t.Fatalf("%#v", schema)
+	}
+	if err := reg.AddSourceFile(shelf, map[string]any{}); !errors.Is(err, guatiao.ErrBadValue) || !strings.Contains(err.Error(), "'ids'") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := reg.SourceFileSettings(filepath.Join(testenv.Workspace(), testenv.Filename("derived_greeter"))); !errors.Is(err, guatiao.ErrWrongKind) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := reg.SourceFileSettings(filepath.Join(testenv.Workspace(), "no-such-file")); !errors.Is(err, guatiao.ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
 }

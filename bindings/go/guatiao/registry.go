@@ -501,6 +501,30 @@ func (r *Registry) AddSourceFile(path string, config any) error {
 	})
 }
 
+// SourceFileSettings is the JSON Schema of the configuration the source
+// file at path accepts, read as data (nothing is mapped), with this
+// registry's import_dirs added; a file that declares none answers a
+// schema holding import_dirs alone. ErrNotFound for a file that cannot
+// be read, ErrWrongKind for one that is not a source, ErrBadValue for a
+// malformed declaration.
+func (r *Registry) SourceFileSettings(path string) (map[string]any, error) {
+	h, err := r.open()
+	if err != nil {
+		return nil, err
+	}
+	out := native.Calloc(native.SizeValue)
+	v := adopt(out, r.alloc)
+	defer v.Close()
+	errp := native.Calloc(native.SizeProviderErr)
+	defer native.Free(errp)
+	st := native.RegistrySourceFileSettings(h, path, r.alloc, out, errp)
+	if err := check(st, native.TakeProviderError(errp)); err != nil {
+		return nil, err
+	}
+	var schema map[string]any
+	return schema, v.Decode(&schema)
+}
+
 // WatchDir watches a directory: each Refresh loads, retires and reloads
 // its libraries as they change, by rules.
 func (r *Registry) WatchDir(dir string, rules ...string) error {

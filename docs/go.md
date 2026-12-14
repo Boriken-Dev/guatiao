@@ -219,6 +219,13 @@ Sources work as in every binding: `reg.AddSourceFile(path, config)` adds a
 source such as the guatiao-source-py bridge, and `reg.Refresh()` loads what it
 serves. A Go host calls greeters written in Python that way.
 
+A source file may declare the settings it accepts. `reg.SourceFileSettings(path)`
+answers that JSON Schema as a map without mapping the file (the registry's
+`import_dirs` property is added), and `AddSourceFile` refuses a configuration
+that does not fit it with `ErrBadValue`, in the schema's words, before running
+any of the file's code. `guatiao.Weakened(schema, config)` lists the settings a
+configuration gives that the schema marks `x-weakens`.
+
 ## As a provider
 
 A provider is any Go type implementing its kinds' interfaces:

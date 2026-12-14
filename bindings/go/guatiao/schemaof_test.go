@@ -101,3 +101,22 @@ func TestSchemaOfRefusesWhatItCannotDescribe(t *testing.T) {
 		t.Fatal("a channel")
 	}
 }
+
+func TestWeakenedListsTheSettingsAConfigGives(t *testing.T) {
+	schema := map[string]any{"type": "object", "properties": map[string]any{
+		"verify": map[string]any{"type": "boolean", "x-weakens": map[string]any{"text": "skips certificate checks"}},
+		"name":   map[string]any{"type": "string"}}}
+	listed, err := guatiao.Weakened(schema, map[string]any{"verify": false, "name": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listed.Close()
+	got, _ := listed.Any()
+	list, _ := got.([]any)
+	if len(list) != 1 || list[0].(map[string]any)["key"] != "verify" {
+		t.Fatalf("%#v", got)
+	}
+	if _, err := guatiao.Weakened(5, map[string]any{}); !errors.Is(err, guatiao.ErrWrongKind) {
+		t.Fatalf("%v", err)
+	}
+}
