@@ -1890,6 +1890,14 @@ write now.
   `close()` in MATLAB and Octave is `destroy()`, and so is the hook a
   provider class defines to hear its object or instance destroyed.
   *Migration:* rename the calls and the hook.
+- **Breaking: a source table's `list` and `notes` carry the source's words,
+  and `ABI_VERSION` is 2.** Both slots of `guatiao_source_info` gained a last
+  argument, `guatiao_provider_error *err`, filled as `open`'s is; an exported
+  Rust source's `Err(ProviderError)` from `Source::list` or `Source::notes`
+  reaches the registry's refusal with its words instead of a status alone.
+  A source written in C adds the argument, and every library and source
+  reads and writes the envelope version 2 (the headers, the bindings'
+  constants and the Dart output follow). See the migration page.
 - **Breaking: a call on a C registry handle while another call changes it
   answers `GUATIAO_ERR_BUSY`.** A load, a scan, a refresh, a setting or
   `guatiao_registry_free` holds the handle for the whole call; a call on it

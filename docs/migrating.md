@@ -1452,6 +1452,20 @@ building a `Refreshed` or a `SourceInfo` by hand adds `notes: Vec::new()` or
 `notes: None`
 ([what a note is](encodings.md#a-sources-note)).
 
+### A source table's `list` and `notes` take an `err`
+
+`guatiao_source_info`'s `list` and `notes` slots gained a last argument,
+`guatiao_provider_error *err`, which a source that returns a non-OK status
+fills with its words as `open` does (`err` is never null), and the registry
+reports those words in the refresh's refusal instead of the status alone.
+A slot's signature cannot be told by `struct_size`, so `ABI_VERSION` is 2:
+a source file built against the old header is refused as another ABI.
+Rebuild a source written in C against the new header and add the argument;
+leave `err` untouched when the status is `GUATIAO_OK`. A Rust source, and
+one exported with `guatiao::source!`, is unchanged: the `ProviderError` a
+`Source::list` or `Source::notes` answers now crosses the table with its
+words.
+
 ### A JavaScript provider unavailable at open is listed, and asked each time
 
 Under guatiao-source-js, a provider whose `static available()` answered a

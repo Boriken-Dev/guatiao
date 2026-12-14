@@ -1499,7 +1499,7 @@ vtable, ctx, meta, version, available, tables, create, destroy }`;
 `HostInfo { struct_size,
 abi_version, host_id, host_version, alloc, meta, services }`;
 `HostServices { struct_size, ctx, get, list, alloc, get_pinned, list_pinned,
-pin, unpin, read_file }`. `ABI_VERSION` is 1.
+pin, unpin, read_file }`. `ABI_VERSION` is 2.
 
 `Providers { ptr, len, stride }` and `Kinds { ptr, len }` — the provider
 array states its stride and the kind array does not, because a `Str`
@@ -2894,19 +2894,20 @@ host's.
 **The C table**, `guatiao_source_info` (`SourceInfo`): `struct_size`,
 `abi_version`, `ctx`, then
 
-- `list(ctx, host, guatiao_list *out)`: one map per candidate, `{"id",
-  "version", "kinds": [..], "stamp"}`, written over a carrier naming the
-  allocator to build in; runs no provider code;
+- `list(ctx, host, guatiao_list *out, guatiao_provider_error *err)`: one
+  map per candidate, `{"id", "version", "kinds": [..], "stamp"}`, written
+  over a carrier naming the allocator to build in; runs no provider code; a
+  non-OK status carries its words in `err`, as `open`'s does;
 - `open(ctx, host, guatiao_str id, const guatiao_library_info **out,
   guatiao_provider_error *err)`: the descriptor, valid until `close`, or
   a refusal with words;
 - `close(ctx, id, info)`: once per descriptor `open` answered, after the
   registry closed it (null when nothing needs letting go);
-- `notes(ctx, guatiao_list *out)`: one map per note, `{"subject"?,
-  "text", "detail"?}` (`text` required, `detail` a map), written over a
-  carrier as `list`'s; asked after every `list`; a non-OK status or an
-  entry that is not a note is a refusal (null when there is nothing to
-  say).
+- `notes(ctx, guatiao_list *out, guatiao_provider_error *err)`: one map per
+  note, `{"subject"?, "text", "detail"?}` (`text` required, `detail` a map),
+  written over a carrier as `list`'s; asked after every `list`; a non-OK
+  status (its words in `err`) or an entry that is not a note is a refusal
+  (null when there is nothing to say).
 
 A source **file** exports `guatiao_status guatiao_source(const
 guatiao_host_info *host, const guatiao_value *config, const
