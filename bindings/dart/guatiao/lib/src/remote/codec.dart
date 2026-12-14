@@ -419,7 +419,11 @@ sealed class Frame {
       case FrameType.close:
         frame = Close(r.text(), r.text());
       case FrameType.instantiate:
-        frame = Instantiate(r.small('a call id'), r.small('a table'), r.value());
+        frame = Instantiate(
+          r.small('a call id'),
+          r.small('a table'),
+          r.value(),
+        );
       case FrameType.call:
         final call = r.small('a call id');
         final parent = r.small('a call id');
