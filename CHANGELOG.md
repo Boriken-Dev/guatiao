@@ -21,6 +21,13 @@ write now.
   `import_dirs`, without mapping the file; a refusal maps as the binding
   maps the status. Python, Node, Dart and C++ also wrap
   `guatiao_schema_weakened` (`weakened`, `try_weakened`).
+- **Go, Julia, R, MATLAB and Octave, and Fortran answer a source file's
+  settings schema and list the weakened settings of a configuration.**
+  `Registry.SourceFileSettings` (Go), `source_file_settings` (Julia, R,
+  MATLAB and Octave, Fortran) answer the schema of a source file without
+  mapping it, refusing as the C call does, and `Weakened` (Go), `weakened`
+  (Julia, R, MATLAB and Octave) and `guatiao_weakened` (Fortran) list what
+  a configuration gives that the schema marks `x-weakens`.
 - **A schema says where a setting weakens something.** A field marked
   `x-weakens` (`{"text": .., "when": <schema>?}`) names what the value it
   is given gives up; `schema::weakened` in Rust and
