@@ -2480,6 +2480,13 @@ write now.
 
 ### Fixed
 
+- **A source serves the highest-numbered manifest of a library id, not
+  the first in path order**: of `greeter.guatiao.1`, `.2` and `.10` over
+  one id, `.10` is served (numerically; an unversioned name is lowest, and
+  `.2.1` is above `.2`), and each other is refused once, naming the one
+  served, instead of `the source listed it twice` on every refresh. A
+  library whose version cannot be read is refused naming its manifest's
+  path.
 - **The Fortran `guatiao-kind` built by CMake with LLVM flang finds a
   Windows path's last `\`**: CMake's Ninja build preprocesses each source
   with `flang -E`, which writes a backslash in a literal as two, so the

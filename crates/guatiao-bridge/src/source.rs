@@ -156,12 +156,12 @@ impl<E: Engine> BridgeSource<E> {
     /// Every manifest, each read through `host`, which its library's own
     /// files are read through too.
     fn manifests(&self, host: Host) -> Vec<Found> {
-        manifest::find(
+        manifest::serve_highest(manifest::find(
             &E::MANIFESTS,
             self.config.dirs(),
             self.config.manifests(),
             Some(host),
-        )
+        ))
     }
 
     /// The version a library is opened at: the manifest's, or the
@@ -177,7 +177,7 @@ impl<E: Engine> BridgeSource<E> {
             .and_then(|r| r)
             .map_err(|e| BridgeError::Manifest {
                 path: manifest.path().to_path_buf(),
-                why: format!("{}: {e}", manifest.id()),
+                why: format!("{}: {}: {e}", manifest.path().display(), manifest.id()),
             })
     }
 

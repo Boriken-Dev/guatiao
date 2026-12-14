@@ -1023,3 +1023,125 @@ fn a_file_the_check_refuses_leaves_the_toy_unloaded_in_its_words() {
     assert_eq!(e.status(), Status::GUATIAO_ERR_REFUSED, "{e}");
     assert!(e.to_string().contains("is not pinned"), "{e}");
 }
+
+/// A manifest file `file` for the module `toy_side`, stating `version` when
+/// given; the code is shared by every manifest of the module.
+fn put_named(dir: &Path, file: &str, version: Option<&str>) {
+    let version = version.map_or(String::new(), |v| format!("version = \"{v}\"\n"));
+    std::fs::write(
+        dir.join(file),
+        format!("type = \"toy\"\nmodule = \"toy_side\"\nkinds = [\"greeter\"]\n{version}"),
+    )
+    .expect("written");
+    std::fs::write(dir.join("toy_side.toy"), "version = 0.0.1\nword = hello\n").expect("written");
+}
+
+/// What one refresh served of `files` (a name and the version it states):
+/// the served version, and every refusal's reason.
+fn side_by_side(name: &str, files: &[(&str, Option<&str>)]) -> (String, Vec<String>) {
+    let dir = scratch(name);
+    for (file, version) in files {
+        put_named(&dir, file, *version);
+    }
+    let (mut registry, _source) = serving(&dir, None);
+    let report = registry.refresh();
+    let served: Vec<String> = registry
+        .loaded()
+        .iter()
+        .map(|l| l.version.clone())
+        .collect();
+    assert_eq!(served.len(), 1, "{report:?}");
+    let reasons = report.refused.iter().map(|r| r.reason.clone()).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    (served[0].clone(), reasons)
+}
+
+#[test]
+fn the_highest_numbered_manifest_of_one_id_is_served() {
+    type Case<'a> = (&'a [(&'a str, Option<&'a str>)], &'a str, &'a str);
+    let cases: [Case; 5] = [
+        (
+            &[
+                ("a.guatiao.1", Some("1.0.0")),
+                ("a.guatiao.2", Some("2.0.0")),
+            ],
+            "2.0.0",
+            "a.guatiao.2",
+        ),
+        (
+            &[
+                ("a.guatiao.2", Some("2.0.0")),
+                ("a.guatiao.10", Some("10.0.0")),
+            ],
+            "10.0.0",
+            "a.guatiao.10",
+        ),
+        (
+            &[
+                ("a.guatiao.2", Some("2.0.0")),
+                ("a.guatiao.2.1", Some("2.1.0")),
+            ],
+            "2.1.0",
+            "a.guatiao.2.1",
+        ),
+        (
+            &[("a.guatiao", Some("9.0.0")), ("a.guatiao.1", Some("1.0.0"))],
+            "1.0.0",
+            "a.guatiao.1",
+        ),
+        (
+            &[
+                ("a.guatiao.2", Some("2.0.0")),
+                ("a.guatiao.2.0", Some("2.0.1")),
+            ],
+            "2.0.1",
+            "a.guatiao.2.0",
+        ),
+    ];
+    for (at, (files, version, kept)) in cases.iter().enumerate() {
+        let (served, reasons) = side_by_side(&format!("highest{at}"), files);
+        assert_eq!(&served, version, "{files:?}");
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(
+            reasons[0].contains(&format!("{kept} is served")),
+            "{reasons:?}"
+        );
+        assert!(!reasons[0].contains("twice"), "{reasons:?}");
+    }
+}
+
+#[test]
+fn removing_the_highest_manifest_serves_the_next_and_a_refusal_is_told_once() {
+    let dir = scratch("highest-removed");
+    put_named(&dir, "a.guatiao.1", Some("1.0.0"));
+    put_named(&dir, "a.guatiao.2", Some("2.0.0"));
+    let (mut registry, _source) = serving(&dir, None);
+    let first = registry.refresh();
+    assert_eq!(first.refused.len(), 1, "{first:?}");
+    assert_eq!(registry.loaded()[0].version, "2.0.0");
+    let again = registry.refresh();
+    assert!(again.refused.is_empty(), "{again:?}");
+
+    std::fs::remove_file(dir.join("a.guatiao.2")).expect("removed");
+    let next = registry.refresh();
+    assert!(next.refused.is_empty(), "{next:?}");
+    assert_eq!(registry.loaded().len(), 1);
+    assert_eq!(registry.loaded()[0].version, "1.0.0");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_manifest_whose_version_cannot_be_read_names_its_path() {
+    let dir = scratch("version-unread");
+    put(&dir, "toy_unversioned", "", "word = hi\n");
+    let (mut registry, _source) = serving(&dir, None);
+    let report = registry.refresh();
+    let reasons: Vec<&str> = report.refused.iter().map(|r| r.reason.as_str()).collect();
+    assert!(
+        reasons
+            .iter()
+            .any(|r| r.contains("toy_unversioned.guatiao")),
+        "{reasons:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -355,6 +355,80 @@ pub fn find(
     paths.iter().filter_map(|p| read(format, p, host)).collect()
 }
 
+/// Of the manifests that name one library id, keeps the one with the
+/// highest `(major, minor)` in its file name and turns each other into a
+/// broken one saying which is served. An unversioned name is lowest, a
+/// missing minor counts as 0, and of two names with the same numbers the
+/// one stating more wins; a complete tie falls to the first listed, which
+/// is in path order, so the choice does not move between refreshes.
+pub(crate) fn serve_highest(found: Vec<Found>) -> Vec<Found> {
+    let rank = |m: &Manifest| {
+        let n = m
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(name_numbers);
+        let (major, minor) = n.map_or((None, None), |n| (n.major, n.minor));
+        (major.is_some(), major, minor.unwrap_or(0), minor.is_some())
+    };
+    let name_of = |p: &Path| {
+        p.file_name().map_or_else(
+            || p.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
+    // Per id: the index of the manifest served.
+    let mut best: Vec<(String, usize)> = Vec::new();
+    for (at, f) in found.iter().enumerate() {
+        let Found::Library(m) = f else { continue };
+        match best.iter_mut().find(|(id, _)| *id == m.id) {
+            None => best.push((m.id.clone(), at)),
+            Some((_, kept)) => {
+                if let Found::Library(current) = &found[*kept]
+                    && rank(m) > rank(current)
+                {
+                    *kept = at;
+                }
+            }
+        }
+    }
+    let kept_names: Vec<(String, usize, String)> = best
+        .into_iter()
+        .map(|(id, at)| {
+            let name = match &found[at] {
+                Found::Library(m) => name_of(&m.path),
+                Found::Broken { .. } => String::new(),
+            };
+            (id, at, name)
+        })
+        .collect();
+    found
+        .into_iter()
+        .enumerate()
+        .map(|(at, f)| match f {
+            Found::Library(m) => {
+                let (_, kept_at, kept) = kept_names
+                    .iter()
+                    .find(|(id, _, _)| *id == m.id)
+                    .expect("every library's id was seen");
+                if *kept_at == at {
+                    return Found::Library(m);
+                }
+                Found::Broken {
+                    why: format!(
+                        "{}: {kept} is served for the library id `{}`",
+                        m.path.display(),
+                        m.id
+                    ),
+                    stamp: format!("{}>{kept}", m.stamp),
+                    path: m.path,
+                }
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// A stamp of `bytes`, which changes when they do: FNV-1a (64-bit) as 16
 /// hex digits. Not a digest: it notices an edit, it proves nothing.
 pub fn content_stamp(bytes: &[u8]) -> String {
