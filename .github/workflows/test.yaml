@@ -275,6 +275,17 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - name: Install
         run: pip install -e "bindings/python/guatiao[dev]" -e bindings/python/guatiao-serde -e bindings/python/guatiao-intake
       - name: Test
@@ -588,6 +599,52 @@ jobs:
         env:
           GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
 
+  rhai-source:
+    name: guatiao-source-rhai (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # The Rhai source from a Rust host, a C host and a Python host. Its own
+    # workspace, so its tests run here and nowhere else. A stated skip (no
+    # compiler, no built file) fails the job.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/guatiao-source-rhai
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Build the guatiao library the C and Python hosts load
+        run: cargo build -p guatiao --features load
+      - name: Build the source
+        run: cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+      - name: Test, from a Rust host and a C host
+        run: |
+          cargo test --manifest-path crates/guatiao-source-rhai/Cargo.toml -- --nocapture 2>&1 | tee rhai-test.log
+          test "${PIPESTATUS[0]}" -eq 0
+          ! grep -n "skipped:" rhai-test.log
+        env:
+          GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
+      - name: Test, from a Python host
+        run: |
+          pip install -e "bindings/python/guatiao[dev]"
+          python -m pytest bindings/python/guatiao/tests/test_rhai_source.py -rs 2>&1 | tee rhai-py.log
+          test "${PIPESTATUS[0]}" -eq 0
+          ! grep -n "SKIPPED" rhai-py.log
+        env:
+          GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
+
   node:
     name: Node bindings (node${{ matrix.node }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -614,6 +671,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters and the Rust caller of any
         # greeter (`examples/greeter_caller`).
@@ -631,6 +689,17 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -759,6 +828,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters, the Rust caller of any greeter
         # and the Rust example host.
@@ -776,6 +846,17 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
@@ -862,6 +943,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters and the Rust caller of any greeter.
         run: cargo build --workspace --all-features
@@ -878,6 +960,17 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -944,6 +1037,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters and the Rust caller of any greeter.
         run: cargo build --workspace --all-features
@@ -960,6 +1054,17 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -1049,6 +1154,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         run: cargo build --workspace --all-features
       - uses: actions/setup-python@v5
@@ -1062,6 +1168,10 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -1101,6 +1211,7 @@ jobs:
           GUATIAO_REPO: ${{ github.workspace }}
           GUATIAO_GO_LIBRARY: ${{ runner.temp }}/go-library
           GUATIAO_PY_BRIDGE: ${{ github.workspace }}/crates/guatiao-source-py/target/debug/libguatiao_source_py.so
+          GUATIAO_RHAI_SOURCE: ${{ github.workspace }}/crates/guatiao-source-rhai/target/debug/libguatiao_source_rhai.so
           GUATIAO_REQUIRE_ALL: "1"
           PYTHONDONTWRITEBYTECODE: "1"
       - name: Test (Windows)
@@ -1113,6 +1224,7 @@ jobs:
           export GUATIAO_REPO="$(cygpath -m "$GITHUB_WORKSPACE")"
           export GUATIAO_GO_LIBRARY="$(cygpath -m "$RUNNER_TEMP/go-library")"
           export GUATIAO_PY_BRIDGE="$(cygpath -m "$GITHUB_WORKSPACE/crates/guatiao-source-py/target/debug/guatiao_source_py.dll")"
+          export GUATIAO_RHAI_SOURCE="$(cygpath -m "$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/guatiao_source_rhai.dll")"
           cd bindings/matlab/guatiao/tests
           octave-cli --no-gui --eval "run_tests('Exit', true)"
         env:
@@ -1149,6 +1261,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         run: cargo build --workspace --all-features
       - uses: actions/setup-python@v5
@@ -1166,6 +1279,10 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -1200,9 +1317,9 @@ jobs:
         run: |
           w() { if [ "$RUNNER_OS" = Windows ]; then cygpath -m "$1"; else echo "$1"; fi; }
           case "$RUNNER_OS" in
-            Linux) bridge=libguatiao_source_py.so ;;
-            macOS) bridge=libguatiao_source_py.dylib ;;
-            Windows) bridge=guatiao_source_py.dll ;;
+            Linux) bridge=libguatiao_source_py.so; rhai=libguatiao_source_rhai.so ;;
+            macOS) bridge=libguatiao_source_py.dylib; rhai=libguatiao_source_rhai.dylib ;;
+            Windows) bridge=guatiao_source_py.dll; rhai=guatiao_source_rhai.dll ;;
           esac
           {
             echo "GUATIAO_LIBRARY=$(w "$GITHUB_WORKSPACE/target/debug")"
@@ -1210,6 +1327,7 @@ jobs:
             echo "GUATIAO_GO_LIBRARY=$(w "$RUNNER_TEMP/go-library")"
             echo "GUATIAO_C_GREETER=$(w "$RUNNER_TEMP/c-greeter")"
             echo "GUATIAO_PY_BRIDGE=$(w "$GITHUB_WORKSPACE/crates/guatiao-source-py/target/debug/$bridge")"
+            echo "GUATIAO_RHAI_SOURCE=$(w "$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai")"
           } >> "$GITHUB_ENV"
       - name: Test
         uses: matlab-actions/run-command@v3
@@ -1257,6 +1375,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters, the Rust caller of any greeter
         # and the Rust example host.
@@ -1281,6 +1400,17 @@ jobs:
           echo "GUATIAO_PY_BRIDGE=$GITHUB_WORKSPACE/crates/guatiao-source-py/target/debug/$bridge" >> "$GITHUB_ENV"
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -1435,6 +1565,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The libraries, the Rust greeters, the Rust caller of any greeter
         # and the Rust example host.
@@ -1459,6 +1590,17 @@ jobs:
           echo "GUATIAO_PY_BRIDGE=$GITHUB_WORKSPACE/crates/guatiao-source-py/target/debug/$bridge" >> "$GITHUB_ENV"
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: |
+          cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
+          case "$RUNNER_OS" in
+            Linux)   rhai=libguatiao_source_rhai.so ;;
+            macOS)   rhai=libguatiao_source_rhai.dylib ;;
+            Windows) rhai=guatiao_source_rhai.dll ;;
+          esac
+          echo "GUATIAO_RHAI_SOURCE=$GITHUB_WORKSPACE/crates/guatiao-source-rhai/target/debug/$rhai" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
@@ -1567,6 +1709,7 @@ jobs:
           workspaces: |
             .
             crates/guatiao-source-py
+            crates/guatiao-source-rhai
       - name: Build native libraries
         # The bindings drive a shared library, and `--all-features` is
         # what exports the registry surface and the serde formats.
@@ -1587,6 +1730,10 @@ jobs:
         run: cargo build --manifest-path crates/guatiao-source-py/Cargo.toml
         env:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Build the guatiao-source-rhai source
+        # The verify suites add it as a file and skip without it.
+        shell: bash
+        run: cargo build --manifest-path crates/guatiao-source-rhai/Cargo.toml
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: ${{ matrix.sdk }}
@@ -1643,6 +1790,7 @@ jobs:
           # relative to the workspace would not resolve.
           GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
           GUATIAO_PY_BRIDGE: ${{ github.workspace }}/crates/guatiao-source-py/target/debug/${{ runner.os == 'Windows' && 'guatiao_source_py.dll' || runner.os == 'macOS' && 'libguatiao_source_py.dylib' || 'libguatiao_source_py.so' }}
+          GUATIAO_RHAI_SOURCE: ${{ github.workspace }}/crates/guatiao-source-rhai/target/debug/${{ runner.os == 'Windows' && 'guatiao_source_rhai.dll' || runner.os == 'macOS' && 'libguatiao_source_rhai.dylib' || 'libguatiao_source_rhai.so' }}
           # Plain lines, so the skip count stays where the check reads it.
           NO_COLOR: '1'
       - name: Test on the floor
@@ -1665,6 +1813,7 @@ jobs:
           # relative to the workspace would not resolve.
           GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
           GUATIAO_PY_BRIDGE: ${{ github.workspace }}/crates/guatiao-source-py/target/debug/${{ runner.os == 'Windows' && 'guatiao_source_py.dll' || runner.os == 'macOS' && 'libguatiao_source_py.dylib' || 'libguatiao_source_py.so' }}
+          GUATIAO_RHAI_SOURCE: ${{ github.workspace }}/crates/guatiao-source-rhai/target/debug/${{ runner.os == 'Windows' && 'guatiao_source_rhai.dll' || runner.os == 'macOS' && 'libguatiao_source_rhai.dylib' || 'libguatiao_source_rhai.so' }}
           # Plain lines, so the skip count stays where the check reads it.
           NO_COLOR: '1'
 
