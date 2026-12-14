@@ -6,7 +6,7 @@
 - `Hello`, a Reference Class and its one instance, serving both kinds
   and every optional slot of the greeter; its `start` hands back a
   conversation (`Chat`), an object that tells the listener it was handed
-  and closes it when it is closed.
+  and lets it go when it is destroyed.
 - `Shouter`, an S4 class built per configuration from a
   `ShouterConfig`, a class declared with `config_class()` whose slots give
   the schema the host checks first.

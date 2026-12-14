@@ -48,7 +48,7 @@ whose method of each generic calls the slot. A map, list or value is
 borrowed by default; `lent()` makes it the caller's tree for the call,
 changed in place; `taken()` hands it over, as Rust's arguments by value
 do. An object kind (`object = TRUE`) is passed `lent()` or `taken()`, and
-its `destroy` slot is `close()`. The declarations of the example kinds
+its own end is `destroy()` on the remote, and a slot of any other name, `close` among them, is an ordinary one. The declarations of the example kinds
 are `examples/greeter_kind/r/greeterkind`.
 
 A kind that has a description (the `<crate>.kinds.json` a kind crate
@@ -77,7 +77,7 @@ close(answer)
 
 chat <- start(g, my_listener)         # an S4 object with a method of heard()
 say(chat, "hi")
-close(chat)                           # destroy: the greeter lets the listener go
+destroy(chat)                         # destroy: the greeter lets the listener go
 reg$close()
 ```
 

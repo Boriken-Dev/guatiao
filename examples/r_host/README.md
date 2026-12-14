@@ -81,8 +81,8 @@ refuses.
 - **A refusal crosses with its words**: `greet(g, "")` signals a
   `guatiao_error` `BadValue` carrying the provider's message.
 - **Objects cross both ways.** The listener is an S4 object with a method
-  of `heard` and of `close`; the conversation a greeter hands back is
-  closed, which calls its `destroy` slot, and the greeter lets the
+  of `heard` and of `destroy`; the conversation a greeter hands back is
+  destroyed (`destroy()`), and the greeter lets the
   listener go.
 - **Unmapped when the library agrees.** A Rust library counts what it
   handed out and agrees once nothing is alive; the C greeter has no say,
