@@ -2487,6 +2487,17 @@ write now.
 
 ### Fixed
 
+- **A source file's `import_dirs` serve Linux and FreeBSD as well as
+  Windows.** A bare `DT_NEEDED` name of the file that no loaded library
+  answers to and the dynamic loader does not find (`LD_LIBRARY_PATH`, the
+  run path, the system's) is mapped by its full path from the first of the
+  directories holding it, `RTLD_NOW | RTLD_GLOBAL`, with what it needs and
+  is missing in turn, so the Python source loads in a host that is not
+  Python with no `LD_LIBRARY_PATH` for libpython. Unchecked, the file is
+  opened plainly first and these are taken only when that fails; under a
+  registry check each is shown to it as an import (`Role::Import`) and
+  mapped from the bytes shown, and a refusal maps none of them and not the
+  file. macOS still ignores `import_dirs`.
 - **On Linux and FreeBSD, a checked library's needed libraries beside it
   are checked too.** With a registry check set, each file a `DT_NEEDED`
   name of the library (or of such a file, in turn) takes from a directory

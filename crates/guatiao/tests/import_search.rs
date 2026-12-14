@@ -1329,14 +1329,33 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
     };
     on_library_path.expect(&f.root, "library", true, &mut failures);
     on_library_path.expect(&f.root, "path", true, &mut failures);
-    // A source file's `import_dirs` changes nothing here either.
+    // A source file's `import_dirs` hold what the loader leaves missing
+    // (not on macOS, which ignores them); a library file has none.
     let in_dirs = Case {
         name: "in_dirs",
         on_path: &[],
         dirs: &[dep],
         ..on_library_path
     };
-    in_dirs.expect_saying_for(&f.root, "library", &["source"], false, "", &mut failures);
+    let honoured = !cfg!(target_os = "macos");
+    for search in ["library", "path"] {
+        in_dirs.expect_saying_for(&f.root, search, &["source"], honoured, "", &mut failures);
+    }
+    in_dirs.expect_saying_for(&f.root, "library", &["load"], false, "", &mut failures);
+    // Where the directory holds nothing, the loader's own words say so.
+    let empty_dirs = Case {
+        name: "in_dirs_without_it",
+        dirs: &[f.plugin.as_path()],
+        ..in_dirs
+    };
+    empty_dirs.expect_saying_for(
+        &f.root,
+        "library",
+        &["source"],
+        false,
+        "libimport_dep.so",
+        &mut failures,
+    );
 
     // A verified load shows the check the file alone: the loader finds
     // what it imports by itself.
@@ -1365,7 +1384,109 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
     );
     if cfg!(target_os = "linux") {
         failures.extend(linux_verified_cases(f, with_origin));
+        failures.extend(linux_import_dirs_cases(f, in_dirs));
     }
+    failures
+}
+
+/// A checked source file whose needed library sits only in `import_dirs`:
+/// the file there is shown to the check as an import before it is mapped.
+fn linux_import_dirs_cases(f: &Fixtures, in_dirs: Case<'_>) -> Vec<String> {
+    let mut failures = Vec::new();
+    let (chain, second) = f.origin_chain.as_ref().expect("built on unix");
+    let strings = |items: &[&str]| -> Vec<String> { items.iter().map(|s| s.to_string()).collect() };
+    let shown = |marks: &[&str], checked: &[&str]| Shown {
+        marks: strings(marks),
+        checked: strings(checked),
+        weakened: None,
+    };
+    let held = ["verify=held"];
+    let copy = ["verify=copy:{case}/copies"];
+    let accepted = shown(
+        &["import_dep", "import_plugin"],
+        &["import:dirs/libimport_dep.so"],
+    );
+    for (name, verify) in [("verified_dirs", &held), ("verified_dirs_copy", &copy)] {
+        let case = Case {
+            name,
+            verify: verify.as_slice(),
+            ..in_dirs
+        };
+        case.expect_verified(
+            &f.root,
+            "library",
+            &["source"],
+            true,
+            "",
+            &accepted,
+            &mut failures,
+        );
+    }
+    // Refused: neither the import nor the file ran.
+    for (name, verify) in [
+        (
+            "verified_dirs_refused",
+            ["verify=held", "refuse=libimport_dep.so"],
+        ),
+        (
+            "verified_dirs_copy_refused",
+            ["verify=copy:{case}/copies", "refuse=libimport_dep.so"],
+        ),
+    ] {
+        let case = Case {
+            name,
+            verify: &verify,
+            ..in_dirs
+        };
+        case.expect_verified(
+            &f.root,
+            "library",
+            &["source"],
+            false,
+            "libimport_dep.so is not pinned",
+            &shown(&[], &["import:dirs/libimport_dep.so"]),
+            &mut failures,
+        );
+    }
+    // What the import needs from its own directory is shown too.
+    let chained = Case {
+        name: "verified_dirs_chain",
+        dirs: &[chain.as_path(), second.as_path()],
+        verify: &held,
+        ..in_dirs
+    };
+    chained.expect_verified(
+        &f.root,
+        "library",
+        &["source"],
+        true,
+        "",
+        &shown(
+            &["import_dep2", "import_dep", "import_plugin"],
+            &[
+                "import:dirs/libimport_dep.so",
+                "import:dirs/libimport_dep2.so",
+            ],
+        ),
+        &mut failures,
+    );
+    // A library already loaded under the name answers for it: nothing in
+    // the directory is shown.
+    let loaded = Case {
+        name: "verified_dirs_loaded",
+        preload: Some(f.dep.as_path()),
+        verify: &held,
+        ..in_dirs
+    };
+    loaded.expect_verified(
+        &f.root,
+        "library",
+        &["source"],
+        true,
+        "",
+        &shown(&["import_dep", "import_plugin"], &[]),
+        &mut failures,
+    );
     failures
 }
 

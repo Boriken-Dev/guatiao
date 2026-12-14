@@ -16,6 +16,11 @@
 //! no file beside the library holds is left to the loader, which does not
 //! find it there either.
 //!
+//! A source file's `import_dirs` are searched after those, for a needed
+//! name that no library loaded and no search of the loader's own answers:
+//! the file found there is read, shown to the check and mapped first as
+//! well, in the process's global scope (see `open_in` for the flags).
+//!
 //! Only `$ORIGIN` and `${ORIGIN}` at the start of a run-path entry, and
 //! needed names that are bare file names, are followed. Mach-O's
 //! `@loader_path` and `@rpath` are not read.
@@ -37,7 +42,7 @@ const MAX_DEPTH: usize = 64;
 const RTLD_NOLOAD: i32 = 0x0004;
 #[cfg(target_os = "freebsd")]
 const RTLD_NOLOAD: i32 = 0x2000;
-const RTLD_LAZY: i32 = 0x0001;
+use libloading::os::unix::{RTLD_GLOBAL, RTLD_LAZY, RTLD_LOCAL, RTLD_NOW};
 
 /// What the dynamic segment of an ELF file says about its search.
 #[derive(Debug, Default)]
@@ -156,6 +161,127 @@ fn loaded(name: &str) -> bool {
     unsafe { libloading::os::unix::Library::open(Some(name), RTLD_LAZY | RTLD_NOLOAD) }.is_ok()
 }
 
+/// The file in `dirs` that holds the bare needed `name`, when no library
+/// loaded answers to it and the loader does not find it by itself: what
+/// is left missing, as on Windows, so a copy the system has is not
+/// shadowed.
+fn in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if name.is_empty() || name.contains('/') || loaded(name) {
+        return None;
+    }
+    let file = dirs.iter().map(|d| d.join(name)).find(|f| f.is_file())?;
+    // SAFETY: a library the loader finds under this name is one the file
+    // needs and would load next; it is let go again at once.
+    let found = unsafe { libloading::os::unix::Library::open(Some(name), RTLD_LAZY | RTLD_LOCAL) };
+    found.is_err().then_some(file)
+}
+
+/// Opens `path` with `flags`; when the loader refuses it, each needed
+/// library of it that `dirs` hold and the loader does not find is opened
+/// first by its full path (and what it needs in turn), then `path` again.
+/// Every import opened stays in `held`.
+///
+/// Imports are opened `RTLD_NOW | RTLD_GLOBAL`: what they leave
+/// unresolved fails here and not at a call, and their symbols serve a
+/// library loaded later that binds to them without naming them, as a
+/// Python extension module does libpython.
+///
+/// # Safety
+///
+/// Opening runs a library's initialisers.
+unsafe fn open_in(
+    path: &Path,
+    flags: i32,
+    dirs: &[PathBuf],
+    held: &mut Vec<libloading::os::unix::Library>,
+    seen: &mut Vec<PathBuf>,
+    depth: usize,
+) -> Result<libloading::os::unix::Library, String> {
+    use libloading::os::unix::Library;
+    // SAFETY: the caller's contract.
+    let error = match unsafe { Library::open(Some(path), flags) } {
+        Ok(library) => return Ok(library),
+        Err(e) => e,
+    };
+    let reason = super::super::image::loader_words(&error);
+    if dirs.is_empty() || depth == 0 {
+        return Err(reason);
+    }
+    let Some(needs) = std::fs::read(path).ok().and_then(|d| facts(&d).ok()) else {
+        return Err(reason);
+    };
+    let mut first = Vec::new();
+    for name in &needs.needed {
+        let Some(file) = in_dirs(name, dirs) else {
+            continue;
+        };
+        if seen.contains(&file) {
+            continue;
+        }
+        seen.push(file.clone());
+        // SAFETY: the caller's contract.
+        match unsafe { open_in(&file, RTLD_NOW | RTLD_GLOBAL, dirs, held, seen, depth - 1) } {
+            Ok(library) => {
+                held.push(library);
+                first.push(name.as_str());
+            }
+            Err(why) => {
+                return Err(format!(
+                    "{reason}; an import it was missing, {}, did not load: {why}",
+                    file.display()
+                ));
+            }
+        }
+    }
+    if first.is_empty() {
+        return Err(reason);
+    }
+    // SAFETY: the caller's contract.
+    unsafe { Library::open(Some(path), flags) }.map_err(|e| {
+        format!(
+            "{}; after mapping {} first",
+            super::super::image::loader_words(&e),
+            first.join(", ")
+        )
+    })
+}
+
+/// Opens the source file `path` by its path; when the loader refuses it
+/// because a library it needs is missing, each such library found in
+/// `dirs` is opened first, by its full path, and the file again. Only
+/// what the loader does not find itself is taken from `dirs`.
+///
+/// # Safety
+///
+/// Opening runs a library's initialisers.
+pub(in crate::library::raw) unsafe fn open_with_dirs(
+    path: &Path,
+    dirs: &[PathBuf],
+) -> Result<libloading::Library, String> {
+    // Mach-O's search is not read.
+    let dirs = if cfg!(target_vendor = "apple") {
+        &[]
+    } else {
+        dirs
+    };
+    let mut held = Vec::new();
+    let mut seen = vec![path.to_path_buf()];
+    // SAFETY: the caller's contract.
+    let library = unsafe {
+        open_in(
+            path,
+            RTLD_LAZY | RTLD_LOCAL,
+            dirs,
+            &mut held,
+            &mut seen,
+            MAX_DEPTH,
+        )
+    }?;
+    // The file's own needs hold what it was missing now.
+    drop(held);
+    Ok(library.into())
+}
+
 impl Imports<'_> {
     /// Maps, before the library at `path` whose checked bytes are `bytes`,
     /// each file the loader would take for its needed libraries from a
@@ -174,6 +300,7 @@ impl Imports<'_> {
         &mut self,
         path: &Path,
         bytes: &[u8],
+        dirs: &[PathBuf],
     ) -> Result<Vec<libloading::Library>, MapError> {
         // Mach-O's search is not read.
         if cfg!(target_vendor = "apple") {
@@ -195,33 +322,38 @@ impl Imports<'_> {
             ))
         })?;
         let mut seen = vec![path.to_path_buf()];
-        let mut order: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-        self.collect(&root, &dir, &[], &mut seen, &mut order, MAX_DEPTH)
+        let mut order: Vec<Import> = Vec::new();
+        self.collect(&root, &dir, &[], dirs, &mut seen, &mut order, MAX_DEPTH)
             .map_err(|e| match e {
                 Walk::Check(e) => e,
                 Walk::Refused(why) => gone(why),
             })?;
         let mut mapped = Vec::new();
-        for (file, data) in &order {
+        for Import { file, data, global } in &order {
             // SAFETY: the caller's contract; `data` is what the check
             // accepted for `file`.
-            mapped.push(unsafe { self.map_import(file, data) }.map_err(|e| match e {
-                MapError::Open(why) => gone(format!("{}: {why}", file.display())),
-                other => other,
-            })?);
+            mapped.push(
+                unsafe { self.map_import(file, data, *global) }.map_err(|e| match e {
+                    MapError::Open(why) => gone(format!("{}: {why}", file.display())),
+                    other => other,
+                })?,
+            );
         }
         Ok(mapped)
     }
 
-    /// The files beside `dir` that `needs` names, each read once through
-    /// the check, in the order each can be mapped: what a file needs first.
+    /// The files beside `dir` that `needs` names, then the ones `dirs`
+    /// hold that nothing else finds, each read once through the check, in
+    /// the order each can be mapped: what a file needs first.
+    #[allow(clippy::too_many_arguments)]
     fn collect(
         &mut self,
         needs: &Facts,
         dir: &Path,
         inherited: &[PathBuf],
+        dirs: &[PathBuf],
         seen: &mut Vec<PathBuf>,
-        order: &mut Vec<(PathBuf, Vec<u8>)>,
+        order: &mut Vec<Import>,
         depth: usize,
     ) -> Result<(), Walk> {
         let own = origin_dirs(&needs.run_path, dir);
@@ -235,7 +367,9 @@ impl Imports<'_> {
             if name.is_empty() || name.contains('/') || loaded(name) {
                 continue;
             }
-            let Some(file) = search.iter().map(|d| d.join(name)).find(|f| f.is_file()) else {
+            let beside = search.iter().map(|d| d.join(name)).find(|f| f.is_file());
+            let global = beside.is_none();
+            let Some(file) = beside.or_else(|| in_dirs(name, dirs)) else {
                 continue;
             };
             if seen.contains(&file) {
@@ -252,8 +386,8 @@ impl Imports<'_> {
             let needs =
                 facts(&data).map_err(|why| Walk::Refused(format!("{}: {why}", file.display())))?;
             let at = file.parent().unwrap_or(dir).to_path_buf();
-            self.collect(&needs, &at, &below, seen, order, depth - 1)?;
-            order.push((file, data));
+            self.collect(&needs, &at, &below, dirs, seen, order, depth - 1)?;
+            order.push(Import { file, data, global });
         }
         Ok(())
     }
@@ -297,6 +431,7 @@ impl Imports<'_> {
         &mut self,
         file: &Path,
         bytes: &[u8],
+        global: bool,
     ) -> Result<libloading::Library, MapError> {
         use crate::library::verify::Placement;
         #[cfg(target_os = "linux")]
@@ -307,7 +442,7 @@ impl Imports<'_> {
                 .unwrap_or_else(|| "guatiao-import".to_string());
             let sealed = super::memfd::sealed(&name, bytes).map_err(MapError::Unverifiable)?;
             // SAFETY: forwarded; the descriptor holds exactly `bytes`.
-            return unsafe { super::memfd::map(sealed, Path::new("/proc")) };
+            return unsafe { super::memfd::map(sealed, Path::new("/proc"), global) };
         }
         let Placement::Copy(dir) = self.verify.placement() else {
             return Err(MapError::Unverifiable(
@@ -346,9 +481,29 @@ impl Imports<'_> {
         }
         // SAFETY: forwarded; the copy was hashed to the bytes checked just
         // now, and only the directory's owner can replace it.
-        unsafe { libloading::Library::new(&copied.path) }
+        unsafe { libloading::os::unix::Library::open(Some(&copied.path), flags(global)) }
+            .map(libloading::Library::from)
             .map_err(|e| MapError::Open(super::super::image::loader_words(&e)))
     }
+}
+
+/// The flags an import is opened with: lazy and local beside the library,
+/// where the library's own load binds to it by name; now and global for one
+/// taken from `import_dirs`, as [`open_in`] says.
+pub(super) fn flags(global: bool) -> i32 {
+    if global {
+        RTLD_NOW | RTLD_GLOBAL
+    } else {
+        RTLD_LAZY | RTLD_LOCAL
+    }
+}
+
+/// A file to map before the library, and the bytes the check accepted.
+struct Import {
+    file: PathBuf,
+    data: Vec<u8>,
+    /// Taken from `import_dirs`.
+    global: bool,
 }
 
 /// Why a walk stopped.

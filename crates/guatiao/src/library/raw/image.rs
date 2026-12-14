@@ -1149,8 +1149,10 @@ pub(super) unsafe fn map_with(
     }
 }
 
-/// Maps `path`; unix has no per-load search, so `search` and
-/// `import_dirs` change nothing.
+/// Maps `path`; unix has no per-load search, so `search` changes nothing.
+/// When the loader refuses the file because a library it needs is missing,
+/// each such library found in `import_dirs` is mapped first, by its full
+/// path, and the file again (Linux and FreeBSD; macOS maps it as it is).
 ///
 /// # Safety
 ///
@@ -1159,10 +1161,10 @@ pub(super) unsafe fn map_with(
 pub(crate) unsafe fn map(
     path: &std::path::Path,
     _search: crate::library::registry::ImportSearch,
-    _import_dirs: &[std::path::PathBuf],
+    import_dirs: &[std::path::PathBuf],
 ) -> Result<libloading::Library, String> {
     // SAFETY: forwarded.
-    unsafe { libloading::Library::new(path) }.map_err(|e| loader_words(&e))
+    unsafe { super::verify::needed::open_with_dirs(path, import_dirs) }
 }
 
 /// The loader's message with the system's own words beneath it, which

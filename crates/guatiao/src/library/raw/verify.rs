@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use crate::library::verify::{Placement, Verify, Weakening};
 
 #[cfg(unix)]
-mod needed;
+pub(super) mod needed;
 
 /// A file this registry read, and what keeps it from changing until it is
 /// mapped.
@@ -286,7 +286,7 @@ pub(crate) unsafe fn map_read(
         (library, hold, Placed::default())
     } else {
         // SAFETY: forwarded.
-        let library = unsafe { map_path(path, search, import_dirs, &mut imports)? };
+        let library = unsafe { map_path(path, &read.bytes, search, import_dirs, &mut imports)? };
         (library, Hold::default(), Placed::default())
     };
     imports.settle(&mut hold, &mut placed);
@@ -300,8 +300,10 @@ pub(crate) unsafe fn map_read(
 /// # Safety
 ///
 /// As [`map_read`].
+#[cfg_attr(windows, allow(unused_variables))]
 unsafe fn map_path(
     path: &Path,
+    bytes: &[u8],
     search: crate::library::registry::ImportSearch,
     import_dirs: &[PathBuf],
     imports: &mut Imports<'_>,
@@ -311,9 +313,13 @@ unsafe fn map_path(
     return unsafe { super::image::map_with(path, search, import_dirs, imports) };
     #[cfg(not(windows))]
     {
-        let _ = imports;
+        // What `import_dirs` hold that the loader does not find is read,
+        // checked and mapped first, so the loader never opens those files
+        // itself.
         // SAFETY: forwarded.
-        unsafe { super::image::map(path, search, import_dirs) }.map_err(MapError::Open)
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
+        // SAFETY: forwarded.
+        unsafe { super::image::map(path, search, &[]) }.map_err(MapError::Open)
     }
 }
 
@@ -534,17 +540,16 @@ unsafe fn map_copy(
         // What the library needs beside the original is mapped first, so
         // the copy binds to it.
         // SAFETY: forwarded.
-        let _needed = unsafe { imports.preload_needed(path, bytes)? };
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
         let library = if copying.proc_root.join("self/fd").is_dir() {
             // SAFETY: forwarded; the descriptor was read through and hashed
             // to the bytes checked.
-            unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root)? }
+            unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root, false)? }
         } else if copying.allow_by_path {
             placed.weakened.push(Weakening::CopyByPath);
             // SAFETY: forwarded; the copy was hashed to the bytes checked
             // just now, and only the directory's owner can replace it.
-            unsafe { super::image::map(&copied.path, search, import_dirs) }
-                .map_err(MapError::Open)?
+            unsafe { super::image::map(&copied.path, search, &[]) }.map_err(MapError::Open)?
         } else {
             return Err(MapError::Unverifiable(format!(
                 "a copy is mapped through {}/self/fd, which is not mounted; allow \
@@ -560,15 +565,15 @@ unsafe fn map_copy(
         // choosing a copy here.
         #[cfg(unix)]
         // SAFETY: forwarded.
-        let _needed = unsafe { imports.preload_needed(path, bytes)? };
+        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
         #[cfg(not(unix))]
         let _ = imports;
         let mut placed = placed;
         placed.weakened.push(Weakening::CopyByPath);
         // SAFETY: forwarded; the copy was hashed to the bytes checked just
         // now, and only the directory's owner can replace it.
-        let library = unsafe { super::image::map(&copied.path, search, import_dirs) }
-            .map_err(MapError::Open)?;
+        let library =
+            unsafe { super::image::map(&copied.path, search, &[]) }.map_err(MapError::Open)?;
         drop(copied.file);
         Ok((library, Hold::default(), placed))
     }
@@ -1176,13 +1181,13 @@ unsafe fn map_held(
     bytes: &[u8],
     _hold: &Hold,
     _search: crate::library::registry::ImportSearch,
-    _import_dirs: &[PathBuf],
+    import_dirs: &[PathBuf],
     imports: &mut Imports<'_>,
 ) -> Result<libloading::Library, MapError> {
     // What the library needs beside it is read, checked and mapped first,
     // so its own load binds to those.
     // SAFETY: forwarded.
-    let _needed = unsafe { imports.preload_needed(path, bytes)? };
+    let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1190,7 +1195,7 @@ unsafe fn map_held(
     let sealed = memfd::sealed(&name, bytes).map_err(MapError::Unverifiable)?;
     // SAFETY: forwarded; the copy holds exactly `bytes` and no one can
     // change it.
-    unsafe { memfd::map(sealed, Path::new("/proc")) }
+    unsafe { memfd::map(sealed, Path::new("/proc"), false) }
 }
 
 /// Elsewhere a held file is not offered; `set_verify` refuses it first.
@@ -1337,6 +1342,7 @@ mod memfd {
     pub(super) unsafe fn map(
         opened: OwnedFd,
         proc_root: &std::path::Path,
+        global: bool,
     ) -> Result<libloading::Library, super::MapError> {
         use libloading::os::unix::Library;
         let taken = taken(proc_root);
@@ -1397,7 +1403,7 @@ mod memfd {
         let path = named(proc_root, fd.as_raw_fd());
         // SAFETY: the caller's contract; the descriptor holds exactly the
         // checked bytes.
-        let library = unsafe { Library::open(Some(&path), RTLD_LAZY | RTLD_LOCAL) }
+        let library = unsafe { Library::open(Some(&path), super::needed::flags(global)) }
             .map_err(|e| super::MapError::Open(super::super::image::loader_words(&e)))?;
         let raw = library.into_raw();
         // SAFETY: the handle just given up, taken back once.
