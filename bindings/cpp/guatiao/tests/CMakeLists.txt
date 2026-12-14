@@ -22,6 +22,20 @@ guatiao_cpp_test(cpp_catalog SOURCES test_catalog.cpp LIBS guatiao::guatiao ${CM
                  DEFINITIONS "GUATIAO_CATALOG_LIBRARY=\"$<TARGET_FILE:catalog_library>\"")
 add_dependencies(cpp_catalog catalog_library)
 add_dependencies(cpp_catalog_noexcept catalog_library)
+# A source written in C that declares its settings, and a library that is
+# no source: the settings test reads the first and is refused by the second.
+add_library(settings_source SHARED "${GUATIAO_REPO}/crates/guatiao/tests/c_consumer/source_in_c.c")
+target_include_directories(settings_source PRIVATE "${GUATIAO_REPO}/crates/guatiao/include"
+                           "${GUATIAO_REPO}/examples/greeter_kind/include")
+set_target_properties(settings_source PROPERTIES C_STANDARD 11)
+if(WIN32)
+  set_target_properties(settings_source PROPERTIES PREFIX "")
+endif()
+guatiao_cpp_test(cpp_settings SOURCES test_settings.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES
+                 DEFINITIONS "GUATIAO_SETTINGS_SOURCE=\"$<TARGET_FILE:settings_source>\""
+                             "GUATIAO_SETTINGS_NOT_A_SOURCE=\"$<TARGET_FILE:catalog_library>\"")
+add_dependencies(cpp_settings settings_source catalog_library)
+add_dependencies(cpp_settings_noexcept settings_source catalog_library)
 guatiao_cpp_test(cpp_throwing SOURCES test_throwing.cpp LIBS guatiao::guatiao
                  INCLUDES "${GUATIAO_REPO}/examples/greeter_kind/include" "${GUATIAO_REPO}/examples/greeter_kind/cpp")
 guatiao_cpp_test(cpp_kinds SOURCES test_kinds.cpp LIBS guatiao::guatiao Threads::Threads BOTH_EXCEPTION_MODES

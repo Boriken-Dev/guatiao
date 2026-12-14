@@ -345,6 +345,22 @@ class registry {
     if (s != GUATIAO_OK) return detail::error_of(s, m.empty() ? "the source was refused" : m);
     return {};
   }
+  /// What a source file accepts as its configuration: a JSON Schema read
+  /// as data from the file, with this registry's `import_dirs` added.
+  /// Nothing is mapped or run. `not_found` when the file cannot be read,
+  /// `wrong_kind` when it is no source, `bad_value` for a declaration that
+  /// cannot be used; the error carries the words.
+  result<value> try_source_file_settings(std::string_view path) const {
+    guatiao_value out = detail::blank();
+    guatiao_provider_error err{};
+    guatiao_status s = guatiao_registry_source_file_settings(r_, detail::str(path), alloc_, &out, &err);
+    std::string m = detail::take_message(err);
+    if (s != GUATIAO_OK) {
+      guatiao_value_free(&out);
+      return detail::error_of(s, m.empty() ? "the settings could not be read" : m);
+    }
+    return value::adopt(out);
+  }
   /// Adds a source this program links: a table whose slots and `ctx` live
   /// as long as the registry.
   result<void> try_add_source(std::string_view name, const guatiao_source_info* source) {
@@ -544,6 +560,7 @@ class registry {
     return try_scan_path(spec, scan_rules, descending).value();
   }
   void watch_dir(std::string_view dir, std::string_view scan_rules = {}) { try_watch_dir(dir, scan_rules).value(); }
+  value source_file_settings(std::string_view path) const { return try_source_file_settings(path).value(); }
   void add_source_file(std::string_view path, view config = {}) { try_add_source_file(path, config).value(); }
   void add_source(std::string_view name, const guatiao_source_info* source) { try_add_source(name, source).value(); }
   value refresh() { return try_refresh().value(); }
