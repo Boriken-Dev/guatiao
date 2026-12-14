@@ -108,6 +108,31 @@ fn a_source_written_in_rust_tells_its_note_once() {
     assert!(registry.refresh().notes.is_empty(), "told once");
 }
 
+/// A source that cannot list, or cannot tell its notes, says why through
+/// the table: the registry's refusal carries its words, not a status alone.
+#[test]
+fn a_source_failing_to_list_or_to_tell_its_notes_says_why() {
+    let (_, source) = beside("source_library").expect("built as a dev-dependency");
+    let mut listing = config(&[("hi", "hello")]);
+    listing.set("fail_list", "the shelf is locked, says Rust");
+    let mut noting = config(&[("hi", "hello")]);
+    noting.set("fail_notes", "no notes today, says Rust");
+    for (config, words) in [
+        (listing, "the shelf is locked, says Rust"),
+        (noting, "no notes today, says Rust"),
+    ] {
+        let mut registry = Registry::new("rust-host", "1.0");
+        registry
+            .add_source_file(&source, &config)
+            .expect("the source starts");
+        let changed = registry.refresh();
+        assert!(
+            changed.refused.iter().any(|r| r.reason.contains(words)),
+            "{words}: {changed:?}"
+        );
+    }
+}
+
 #[test]
 fn a_source_refusing_its_configuration_is_a_refusal_in_its_words() {
     let (_, source) = beside("source_library").expect("built as a dev-dependency");

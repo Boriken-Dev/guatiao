@@ -448,7 +448,7 @@ class HostServices(ctypes.Structure):
 
 
 #: `GUATIAO_ABI_VERSION`: the envelope version this binding speaks.
-ABI_VERSION = 1
+ABI_VERSION = 2
 
 
 def _offset(struct: type, field: str) -> int:

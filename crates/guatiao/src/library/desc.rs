@@ -72,7 +72,7 @@ use crate::value::types::{List, Map, MaybeNull, Str, Value};
 /// The envelope's own version. A descriptor naming another is refused.
 ///
 /// Bumped only for a change appending a field cannot express.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// What the host tells a library about itself, on the way in.
 ///
@@ -710,12 +710,14 @@ pub struct SourceInfo {
     /// `out` arrives holding a carrier, an empty list whose `alloc` names
     /// the allocator to build in, as a kind slot's out slot does; write the
     /// list over it without freeing it. A non-OK status is the source
-    /// failing to list at all, reported by the refresh that asked.
+    /// failing to list at all, reported by the refresh that asked, with the
+    /// source's words in `err`, filled as `open`'s is.
     pub list: Option<
         unsafe extern "C" fn(
             ctx: *mut c_void,
             host: *const HostInfo<'static>,
             out: *mut List,
+            err: *mut ProviderError,
         ) -> Status,
     >,
     /// Opens the candidate listed as `id`: writes its library descriptor
@@ -752,9 +754,11 @@ pub struct SourceInfo {
     /// subject, text and detail, so keep them stable (no counters or times):
     /// one that changes is told again. `out` arrives holding a carrier, as
     /// `list`'s does. A non-OK status is reported by the refresh as a
-    /// refusal and leaves the notes told standing. Null for a source with
-    /// nothing to say.
-    pub notes: Option<unsafe extern "C" fn(ctx: *mut c_void, out: *mut List) -> Status>,
+    /// refusal, with the source's words in `err` (filled as `open`'s is), and
+    /// leaves the notes told standing. Null for a source with nothing to say.
+    pub notes: Option<
+        unsafe extern "C" fn(ctx: *mut c_void, out: *mut List, err: *mut ProviderError) -> Status,
+    >,
 }
 
 impl SourceInfo {

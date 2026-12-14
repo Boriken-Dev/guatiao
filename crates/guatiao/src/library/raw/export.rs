@@ -154,6 +154,7 @@ unsafe extern "C" fn list<S: Source>(
     ctx: *mut c_void,
     host: *const HostInfo<'static>,
     out: *mut List,
+    err: *mut ProviderError,
 ) -> Status {
     crate::exports::guard(|| {
         // SAFETY: the `ctx` this source answered.
@@ -171,7 +172,8 @@ unsafe extern "C" fn list<S: Source>(
         let alloc = unsafe { return_alloc(out) };
         let found = match state.source.list(host) {
             Ok(found) => found,
-            Err(e) => return e.status,
+            // SAFETY: `err` is null or writable by the registry's contract.
+            Err(e) => return unsafe { write_err(err, e) },
         };
         let list = match candidates(&found, alloc) {
             Ok(list) => list,
@@ -199,7 +201,11 @@ fn notes_list(said: &[Note], alloc: Alloc) -> Result<List, ValueError> {
     Ok(list)
 }
 
-unsafe extern "C" fn notes<S: Source>(ctx: *mut c_void, out: *mut List) -> Status {
+unsafe extern "C" fn notes<S: Source>(
+    ctx: *mut c_void,
+    out: *mut List,
+    err: *mut ProviderError,
+) -> Status {
     crate::exports::guard(|| {
         // SAFETY: the `ctx` this source answered.
         let Some(state) = (unsafe { state::<S>(ctx) }) else {
@@ -212,7 +218,8 @@ unsafe extern "C" fn notes<S: Source>(ctx: *mut c_void, out: *mut List) -> Statu
         let alloc = unsafe { return_alloc(out) };
         let said = match state.source.notes() {
             Ok(said) => said,
-            Err(e) => return e.status,
+            // SAFETY: `err` is null or writable by the registry's contract.
+            Err(e) => return unsafe { write_err(err, e) },
         };
         let list = match notes_list(&said, alloc) {
             Ok(list) => list,

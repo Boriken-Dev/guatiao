@@ -2797,7 +2797,7 @@ class GuatiaoBindings {
       .asFunction<int Function(guatiao_bytes, ffi.Pointer<guatiao_visitor>)>();
 }
 
-const int GUATIAO_ABI_VERSION = 1;
+const int GUATIAO_ABI_VERSION = 2;
 
 const int GUATIAO_FRAME_CLOSE = 2;
 
@@ -3625,6 +3625,7 @@ final class guatiao_source_info extends ffi.Struct {
         ffi.Pointer<ffi.Void> ctx,
         ffi.Pointer<guatiao_host_info> host,
         ffi.Pointer<guatiao_list> out,
+        ffi.Pointer<guatiao_provider_error> err,
       )
     >
   >
@@ -3659,6 +3660,7 @@ final class guatiao_source_info extends ffi.Struct {
       guatiao_status Function(
         ffi.Pointer<ffi.Void> ctx,
         ffi.Pointer<guatiao_list> out,
+        ffi.Pointer<guatiao_provider_error> err,
       )
     >
   >
@@ -3675,6 +3677,7 @@ final class guatiao_source_info extends ffi.Struct {
           ffi.Pointer<ffi.Void> ctx,
           ffi.Pointer<guatiao_host_info> host,
           ffi.Pointer<guatiao_list> out,
+          ffi.Pointer<guatiao_provider_error> err,
         )
       >
     >
@@ -3706,6 +3709,7 @@ final class guatiao_source_info extends ffi.Struct {
         guatiao_status Function(
           ffi.Pointer<ffi.Void> ctx,
           ffi.Pointer<guatiao_list> out,
+          ffi.Pointer<guatiao_provider_error> err,
         )
       >
     >

@@ -8,7 +8,7 @@
 # size_t), as the header states them, and every offset is compared with
 # the header's text by the test suite.
 
-const GUATIAO_ABI_VERSION = UInt32(1)
+const GUATIAO_ABI_VERSION = UInt32(2)
 
 "The width of a pointer and of `size_t`, in bytes."
 const WORD = sizeof(Ptr{Cvoid})

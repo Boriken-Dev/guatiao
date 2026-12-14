@@ -19,7 +19,12 @@ use crate::value::types::List;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Table {
     ctx: *mut c_void,
-    list: unsafe extern "C" fn(*mut c_void, *const HostInfo<'static>, *mut List) -> Status,
+    list: unsafe extern "C" fn(
+        *mut c_void,
+        *const HostInfo<'static>,
+        *mut List,
+        *mut ProviderError,
+    ) -> Status,
     open: unsafe extern "C" fn(
         *mut c_void,
         *const HostInfo<'static>,
@@ -28,7 +33,7 @@ pub(crate) struct Table {
         *mut ProviderError,
     ) -> Status,
     close: Option<unsafe extern "C" fn(*mut c_void, Str, *const LibraryInfo<'static>)>,
-    notes: Option<unsafe extern "C" fn(*mut c_void, *mut List) -> Status>,
+    notes: Option<unsafe extern "C" fn(*mut c_void, *mut List, *mut ProviderError) -> Status>,
 }
 
 /// One source a registry holds: a source a Rust host linked, or a table
@@ -138,20 +143,24 @@ impl SourceCell {
             }
             SourceImpl::Table(table) => {
                 let mut out = <List as crate::library::kind::Carrier>::carrier(Alloc::rust());
+                let mut err = ProviderError::none();
                 let status = crate::exports::guard_with(Status::GUATIAO_ERR_INTERNAL, || {
                     // SAFETY: the slot the table declared, called as its
                     // contract says: its `ctx`, the host block, an out slot
-                    // holding a carrier.
-                    unsafe { (table.list)(table.ctx, host.as_raw(), &mut out) }
+                    // holding a carrier and one for its words.
+                    unsafe { (table.list)(table.ctx, host.as_raw(), &mut out, &mut err) }
                 });
                 if status != Status::GUATIAO_OK {
                     // A list it answered while refusing is still a list it
                     // handed over: freed here, through the allocators it records.
                     drop(out);
-                    return Err(format!(
-                        "the source could not list its libraries ({status:?})"
+                    return Err(refusal(
+                        "the source could not list its libraries",
+                        status,
+                        err,
                     ));
                 }
+                drop(err);
                 out
             }
         };
@@ -180,16 +189,18 @@ impl SourceCell {
                     return Ok((Vec::new(), Vec::new()));
                 };
                 let mut out = <List as crate::library::kind::Carrier>::carrier(Alloc::rust());
+                let mut err = ProviderError::none();
                 let status = crate::exports::guard_with(Status::GUATIAO_ERR_INTERNAL, || {
                     // SAFETY: the slot the table declared, called as its
-                    // contract says: its `ctx` and an out slot holding a
-                    // carrier.
-                    unsafe { notes(table.ctx, &mut out) }
+                    // contract says: its `ctx`, an out slot holding a
+                    // carrier and one for its words.
+                    unsafe { notes(table.ctx, &mut out, &mut err) }
                 });
                 if status != Status::GUATIAO_OK {
                     drop(out);
-                    return Err(format!("the source could not tell its notes ({status:?})"));
+                    return Err(refusal("the source could not tell its notes", status, err));
                 }
+                drop(err);
                 out
             }
         };
@@ -286,6 +297,15 @@ impl SourceCell {
                 }
             }
         }
+    }
+}
+
+/// `what` a source failed to do, with the words it wrote in `err`, if any.
+fn refusal(what: &str, status: Status, err: ProviderError) -> String {
+    let e = crate::library::kind::take_err(err, status);
+    match e.message() {
+        "" => format!("{what} ({status:?})"),
+        words => format!("{what} ({status:?}): {words}"),
     }
 }
 
@@ -571,6 +591,7 @@ mod tests {
         _: *mut c_void,
         _: *const HostInfo<'static>,
         _: *mut List,
+        _: *mut ProviderError,
     ) -> Status {
         Status::GUATIAO_OK
     }
@@ -671,7 +692,18 @@ mod tests {
         assert!(wrong[0].starts_with("note 2 "), "{wrong:?}");
     }
 
-    unsafe extern "C" fn notes_refused(_: *mut c_void, _: *mut List) -> Status {
+    unsafe extern "C" fn notes_refused(
+        _: *mut c_void,
+        _: *mut List,
+        err: *mut ProviderError,
+    ) -> Status {
+        // SAFETY: the test's own `err`, writable.
+        unsafe {
+            err.write(ProviderError::new(
+                Status::GUATIAO_ERR_GONE,
+                "the shelf is closed",
+            ))
+        };
         Status::GUATIAO_ERR_GONE
     }
 
@@ -687,5 +719,6 @@ mod tests {
         let refusing = SourceCell::table("s", &refusing).expect("a table");
         let failed = refusing.notes().expect_err("a failed answer");
         assert!(failed.contains("could not tell its notes"), "{failed}");
+        assert!(failed.contains("the shelf is closed"), "{failed}");
     }
 }

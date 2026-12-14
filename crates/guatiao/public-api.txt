@@ -505,8 +505,8 @@ impl<'a> core::marker::Copy for guatiao::library::desc::Providers<'a>
 pub guatiao::library::desc::SourceInfo::abi_version: u32
 pub guatiao::library::desc::SourceInfo::close: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *const guatiao::library::desc::LibraryInfo<'static>)>
 pub guatiao::library::desc::SourceInfo::ctx: *mut core::ffi::c_void
-pub guatiao::library::desc::SourceInfo::list: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, *mut guatiao::value::types::list::List) -> guatiao::value::status::Status>
-pub guatiao::library::desc::SourceInfo::notes: core::option::Option<fn(*mut core::ffi::c_void, *mut guatiao::value::types::list::List) -> guatiao::value::status::Status>
+pub guatiao::library::desc::SourceInfo::list: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, *mut guatiao::value::types::list::List, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
+pub guatiao::library::desc::SourceInfo::notes: core::option::Option<fn(*mut core::ffi::c_void, *mut guatiao::value::types::list::List, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::desc::SourceInfo::open: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::LibraryInfo<'static>, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::desc::SourceInfo::struct_size: u32
 impl guatiao::library::desc::SourceInfo
@@ -3081,8 +3081,8 @@ impl core::marker::StructuralPartialEq for guatiao::library::source::Served
 pub guatiao::library::SourceInfo::abi_version: u32
 pub guatiao::library::SourceInfo::close: core::option::Option<fn(*mut core::ffi::c_void, guatiao::value::types::text::Str<'_>, *const guatiao::library::desc::LibraryInfo<'static>)>
 pub guatiao::library::SourceInfo::ctx: *mut core::ffi::c_void
-pub guatiao::library::SourceInfo::list: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, *mut guatiao::value::types::list::List) -> guatiao::value::status::Status>
-pub guatiao::library::SourceInfo::notes: core::option::Option<fn(*mut core::ffi::c_void, *mut guatiao::value::types::list::List) -> guatiao::value::status::Status>
+pub guatiao::library::SourceInfo::list: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, *mut guatiao::value::types::list::List, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
+pub guatiao::library::SourceInfo::notes: core::option::Option<fn(*mut core::ffi::c_void, *mut guatiao::value::types::list::List, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::SourceInfo::open: core::option::Option<fn(*mut core::ffi::c_void, *const guatiao::library::desc::HostInfo<'static>, guatiao::value::types::text::Str<'_>, *mut *const guatiao::library::desc::LibraryInfo<'static>, *mut guatiao::library::kind::ProviderError) -> guatiao::value::status::Status>
 pub guatiao::library::SourceInfo::struct_size: u32
 impl guatiao::library::desc::SourceInfo

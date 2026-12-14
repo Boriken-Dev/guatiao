@@ -6,7 +6,9 @@
 //! configuration's `greetings` map (`{"hi": "hello"}` serves a library
 //! `hi` whose provider `hi_greeter` greets with "hello"), and the words of
 //! its optional `note`, told as a note about the whole source with the
-//! detail `{"said": "by Rust"}`. The source is a
+//! detail `{"said": "by Rust"}`; `fail_list` and `fail_notes`, words each
+//! of which makes the source refuse to list, or to tell its notes, with
+//! them. The source is a
 //! [`Source`] like any a Rust host links; `guatiao::source!` makes this
 //! file one any host adds, in any language.
 
@@ -45,10 +47,15 @@ static TABLE: GreeterVtable = GreeterVtable::of::<Hello>();
 struct Shelf {
     greetings: Vec<(String, String)>,
     note: Option<String>,
+    fail_list: Option<String>,
+    fail_notes: Option<String>,
 }
 
 impl Source for Shelf {
     fn list(&self, _host: Host) -> Result<Vec<Candidate>, ProviderError> {
+        if let Some(words) = &self.fail_list {
+            return Err(ProviderError::new(Status::GUATIAO_ERR_GONE, words));
+        }
         Ok(self
             .greetings
             .iter()
@@ -80,6 +87,9 @@ impl Source for Shelf {
     }
 
     fn notes(&self) -> Result<Vec<Note>, ProviderError> {
+        if let Some(words) = &self.fail_notes {
+            return Err(ProviderError::new(Status::GUATIAO_ERR_GONE, words));
+        }
         let mut detail = Map::new();
         detail.set("said", "by Rust");
         Ok(self
@@ -110,18 +120,26 @@ fn start(_host: Host, config: &Map) -> Result<Shelf, ProviderError> {
             Ok((entry.key().to_string(), word.to_string()))
         })
         .collect::<Result<_, ProviderError>>()?;
-    let note = match config.get("note") {
-        None => None,
-        Some(words) => Some(
-            TryAsRef::<str>::try_as_ref(words)
+    let words = |key: &str| -> Result<Option<String>, ProviderError> {
+        match config.get(key) {
+            None => Ok(None),
+            Some(words) => TryAsRef::<str>::try_as_ref(words)
                 .filter(|words| !words.is_empty())
+                .map(|words| Some(words.to_string()))
                 .ok_or_else(|| {
-                    ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, "`note` is not words")
-                })?
-                .to_string(),
-        ),
+                    ProviderError::new(
+                        Status::GUATIAO_ERR_BAD_VALUE,
+                        &format!("`{key}` is not words"),
+                    )
+                }),
+        }
     };
-    Ok(Shelf { greetings, note })
+    Ok(Shelf {
+        greetings,
+        note: words("note")?,
+        fail_list: words("fail_list")?,
+        fail_notes: words("fail_notes")?,
+    })
 }
 
 guatiao::source!(serves = "greeters", make = start);

@@ -45,6 +45,8 @@ static int STAMP[SHELF];
 static int OPENED[SHELF];
 static int CLOSED[SHELF];
 static bool REFUSING = false;
+/* What a listing or a note fails with, in words: 0 nothing, 1 `list`, 2 `notes`. */
+static int BREAKING = 0;
 static int64_t COUNTS[SHELF];
 
 /* ---- the controls the test drives ------------------------------------- */
@@ -62,6 +64,7 @@ EXPORT void shelf_put(int i) { LISTED[i] = true; }
 EXPORT void shelf_take(int i) { LISTED[i] = false; }
 EXPORT void shelf_bump(int i) { STAMP[i]++; }
 EXPORT void shelf_refuse(bool refuse) { REFUSING = refuse; }
+EXPORT void shelf_break(int which) { BREAKING = which; }
 EXPORT int shelf_opened(int i) { return OPENED[i]; }
 EXPORT int shelf_closed(int i) { return CLOSED[i]; }
 
@@ -124,9 +127,15 @@ static int put_number(char *buf, int n) {
   return len;
 }
 
-static guatiao_status shelf_list(void *ctx, const guatiao_host_info *host, guatiao_list *out) {
+static guatiao_status refuse(guatiao_provider_error *err, const char *why);
+
+static guatiao_status shelf_list(void *ctx, const guatiao_host_info *host, guatiao_list *out,
+                                 guatiao_provider_error *err) {
   (void)ctx;
   (void)host;
+  if (BREAKING == 1) {
+    return refuse(err, "the shelf is locked, says C");
+  }
   KIND_LIST[0] = text("counter", 7);
   size_t n = 0;
   for (int i = 0; i < SHELF; i++) {
@@ -168,8 +177,11 @@ static guatiao_entry SAID[1];
 static guatiao_entry NOTE_FIELDS[3];
 static guatiao_value NOTES[1];
 
-static guatiao_status shelf_notes(void *ctx, guatiao_list *out) {
+static guatiao_status shelf_notes(void *ctx, guatiao_list *out, guatiao_provider_error *err) {
   (void)ctx;
+  if (BREAKING == 2) {
+    return refuse(err, "the shelf has no notes today, says C");
+  }
   size_t n = 0;
   if (NOTE_LEN > 0) {
     SAID[0].key = key("said");

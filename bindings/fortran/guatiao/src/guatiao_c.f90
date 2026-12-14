@@ -28,7 +28,7 @@ module guatiao_c
                                    GUATIAO_ERR_UNSUPPORTED = 13, GUATIAO_ERR_BUSY = 14, &
                                    GUATIAO_ERR_REFUSED = 15, GUATIAO_ERR_INTERNAL = 100
 
-  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 1
+  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 2
 
   !> C's `bool` crosses as `integer(c_int8_t)`, 0 or 1: Intel ifx stores a
   !> `logical(c_bool)` .true. as -1 unless built with `-fpscomp logicals`,
