@@ -899,6 +899,99 @@ fn a_library_runs_the_modules_its_check_was_shown() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A library whose module loads `helper.lua` with `how` (`dofile`,
+/// `loadfile` or `require`) for its word.
+fn put_loading(dir: &Path, id: &str, how: &str) {
+    std::fs::write(dir.join("helper.lua"), "return { word = \"loaded\" }\n").expect("written");
+    let load = match how {
+        "dofile" => "dofile(\"helper.lua\")",
+        "loadfile" => "assert(loadfile(\"helper.lua\"))()",
+        _ => "require(\"helper\")",
+    };
+    put(
+        dir,
+        id,
+        "version = \"1.0.0\"\n",
+        &format!(
+            "local words = {load}\nlocal Says = {{ kinds = {{ \"greeter\" }} }}\nfunction Says:greet(name) return {{ greeting = words.word .. \", \" .. name }} end\nreturn {{ _VERSION = \"1.0.0\", providers = {{ says = Says }} }}\n"
+        ),
+    );
+}
+
+/// `dofile`, `loadfile` and `require` of a file under the library's
+/// directory are read through the host: the check is shown the file, and
+/// the bytes it was shown are the ones run.
+#[test]
+fn code_a_library_loads_by_file_is_shown_to_the_check() {
+    for how in ["dofile", "loadfile", "require"] {
+        let dir = scratch(&format!("loads-{how}"));
+        put_loading(&dir, "lua_loading", how);
+        let (registry, seen) = checking(&dir, "helper.lua", None);
+        let mut registry = serving_in(registry, &config(&dir, None));
+        let changed = registry.refresh();
+        assert!(changed.refused.is_empty(), "{how}: {changed:?}");
+        assert_eq!(
+            greeting(
+                &greeter(&registry, "lua_loading_says")
+                    .greet("ana")
+                    .expect("greeted")
+            ),
+            "loaded, ana",
+            "{how}"
+        );
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen.iter().any(|s| s == "file:helper.lua"),
+            "{how}: {seen:?}"
+        );
+        drop(seen);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A file the check refuses is not run, whichever way it is loaded.
+#[test]
+fn code_a_library_loads_by_file_can_be_refused() {
+    for how in ["dofile", "loadfile", "require"] {
+        let dir = scratch(&format!("refuses-{how}"));
+        put_loading(&dir, "lua_loading", how);
+        let (registry, _) = checking(&dir, "", Some("helper.lua"));
+        let mut registry = serving_in(registry, &config(&dir, None));
+        let changed = registry.refresh();
+        assert!(changed.loaded.is_empty(), "{how}: {changed:?}");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains("helper.lua is not pinned")),
+            "{how}: {changed:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// With no check the same loads work.
+#[test]
+fn code_loaded_by_file_works_without_a_check() {
+    for how in ["dofile", "loadfile", "require"] {
+        let dir = scratch(&format!("plain-{how}"));
+        put_loading(&dir, "lua_loading", how);
+        let mut registry = serving(&config(&dir, None));
+        let changed = registry.refresh();
+        assert!(changed.refused.is_empty(), "{how}: {changed:?}");
+        assert_eq!(
+            greeting(
+                &greeter(&registry, "lua_loading_says")
+                    .greet("ana")
+                    .expect("greeted")
+            ),
+            "loaded, ana",
+            "{how}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A module, a module it requires or a manifest the check refuses leaves
 /// the library unloaded, the refresh reporting the check's words.
 #[test]

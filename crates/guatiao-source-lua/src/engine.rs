@@ -66,6 +66,22 @@ fn module_file(module: &str, paths: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
+/// Removes every way a library could load code from disk by itself: the
+/// globals `dofile`, `loadfile` and `require` (each library gets its own,
+/// reading through its host) and the loaders of `package`.
+fn close_code_paths(lua: &Lua) -> LuaResult<()> {
+    let globals = lua.globals();
+    for name in ["dofile", "loadfile", "require"] {
+        globals.raw_set(name, LuaValue::Nil)?;
+    }
+    if let LuaValue::Table(package) = globals.raw_get::<LuaValue>("package")? {
+        package.raw_set("searchers", lua.create_table()?)?;
+        package.raw_set("loaders", LuaValue::Nil)?;
+        package.raw_set("loadlib", LuaValue::Nil)?;
+    }
+    Ok(())
+}
+
 /// Where a manifest says its code is.
 fn paths_of(manifest: &Manifest) -> Vec<PathBuf> {
     manifest.paths().iter().map(PathBuf::from).collect()
@@ -148,6 +164,67 @@ impl LuaEngine {
                 loaded.raw_set(name.as_str(), result.clone())?;
                 Ok(result)
             })
+    }
+
+    /// `dofile` and `loadfile` for one library: a relative name is found
+    /// on the library's paths, the file is read through the host its
+    /// manifest came from and run in the library's environment, so no
+    /// code is loaded from disk behind the host's check.
+    fn file_loaders(
+        &self,
+        env: &LuaTable,
+        manifest: &Manifest,
+    ) -> LuaResult<(LuaFunction, LuaFunction)> {
+        let paths = paths_of(manifest);
+        let manifest = manifest.clone();
+        let read = Rc::new(move |name: &str| -> Result<(PathBuf, Vec<u8>), String> {
+            let given = PathBuf::from(name);
+            let file = if given.is_absolute() {
+                given
+            } else {
+                paths
+                    .iter()
+                    .map(|dir| dir.join(&given))
+                    .find(|p| p.is_file())
+                    .unwrap_or(given)
+            };
+            let text = manifest.read_file(&file).map_err(|e| e.to_string())?;
+            Ok((file, text.to_vec()))
+        });
+        let dofile = {
+            let (read, env) = (Rc::clone(&read), env.clone());
+            self.lua
+                .create_function(move |lua, name: String| -> LuaResult<LuaMultiValue> {
+                    let (file, text) = read(&name).map_err(LuaError::runtime)?;
+                    lua.load(&text[..])
+                        .set_name(format!("@{}", file.display()))
+                        .set_mode(mlua::chunk::ChunkMode::Text)
+                        .set_environment(env.clone())
+                        .call(())
+                })?
+        };
+        let loadfile = {
+            let env = env.clone();
+            self.lua.create_function(
+                move |lua, name: String| -> LuaResult<(LuaValue, Option<String>)> {
+                    let (file, text) = match read(&name) {
+                        Ok(read) => read,
+                        Err(why) => return Ok((LuaValue::Nil, Some(why))),
+                    };
+                    match lua
+                        .load(&text[..])
+                        .set_name(format!("@{}", file.display()))
+                        .set_mode(mlua::chunk::ChunkMode::Text)
+                        .set_environment(env.clone())
+                        .into_function()
+                    {
+                        Ok(f) => Ok((LuaValue::Function(f), None)),
+                        Err(e) => Ok((LuaValue::Nil, Some(e.to_string()))),
+                    }
+                },
+            )?
+        };
+        Ok((dofile, loadfile))
     }
 
     /// Converts a call's arguments for the slot, runs the method, writes
@@ -252,6 +329,7 @@ impl Engine for LuaEngine {
         let unavailable = |e: LuaError| BridgeError::Unavailable(format!("Lua did not start: {e}"));
         let lua = Lua::new();
         served::keep_pcall(&lua).map_err(unavailable)?;
+        close_code_paths(&lua).map_err(unavailable)?;
         {
             let mut known = calls::known(&lua).map_err(unavailable)?;
             for path in config.kinds() {
@@ -301,6 +379,9 @@ impl Engine for LuaEngine {
         let require = self.require(&env, manifest).map_err(engine_error)?;
         env.raw_set("require", require.clone())
             .map_err(engine_error)?;
+        let (dofile, loadfile) = self.file_loaders(&env, manifest).map_err(engine_error)?;
+        env.raw_set("dofile", dofile).map_err(engine_error)?;
+        env.raw_set("loadfile", loadfile).map_err(engine_error)?;
 
         let mut all = LuaMultiValue::new();
         all.push_back(LuaValue::Function(require));

@@ -322,9 +322,11 @@ bytes between the check and their use. It does not cover:
   imports, and any library a library loads itself as it runs (narrow the
   process's search with
   `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`);
-- files a library's own code opens: Lua's `dofile`, `loadfile`, `io.open`
-  and `package.loadlib`, Python's `open`, `exec`, `runpy`, `ctypes` and
-  `importlib` used by hand, anything a native library reads;
+- files a library's own code opens as data: Lua's `io.open`, Python's `open`, `exec`, `runpy`, `ctypes` and
+  `importlib` used by hand, anything a native library reads (a Lua
+  library's `dofile`, `loadfile` and `require` read through the host, and
+  Lua has no `package.loadlib`, so code a Lua library loads from a file is
+  checked);
 - a held file on a file system that does not enforce Windows share modes
   (`\\wsl$`, a share whose own local writers ignore them);
 - the path the check is shown, which is advice: only the bytes and their

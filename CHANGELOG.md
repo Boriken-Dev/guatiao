@@ -2487,6 +2487,11 @@ write now.
 
 ### Fixed
 
+- **A Lua library's `dofile`, `loadfile` and `require` read code through the
+  host.** They used to read the file themselves, so a registry's check never
+  saw what they ran; now each is shown to the check as a file, and a refusal
+  fails the call. `package`'s searchers and `package.loadlib` are removed.
+
 - **A source serves the highest-numbered manifest of a library id, not
   the first in path order**: of `greeter.guatiao.1`, `.2` and `.10` over
   one id, `.10` is served (numerically; an unversioned name is lowest, and

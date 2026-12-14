@@ -93,7 +93,11 @@ paths = ["."]
   slots (`listener:heard("one")`). A buffer to write into is a
   `guatiao.buffer`: `dst:write(text)` answers how many bytes fit.
 - **Isolation.** Each library runs in an environment of its own, with its
-  own `require` over its `paths`. An edit is run afresh at the next
+  own `require`, `dofile` and `loadfile`, which read a file through the
+  host (so a registry's check is shown it, and the bytes it accepted are
+  the ones run); the file searchers and `package.loadlib` are removed, so
+  no code loads from disk any other way. A file opened with `io` is the
+  library's data, not code, and is not checked. An edit is run afresh at the next
   refresh, while the old build answers the instances taken from it.
 - **Instances from a configuration.** A provider with a `config` (a JSON
   Schema, written as a table) and a `new` is built by a host from a
