@@ -59,7 +59,9 @@ pub enum Placement {
     /// that user and writable by no one else unless sticky; on Windows
     /// owned by the account (or SYSTEM or the Administrators), its access
     /// list granting no other account a change to what it holds, and no
-    /// junction. A `<hex>` that is a link or a junction is refused under
+    /// junction, and under directories held the same way (owned by one of
+    /// them or the installer, none giving another account the right to
+    /// delete a child or change the list). A `<hex>` that is a link or a junction is refused under
     /// every setting. On Windows `<dir>\<hex>\` is where the loader looks
     /// first for the copy's imports. Offered everywhere a library loads.
     Copy(PathBuf),

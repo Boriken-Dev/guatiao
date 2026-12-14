@@ -2527,7 +2527,12 @@ reg.set_verify(None)?;                                 // off again; never Err
   sticky (as `/tmp`); on Windows `dir` and each `<hex>` are owned by the
   process's account (or SYSTEM or the Administrators) and their access
   lists let no other account add or delete an entry or change the list
-  or owner, and `dir` is no junction or link. A directory the placement
+  or owner, `dir` is no junction or link, and every directory above it as
+  it resolves (and the directory holding each link or junction on the way
+  to it) is owned by that account, SYSTEM, the Administrators or
+  TrustedInstaller and its list gives no other account the right to
+  delete a child or change the list or owner (adding an entry is no
+  swap). A directory the placement
   makes is made for its owner alone (unix `0700`; Windows an access list
   of its own inheriting nothing, full control for the account, SYSTEM and
   the Administrators), so a fresh `dir` passes wherever its parent lies;
@@ -2573,8 +2578,9 @@ reg.set_verify(None)?;                                 // off again; never Err
   (`changed-declaration`; a scanned file whose bytes declare otherwise
   than its probe showed: the rules or filter run again on the bytes'
   declaration, a filter is called twice for it), `SharedCopyDir`
-  (`shared-copy-dir`; unix: a copy directory, or a `<hex>` directory in
-  it, another account owns or can write; that account could replace a copy
+  (`shared-copy-dir`; a copy directory, or a `<hex>` directory in
+  it, another account owns or can write, or a directory above `dir` it
+  could rename; that account could replace a copy
   before or after it is mapped), `CopyByPath` (`copy-by-path`; a copy
   mapped by its path: Linux without `/proc` when allowed, macOS and FreeBSD
   always, reported either way; whoever can write `dir` could swap it
