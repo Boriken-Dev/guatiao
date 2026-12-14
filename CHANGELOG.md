@@ -2518,7 +2518,7 @@ write now.
   several lent trees let each take the memory limit (or 64 MiB) in turn; their
   decoded sizes are now summed, and a tree past what is left is refused with
   the words a single tree past the limit gets. A refusal's words are cut to a
-  few KiB before they are decoded, and a module naming a function index past
+  few KiB before they are decoded, and a module naming the function index
   `u32::MAX` is refused instead of overflowing in the meter's rewrite.
 - **A function pointer read from a vtable or descriptor keeps its provenance.**
   `Alloc::from_raw`, a provider's slots, an object's `destroy` and a foreign

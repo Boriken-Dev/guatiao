@@ -68,9 +68,10 @@ mod backend {
             )))
         }
 
-        pub(super) fn run(&mut self, job: Job) -> Panic {
+        /// What the job panicked with; never refuses.
+        pub(super) fn run(&mut self, job: Job) -> Result<Panic, Job> {
             match self.0.resume(job) {
-                CoroutineResult::Yield(panic) => panic,
+                CoroutineResult::Yield(panic) => Ok(panic),
                 CoroutineResult::Return(()) => unreachable!("the segment loops"),
             }
         }
@@ -83,18 +84,23 @@ mod backend {
     use core::ffi::c_void;
 
     use windows_sys::Win32::System::Threading::{
-        ConvertFiberToThread, ConvertThreadToFiber, CreateFiber, DeleteFiber, IsThreadAFiber,
+        ConvertFiberToThread, ConvertThreadToFiber, CreateFiberEx, DeleteFiber, IsThreadAFiber,
         SwitchToFiber,
     };
 
     use super::{Job, Panic, SEGMENT};
+
+    /// What a fiber commits at first; it grows to `SEGMENT` as it is used,
+    /// as a thread's stack does.
+    const COMMIT: usize = 64 << 10;
 
     /// What the fiber and its thread hand each other, at an address that
     /// does not move.
     struct Exchange {
         job: Cell<Option<Job>>,
         panic: Cell<Panic>,
-        /// The fiber the thread runs on, which the segment switches back to.
+        /// The fiber the thread runs on for the call under way, which the
+        /// segment switches back to.
         parent: Cell<*mut c_void>,
     }
 
@@ -113,60 +119,59 @@ mod backend {
             // SAFETY: the job's closure is alive: its call waits in
             // `run` for the switch back.
             exchange.panic.set(unsafe { job.run() });
-            // SAFETY: `parent` is the thread's own fiber, set by `new`.
+            // SAFETY: `parent` is the fiber that switched here, set by
+            // `run` for this call.
             unsafe { SwitchToFiber(exchange.parent.get()) };
         }
     }
 
     impl Segment {
-        /// `None` when the thread already runs on a fiber that is not
-        /// this module's (one it cannot switch back to by name), or the
-        /// system will not make one.
+        /// `None` when the system will not make a fiber.
         pub(super) fn new() -> Option<Segment> {
-            // SAFETY: plain calls on the current thread.
-            if unsafe { IsThreadAFiber() } != 0 {
-                return None;
-            }
-            // SAFETY: as above; the thread stays a fiber until `Drop`.
-            let parent = unsafe { ConvertThreadToFiber(core::ptr::null()) };
-            if parent.is_null() {
-                return None;
-            }
             let exchange = Box::new(Exchange {
                 job: Cell::new(None),
                 panic: Cell::new(None),
-                parent: Cell::new(parent),
+                parent: Cell::new(core::ptr::null_mut()),
             });
             let data: *const Exchange = &*exchange;
             // SAFETY: `serve` is a fiber's entry point, and `data` stays
             // valid for the fiber's life.
-            let fiber = unsafe { CreateFiber(SEGMENT, Some(serve), data.cast()) };
+            let fiber = unsafe { CreateFiberEx(COMMIT, SEGMENT, 0, Some(serve), data.cast()) };
             if fiber.is_null() {
-                // SAFETY: undoes the conversion above.
-                unsafe { ConvertFiberToThread() };
                 return None;
             }
             Some(Segment { fiber, exchange })
         }
 
-        pub(super) fn run(&mut self, job: Job) -> Panic {
+        /// Runs `job` on the fiber. A thread is a fiber only while this
+        /// runs, the way stacker makes one: when it already is one (the
+        /// host's, or a stacker segment's), the fiber to switch back to
+        /// cannot be named from here, and the job comes back unrun.
+        pub(super) fn run(&mut self, job: Job) -> Result<Panic, Job> {
+            // SAFETY: plain calls on the current thread.
+            if unsafe { IsThreadAFiber() } != 0 {
+                return Err(job);
+            }
+            // SAFETY: as above; undone below, before this returns.
+            let parent = unsafe { ConvertThreadToFiber(core::ptr::null()) };
+            if parent.is_null() {
+                return Err(job);
+            }
+            self.exchange.parent.set(parent);
             self.exchange.job.set(Some(job));
             // SAFETY: the fiber is suspended in `serve`, and switches back
-            // to this thread's fiber once the job is done.
+            // to the fiber this thread now is once the job is done.
             unsafe { SwitchToFiber(self.fiber) };
-            self.exchange.panic.take()
+            // SAFETY: the thread is the fiber this call made it.
+            unsafe { ConvertFiberToThread() };
+            Ok(self.exchange.panic.take())
         }
     }
 
     impl Drop for Segment {
         fn drop(&mut self) {
-            // SAFETY: the fiber is suspended, never running; and this runs
-            // on the thread that converted itself, which it makes a thread
-            // again.
-            unsafe {
-                DeleteFiber(self.fiber);
-                ConvertFiberToThread();
-            }
+            // SAFETY: the fiber is suspended, never running.
+            unsafe { DeleteFiber(self.fiber) };
         }
     }
 }
@@ -197,29 +202,39 @@ pub(crate) fn with_stack<R>(f: impl FnOnce() -> R) -> R {
 }
 
 fn on_segment<R>(f: impl FnOnce() -> R) -> R {
-    KEPT.with(|kept| {
-        let mut kept = kept.borrow_mut();
+    let mut f = Some(f);
+    let mut out = None;
+    let mut run = || out = Some((f.take().expect("run once"))());
+    let ran = KEPT.try_with(|kept| {
+        // Unavailable while the thread's own values are being destroyed,
+        // and while this segment is in use.
+        let mut kept = kept.try_borrow_mut().ok()?;
         if kept.is_none() {
             *kept = Segment::new();
         }
-        let Some(segment) = kept.as_mut() else {
-            return stacker::grow(SEGMENT, f);
-        };
-        let mut f = Some(f);
-        let mut out = None;
-        let mut run = || out = Some((f.take().expect("run once"))());
+        let segment = kept.as_mut()?;
         let erased: *mut (dyn FnMut() + '_) = &mut run;
         // SAFETY: only the lifetime is erased; the job is finished when
-        // `run` returns, before `run` and what it borrows go.
+        // `Segment::run` returns, before `run` and what it borrows go.
         let erased: *mut (dyn FnMut() + 'static) = unsafe { core::mem::transmute(erased) };
         ON_SEGMENT.set(true);
-        let panic = segment.run(Job(erased));
+        let answered = segment.run(Job(erased));
         ON_SEGMENT.set(false);
-        match panic {
-            None => out.expect("the job ran"),
-            Some(panic) => resume_unwind(panic),
+        // `Err`: not run, so the caller's own fallback below.
+        answered.ok()
+    });
+    match ran {
+        Ok(Some(None)) => {
+            drop(run);
+            out.expect("the job ran")
         }
-    })
+        Ok(Some(Some(panic))) => resume_unwind(panic),
+        // No segment to use now: a fresh one, freed when the job is done.
+        Ok(None) | Err(_) => {
+            stacker::grow(SEGMENT, run);
+            out.expect("the job ran")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -273,13 +288,76 @@ mod tests {
             // Close to the stack the segment promises: a guest's frames
             // and the host's below them.
             fn deep(n: usize) -> usize {
-                let pad = [n as u8; 1024];
+                let pad = core::hint::black_box([n as u8; 1024]);
                 if n == 0 {
                     return pad[0] as usize;
                 }
                 deep(n - 1) + usize::from(pad[n % 1024] != n as u8)
             }
             assert_eq!(with_stack(|| deep(900)), 0);
+        });
+    }
+
+    /// A caller's own stack growth, stacker's, runs between two entries and
+    /// around one: the entry inside it must come back to the fiber it left.
+    #[test]
+    fn an_entry_made_inside_stackers_segment_returns_to_it() {
+        small(|| {
+            assert_eq!(with_stack(|| 1), 1);
+            let inside = stacker::grow(256 << 10, || with_stack(|| 5));
+            assert_eq!(inside, 5);
+            assert_eq!(with_stack(|| 6), 6);
+            assert!(
+                KEPT.with(|k| k.try_borrow_mut().is_ok()),
+                "not left borrowed"
+            );
+        });
+    }
+
+    /// An entry from a thread-local's destructor, run after this module's
+    /// own has gone, takes a fresh segment instead of panicking.
+    #[test]
+    fn an_entry_from_a_thread_local_destructor_after_ours_still_runs() {
+        use core::sync::atomic::{AtomicBool, Ordering};
+
+        static ENTERED: AtomicBool = AtomicBool::new(false);
+
+        struct Late;
+        impl Drop for Late {
+            fn drop(&mut self) {
+                ENTERED.store(with_stack(|| true), Ordering::SeqCst);
+            }
+        }
+        thread_local! { static LATE: Late = const { Late }; }
+
+        small(|| {
+            // Registered first, so destroyed after `KEPT`, which the entry
+            // below makes.
+            LATE.with(|_| ());
+            assert_eq!(with_stack(|| 1), 1);
+        });
+        assert!(ENTERED.load(Ordering::SeqCst));
+    }
+
+    /// A host may make its own thread a fiber after a guest was entered.
+    #[cfg(windows)]
+    #[test]
+    fn a_host_can_still_make_the_thread_a_fiber_after_an_entry() {
+        use windows_sys::Win32::System::Threading::{
+            ConvertFiberToThread, ConvertThreadToFiber, IsThreadAFiber,
+        };
+
+        small(|| {
+            assert_eq!(with_stack(|| 1), 1);
+            // SAFETY: plain calls on this thread.
+            unsafe {
+                assert_eq!(IsThreadAFiber(), 0, "left as a thread");
+                assert!(!ConvertThreadToFiber(core::ptr::null()).is_null());
+            }
+            // Now the host's fiber: the entry falls back to a fresh segment.
+            assert_eq!(with_stack(|| 2), 2);
+            // SAFETY: undoes the conversion above.
+            unsafe { ConvertFiberToThread() };
         });
     }
 }

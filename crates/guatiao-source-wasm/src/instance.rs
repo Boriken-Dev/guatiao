@@ -976,13 +976,21 @@ pub(crate) fn stopped(
     ProviderError::new(Status::GUATIAO_ERR_INTERNAL, &message)
 }
 
+/// The most bytes of a guest's words that are decoded: 1000 characters of
+/// up to four bytes. A guest's words may be as long as it likes.
+const WORDS_BYTES: usize = 4 * 1000;
+
+/// The part of `words` worth decoding, cut before it is.
+fn words_decoded(words: &[u8]) -> &[u8] {
+    &words[..words.len().min(WORDS_BYTES)]
+}
+
 /// A refusal a guest answered: its status (internal for one guatiao does
 /// not define) and its words.
 pub(crate) fn refused(id: &str, status: i32, words: Option<Vec<u8>>) -> ProviderError {
-    // Cut before decoding: a guest's words may be as long as it likes.
     let words = words
         .map(|w| {
-            String::from_utf8_lossy(&w[..w.len().min(4 * 1000)])
+            String::from_utf8_lossy(words_decoded(&w))
                 .chars()
                 .take(1000)
                 .collect::<String>()
@@ -1010,6 +1018,8 @@ mod tests {
     fn a_refusals_words_are_cut_before_they_are_decoded() {
         // 64 MiB that is not UTF-8: decoded whole, 192 MiB of replacements.
         let words = vec![0xffu8; 64 << 20];
+        // What is decoded is bounded however the build is optimised.
+        assert!(words_decoded(&words).len() <= 4000);
         let started = Instant::now();
         let error = refused("g", code(Status::GUATIAO_ERR_BAD_VALUE), Some(words));
         assert!(started.elapsed() < core::time::Duration::from_secs(1));
