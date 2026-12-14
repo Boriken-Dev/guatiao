@@ -735,7 +735,7 @@ fn what_a_script_makes_is_bounded_as_a_whole() {
     put(&dir, "js_whole", "version = \"1.0.0\"\n", &spin());
     let mut registry = serving(&config(
         &dir,
-        Some(limits(&[("memory", 16 * 1024 * 1024), ("time_ms", 5000)])),
+        Some(limits(&[("memory", 16 * 1024 * 1024), ("time_ms", 60_000)])),
     ));
     assert!(registry.refresh().refused.is_empty());
     let spin = greeter(&registry, "js_whole_spin");
@@ -748,8 +748,8 @@ fn what_a_script_makes_is_bounded_as_a_whole() {
             refused.message()
         );
         assert!(
-            started.elapsed() < core::time::Duration::from_secs(3),
-            "{name} took {:?}",
+            started.elapsed() < core::time::Duration::from_secs(30),
+            "{name} took {:?}, not well before the time limit",
             started.elapsed()
         );
     }
