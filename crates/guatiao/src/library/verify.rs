@@ -76,7 +76,7 @@ pub enum Role {
     Library,
     /// A source file: [`add_source_file`](super::Registry::add_source_file).
     Source,
-    /// A library a file imports that the registry maps first on Windows:
+    /// A library a file imports that the registry maps first. On Windows:
     /// one the loader's narrow search leaves missing, found in a source
     /// file's `import_dirs` or, under
     /// [`ImportSearch::Path`](super::ImportSearch::Path), the wider search,
@@ -84,11 +84,18 @@ pub enum Role {
     /// own directory the loader would take for an import of the library,
     /// of such an import, or for a library one forwards to (unless a
     /// library already loaded, an API set or a known DLL answers for the
-    /// name). Held in place, never copied, and mapped from there; every
-    /// one is checked before the first is mapped. What the loader finds
-    /// elsewhere (beside the host, a directory the process added, the
-    /// system directory, a library already loaded) is not shown to the
-    /// check.
+    /// name). Held in place, never copied, and mapped from there. On Linux
+    /// and FreeBSD: each file a bare `DT_NEEDED` name of the library, or of
+    /// such a file, names in a directory its `DT_RUNPATH` (or `DT_RPATH`)
+    /// gives as `$ORIGIN` or `${ORIGIN}`, alone or followed by a path, taken
+    /// against the directory of the file named; unless a library already
+    /// loaded answers to the name. Mapped from the bytes shown, under
+    /// either placement, so the library binds to them by `DT_SONAME`: a
+    /// file with none is not bound and the load fails. Every one is checked
+    /// before the first is mapped. What the loader finds elsewhere
+    /// (beside the host, a directory the process added, the system
+    /// directory, `LD_LIBRARY_PATH`, an absolute run-path entry, a library
+    /// already loaded) is not shown to the check, nor is anything on macOS.
     Import,
     /// One of a library's own files a source reads through its host
     /// (`Host::read_file`): a script, a module it imports, wasm bytes, a

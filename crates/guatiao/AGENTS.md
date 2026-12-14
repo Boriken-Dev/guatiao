@@ -2465,7 +2465,7 @@ reg.set_verify(None)?;                                 // off again; never Err
   Through C the bound thread follows the host's latest call into the
   registry. The check must not call the registry it checks for; through
   C such a call answers `GUATIAO_ERR_BUSY`.
-- **Imports mapped first** (Windows, `Role::Import`): each library the
+- **Imports mapped first** (Windows, `Role::Import`; Linux and FreeBSD below): each library the
   registry maps before the file because the narrow search left it missing
   (from a source file's `import_dirs`, or under `ImportSearch::Path` the
   wider search, and what such a library forwards to beside it) is held as
@@ -2485,6 +2485,30 @@ reg.set_verify(None)?;                                 // off again; never Err
   answer for their names and are not shown. What the loader finds
   elsewhere (beside the host, a directory the process added, the system
   directory, a module already loaded) is never shown to the check.
+- **Needed libraries beside it** (Linux and FreeBSD, `Role::Import`): the
+  library is mapped from a descriptor or a copy, so `$ORIGIN` in its run
+  path names no real directory. Its `DT_NEEDED` entries (bare names) are
+  read from the bytes the check accepted; each that no loaded library
+  answers to and that is a file in a directory its `DT_RUNPATH` (or, with
+  none, `DT_RPATH`) gives as `$ORIGIN` or `${ORIGIN}` (alone or followed by
+  a path), taken against the directory of the original file, is read, shown
+  to the check, and its own needed entries followed the same way from its
+  own directory (depth 64; `DT_RPATH` also applies to what its needed files
+  need). The dynamic segment is read from the program headers, as the
+  loader reads it. Every one is checked before the first is mapped, then
+  each is mapped bottom-up from a sealed anonymous file of the bytes shown
+  (a copy in the host's directory where `/proc` is not mounted and the
+  placement is a copy), lazily and locally, so the library's own load
+  answers its needed name from them by `DT_SONAME` before any search; a
+  needed file with no `DT_SONAME` is not bound and the load fails. Under
+  `Placement::Copy` too: the files beside the original are mapped first and
+  the copy binds to them. A refusal runs none of them and not the library;
+  a library whose dynamic segment cannot be read is `Unverifiable`.
+  `LD_LIBRARY_PATH`, absolute run-path entries, names holding `/`, the
+  loader's cache and the system directories are not shown. FreeBSD
+  follows the same walk and maps from a copy. macOS (`@loader_path`,
+  `@rpath`) is not covered; the foreign loader of a statically linked host
+  has no check.
   Elsewhere the platform's loader finds every import itself.
 - **A source's own files** (`Role::File`): every file a source reads
   through `host.read_file` (its libraries' manifests, scripts, modules,

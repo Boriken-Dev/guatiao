@@ -267,6 +267,20 @@ process added, in the system directory, a library already loaded) is not
 shown to the check: a host pinning those keeps them where only it can
 write.
 
+On Linux and FreeBSD a checked library is mapped from a descriptor or a
+copy, so a `$ORIGIN` in its run path names no real directory. Each file its
+`DT_NEEDED` entries name that sits in a directory its `DT_RUNPATH` (or
+`DT_RPATH`) gives as `$ORIGIN` or `${ORIGIN}`, taken against the
+directory of the file the host named, is shown to the check as an import
+(`Role::Import`), as is each such file's own needed file from its own
+directory, unless a library already loaded answers to the name. Every one is
+checked before the first is mapped; each is then mapped from the bytes the
+check saw, before the library, which binds to them by `DT_SONAME` (a needed
+file with none is not bound, and the load fails). This holds under either
+placement. A refusal runs none of them and not the library, and the
+reason names the file. macOS is not covered: its `@loader_path` and
+`@rpath` imports are not shown.
+
 A source reads its libraries' own files (manifests, scripts, the modules
 they import, wasm bytes, the kind documents it is configured with)
 through the host it was given (`Host::read_file`, the `read_file` slot of
@@ -316,9 +330,11 @@ bytes between the check and their use. It does not cover:
 
 - the host's own account, administrators, root or a debugger: on Linux and
   macOS the host's own account can rewrite a copy after it is mapped;
-- imports the platform's loader finds by itself: every import on Linux,
-  macOS and FreeBSD (through `RUNPATH`, `LD_LIBRARY_PATH`, the loader's
-  cache or an object already loaded, libpython among them); on Windows
+- imports the platform's loader finds by itself: every import on macOS;
+  on Linux and FreeBSD what it finds through `LD_LIBRARY_PATH`, an
+  absolute `RUNPATH`, the loader's cache, the system directories or an
+  object already loaded (libpython among them), and anything a needed
+  file's name with a `/` names; on Windows
   what it finds beside the host, in a directory the process added, in the
   system directory or already loaded, what an import mapped from
   `import_dirs` or `PATH` imports itself, delay-loaded imports, and any library a library loads itself as it runs (narrow the

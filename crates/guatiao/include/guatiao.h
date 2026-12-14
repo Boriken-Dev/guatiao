@@ -175,11 +175,14 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `guatiao_checked`'s `role`: a library a file imports that the registry
- maps first on Windows, from a source file's `import_dirs` or, under
+ maps first. On Windows, from a source file's `import_dirs` or, under
  `GUATIAO_IMPORT_SEARCH_PATH`, the wider search, or from the library's own
  directory where the loader would take it first; held in place, never
- copied. What the loader finds elsewhere (beside the host, the system
- directory, a library already loaded) is not shown to the check.
+ copied. On Linux and FreeBSD, a `DT_NEEDED` file in a directory the run
+ path gives relative to `$ORIGIN`, mapped from the bytes shown (it binds by
+ `DT_SONAME`). What the loader finds elsewhere (beside the host, the system
+ directory, `LD_LIBRARY_PATH`, a library already loaded, anything on macOS)
+ is not shown to the check.
  */
 #define GUATIAO_ROLE_IMPORT 2
 
