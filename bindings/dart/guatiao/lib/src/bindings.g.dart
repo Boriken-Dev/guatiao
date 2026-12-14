@@ -1639,6 +1639,40 @@ class GuatiaoBindings {
         int Function(ffi.Pointer<guatiao_registry>, ffi.Pointer<guatiao_verify>)
       >();
 
+  int guatiao_registry_source_file_settings(
+    ffi.Pointer<guatiao_registry> reg,
+    guatiao_str path,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+    ffi.Pointer<guatiao_provider_error> err,
+  ) {
+    return _guatiao_registry_source_file_settings(reg, path, alloc, out, err);
+  }
+
+  late final _guatiao_registry_source_file_settingsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_registry>,
+            guatiao_str,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_provider_error>,
+          )
+        >
+      >('guatiao_registry_source_file_settings');
+  late final _guatiao_registry_source_file_settings =
+      _guatiao_registry_source_file_settingsPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<guatiao_registry>,
+              guatiao_str,
+              ffi.Pointer<guatiao_alloc>,
+              ffi.Pointer<guatiao_value>,
+              ffi.Pointer<guatiao_provider_error>,
+            )
+          >();
+
   int guatiao_registry_unload(
     ffi.Pointer<guatiao_registry> reg,
     guatiao_str key,
@@ -2959,6 +2993,8 @@ const int GUATIAO_ROLE_IMPORT = 2;
 const int GUATIAO_ROLE_LIBRARY = 0;
 
 const int GUATIAO_ROLE_SOURCE = 1;
+
+const int GUATIAO_SOURCE_SETTINGS_MAX = 65536;
 
 const int GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION = 8;
 

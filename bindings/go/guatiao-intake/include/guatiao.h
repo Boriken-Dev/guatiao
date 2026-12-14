@@ -266,6 +266,12 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_ABI_VERSION 2
 
 /*
+ The most bytes a source's settings schema may take, its terminating
+ NUL not counted.
+ */
+#define GUATIAO_SOURCE_SETTINGS_MAX (64 * 1024)
+
+/*
  The kind of a stored value.
 
  **Not used as a field type.** A value's `tag` field is a plain
@@ -2444,8 +2450,11 @@ guatiao_status guatiao_registry_add_source(struct guatiao_registry *reg,
  an import nowhere found), `GUATIAO_ERR_WRONG_KIND` when it exports no
  `guatiao_source` or `config` is not a map, `GUATIAO_ERR_BAD_VALUE` for
  `import_dirs` that is not a list of text, a table the checks refuse or
- a source already added, and the source's own status when it refuses the
- configuration.
+ a source already added, a configuration that does not fit the settings
+ the file declares (`guatiao_source_settings`, checked before anything
+ is mapped: see [`guatiao_registry_source_file_settings`]) and a
+ settings declaration that cannot be used, and the source's own status
+ when it refuses the configuration.
 
  Under the registry's check (`guatiao_registry_set_verify`) the file is
  read, checked and mapped from the bytes read: `GUATIAO_ERR_BAD_VALUE`
@@ -2464,6 +2473,42 @@ guatiao_status guatiao_registry_add_source_file(struct guatiao_registry *reg,
                                                 struct guatiao_str path,
                                                 const struct guatiao_value *config,
                                                 struct guatiao_provider_error *err);
+
+/*
+ What a source file accepts as its configuration, written to `out` as a
+ JSON Schema value through `alloc`: the schema the file declares under
+ its data symbol `guatiao_source_settings` (UTF-8 JSON text ended by a
+ NUL, at most 64 KiB) with the registry's own `import_dirs` added as a
+ property. Read as data: nothing is mapped and nothing runs. Under the
+ registry's check (`guatiao_registry_set_verify`) the file is read and
+ shown to the check first, and the schema is read from the bytes the
+ check saw. A file that declares no settings answers an object schema
+ holding only `import_dirs`.
+
+ `guatiao_registry_add_source_file` checks its configuration against
+ the same schema before mapping the file, and
+ `guatiao_schema_validate` and `guatiao_schema_weakened` work on it.
+
+ `out` is written ABSENT first and `err` empty; on a refusal `err`
+ carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
+ file cannot be read or is not an object file, `GUATIAO_ERR_WRONG_KIND`
+ when it declares no `source=`, `GUATIAO_ERR_BAD_VALUE` for a
+ declaration that is not terminated, not UTF-8, past 64 KiB, not JSON,
+ not a schema object or declaring `import_dirs`, a refusal by the
+ registry's check, `GUATIAO_ERR_UNSUPPORTED` when it cannot be verified,
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. The caller frees
+ the schema with `guatiao_value_free`.
+
+ # Safety
+
+ `reg` is a live handle, `path` is readable for this call, `out` is
+ null or writable, `err` is null or writable.
+ */
+guatiao_status guatiao_registry_source_file_settings(const struct guatiao_registry *reg,
+                                                     struct guatiao_str path,
+                                                     const struct guatiao_alloc *alloc,
+                                                     struct guatiao_value *out,
+                                                     struct guatiao_provider_error *err);
 
 /*
  Watches a directory: each [`guatiao_registry_refresh`] loads a library

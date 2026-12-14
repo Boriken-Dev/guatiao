@@ -134,6 +134,8 @@ files:
         name: guatiao_registry_set_priority
       c:@F@guatiao_registry_set_verify:
         name: guatiao_registry_set_verify
+      c:@F@guatiao_registry_source_file_settings:
+        name: guatiao_registry_source_file_settings
       c:@F@guatiao_registry_unload:
         name: guatiao_registry_unload
       c:@F@guatiao_registry_unload_unchecked:
