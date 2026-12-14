@@ -2110,12 +2110,14 @@ fn pathdiff(path: &Path, base: &Path) -> PathBuf {
 fn link_dir(target: &Path, link: &Path) {
     #[cfg(windows)]
     {
+        // cmd reads a `/segment` of a forward-slash path as a switch.
+        let back = |p: &Path| p.to_string_lossy().replace('/', "\\");
         let made = std::process::Command::new("cmd")
             .arg("/C")
             .arg("mklink")
             .arg("/J")
-            .arg(link)
-            .arg(target)
+            .arg(back(link))
+            .arg(back(target))
             .output()
             .expect("cmd runs");
         assert!(
