@@ -90,5 +90,7 @@ class Checked {
 /// A host's check: returning accepts the file; throwing refuses it, and
 /// nothing of a refused file is mapped or run. A thrown `GuatiaoException`
 /// keeps its status, anything else is `CheckRefused` with its text. It runs
-/// while the registry loads, and must not call that registry.
+/// on the host's thread while the registry loads (a file a source reads on
+/// its engine's own thread is refused, "own thread", before the check is
+/// called), and a call it makes on that registry is answered `Busy`.
 typedef Check = void Function(Checked file);

@@ -2517,6 +2517,42 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_verified_remove_unfinished(
+    guatiao_str dir,
+    int older_than_secs,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_verified_remove_unfinished(
+      dir,
+      older_than_secs,
+      alloc,
+      out,
+    );
+  }
+
+  late final _guatiao_verified_remove_unfinishedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            guatiao_str,
+            ffi.Uint64,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_verified_remove_unfinished');
+  late final _guatiao_verified_remove_unfinished =
+      _guatiao_verified_remove_unfinishedPtr
+          .asFunction<
+            int Function(
+              guatiao_str,
+              int,
+              ffi.Pointer<guatiao_alloc>,
+              ffi.Pointer<guatiao_value>,
+            )
+          >();
+
   int guatiao_wire_announce(
     ffi.Pointer<guatiao_alloc> alloc,
     int channel,
@@ -2899,6 +2935,8 @@ const int GUATIAO_VERIFY_ALLOW_COPY_BY_PATH = 4;
 const int GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR = 1;
 
 const int GUATIAO_VERIFY_ALLOW_UNHELD = 2;
+
+const int GUATIAO_VERIFY_SAME_THREAD = 1;
 
 const int GUATIAO_WIRE_ACCEPTED = 0;
 
@@ -3937,6 +3975,9 @@ final class guatiao_verify extends ffi.Struct {
     ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void> ctx)>
   >
   release;
+
+  @ffi.Uint32()
+  external int flags;
 }
 
 final class guatiao_visitor extends ffi.Struct {

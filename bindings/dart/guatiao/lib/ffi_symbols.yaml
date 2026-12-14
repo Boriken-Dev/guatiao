@@ -204,6 +204,8 @@ files:
         name: guatiao_verified_copies
       c:@F@guatiao_verified_remove:
         name: guatiao_verified_remove
+      c:@F@guatiao_verified_remove_unfinished:
+        name: guatiao_verified_remove_unfinished
       c:@F@guatiao_wire_announce:
         name: guatiao_wire_announce
       c:@F@guatiao_wire_close:

@@ -258,4 +258,51 @@ void main() {
       expect(named['PLACEMENT_${p.name.toUpperCase()}'], p.code);
     }
   });
+
+  final rhaiSource =
+      Platform.environment['GUATIAO_RHAI_SOURCE'] ??
+      repoPath([
+        'crates',
+        'guatiao-source-rhai',
+        'target',
+        'debug',
+        dllFilename('guatiao_source_rhai'),
+      ]);
+  final rhaiBuilt = File(rhaiSource).existsSync();
+  if (!rhaiBuilt) {
+    print('verify_test: no guatiao-source-rhai build at $rhaiSource; skipped');
+  }
+
+  test('a library a source reads on its own thread is refused in words, '
+      'and the check is never shown its script', () {
+    final shown = <String>[];
+    final reg = Registry('dart-verify-rhai', '1.0');
+    addTearDown(reg.close);
+    reg.setVerify((file) => shown.add(file.path.split(RegExp(r'[\\/]')).last));
+    final config = {
+      'dirs': [
+        repoPath(['examples', 'rhai_provider']),
+      ],
+      'kinds': [
+        repoPath([
+          'examples',
+          'greeter_kind',
+          'include',
+          'greeter_kind.kinds.json',
+        ]),
+      ],
+    };
+    var words = '';
+    try {
+      reg.addSourceFile(rhaiSource, config);
+      final changed = reg.refresh();
+      expect(changed['loaded'], isEmpty);
+      words = '${changed['refused']}';
+    } on GuatiaoException catch (e) {
+      words = '$e';
+    }
+    expect(words, contains('own thread'));
+    expect(shown, isNot(contains('rhai_greeter.rhai')));
+    expect(reg.libraries(), isEmpty);
+  }, skip: rhaiBuilt ? false : 'no guatiao-source-rhai build at $rhaiSource');
 }

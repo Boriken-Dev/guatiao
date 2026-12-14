@@ -296,7 +296,14 @@ registry opens from now on is shown to `check(Checked)` as its `role`
 and their `sha256` (`digest` spells the hash as a report does); returning
 accepts, throwing refuses and nothing of the file is mapped or run, a
 `GuatiaoException` keeping its status and anything else `CheckRefused` with
-its text. `Placement.held` maps the file itself, held; `Placement.copy` maps
+its text. The check is bound to the host's thread
+(`GUATIAO_VERIFY_SAME_THREAD`: a Dart callback called from another thread
+aborts, and an isolate may migrate threads, so the core follows the thread
+of the host's latest call): a file a JavaScript, Lua or Rhai source reads on
+its engine's own thread is refused ("own thread") before the check is
+called, such a library cannot load under a check, and the callbacks are
+released on the host's thread; a call the check makes on its own registry is
+answered `Busy`. `Placement.held` maps the file itself, held; `Placement.copy` maps
 a copy kept in `dir`; `allow` is a `Set<Weakening>`. A load's report is
 `{failed, digest}` when refused and carries `loaded.verified` (`digest`,
 `weakened`, `copy`) when accepted; `setVerify(null)` stops checking; a bad

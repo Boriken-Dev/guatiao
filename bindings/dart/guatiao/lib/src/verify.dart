@@ -100,7 +100,10 @@ void setVerify(
       ..dir = strOf(arena, dir ?? '').ref
       ..ctx = nullptr
       ..check = checkCall.nativeFunction
-      ..release = releaseCall.nativeFunction;
+      ..release = releaseCall.nativeFunction
+      // GUATIAO_VERIFY_SAME_THREAD: an isolate-local callback aborts when
+      // called off its isolate's thread, so the core refuses such a read.
+      ..flags = 1;
     _live += 1;
     final status = core.bindings.guatiao_registry_set_verify(registry, setting);
     if (status != Status.ok.code) {
