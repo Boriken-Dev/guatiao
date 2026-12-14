@@ -178,21 +178,20 @@ void main() {
               .having((e) => e.format, 'format', Format.json)
               .having((e) => e.line, 'line', 1)
               .having((e) => e.column, 'column', greaterThan(0))
-              .having((e) => e.message, 'message',
-                  contains('a key repeated in its map'))
-              .having((e) => e.message, 'message',
-                  isNot(contains('hunter2'))),
+              .having(
+                (e) => e.message,
+                'message',
+                contains('a key repeated in its map'),
+              )
+              .having((e) => e.message, 'message', isNot(contains('hunter2'))),
         ),
       );
     }
     // Another object may hold the same key, and so may a nested one.
-    expect(
-      serde.parse('{"a":{"a":1},"b":{"a":2}}'),
-      {
-        'a': {'a': 1},
-        'b': {'a': 2},
-      },
-    );
+    expect(serde.parse('{"a":{"a":1},"b":{"a":2}}'), {
+      'a': {'a': 1},
+      'b': {'a': 2},
+    });
   });
 
   test('a malformed document carries its format and position', () {
