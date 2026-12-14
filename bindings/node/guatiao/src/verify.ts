@@ -35,13 +35,16 @@ export interface Checked {
 }
 
 /**
- * The host's check: returning (or `true`) accepts the file; throwing, or
- * returning `false`, refuses it, and nothing of a refused file is mapped or
+ * The host's check: returning `true` accepts the file; any other answer
+ * (`false`, nothing, `null`, a number, a string) refuses it, naming what it
+ * answered, and so does throwing; nothing of a refused file is mapped or
  * run. A thrown `GuatiaoError` keeps its status; anything else is
- * `CheckRefused` with its words. It runs while the registry loads, and must
- * not call that registry.
+ * `CheckRefused` with its words. It runs on the host's thread while the
+ * registry loads (a file a JavaScript, Lua or Rhai source reads on its
+ * engine's own thread is refused, "own thread", before the check is
+ * called), and a call it makes on that registry is answered `Busy`.
  */
-export type Check = (file: Checked) => void | boolean;
+export type Check = (file: Checked) => boolean;
 
 export interface VerifyOptions {
   /** Where the checked bytes are mapped from; `'held'` unless named. */
@@ -62,6 +65,17 @@ let live = 0;
 export function verifyStatesLive(): number {
   return live;
 }
+
+/** What a check answered, as words. */
+function describeAnswer(answer: unknown): string {
+  if (answer === undefined) return 'nothing (undefined)';
+  if (typeof answer === 'string') return `the string ${JSON.stringify(answer)}`;
+  if (typeof answer === 'object' && answer !== null) return `an object (${answer.constructor?.name ?? 'Object'})`;
+  return String(answer);
+}
+
+/** `GUATIAO_VERIFY_SAME_THREAD`: koffi marshals a call from another thread to the event loop the host is blocked on. */
+const SAME_THREAD = 1;
 
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -104,8 +118,8 @@ export function setVerify(registry: bigint, check: Check | null, options: Verify
       const sha256 = n.bytesAt(n.ptrAt(c, CHECKED.sha256), 32);
       const path = n.textAt(n.ptrAt(c, CHECKED.path), n.size(c, CHECKED.path + WORD));
       const answer = inCall(() => check({ role, path, data, sha256, digest: `sha256:${hex(sha256)}` }));
-      if (answer === false) {
-        writeErr(err, Status.ERR_REFUSED, "the host's check refused it");
+      if (answer !== true) {
+        writeErr(err, Status.ERR_REFUSED, `the host's check answered ${describeAnswer(answer)}, not true`);
         return Status.ERR_REFUSED;
       }
       return Status.OK;
@@ -139,6 +153,7 @@ export function setVerify(registry: bigint, check: Check | null, options: Verify
     n.setU32(setting, VERIFY.structSize, SIZE.verify);
     n.setU32(setting, VERIFY.placement, placement);
     n.setU32(setting, VERIFY.allow, allow);
+    n.setU32(setting, VERIFY.flags, SAME_THREAD);
     // The core copies `dir` while the call runs.
     const dir = n.encode(options.dir ?? '');
     const dirAt = n.alloc(Math.max(1, dir.length));

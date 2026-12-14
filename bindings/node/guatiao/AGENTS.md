@@ -146,9 +146,17 @@ the system directory, `'path'` also in the current directory and on
 the registry opens from now on is shown to `check(Checked)` as its `role`
 (`'library'`, `'source'`, `'import'`, `'file'`), `path`, the exact `data`
 bytes and their `sha256` (`digest` spells the hash as a report does);
-returning (or `true`) accepts, throwing or returning `false` refuses and
-nothing of the file is mapped or run, a `GuatiaoError` keeping its status
-and anything else `CheckRefused` with its text. `placement` is `'held'` (the
+returning exactly `true` accepts; any other answer (`false`, nothing,
+`null`, a number, a string) and throwing refuse, and nothing of the file is
+mapped or run: an answer is refused with "the host's check answered X, not
+true", a thrown `GuatiaoError` keeping its status and anything else
+`CheckRefused` with its text. The check is bound to the host's thread
+(`GUATIAO_VERIFY_SAME_THREAD`: koffi would marshal a call from another
+thread to the event loop the host is blocked on), so a file a JavaScript,
+Lua or Rhai source reads on its engine's own thread is refused ("own
+thread") before the check is called and such a library cannot load under a
+check; the callbacks are released on the host's thread. A call the check
+makes on its own registry is answered `Busy`. `placement` is `'held'` (the
 file itself, held) or `'copy'` (kept in `dir`); `allow` lists `'unheld'`,
 `'sharedCopyDir'`, `'copyByPath'`, `'changedDeclaration'`. A load's answer is
 `{ failed, digest }` when refused and carries `loaded.verified` (`digest`,
