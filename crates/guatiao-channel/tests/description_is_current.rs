@@ -13,16 +13,17 @@
 use std::path::PathBuf;
 
 use guatiao::Alloc;
-use guatiao_channel::{ChannelSinkVtable, ChannelVtable};
+use guatiao::library::Kind;
+use guatiao::library::kind::kind_document;
+use guatiao_channel::{Channel, ChannelSink, ChannelSinkVtable, ChannelVtable};
 use guatiao_serde::Presentation;
 use guatiao_serde::text::json;
 
 fn rendered() -> String {
-    let kinds = [
-        ChannelVtable::description(),
-        ChannelSinkVtable::description(),
-    ];
-    let document = format!("{{\"kinds\":[{}]}}", kinds.join(","));
+    let document = kind_document(&[
+        <dyn Channel as Kind>::describe,
+        <dyn ChannelSink as Kind>::describe,
+    ]);
     let value = json::from_str(&document, Alloc::rust(), Presentation::new())
         .expect("a kind's description is JSON");
     let mut text = json::to_string_pretty(&value, Presentation::new()).expect("written");

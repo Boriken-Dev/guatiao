@@ -35,39 +35,6 @@ const described = kindsOf({
       ]
     },
     {
-      "name": "channel",
-      "floor_hash": 3787630980,
-      "object": true,
-      "slots": [
-        {
-          "name": "send",
-          "required": true,
-          "fallible": true,
-          "args": [
-            {
-              "name": "bytes",
-              "type": "bytes"
-            }
-          ]
-        },
-        {
-          "name": "close",
-          "required": true,
-          "fallible": false,
-          "args": [
-            {
-              "name": "status",
-              "type": "u32"
-            },
-            {
-              "name": "reason",
-              "type": "str"
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "channel_sink",
       "floor_hash": 4115266557,
       "object": true,
@@ -99,12 +66,54 @@ const described = kindsOf({
           ]
         }
       ]
+    },
+    {
+      "name": "channel",
+      "floor_hash": 3787630980,
+      "object": true,
+      "slots": [
+        {
+          "name": "send",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "bytes",
+              "type": "bytes"
+            }
+          ]
+        },
+        {
+          "name": "close",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "status",
+              "type": "u32"
+            },
+            {
+              "name": "reason",
+              "type": "str"
+            }
+          ]
+        }
+      ]
     }
   ]
 });
 
 /** Starts a channel that sends back every message it is given. */
 export const ChannelEcho = described["channel_echo"];
+
+/**
+ * What the provider writes back on, handed in by the host.
+ *
+ * The host implements it and hands it over with the call that starts
+ * the channel; the provider owns it from then on, makes every call on it
+ * from one thread at a time, and destroys it when done.
+ */
+export const ChannelSink = described["channel_sink"];
 
 /**
  * What the host writes on, handed back by the provider that started it.
@@ -115,12 +124,3 @@ export const ChannelEcho = described["channel_echo"];
  * channel is `close(GUATIAO_OK, "")`.
  */
 export const Channel = described["channel"];
-
-/**
- * What the provider writes back on, handed in by the host.
- *
- * The host implements it and hands it over with the call that starts
- * the channel; the provider owns it from then on, makes every call on it
- * from one thread at a time, and destroys it when done.
- */
-export const ChannelSink = described["channel_sink"];

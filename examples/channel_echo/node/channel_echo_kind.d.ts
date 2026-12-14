@@ -44,71 +44,6 @@ export interface ChannelEchoRemote extends k.RemoteBase<typeof ChannelEcho> {
 export declare const ChannelEcho: k.DescribedKind<ChannelEcho, ChannelEchoRemote, false>;
 
 /**
- * What the host writes on, handed back by the provider that started it.
- *
- * The provider implements it and the host holds the channel object,
- * which may be shared between threads: `send` may be called from several
- * at once, each thread's messages kept in its own order. Dropping the
- * channel is `close(GUATIAO_OK, "")`.
- *
- * The `channel` kind: what an object of it implements.
- */
-export interface Channel {
-  /**
-   * One message to the provider, lent for the call. Returns once the
-   * provider has taken it, which may wait on the provider; answers
-   * `GUATIAO_ERR_GONE` once either side has closed, and a `send` that
-   * was waiting when the host closed answers it too.
-   */
-  send(bytes: Uint8Array): void;
-  /**
-   * Ends the stream from the host's side, with a `guatiao_status` the
-   * provider hands to the sink's `closed`: `GUATIAO_OK` (0) for a plain
-   * end, an error status otherwise. `reason` is UTF-8 text for people,
-   * lent for the call and empty when there is none: why the host gives
-   * up. Called once, and returns without waiting for a `receive` still
-   * running; `send` answers `GUATIAO_ERR_GONE` after it. Cannot fail,
-   * bar a `reason` that is not UTF-8, which is refused with
-   * `GUATIAO_ERR_BAD_VALUE` before this runs and leaves the stream as
-   * it was.
-   */
-  close(status: number, reason: string): void;
-}
-
-/** A caller's handle on a `channel` table or object: a method per slot. */
-export interface ChannelRemote extends k.RemoteBase<typeof Channel> {
-  /**
-   * One message to the provider, lent for the call. Returns once the
-   * provider has taken it, which may wait on the provider; answers
-   * `GUATIAO_ERR_GONE` once either side has closed, and a `send` that
-   * was waiting when the host closed answers it too.
-   */
-  send(bytes: Uint8Array | ArrayBuffer | ArrayBufferView): void;
-  /**
-   * Ends the stream from the host's side, with a `guatiao_status` the
-   * provider hands to the sink's `closed`: `GUATIAO_OK` (0) for a plain
-   * end, an error status otherwise. `reason` is UTF-8 text for people,
-   * lent for the call and empty when there is none: why the host gives
-   * up. Called once, and returns without waiting for a `receive` still
-   * running; `send` answers `GUATIAO_ERR_GONE` after it. Cannot fail,
-   * bar a `reason` that is not UTF-8, which is refused with
-   * `GUATIAO_ERR_BAD_VALUE` before this runs and leaves the stream as
-   * it was.
-   */
-  close(status: number, reason: string): void;
-}
-
-/**
- * What the host writes on, handed back by the provider that started it.
- *
- * The provider implements it and the host holds the channel object,
- * which may be shared between threads: `send` may be called from several
- * at once, each thread's messages kept in its own order. Dropping the
- * channel is `close(GUATIAO_OK, "")`.
- */
-export declare const Channel: k.DescribedKind<Channel, ChannelRemote, true>;
-
-/**
  * What the provider writes back on, handed in by the host.
  *
  * The host implements it and hands it over with the call that starts
@@ -172,3 +107,68 @@ export interface ChannelSinkRemote extends k.RemoteBase<typeof ChannelSink> {
  * from one thread at a time, and destroys it when done.
  */
 export declare const ChannelSink: k.DescribedKind<ChannelSink, ChannelSinkRemote, true>;
+
+/**
+ * What the host writes on, handed back by the provider that started it.
+ *
+ * The provider implements it and the host holds the channel object,
+ * which may be shared between threads: `send` may be called from several
+ * at once, each thread's messages kept in its own order. Dropping the
+ * channel is `close(GUATIAO_OK, "")`.
+ *
+ * The `channel` kind: what an object of it implements.
+ */
+export interface Channel {
+  /**
+   * One message to the provider, lent for the call. Returns once the
+   * provider has taken it, which may wait on the provider; answers
+   * `GUATIAO_ERR_GONE` once either side has closed, and a `send` that
+   * was waiting when the host closed answers it too.
+   */
+  send(bytes: Uint8Array): void;
+  /**
+   * Ends the stream from the host's side, with a `guatiao_status` the
+   * provider hands to the sink's `closed`: `GUATIAO_OK` (0) for a plain
+   * end, an error status otherwise. `reason` is UTF-8 text for people,
+   * lent for the call and empty when there is none: why the host gives
+   * up. Called once, and returns without waiting for a `receive` still
+   * running; `send` answers `GUATIAO_ERR_GONE` after it. Cannot fail,
+   * bar a `reason` that is not UTF-8, which is refused with
+   * `GUATIAO_ERR_BAD_VALUE` before this runs and leaves the stream as
+   * it was.
+   */
+  close(status: number, reason: string): void;
+}
+
+/** A caller's handle on a `channel` table or object: a method per slot. */
+export interface ChannelRemote extends k.RemoteBase<typeof Channel> {
+  /**
+   * One message to the provider, lent for the call. Returns once the
+   * provider has taken it, which may wait on the provider; answers
+   * `GUATIAO_ERR_GONE` once either side has closed, and a `send` that
+   * was waiting when the host closed answers it too.
+   */
+  send(bytes: Uint8Array | ArrayBuffer | ArrayBufferView): void;
+  /**
+   * Ends the stream from the host's side, with a `guatiao_status` the
+   * provider hands to the sink's `closed`: `GUATIAO_OK` (0) for a plain
+   * end, an error status otherwise. `reason` is UTF-8 text for people,
+   * lent for the call and empty when there is none: why the host gives
+   * up. Called once, and returns without waiting for a `receive` still
+   * running; `send` answers `GUATIAO_ERR_GONE` after it. Cannot fail,
+   * bar a `reason` that is not UTF-8, which is refused with
+   * `GUATIAO_ERR_BAD_VALUE` before this runs and leaves the stream as
+   * it was.
+   */
+  close(status: number, reason: string): void;
+}
+
+/**
+ * What the host writes on, handed back by the provider that started it.
+ *
+ * The provider implements it and the host holds the channel object,
+ * which may be shared between threads: `send` may be called from several
+ * at once, each thread's messages kept in its own order. Dropping the
+ * channel is `close(GUATIAO_OK, "")`.
+ */
+export declare const Channel: k.DescribedKind<Channel, ChannelRemote, true>;
