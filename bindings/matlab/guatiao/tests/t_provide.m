@@ -19,6 +19,7 @@ function cases = t_provide()
     'nothing crosses when an argument is refused before the call', @refused_before
     'a call refused at one handed-over argument still takes the others', @refused_handed
     'a call whose wrapping fails still lets go of everything handed over', @wrapping_fails
+    'a dispatcher whose clean-up raises still answers, and keeps what it took', @cleanup_raises
     'an instance per configuration, closed when its host destroys it', @configured
     'create builds nothing when it has nowhere to put the instance', @create_null_out
     'a provider says why it cannot run here', @availability
@@ -261,6 +262,43 @@ function wrapping_fails()
   expect_equal(gtfixture('listeners_destroyed'), gone + 2, 'both listeners destroyed');
   expect_equal(guatiao_mex('handles', 5), remotes, 'no remote left filed');
   expect_equal(guatiao_mex('handles', 1), owners, 'no owner left filed');
+end
+
+function cleanup_raises()
+  % A method fails after it was handed its arguments, and reading its
+  % error fails too (a stand-in status_of that raises, ahead on the path).
+  % The dispatcher answers all the same and says it took what it was
+  % handed, so the gateway does not let it go: a method may have kept it.
+  e = guatiao.internal.kinds('of', 'gtt.Pair');
+  id = guatiao.internal.held('hold', gtt.Sizes());
+  held = onCleanup(@() guatiao.internal.held('release', id, false));
+  dir = tempname();
+  mkdir(fullfile(dir, '+guatiao', '+internal'));
+  gone = onCleanup(@() remove_shadow(dir));
+  file = fopen(fullfile(dir, '+guatiao', '+internal', 'status_of.m'), 'w');
+  fprintf(file, 'function [code, message] = status_of(err)\n  error(''shadow:raises'', ''unreadable'');\nend\n');
+  fclose(file);
+  addpath(dir);
+  rehash();
+  failure = '';
+  try
+    r = guatiao.internal.dispatch(e.cid, 1, 65536 + 16 * id, {0.5, 0.5}, 1);
+  catch err
+    failure = err.message;
+  end
+  remove_shadow(dir);
+  expect_equal(failure, '', 'it raises nothing');
+  expect_true(iscell(r) && numel(r) == 4, 'it answers');
+  expect_true(r{1} ~= 0, 'with a refusal');
+  expect_true(r{4}, 'and took what it was handed');
+end
+
+function remove_shadow(dir)
+  if exist(dir, 'dir')
+    rmpath(dir);
+    rehash();
+    rmdir(dir, 's');
+  end
 end
 
 function configured()
