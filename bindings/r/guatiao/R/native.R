@@ -48,8 +48,8 @@ use_library <- function(path, library = "guatiao") {
 }
 
 # Where to look for library `lib` (0 core, 1 serde, 2 intake), best first:
-# what use_library named, the surface's own variable, GUATIAO_LIBRARY, then
-# the platform's search. A directory holds the surface's file under its
+# what use_library named, the surface's own variable, GUATIAO_LIBRARY; the
+# platform's search by file name only when none of them names anything. A directory holds the surface's file under its
 # platform name; a file named for the surface is taken as it is; a
 # GUATIAO_LIBRARY file serves every surface it exports, else the surface's
 # own file beside it does.
@@ -68,8 +68,10 @@ use_library <- function(path, library = "guatiao") {
   if (nzchar(own)) out <- c(out, from(own, FALSE))
   env <- Sys.getenv("GUATIAO_LIBRARY")
   if (nzchar(env)) out <- c(out, from(env, TRUE))
-  # The platform's own search, by file name.
-  unique(c(out, file))
+  # The platform's own search, by file name: not after a library was
+  # named, or a stray file on PATH would answer for the one that failed.
+  if (length(out) == 0L) out <- file
+  unique(out)
 }
 
 .gt_ensure <- function(lib) {
@@ -84,12 +86,14 @@ use_library <- function(path, library = "guatiao") {
       .gt_state$opened[lib + 1L] <- path
       return(invisible(NULL))
     }
-    if (r[[1L]] == 2L) {
-      stop(structure(class = c("guatiao_library_not_found", "error", "condition"),
-        list(message = sprintf("%s at %s lacks the export %s: not a build of %s", .gt_bases[lib + 1L],
-          path, r[[2L]], .gt_bases[lib + 1L]), call = NULL, basename = .gt_bases[lib + 1L], looked = path)))
+    why <- if (r[[1L]] == 2L) {
+      sprintf("lacks the export %s: not a build of %s", r[[2L]], .gt_bases[lib + 1L])
+    } else if (grepl("error 193$", r[[2L]])) {
+      paste0(r[[2L]], ": a file built for another architecture than this R")
+    } else {
+      r[[2L]]
     }
-    reasons <- c(reasons, sprintf("%s (%s)", path, r[[2L]]))
+    reasons <- c(reasons, sprintf("%s (%s)", path, why))
   }
   variable <- if (nzchar(.gt_variables[lib + 1L])) paste0(.gt_variables[lib + 1L], " or ") else ""
   stop(structure(class = c("guatiao_library_not_found", "error", "condition"),
