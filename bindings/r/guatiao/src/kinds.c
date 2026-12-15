@@ -104,7 +104,7 @@ static void prep_slot(gt_slot *s) {
 
 /* A kind's C description, kept for the session: tables built from it are. */
 SEXP C_kind_new(SEXP name, SEXP floor_hash, SEXP object, SEXP args, SEXP rets, SEXP fallible, SEXP required,
-                SEXP arg_kinds, SEXP slot_names, SEXP arg_names, SEXP int64) {
+                SEXP sensitive, SEXP arg_kinds, SEXP slot_names, SEXP arg_names, SEXP int64) {
   int obj = Rf_asLogical(object) == 1;
   int user = (int)XLENGTH(rets);
   int n = user + (obj ? 1 : 0);
@@ -181,6 +181,7 @@ SEXP C_kind_new(SEXP name, SEXP floor_hash, SEXP object, SEXP args, SEXP rets, S
     s->ret = INTEGER(rets)[i];
     s->fallible = LOGICAL(fallible)[i] == 1;
     s->required = LOGICAL(required)[i] == 1;
+    s->sensitive = LOGICAL(sensitive)[i] == 1;
     s->kind = k;
     s->index_r = i + 1;
   }
@@ -425,12 +426,14 @@ static void raise_called(guatiao_status st, guatiao_provider_error *err) {
   Rf_error("unreachable");
 }
 
-/* A tree answered by a slot, moved into the binding's allocator so it
- * outlives the library: a slot that ignored the carrier built it in its
- * own, wholly or in part. */
-static guatiao_status into_binding(guatiao_value *v) {
-  return gt_core.guatiao_value_make_local(v, &gt_binding_alloc);
+/* A tree answered by a slot, moved into `home` so it outlives the
+ * library: a slot that ignored the carrier built it in its own, wholly
+ * or in part. */
+static guatiao_status into_home(guatiao_value *v, const guatiao_alloc *home) {
+  return gt_core.guatiao_value_make_local(v, home);
 }
+
+static guatiao_status into_binding(guatiao_value *v) { return into_home(v, &gt_binding_alloc); }
 
 /* The allocator a container node records when it can build, else `fallback`. */
 static const guatiao_alloc *recorded_alloc(const guatiao_value *node, const guatiao_alloc *fallback) {
@@ -475,6 +478,7 @@ static void drop_answer(const gt_slot *sl, out_store *out) {
 
 static SEXP remote_answer(const gt_slot *sl, out_store *outs, int mode) {
   out_store out = *outs;
+  const guatiao_alloc *home = sl->sensitive ? gt_wiping_alloc() : &gt_binding_alloc;
   switch (sl->ret) {
   case R_NONE: return R_NilValue;
   case S_STRING: {
@@ -482,7 +486,18 @@ static SEXP remote_answer(const gt_slot *sl, out_store *outs, int mode) {
     set_absent(&v);
     v.tag = GUATIAO_STRING;
     v.payload.text = out.s;
-    return gt_take_text(&v);
+    if (!sl->sensitive) return gt_take_text(&v);
+    guatiao_status moved = into_home(&v, home);
+    if (moved != GUATIAO_OK) {
+      gt_free(&v);
+      gt_raise(moved, "moving the answer into the wiping allocator");
+    }
+    SEXP owner = gt_owner_new(&v, home, R_NilValue);
+    if (!owner) {
+      gt_free(&v);
+      gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
+    }
+    return owner;
   }
   case S_VALUE:
   case S_MAP:
@@ -490,12 +505,13 @@ static SEXP remote_answer(const gt_slot *sl, out_store *outs, int mode) {
     guatiao_value v = out.v;
     if (sl->ret == S_MAP) v.tag = GUATIAO_MAP;
     if (sl->ret == S_LIST) v.tag = GUATIAO_LIST;
-    guatiao_status moved = into_binding(&v);
+    guatiao_status moved = into_home(&v, home);
     if (moved != GUATIAO_OK) {
       gt_free(&v);
-      gt_raise(moved, "moving the answer into this binding's allocator");
+      gt_raise(moved, sl->sensitive ? "moving the answer into the wiping allocator"
+                                     : "moving the answer into this binding's allocator");
     }
-    SEXP owner = gt_owner_new(&v, &gt_binding_alloc, R_NilValue);
+    SEXP owner = gt_owner_new(&v, home, R_NilValue);
     if (!owner) {
       gt_free(&v);
       gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
@@ -541,10 +557,14 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   int built[GT_MAX_ARGS];
   guatiao_value *lent[GT_MAX_ARGS]; /* a lent tree of the caller's, settled once the call returns */
   const guatiao_alloc *lent_home[GT_MAX_ARGS];
+  gt_owner *lent_owners[GT_MAX_ARGS];
+  gt_owner *moving_owners[GT_MAX_ARGS];
   void *values[GT_MAX_ARGS + 3];
   memset(store, 0, sizeof store);
   memset(built, 0, sizeof built);
   memset(lent, 0, sizeof lent);
+  memset(lent_owners, 0, sizeof lent_owners);
+  memset(moving_owners, 0, sizeof moving_owners);
   for (int j = 0; j < sl->nargs; j++) set_absent(&tmp[j]);
   char msg[1024];
   msg[0] = '\0';
@@ -641,9 +661,41 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
         arg_refused(msg, sizeof msg, sl, j, "a read-only view is not lent");
         break;
       }
+      if (s >= S_LENT_VALUE && s <= S_LENT_LIST) {
+        if (o->reveals > 0 || o->lent > 0) {
+          fail = GUATIAO_ERR_BUSY;
+          arg_refused(msg, sizeof msg, sl, j,
+                      o->reveals > 0 ? "this value is being revealed" : "this value is already lent to a call");
+          break;
+        }
+        for (int k = 0; k < j; k++) {
+          if (lent_owners[k] == o || moving_owners[k] == o) {
+            fail = GUATIAO_ERR_BUSY;
+            arg_refused(msg, sizeof msg, sl, j, "this value is already used in this call");
+            break;
+          }
+        }
+        if (fail) break;
+      }
       if (s >= S_TAKEN_VALUE) {
         int moving = (o->flags & GT_OWNED) && XLENGTH(VECTOR_ELT(x, 1)) == 0;
-        if (!moving) {
+        if (moving) {
+          if (o->reveals > 0 || o->lent > 0) {
+            fail = GUATIAO_ERR_BUSY;
+            arg_refused(msg, sizeof msg, sl, j,
+                        o->reveals > 0 ? "this value is being revealed" : "this value is lent to a call");
+            break;
+          }
+          for (int k = 0; k < j; k++) {
+            if (lent_owners[k] == o || moving_owners[k] == o) {
+              fail = GUATIAO_ERR_BUSY;
+              arg_refused(msg, sizeof msg, sl, j, "this value is already used in this call");
+              break;
+            }
+          }
+          if (fail) break;
+          moving_owners[j] = o;
+        } else {
           /* A view is handed over as a copy; its value stays the caller's. */
           guatiao_status st = gt_core.guatiao_value_clone(&gt_binding_alloc, node, &tmp[j]);
           if (st) {
@@ -667,6 +719,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     if (s >= S_LENT_VALUE && s <= S_LENT_LIST && !built[j]) {
       lent[j] = node;
       lent_home[j] = recorded_alloc(node, o->alloc);
+      lent_owners[j] = o;
     }
   }
   if (fail) {
@@ -674,6 +727,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     UNPROTECT(1);
     gt_raise(fail, "%s", msg);
   }
+  const guatiao_alloc *carrier = sl->sensitive ? gt_wiping_alloc() : &gt_binding_alloc;
   /* Nothing below fails: what is handed over crosses now. */
   guatiao_object lent_objects[GT_MAX_ARGS];
   for (int j = 0; j < sl->nargs; j++) {
@@ -715,6 +769,10 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     }
   }
 
+  for (int j = 0; j < sl->nargs; j++) {
+    if (lent_owners[j]) lent_owners[j]->lent++;
+  }
+
   void *ctx = r->ctx;
   int n = 0;
   values[n++] = &ctx;
@@ -722,11 +780,9 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   out_store out;
   memset(&out, 0, sizeof out);
   void *outp = &out;
-  if (sl->ret == S_VALUE) {
-    out.v.payload.map.alloc = &gt_binding_alloc; /* the carrier: an ABSENT value naming our allocator */
-  } else if (sl->ret == S_MAP || sl->ret == S_LIST) {
-    out.v.payload.map.alloc = &gt_binding_alloc;
-    outp = &out.v.payload.map;
+  if (sl->ret == S_VALUE || sl->ret == S_MAP || sl->ret == S_LIST) {
+    out.v.payload.map.alloc = carrier; /* the carrier: an ABSENT value naming the allocator */
+    if (sl->ret != S_VALUE) outp = &out.v.payload.map;
   }
   if (sl->ret != R_NONE) values[n++] = &outp;
   guatiao_provider_error err;
@@ -748,6 +804,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
       if (moved != GUATIAO_OK && settled == GUATIAO_OK) settled = moved;
     }
   for (int j = 0; j < sl->nargs; j++) {
+    if (lent_owners[j] && lent_owners[j]->lent > 0) lent_owners[j]->lent--;
     int s = sl->args[j];
     if (s < S_TAKEN_VALUE && built[j]) gt_free(&tmp[j]); /* what was handed over is the callee's */
   }
@@ -1268,13 +1325,13 @@ SEXP C_answer(SEXP answer, SEXP result) {
     *(guatiao_object *)out = o;
     return R_NilValue;
   }
-  const guatiao_alloc *a = &gt_binding_alloc;
+  const guatiao_alloc *a = ans->slot->sensitive ? gt_wiping_alloc() : &gt_binding_alloc;
   if (ans->ret == S_VALUE) {
     const guatiao_alloc *c = ((guatiao_value *)out)->payload.map.alloc;
-    if (c) a = c;
+    if (c && c->struct_size >= sizeof(guatiao_alloc) && c->alloc && c->free) a = c;
   } else if (ans->ret == S_MAP || ans->ret == S_LIST) {
     const guatiao_alloc *c = ((guatiao_map *)out)->alloc;
-    if (c) a = c;
+    if (c && c->struct_size >= sizeof(guatiao_alloc) && c->alloc && c->free) a = c;
   }
   guatiao_value tmp;
   gt_build_or_raise(result, a, &tmp);

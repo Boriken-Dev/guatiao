@@ -81,6 +81,8 @@ typedef struct gt_owner {
   guatiao_value *root;
   const guatiao_alloc *alloc; /* for containers built where nothing is recorded */
   int flags;
+  int reveals; /* active reveal() views reading this tree */
+  int lent;    /* active lent() calls borrowing this tree */
 } gt_owner;
 
 /* A new owner of a fresh root node holding `v` (moved), as an external
@@ -104,6 +106,9 @@ const guatiao_alloc *gt_alloc_for(const guatiao_value *node, const gt_owner *o);
 
 /* An allocator argument: NULL or an external pointer to one. */
 const guatiao_alloc *gt_alloc_arg(SEXP a);
+
+/* The library's wiping allocator, filled once per session. */
+const guatiao_alloc *gt_wiping_alloc(void);
 
 /* ---- conversions ---------------------------------------------------------- */
 

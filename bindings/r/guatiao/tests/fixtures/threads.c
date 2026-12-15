@@ -409,3 +409,122 @@ SEXP fx_catalog_built(SEXP path) {
   memcpy(&f, &p, sizeof f);
   return Rf_ScalarInteger(f());
 }
+
+/* ---- watching allocator and wiping checks -------------------------------- */
+
+typedef guatiao_status (*alloc_default_fn)(guatiao_alloc *out);
+typedef bool (*alloc_is_wiping_fn)(const guatiao_alloc *alloc);
+
+typedef struct fx_watching {
+  guatiao_alloc alloc; /* first field: gt_alloc_arg reads it as guatiao_alloc * */
+  guatiao_alloc base;
+  char needle[64];
+  size_t needle_len;
+  int hits;
+} fx_watching;
+
+static void *fx_watch_alloc(void *ctx, size_t size, size_t align) {
+  fx_watching *w = (fx_watching *)ctx;
+  return w->base.alloc(w->base.ctx, size, align);
+}
+
+static void fx_watch_free(void *ctx, void *p, size_t size, size_t align) {
+  fx_watching *w = (fx_watching *)ctx;
+  if (p && w->needle_len > 0 && size >= w->needle_len) {
+    const uint8_t *bytes = (const uint8_t *)p;
+    for (size_t i = 0; i <= size - w->needle_len; i++) {
+      if (memcmp(bytes + i, w->needle, w->needle_len) == 0) {
+        w->hits++;
+        break;
+      }
+    }
+  }
+  w->base.free(w->base.ctx, p, size, align);
+}
+
+static void fx_watch_finalize(SEXP x) {
+  fx_watching *w = (fx_watching *)R_ExternalPtrAddr(x);
+  free(w);
+  R_ClearExternalPtr(x);
+}
+
+SEXP fx_watching_new(SEXP lib, SEXP needle) {
+  void *p = open_symbol(lib, "guatiao_alloc_default");
+  if (!p) Rf_error("guatiao_alloc_default not found");
+  alloc_default_fn get_def;
+  memcpy(&get_def, &p, sizeof get_def);
+  fx_watching *w = (fx_watching *)calloc(1, sizeof(fx_watching));
+  if (!w) Rf_error("out of memory");
+  if (get_def(&w->base) != GUATIAO_OK) {
+    free(w);
+    Rf_error("guatiao_alloc_default failed");
+  }
+  const char *s = CHAR(STRING_ELT(needle, 0));
+  size_t n = strlen(s);
+  if (n >= sizeof w->needle) n = sizeof w->needle - 1;
+  memcpy(w->needle, s, n);
+  w->needle_len = n;
+  w->alloc.struct_size = (uint32_t)sizeof(guatiao_alloc);
+  w->alloc.ctx = w;
+  w->alloc.alloc = fx_watch_alloc;
+  w->alloc.free = fx_watch_free;
+  w->alloc.release = NULL;
+  SEXP xp = PROTECT(R_MakeExternalPtr(&w->alloc, R_NilValue, R_NilValue));
+  R_RegisterCFinalizerEx(xp, fx_watch_finalize, TRUE);
+  UNPROTECT(1);
+  return xp;
+}
+
+SEXP fx_watching_hits(SEXP xp) {
+  fx_watching *w = (fx_watching *)R_ExternalPtrAddr(xp);
+  return Rf_ScalarInteger(w ? w->hits : -1);
+}
+
+SEXP fx_alloc_is_wiping(SEXP lib, SEXP alloc) {
+  void *p = open_symbol(lib, "guatiao_alloc_is_wiping");
+  if (!p) Rf_error("guatiao_alloc_is_wiping not found");
+  alloc_is_wiping_fn fn;
+  memcpy(&fn, &p, sizeof fn);
+  return Rf_ScalarLogical(fn((const guatiao_alloc *)R_ExternalPtrAddr(alloc)) ? 1 : 0);
+}
+
+SEXP fx_node_alloc_is_wiping(SEXP lib, SEXP node) {
+  void *p = open_symbol(lib, "guatiao_alloc_is_wiping");
+  if (!p) Rf_error("guatiao_alloc_is_wiping not found");
+  alloc_is_wiping_fn fn;
+  memcpy(&fn, &p, sizeof fn);
+  const guatiao_value *v = (const guatiao_value *)R_ExternalPtrAddr(node);
+  const guatiao_alloc *a = NULL;
+  switch (v->tag) {
+  case GUATIAO_MAP: a = v->payload.map.alloc; break;
+  case GUATIAO_LIST: a = v->payload.list.alloc; break;
+  case GUATIAO_STRING:
+  case GUATIAO_NUMBER: a = v->payload.text.alloc; break;
+  case GUATIAO_BYTES: a = v->payload.bytes.alloc; break;
+  default: break;
+  }
+  return Rf_ScalarLogical(fn(a) ? 1 : 0);
+}
+
+SEXP fx_vault_pin_is_wiping(SEXP lib, SEXP table, SEXP ctx) {
+  void *p = open_symbol(lib, "guatiao_alloc_is_wiping");
+  if (!p) Rf_error("guatiao_alloc_is_wiping not found");
+  alloc_is_wiping_fn fn;
+  memcpy(&fn, &p, sizeof fn);
+  value_free_fn free_value = free_of(lib);
+  typedef guatiao_status (*pin_fn)(void *ctx, guatiao_string *out);
+  pin_fn pin;
+  memcpy(&pin, (const char *)R_ExternalPtrAddr(table) + sizeof(guatiao_kind_header) + sizeof(void *), sizeof pin);
+  guatiao_string out;
+  memset(&out, 0, sizeof out);
+  guatiao_status st = pin(R_ExternalPtrAddr(ctx), &out);
+  int wiping = st == GUATIAO_OK && fn(out.alloc);
+  if (st == GUATIAO_OK) {
+    guatiao_value v;
+    memset(&v, 0, sizeof v);
+    v.tag = GUATIAO_STRING;
+    v.payload.text = out;
+    free_value(&v);
+  }
+  return Rf_ScalarLogical(wiping ? 1 : 0);
+}

@@ -36,12 +36,16 @@
 
 #define GT_CORE(X)                                                                              \
   X(guatiao_status, guatiao_value_free, (guatiao_value *v), (v), "")                           \
+  X(guatiao_status, guatiao_value_wipe, (guatiao_value *v), (v), "")                           \
   X(guatiao_status, guatiao_value_clone,                                                       \
     (const guatiao_alloc *alloc, const guatiao_value *src, guatiao_value *out), (alloc, src, out), "") \
   X(guatiao_status, guatiao_value_make_local,                                                  \
     (guatiao_value *v, const guatiao_alloc *alloc), (v, alloc), "")                             \
   X(guatiao_status, guatiao_map_settle_lent,                                                   \
     (guatiao_value *node, const guatiao_alloc *home), (node, home), "")                         \
+  X(guatiao_status, guatiao_alloc_wiping, (guatiao_alloc *out), (out), "")                      \
+  X(bool, guatiao_alloc_is_wiping, (const guatiao_alloc *alloc), (alloc), "")                   \
+  X(bool, guatiao_value_is_sensitive, (const guatiao_value *value), (value), "")                \
   X(guatiao_status, guatiao_value_null, (guatiao_value *out), (out), "")                       \
   X(guatiao_status, guatiao_value_absent, (guatiao_value *out), (out), "")                     \
   X(guatiao_status, guatiao_value_bool, (bool b, guatiao_value *out), (b, out), "")            \

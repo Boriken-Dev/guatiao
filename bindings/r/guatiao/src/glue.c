@@ -267,6 +267,19 @@ const guatiao_alloc *gt_alloc_arg(SEXP a) {
   return (const guatiao_alloc *)R_ExternalPtrAddr(a);
 }
 
+static guatiao_alloc gt_wiping_store;
+static int gt_wiping_ready = 0;
+
+const guatiao_alloc *gt_wiping_alloc(void) {
+  gt_need(GT_LIB_CORE);
+  if (!gt_wiping_ready) {
+    guatiao_status st = GT_CORE_FN(guatiao_alloc_wiping)(&gt_wiping_store);
+    if (st) gt_raise(st, "the wiping allocator could not be initialized");
+    gt_wiping_ready = 1;
+  }
+  return &gt_wiping_store;
+}
+
 void gt_raise_err_free(guatiao_provider_error *err) {
   if (!err || !err->message.cap) return;
   guatiao_value m;

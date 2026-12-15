@@ -18,7 +18,7 @@ destroy(x, ...)
 kind(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
   int64 = "auto", where = topenv(parent.frame()))
 kinds_of(document, known = list(), class = .gt_camel, where = new.env())
-method(..., returns = NULL, required = FALSE, fallible = FALSE)
+method(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive = FALSE)
 lent(shape)
 taken(shape)
 bind_table(kind, table, size, ctx, keep = NULL)
@@ -60,6 +60,10 @@ document may name though the document does not describe them.}
 object kind.}
 \item{required}{A slot every table fills, wherever it is.}
 \item{fallible}{A slot that ends in \code{guatiao_provider_error *err}.}
+\item{sensitive}{A slot whose answer is a secret: the caller names the
+wiping allocator in its carrier and receives a tree or text answer as a
+\code{guatiao_value} kept there, never as an R string; an R provider's
+answer is built there. Not part of the floor hash.}
 \item{shape}{\code{"value"}, \code{"map"}, \code{"list"}, \code{"bytes"} (lent
 only) or an object kind.}
 \item{kind}{A kind, as \code{kind()} answers it.}
@@ -97,8 +101,8 @@ taken), \code{lent("bytes")} on a kind that is not an object kind, and an
 object passed or answered on a slot that is not fallible.
 
 \code{kinds_of(document)} declares, as \code{kind()} would, every kind of a
-description document (each object kind before the kinds naming it), in
-\code{where}: what a host binds a kind from when it has no declaration of
+description document (each object kind before the kinds naming it, carrying
+each slot's \code{sensitive} mark), in \code{where}: what a host binds a kind from when it has no declaration of
 it, such as the document a library carries. A type it does not know or
 kinds referring to each other in a cycle is an error naming the kind and
 the slot.

@@ -793,9 +793,26 @@ SEXP C_value_new(SEXP x, SEXP alloc) {
 SEXP C_value_close(SEXP owner) {
   if (TYPEOF(owner) == EXTPTRSXP) {
     gt_owner *o = (gt_owner *)R_ExternalPtrAddr(owner);
-    if (o && !(o->flags & GT_OWNED)) return R_NilValue; /* a borrowed view is not closed by its reader */
+    if (o) {
+      if (!(o->flags & GT_OWNED)) return R_NilValue; /* a borrowed view is not closed by its reader */
+      if (o->reveals > 0 || o->lent > 0)
+        gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be closed now",
+                 o->reveals > 0 ? "being revealed" : "lent to a call");
+    }
     gt_owner_clear(owner);
   }
+  return R_NilValue;
+}
+
+SEXP C_value_wipe(SEXP owner) {
+  gt_need(GT_LIB_CORE);
+  gt_owner *o = gt_owner_of(owner);
+  if (!(o->flags & GT_OWNED)) gt_raise(GUATIAO_ERR_UNSUPPORTED, "only an owned value can be wiped");
+  if (o->reveals > 0 || o->lent > 0)
+    gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be wiped now",
+             o->reveals > 0 ? "being revealed" : "lent to a call");
+  guatiao_status st = GT_CORE_FN(guatiao_value_wipe)(o->root);
+  if (st) gt_raise(st, "the wipe was refused");
   return R_NilValue;
 }
 
@@ -823,6 +840,12 @@ SEXP C_wire_of(SEXP x) {
 SEXP C_node_read(SEXP node, SEXP numbers) { return gt_read(gt_node_ptr(node, NULL), numbers_arg(numbers)); }
 
 SEXP C_node_tag(SEXP node) { return Rf_ScalarInteger((int)guatiao_tag_of(gt_node_ptr(node, NULL))); }
+
+SEXP C_node_is_sensitive(SEXP node) {
+  gt_need(GT_LIB_CORE);
+  const guatiao_value *v = gt_node_ptr(node, NULL);
+  return Rf_ScalarLogical(GT_CORE_FN(guatiao_value_is_sensitive)(v) ? 1 : 0);
+}
 
 SEXP C_node_length(SEXP node) {
   const guatiao_value *v = gt_node_ptr(node, NULL);
@@ -900,6 +923,9 @@ SEXP C_node_child(SEXP node, SEXP sel) {
 static guatiao_value *writable(SEXP node, gt_owner **o) {
   guatiao_value *v = gt_node_ptr(node, o);
   if ((*o)->flags & GT_READONLY) gt_raise(GUATIAO_ERR_UNSUPPORTED, "this view is read-only");
+  if ((*o)->reveals > 0 || (*o)->lent > 0)
+    gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be changed now",
+             (*o)->reveals > 0 ? "being revealed" : "lent to a call");
   return v;
 }
 
@@ -1096,6 +1122,135 @@ SEXP C_alloc_refuse(SEXP a, SEXP on) {
 }
 
 SEXP C_alloc_binding(void) { return R_MakeExternalPtr((void *)&gt_binding_alloc, R_NilValue, R_NilValue); }
+
+SEXP C_alloc_wiping(void) {
+  return R_MakeExternalPtr((void *)gt_wiping_alloc(), Rf_install("guatiao_alloc"), R_NilValue);
+}
+
+/* ---- revealing a node's own bytes ----------------------------------------- */
+
+typedef struct gt_revealed {
+  const uint8_t *ptr;
+  size_t len;
+  int live;
+  gt_owner *owner;
+} gt_revealed;
+
+static void revealed_finalize(SEXP x) {
+  gt_revealed *r = (gt_revealed *)R_ExternalPtrAddr(x);
+  if (!r) return;
+  free(r);
+  R_ClearExternalPtr(x);
+}
+
+static gt_revealed *revealed_check(SEXP x) {
+  if (TYPEOF(x) != VECSXP || XLENGTH(x) < 1) gt_raise(GUATIAO_ERR_WRONG_KIND, "not a revealed view");
+  SEXP xp = VECTOR_ELT(x, 0);
+  if (TYPEOF(xp) != EXTPTRSXP || R_ExternalPtrTag(xp) != Rf_install("guatiao_revealed"))
+    gt_raise(GUATIAO_ERR_WRONG_KIND, "not a revealed view");
+  return (gt_revealed *)R_ExternalPtrAddr(xp);
+}
+
+static gt_revealed *revealed_of(SEXP x) {
+  gt_revealed *r = revealed_check(x);
+  if (!r || !r->live) gt_raise(GUATIAO_ERR_GONE, "the revealed view has expired");
+  return r;
+}
+
+typedef struct reveal_job {
+  SEXP fun;
+  SEXP view;
+  gt_revealed *rev;
+} reveal_job;
+
+static SEXP reveal_run(void *p) {
+  reveal_job *j = (reveal_job *)p;
+  SEXP call = PROTECT(Rf_lang2(j->fun, j->view));
+  SEXP out = Rf_eval(call, R_BaseEnv);
+  UNPROTECT(1);
+  return out;
+}
+
+static void reveal_clean(void *p, Rboolean jump) {
+  (void)jump;
+  reveal_job *j = (reveal_job *)p;
+  if (j->rev) {
+    j->rev->live = 0;
+    j->rev->ptr = NULL;
+    j->rev->len = 0;
+    if (j->rev->owner && j->rev->owner->reveals > 0) j->rev->owner->reveals--;
+    j->rev->owner = NULL;
+  }
+}
+
+SEXP C_node_reveal(SEXP node, SEXP fun) {
+  if (!Rf_isFunction(fun)) gt_raise(GUATIAO_ERR_BAD_VALUE, "f is a function");
+  gt_owner *o = NULL;
+  const guatiao_value *v = gt_node_ptr(node, &o);
+  if (o->lent > 0) gt_raise(GUATIAO_ERR_BUSY, "this value is lent to a call: it cannot be revealed now");
+  const uint8_t *ptr = NULL;
+  size_t len = 0;
+  switch (guatiao_tag_of(v)) {
+  case GUATIAO_STRING:
+  case GUATIAO_NUMBER:
+    ptr = v->payload.text.ptr;
+    len = v->payload.text.len;
+    break;
+  case GUATIAO_BYTES:
+    ptr = v->payload.bytes.ptr;
+    len = v->payload.bytes.len;
+    break;
+  default: gt_raise(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
+  }
+  gt_revealed *rev = (gt_revealed *)calloc(1, sizeof(gt_revealed));
+  if (!rev) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
+  rev->ptr = ptr;
+  rev->len = len;
+  rev->live = 1;
+  rev->owner = o;
+  SEXP xp = PROTECT(R_MakeExternalPtr(rev, Rf_install("guatiao_revealed"), VECTOR_ELT(node, 0)));
+  R_RegisterCFinalizerEx(xp, revealed_finalize, TRUE);
+  SEXP view = PROTECT(Rf_allocVector(VECSXP, 1));
+  SET_VECTOR_ELT(view, 0, xp);
+  Rf_setAttrib(view, R_ClassSymbol, Rf_mkString("guatiao_revealed"));
+  o->reveals++;
+  SEXP token = PROTECT(R_MakeUnwindCont());
+  reveal_job job = {fun, view, rev};
+  SEXP out = R_UnwindProtect(reveal_run, &job, reveal_clean, &job, token);
+  UNPROTECT(3);
+  return out;
+}
+
+SEXP C_revealed_length(SEXP x) {
+  gt_revealed *r = revealed_of(x);
+  return r->len <= (size_t)INT32_MAX ? Rf_ScalarInteger((int)r->len) : Rf_ScalarReal((double)r->len);
+}
+
+SEXP C_revealed_info(SEXP x) {
+  gt_revealed *r = revealed_check(x);
+  return (!r || !r->live) ? Rf_ScalarReal(NA_REAL) : Rf_ScalarReal((double)r->len);
+}
+
+SEXP C_revealed_slice(SEXP x, SEXP idx) {
+  gt_revealed *r = revealed_of(x);
+  if (idx == R_NilValue) {
+    SEXP out = Rf_allocVector(RAWSXP, (R_xlen_t)r->len);
+    if (r->len) memcpy(RAW(out), r->ptr, r->len);
+    return out;
+  }
+  if (TYPEOF(idx) != REALSXP) gt_raise(GUATIAO_ERR_BAD_VALUE, "subscript must be numeric");
+  R_xlen_t m = XLENGTH(idx);
+  const double *ix = REAL(idx);
+  for (R_xlen_t i = 0; i < m; i++) {
+    double d = ix[i];
+    if (ISNAN(d) || d < 1 || d != floor(d) || d > (double)r->len)
+      gt_raise(GUATIAO_ERR_NOT_FOUND, "subscript out of bounds");
+  }
+  SEXP out = Rf_allocVector(RAWSXP, m);
+  uint8_t *dst = RAW(out);
+  for (R_xlen_t i = 0; i < m; i++) dst[i] = r->ptr[(size_t)(ix[i] - 1)];
+  return out;
+}
 
 /* The allocator a node's container records, as an address for a test. */
 SEXP C_node_alloc_address(SEXP node) {
