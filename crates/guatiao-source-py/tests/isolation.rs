@@ -124,15 +124,12 @@ fn main() {
             facts.started() && facts.ran_from(&planted) == runs,
             format!("sitecustomize on PYTHONPATH ran: expected {runs}; {facts:?}"),
         );
-        // The host is told when the environment reaches the interpreter.
-        let told = if runs {
-            "isolation effective= configured= joined=false"
-        } else {
-            ""
-        };
+        // The registry states the setting as given; it has no default,
+        // since leaving it out is not the same as `shipped`.
+        let told = format!("isolation = \"{isolation}\" (no default)");
         check(
             &case.name,
-            facts.get("notes") == told,
+            facts.get("notes") == told.as_str(),
             format!("the refresh's notes: expected `{told}`; {facts:?}"),
         );
     }
@@ -594,13 +591,16 @@ fn child(args: &[String]) {
     if !changed.refused.is_empty() {
         println!("refused: {:?}", changed.refused);
     }
-    // The settings' own marks (`paths`, `isolation`) are told by the
-    // registry; this reads the one about `isolation`.
+    // The registry states each setting given (`paths`, `isolation`, ...);
+    // this reads the notes about `isolation`, the registry's as its text.
     let notes: Vec<String> = changed
         .notes
         .iter()
         .filter(|(_, note)| note.subject() == "isolation")
         .map(|(_, note)| {
+            if note.detail().get("setting").is_some() {
+                return note.text().to_string();
+            }
             let text = |key: &str| {
                 note.detail()
                     .get(key)
