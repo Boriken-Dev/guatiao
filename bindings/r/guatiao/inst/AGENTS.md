@@ -17,7 +17,7 @@ library: one is opened at run time.
 | area | names |
 | --- | --- |
 | library | `use_library`, `has_export` |
-| values | `value`, `absent`, `number`, `is_open`, `tag`, `is_absent`, `is_null`, `value_data`, `node_path`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` |
+| values | `value`, `absent`, `number`, `is_open`, `tag`, `is_absent`, `is_null`, `value_data`, `node_path`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` |
 | typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
@@ -89,7 +89,18 @@ elements, 1 for any other value, 0 for null and absent), `names` (a map's
 keys, in insertion order), `tag(x)` (`"absent"`, `"null"`, `"bool"`,
 `"number"`, `"string"`, `"bytes"`, `"list"`, `"map"`), `is_absent(x)`,
 `is_null(x)`, `node_path(x)` (the intake grammar, positions from 0:
-`"agent[1].name"`), `value(x)` (a deep copy, a new `guatiao_value`).
+`"agent[1].name"`), `value(x)` (a deep copy, a new `guatiao_value`),
+`wiping_alloc()` (the library's wiping allocator, which overwrites
+every block with zeros before releasing it), `is_sensitive(x)` (whether
+any buffer of a node's tree lives in the wiping allocator; `FALSE` for
+plain R data; `print`, `format` and `str` show `[sensitive]`),
+`reveal(x, f)` (calls `f` with a read-only `guatiao_revealed` view over
+a string, number or bytes node's own bytes, supporting `length`, `[`,
+`[[` and `as.raw`; expires when `reveal` returns; `close`, `wipe`,
+writes, handing over and lending raise `Busy` while it runs, as does
+`reveal` while the value is lent to a call), and `wipe(x)` (overwrites
+every byte a `guatiao_value`'s tree owns in any allocator, frees it and
+leaves `x` null).
 
 **Writing**: `v$key <- x` / `v[["key"]] <- x` set an entry in place (a
 new key goes last); `v[[i]] <- x` replaces element `i` of a list, or
@@ -210,6 +221,18 @@ read_length(list(90, 500000000))                    # exact_length
   is (see Kinds).
 
 ## Secrets
+
+`wiping_alloc()` returns the library's wiping allocator, which
+overwrites every block with zeros before releasing it (on `close()`, on
+growth and on moves). `is_sensitive(x)` says whether any buffer of a
+node's tree lives there; `print()`, `format()` and `str()` show
+`[sensitive]` without reading the secret into R. `reveal(x, f)` passes
+`f` a read-only `guatiao_revealed` view over a string, number or bytes
+node's own memory (`length`, `[`, `[[`, `as.raw`) that expires when `f`
+returns; `wipe(x)` overwrites a `guatiao_value` in any allocator, frees
+it and leaves it null. R cannot wipe character strings read into R (kept
+in R's global `CHARSXP` cache) or copies made by `value_data()` or
+`as.raw()`.
 
 `redact(schema, value, placeholder = "[redacted]", alloc = NULL)`
 answers a new value with every field the schema marks (`x-sensitive` or
@@ -434,10 +457,14 @@ the same arguments; a name such as `start` then masks another package's
 when attached); and `<class>Remote`, extending the kind's class and
 `guatiao_remote`, with a method of each generic that calls the slot
 (`call_slot(self, i, args, int64 = NULL)`). It answers the kind's
-description, which `bind` takes. `method(..., returns = NULL, required = FALSE, fallible =
+description, which `bind` takes. `method(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive =
 FALSE)` lists a slot's arguments, named, in order; `required` marks a
 slot every table fills, wherever it is, `fallible` a slot ending in
-`guatiao_provider_error *err`. An object kind's own end is `destroy()`
+`guatiao_provider_error *err`, and `sensitive` a slot whose answer is a
+secret: the caller names `wiping_alloc()` in its carrier and receives a
+tree or `"string"` answer as a `guatiao_value` kept there (never an R
+string), and an R provider's answer is built there (not part of the
+floor hash). An object kind's own end is `destroy()`
 on its remote (`destroy` is an exported S3 generic; a class an R object of the kind has defines its own method, S3 or S4, to hear it destroyed). Refused, as the kind attribute and the library's reader
 refuse them: a kind with no slot, an object kind's slot named `destroy` (`close` is an ordinary name), two arguments of one slot with one name,
 a slot named `header`, a `"list"` argument (a list is lent
@@ -446,7 +473,8 @@ object passed or answered on a slot that is not `fallible`.
 
 `kinds_of(document, known = list(), class = .gt_camel, where = new.env())`
 declares every kind of a description document as `kind()` would (each
-object kind before the kinds naming it) and answers them in a list named
+object kind before the kinds naming it, carrying each slot's
+`sensitive` mark) and answers them in a list named
 by C name: the `<crate>.kinds.json` a kind crate commits, as its JSON text
 (read by the library; no JSON package needed), or the R data
 `reg$kind_descriptions(key)` answers. `known` are kinds a slot may name
@@ -466,8 +494,8 @@ slot; text that is not a description is `BadValue` naming where.
 | `"value"`, `"map"`, `"list"` | `const guatiao_value *` / `map *` / `list *` | a value, a view or R data | a read-only view, valid for the call |
 | `lent("value")`, `lent("map")`, `lent("list")` | the same without `const`, "Lent for the call" | a value or a view, changed in place | a writable view, valid for the call; what is added is built in the allocator the tree records, and what a callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent; a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value), what it answered freed |
 | `taken("value")`, `taken("map")`, `taken("list")` | the same, handed over | a value (moved: it holds absent afterwards), a view (copied) or R data | a value the method owns (and closes, or the collector frees), moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; a null one refuses the call, and each is taken, and freed, even when another argument refuses it |
-| answer `"value"`, `"map"`, `"list"` | `guatiao_value/map/list *out` | a value, moved into this binding's allocator on arrival when the slot built it in its own | any R data or a value, built in the allocator the carrier names (`list()` is an empty map too) |
-| answer `"string"` | `guatiao_string *out` | a string | a string |
+| answer `"value"`, `"map"`, `"list"` | `guatiao_value/map/list *out` | a value, moved into this binding's allocator on arrival when the slot built it in its own (or into `wiping_alloc()` when `sensitive`) | any R data or a value, built in the allocator the carrier names (`list()` is an empty map too) |
+| answer `"string"` | `guatiao_string *out` | a string (or a `guatiao_value` in `wiping_alloc()` when `sensitive`) | a string (built in `wiping_alloc()` when `sensitive`) |
 | answer scalar | `T *out` | a number or logical | a number or logical |
 | answer `NULL` | no answer | `NULL` | ignored |
 | `taken(K)` (object kind) | `guatiao_object` | an S4 or Reference Class object with methods of `K`'s generics, or a remote this side owns (handed over) | `KRemote`, owned: `destroy()` ends it |

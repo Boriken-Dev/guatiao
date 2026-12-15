@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **R keeps a secret in the wiping allocator.** `bindings/r/guatiao` gains
+  `wiping_alloc()`, `is_sensitive()`, `reveal(x, f)` (a read-only
+  `guatiao_revealed` view over a string, number or bytes node's own
+  memory that expires when the call returns, while `close`, `wipe`,
+  mutations, handing over and lending refuse `Busy` and `reveal` refuses
+  while lent), `wipe()`, `[sensitive]` printing, and `sensitive = TRUE`
+  on `method()` (and `"sensitive": true` in `kinds_of()`), naming the
+  wiping allocator in the carrier, answering a `guatiao_value` kept
+  there (a `"string"` answer included, never an R string) and building an
+  R provider's answer there.
+
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a
