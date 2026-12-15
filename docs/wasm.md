@@ -162,8 +162,8 @@ and the host gives the source where the manifests and the kinds'
 descriptions are, and its limits. The source declares exactly these
 settings (`dirs`, `manifests`, `kinds`, `limits`), which a host reads
 before it maps the file; a key it does not declare is refused. `dirs` and
-`manifests` are marked `x-weakens` (what is found there runs as code in
-the source); `limits` is not (the schema is
+`manifests` is found there and runs as code in
+the source (the schema is
 `crates/guatiao-source-wasm/include/wasm.settings.json`), and
 `limits.depth` is refused at start, as
 the engine cannot enforce it.

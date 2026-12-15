@@ -138,7 +138,7 @@ reg.setVerify(
   dir: '/var/lib/myapp/verified',
 );
 final report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
-// (report['loaded'] as Map)['verified']: digest, weakened, copy
+// (report['loaded'] as Map)['verified']: digest, allowances, copy
 ```
 
 `Checked` carries the `role`, the `path`, the exact `data` and `sha256`. A

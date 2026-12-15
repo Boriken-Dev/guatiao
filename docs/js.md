@@ -113,8 +113,7 @@ let changed = registry.refresh();
 The source declares its settings (`dirs`, `manifests`, `kinds`, `limits`;
 `crates/guatiao-source-js/include/js.settings.json`):
 a host reads the schema before it maps the file, and a key it does not
-declare is refused. `dirs` and `manifests` are marked `x-weakens` (what is
-found there runs as code in the source); `limits` is not.
+declare is refused. What is found under `dirs` and `manifests` runs as code in the source.
 
 ```python
 reg.add_source_file("libguatiao_source_js.so", {"dirs": ["js"], "kinds": ["greeter_kind.kinds.json"]})

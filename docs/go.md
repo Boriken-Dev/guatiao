@@ -223,8 +223,7 @@ A source file may declare the settings it accepts. `reg.SourceFileSettings(path)
 answers that JSON Schema as a map without mapping the file (the registry's
 `import_dirs` property is added), and `AddSourceFile` refuses a configuration
 that does not fit it with `ErrBadValue`, in the schema's words, before running
-any of the file's code. `guatiao.Weakened(schema, config)` lists the settings a
-configuration gives that the schema marks `x-weakens`.
+any of the file's code.
 
 ## As a provider
 
@@ -412,7 +411,7 @@ err := reg.SetVerify(&guatiao.Verify{
 	},
 })
 report, _ := reg.LoadFile("/opt/myapp/plugins/libgreeters.so")
-// report["loaded"].(map[string]any)["verified"]: digest, weakened, copy
+// report["loaded"].(map[string]any)["verified"]: digest, allowances, copy
 ```
 
 `Checked` carries the `Role`, the `Path`, the exact `Data` and its `SHA256`.

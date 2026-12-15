@@ -224,10 +224,11 @@ the registry's own `import_dirs`. `add_source_file` checks its
 configuration against the schema before it maps the file, so a
 configuration that does not fit, an unknown key included, is refused
 (`GUATIAO_ERR_BAD_VALUE`) and none of the file's code has run; a file that
-declares no settings is refused. A setting the schema marks `x-weakens`
-that the configuration gives is told as a note with the source's first
-refresh, and `guatiao_schema_weakened` lists them for a host that decides
-for itself. [Encodings](encodings.md) states the symbol and the mark.
+declares no settings is refused. A setting the configuration gives at
+other than its schema default is told as a note with the source's first
+refresh (`<path> = <value> (default: <default>)`), and
+`guatiao_schema_differences` lists them for a host that decides for
+itself. [Encodings](encodings.md) states the symbol and the notes.
 
 ## Checking a library before it runs
 
@@ -335,14 +336,14 @@ load. Those bindings bind theirs, so a JavaScript, Lua or Rhai library
 cannot be loaded under their check. A check that calls its own registry
 is answered `GUATIAO_ERR_BUSY`.
 
-Every check is strict. A file that cannot be held (on Windows, one another
+Every check is on by default. A file that cannot be held (on Windows, one another
 handle has open for writing) is refused unless the host allows `unheld`, and
 a scanned file whose bytes declare something other than what its probe
 showed is refused unless it allows `changed-declaration`; a copy directory
 another account can write is refused unless it allows `shared-copy-dir`,
 and a copy on Linux with no `/proc` unless it allows `copy-by-path` (on
 macOS and FreeBSD a copy is always mapped by its path, and says so); a
-library that loaded under a weakening reports it. A host that sets no check pays nothing:
+library that loaded under an allowance reports it. A host that sets no check pays nothing:
 nothing is read or hashed beyond what loading always does. On Linux a
 library mapped this way is named `/proc/self/fd/N` in debuggers and
 backtraces, and one that finds its imports beside itself (`RUNPATH

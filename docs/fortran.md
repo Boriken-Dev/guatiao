@@ -133,8 +133,7 @@ A source file may declare the settings it accepts:
 without mapping the file (the registry's `import_dirs` property is added),
 `add_source_file` refuses a configuration that does not fit it with
 `GUATIAO_ERR_BAD_VALUE`, in the schema's words, before running any of the
-file's code, and `guatiao_weakened(schema, config, listed)` lists the
-settings a configuration gives that the schema marks `x-weakens`.
+file's code.
 
 A settings screen lists every provider of every loaded library at once, none
 of them built, with `reg%catalog(list)` (a list of maps, best first: what

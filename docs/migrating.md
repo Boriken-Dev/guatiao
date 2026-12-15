@@ -1675,7 +1675,7 @@ no configuration, are unchanged.
   `#[guatiao::kind]`, and a required slot an optional one in every
   binding's declaration: a kind declared required-first is described,
   hashed and laid out as before.
-- **Loosened, never tightened**: the `Kind` bound is off `Remote`,
+- **Relaxed, never tightened**: the `Kind` bound is off `Remote`,
   `Instance`, `Offer` and `Object` and their `Send`/`Sync` impls; the
   `ProviderInfo` doors take `&self` on any lifetime; `ToValue`,
   `FromValue` and `Schema` for `BTreeMap` and `HashMap` take any `MapKey`

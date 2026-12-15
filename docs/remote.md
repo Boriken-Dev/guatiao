@@ -35,13 +35,11 @@ In any language, add the crate's library file as a source, with a
 configuration map. The keys are the schema the file declares
 (`crates/guatiao-source-remote/include/remote.settings.json`, `RemoteSettings`
 in Rust), which a host reads with `Registry::source_file_settings` before it maps the
-file and which refuses any other key. These keys are marked `x-weakens`, so
-a host tells them from the schema: `plain_beyond_loopback` when `true`,
-`security` when `none`, `roots`, `timeout_ms` when `0`, `max_frame` and
-`max_calls` above their defaults, `dirs` and `manifests`, and `policy` when it
-names the `intermediate` or `legacy` profile, `check_validity: false` or
-`allow_chain_when_pinned: true`; the other settings of a policy that are
-looser than modern are told as notes at run time. That `connect`, `child` and
+file and which refuses any other key. Each key states its type, default and
+what it does, so a host tells them from the schema, and a configuration that
+gives a setting at other than its default is told with a note on the first
+refresh (`<path> = <value> (default: <default>)`); the settings of a `policy`
+that differ from modern are told as notes at run time. That `connect`, `child` and
 `dirs`/`manifests` are exclusive, and which scheme takes which security,
 stay the source's own checks when it starts:
 
@@ -49,7 +47,7 @@ stay the source's own checks when it starts:
 | --- | --- |
 | `connect` | `tcp://host:port` (`tls://host:port` the same, TLS required); `quic://host:port` (QUIC); `ws://host:port/path` and `wss://host:port/path` (WebSocket, without and with TLS); `local://name` (a Unix socket's path, or a named pipe's name on Windows); `shm://name` (shared memory beside that); `rdma://host:port` (RDMA, experimental, Linux only) |
 | `rdma_device` | the RDMA device `rdma://` goes through (default: the first listed) |
-| `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`): a weakening of `none`, listed by `RemoteSource::weakened()` |
+| `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`); listed by `RemoteSource::tls_differences()` |
 | `child` | instead of `connect`: a list, the server program and its arguments, run with the link on its stdin and stdout |
 | `security` | `none`, `server-tls` or `mutual-tls` ([Security](#security)): `mutual-tls` on a network unless named; a child, `local://` and `shm://` run `none` alone |
 | `key`, `key_file` | the pre-shared key: text, or a file's bytes; proved both ways with `none`, and at server TLS when the server asks for it |
@@ -169,8 +167,8 @@ proved both ways, no encryption. coqui-web-channel, which carries the
 WebSocket, listens and dials a plain `ws://` on this machine alone
 (loopback) unless told otherwise (`--plain-beyond-loopback`, the
 `plain_beyond_loopback` key, `WsListen::bind_beyond_loopback`: nothing is
-encrypted beyond this machine, a weakening the server says at start and
-`RemoteSource::weakened()` lists); a page on another machine reaches the
+encrypted beyond this machine; the server says it at start and
+`RemoteSource::tls_differences()` lists it); a page on another machine reaches the
 server over `wss://` or `https://`. A link's security is one choice, the
 same as everywhere ([Security](#security)), mutual TLS unless named, and
 the URL must agree with it: `ws://` runs `none` alone, `wss://` the two
@@ -501,7 +499,7 @@ every client. Nothing listens on a network unless told where.
   trust store, or `roots`) and a `key` or `token` (or `key_file`,
   `token_file`), and no identity; a server needs
   its identity and a key or token (`--key-file`, `--token-file`), and
-  lists "client_auth = none" among the settings weaker than modern. A
+  lists "client_auth = none" among the settings that differ from modern. A
   server's token is required at mutual TLS as well; with no TLS the
   server refuses `--token-file`, a token adding nothing to the key's
   proof there. In Rust,
@@ -690,14 +688,14 @@ let connect = WsConnect::new("wss://192.0.2.21:7443/").tls(&host)?;
   | `waiting_per_source`, `waiting_total`, `waiting_rerecord_secs` | `16`, `1000`, `60` |
   | `acl` | none (the server's access control list, above) |
 
-  Every setting looser than modern (TLS 1.2 among them) is listed by
-  `TlsConfig::weakened()`, and the server prints each when it starts. A
-  host's own are listed by `RemoteSource::weakened()`: each setting its
-  configuration or a peer manifest names looser than modern, by peer (a
+  Every setting that differs from modern (TLS 1.2 among them) is listed by
+  `TlsConfig::tls_differences()`, and the server prints each when it starts. A
+  host's own are listed by `RemoteSource::tls_differences()`: each setting its
+  configuration or a peer manifest names that differs from modern, by peer (a
   manifest's after a refresh has read it), for the host to show or log;
   nothing is printed for it. A host in any language reads the same as its
   refresh's `notes` ([a source's note](encodings.md#a-sources-note)): one
-  per setting, about its peer, `weaker than modern: S = V (modern: M)`
+  per setting, about its peer, `differs from the modern profile: S = V (modern: M)`
   with the detail `{"setting", "value", "modern"}`, told by the first
   refresh that finds it.
 - **From C, Python or any language** mutual TLS is the source file's

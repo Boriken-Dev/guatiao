@@ -473,7 +473,7 @@ reg.setVerify(
   { placement: 'copy', dir: '/var/lib/myapp/verified' },
 );
 const report = reg.loadFile('/opt/myapp/plugins/libgreeters.so');
-// report.loaded.verified: { digest, weakened, copy }
+// report.loaded.verified: { digest, allowances, copy }
 ```
 
 The check is given the `role`, the `path`, the exact `data` and its `sha256`.

@@ -124,9 +124,7 @@ declare the settings it accepts: `Guatiao.source_file_settings(reg, path)`
 answers that JSON Schema as a `Dict` without mapping the file (the
 registry's `import_dirs` property is added), `add_source_file!` refuses a
 configuration that does not fit it with `BadValue`, in the schema's words,
-before running any of the file's code, and `weakened(schema, config)`
-lists the settings a configuration gives that the schema marks
-`x-weakens`. `retire!`, `unload!`
+before running any of the file's code. `retire!`, `unload!`
 and `collect!` take a library out, unmapping it when it agrees.
 
 ## As a provider
@@ -259,7 +257,7 @@ Guatiao.set_verify!(reg, placement = :copy, dir = "/var/lib/myapp/verified") do 
     Guatiao.digest(file) in PINNED || error("$(file.path) is not pinned")  # nothing of it runs
 end
 report = Guatiao.load_file(reg, "/opt/myapp/plugins/libgreeters.so")
-report["loaded"]["verified"]   # digest, weakened, copy
+report["loaded"]["verified"]   # digest, allowances, copy
 ```
 
 The check is given a `Checked` (`role`, `path`, the exact `data`, `sha256`).

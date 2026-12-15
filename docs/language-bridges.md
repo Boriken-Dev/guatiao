@@ -130,19 +130,18 @@ The host's configuration names where they are. The table is the shared
 part of the schema the source declares (`Registry::source_file_settings`
 answers the whole of it):
 
-| key | holds | `x-weakens` |
-| --- | --- | --- |
-| `dirs` | directories whose manifests, and those of their immediate subdirectories, are libraries | yes |
-| `manifests` | manifest files | yes |
-| `kinds` | kind description documents | no |
-| `limits` | `{"operations": n, "memory": bytes, "time_ms": n, "depth": n}`, each optional | no |
-| the engine's own | `Engine::Settings` (`guatiao-source-py`'s `paths`) | as the engine marks them |
+| key | holds |
+| --- | --- |
+| `dirs` | directories whose manifests, and those of their immediate subdirectories, are libraries |
+| `manifests` | manifest files |
+| `kinds` | kind description documents |
+| `limits` | `{"operations": n, "memory": bytes, "time_ms": n, "depth": n}`, each optional, none set by default |
+| the engine's own | `Engine::Settings` (`guatiao-source-py`'s `paths`) |
 
-`dirs` and `manifests` are marked `x-weakens` because what is found there
-runs as code in the source; the registry tells a host that sets either
-with a note on the source's first refresh, and `schema::weakened` lists
-them for a host that refuses them under its own profile. `limits` has no
-default and setting one only tightens, so it carries no mark.
+What is found under `dirs` and `manifests` runs as code in the source; the
+registry tells a host that gives a setting at other than its default with a
+note on the source's first refresh, and `schema::differences` lists them for
+a host that applies its own profile.
 
 A source lists the manifests of its own type and passes over those of
 guatiao's sources (`manifest::TYPES`: `python`, `js`, `lua`, `wasm`,

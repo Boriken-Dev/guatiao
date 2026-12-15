@@ -32,22 +32,11 @@ write now.
   `sourceFileSettings(path)` (Node, Dart), `source_file_settings(path)`
   (C++, Lua) answer the schema a source file declares, with the registry's
   `import_dirs`, without mapping the file; a refusal maps as the binding
-  maps the status. Python, Node, Dart and C++ also wrap
-  `guatiao_schema_weakened` (`weakened`, `try_weakened`).
+  maps the status.
 - **Go, Julia, R, MATLAB and Octave, and Fortran answer a source file's
-  settings schema and list the weakened settings of a configuration.**
-  `Registry.SourceFileSettings` (Go), `source_file_settings` (Julia, R,
-  MATLAB and Octave, Fortran) answer the schema of a source file without
-  mapping it, refusing as the C call does, and `Weakened` (Go), `weakened`
-  (Julia, R, MATLAB and Octave) and `guatiao_weakened` (Fortran) list what
-  a configuration gives that the schema marks `x-weakens`.
-- **A schema says where a setting weakens something.** A field marked
-  `x-weakens` (`{"text": .., "when": <schema>?}`) names what the value it
-  is given gives up; `schema::weakened` in Rust and
-  `guatiao_schema_weakened` in C list the marked fields a configuration
-  gives a matching value, as `{path, key, text}`, without quoting any
-  value. `Weakens` and `FieldBuilder::weakens` write the mark and
-  `FieldRef::weakens` reads it. `docs/encodings.md` states it.
+  settings schema.** `Registry.SourceFileSettings` (Go),
+  `source_file_settings` (Julia, R, MATLAB and Octave, Fortran) answer the
+  schema of a source file without mapping it, refusing as the C call does.
 - **A source file declares the settings it accepts, readable before it is
   mapped.** A source file exports the data symbol
   `guatiao_source_settings`: its settings as a JSON Schema, UTF-8 text ended
@@ -59,9 +48,11 @@ write now.
   `add_source_file` checks its configuration against it **before it maps
   the file**, so a configuration that does not fit runs none of the
   file's code (`SourceError::Invalid`, `GUATIAO_ERR_BAD_VALUE`; a
-  declaration that cannot be used is `SourceError::Settings`), and the
-  settings the schema marks `x-weakens` that the configuration gives are
-  told as notes with the source's first refresh. A file with no such symbol
+  declaration that cannot be used is `SourceError::Settings`), and each
+  setting the configuration gives at other than its schema default is
+  told as a note with the source's first refresh: `<path> = <value>
+  (default: <default>)`, with `{"setting", "value", "default"}` as its
+  detail (a secret's value is `[secret]`). A file with no such symbol
   is refused (`SourceError::Settings`, "declares no settings"). The C
   test sources declare their settings.
 - **`guatiao::source!` takes the settings as a type.**
@@ -77,19 +68,17 @@ write now.
   reads before it maps the file (`include/<serves>.settings.json`, each
   with a test that it is current): `dirs`, `manifests`, `kinds` and
   `limits`, and for Python `paths`, `isolation` and `home`. Where a setting
-  gives something up it is marked `x-weakens`: `dirs`, `manifests`, and
-  Python's `paths`, `home` and `isolation` when `inherit`; the registry
-  tells a host that sets one. `guatiao-bridge` gains `BridgeSettings<S>`
+  states what it does in its description (what is found under `dirs`,
+  `manifests`, and Python's `paths` and `home` runs as code in the
+  source); the registry tells a host that gives a setting at other than
+  its default. `guatiao-bridge` gains `BridgeSettings<S>`
   (the shared keys with the engine's own `S` beside them), `LimitsSettings`,
   `NoSettings` and `BridgeSettings::from_map`.
 - **The remote source declares its settings.** `RemoteSettings` is the
   schema committed as `crates/guatiao-source-remote/include/remote.settings.json`:
   `security` a choice, `key` and `token` sensitive, `pins` fingerprints,
-  `policy` an open map, the numbers with their defaults. It marks `x-weakens`
-  on `plain_beyond_loopback` (true), `security` (`none`), `roots`,
-  `timeout_ms` (0), `max_frame` and `max_calls` (above their defaults),
-  `dirs`, `manifests` and `policy` (an older profile, or a validity check
-  off), so a host tells them before it runs the source.
+  `policy` an open map, the numbers with their defaults, each field saying
+  what it does, so a host tells them before it runs the source.
 - **A provider served over a remote link is built from a configuration.**
   The remote protocol gains INSTANTIATE (`0x07`: a call number, a table of
   the provider and a configuration), answered by the objects the new
@@ -165,12 +154,13 @@ write now.
   digest, and nothing of the file is mapped or run. `load_file`, scans,
   watched directories and `add_source_file` (as `Role::Source`, refused as
   `SourceError::CheckRefused`) all go through it; `Loaded::verified()`
-  reports the digest and the weakenings that applied, and `Loaded::digest()`
-  answers it without opening the file again. Every check is strict; a host
-  loosens one with `Verify::allow(Weakening::Unheld)` (a file that cannot be
-  held) or `Weakening::ChangedDeclaration` (a scanned file whose bytes
-  declare otherwise than its probe showed), and what could not be verified
-  is `LoadError::Unverifiable` naming the weakening that would allow it;
+  reports the digest and the allowances that applied, and `Loaded::digest()`
+  answers it without opening the file again. Every check is on by default; a
+  host accepts a case with `Verify::allow(Allowance::Unheld)` (a file that
+  cannot be held) or `Allowance::ChangedDeclaration` (a scanned file whose
+  bytes declare otherwise than its probe showed), and what could not be
+  verified is `LoadError::Unverifiable` naming the allowance that would
+  accept it;
   so is a Windows file whose path a module of another file already answers
   for (one loaded from that path earlier and replaced since).
   Off by default: a registry without a `Verify` reads and hashes nothing.
@@ -188,7 +178,7 @@ write now.
   junction. The copy directory is strictly one only the host's account can
   change, on unix with every directory above it, on Windows by its owner
   and access list, and never a link or a junction where a digest directory
-  goes; `Weakening::SharedCopyDir` admits another, and `CopyByPath` a copy
+  goes; `Allowance::SharedCopyDir` admits another, and `CopyByPath` a copy
   mapped by its path. A reused copy another account may write is replaced.
   On Windows the
   libraries a file imports that the registry maps first, from a source
@@ -232,15 +222,15 @@ write now.
   function of the host's language as its role, path, exact bytes and SHA-256
   (a `Checked`, a struct, a list or a table, by idiom); accepting maps it and
   refusing maps and runs nothing. Each takes the placement (held or a copy
-  in a directory) and the weakenings it allows, and a load's report names the
-  digest and `weakened`. A check accepts only by its language's `true`
+  in a directory) and the allowances it gives, and a load's report names the
+  digest and `allowances`. A check accepts only by its language's `true`
   where the language is dynamic (Python, Node, Julia, R, MATLAB, Octave,
   Lua): any other answer refuses, saying what it was. Dart, Node, R,
   MATLAB, Octave and Lua bind their check to the host's thread, so a file
   a script source reads on its own thread is refused there in words; the
   others' checks run on the reading thread. The binding's callback state
   lives until the core releases it. The Python binding's `Registry`,
-  `Placement`, `Weakening`, `Role` and `Checked`, and the other bindings'
+  `Placement`, `Allowance`, `Role` and `Checked`, and the other bindings'
   equivalents, are documented in each binding's `AGENTS.md` and language page.
 
 - **Registries that answer for each other.** `Registry::add_peer(&other)`
@@ -347,7 +337,7 @@ write now.
   library started, to a host thread kept for that. `library::foreign` holds the
   loader itself (`Foreign`, `Library`, `Settings`): workers block asynchronous
   signals, the program break is fenced, every bound is a setting and every
-  check a default the host may weaken. No C compiler or linker is involved;
+  check a default the host may change. No C compiler or linker is involved;
   the program asks for GLIBC_2.2.5 (2.3.3 for `dladdr1`) on x86_64 and
   GLIBC_2.17 on aarch64. Linux on x86_64 and aarch64; elsewhere the feature
   compiles to nothing. A host that wants the platform's loader alone names
@@ -476,7 +466,8 @@ write now.
   in `guatiao_registry_refresh`'s answer, which every binding's
   `refresh` hands over as data. guatiao-bridge's `Engine::notes` is what a
   language bridge tells. guatiao-source-remote tells each TLS setting its
-  policy runs looser than modern (what `RemoteSource::weakened()` lists),
+  policy has that differs from modern (what `RemoteSource::tls_differences()`
+  lists),
   and `guatiao-remote-server` prints its sources' notes;
   guatiao-source-py tells when the environment reaches its interpreter
   (`isolation = "inherit"`, or a running interpreter it joined) and when
@@ -597,8 +588,8 @@ write now.
   (Dart); `undefined` or `null` over a WebSocket. guatiao-source-remote's
   `datagram_echo` example is a server that sends each one back.
 - **guatiao-source-remote: a host sees the TLS settings its own
-  configuration weakens.** `RemoteSource::weakened()` (feature `tls`)
-  lists every setting looser than modern in the `policy` a source file's
+  configuration differs from modern in.** `RemoteSource::tls_differences()`
+  (feature `tls`) lists every setting that differs from modern in the `policy` a source file's
   configuration or a peer manifest names, by peer, as
   `guatiao-remote-server` prints its own when it starts; a library prints
   nothing, so showing or logging them is the host's.
@@ -730,8 +721,8 @@ write now.
   the client has proved its key, and `guatiao-remote-server --state-dir
   DIR --waiting` / `--accept FINGERPRINT` pair it. coqui-peer-tls's TLS
   policy, modern (TLS 1.3 only) by default, is part of the
-  configuration (`policy`, in its text form), and every setting looser
-  than modern is listed. TLS
+  configuration (`policy`, in its text form), and every setting that differs
+  from modern is listed. TLS
   session resumption is off unless the policy's `allow_resumption` keeps
   it, so a peer removed from the store is refused at its next link. A
   refusal names why (a certificate not pinned, not accepted by the trust
@@ -2213,13 +2204,13 @@ write now.
     named: coqui-web-channel carries no plain WebSocket past it, and a listener on
     another address or a connect to one is `PermissionDenied` naming
     `wss://` and the setting below.
-  - A plain `ws://` beyond loopback is a named weakening, off by default:
+  - A plain `ws://` beyond loopback is named and off by default:
     `plain_beyond_loopback = true` in a source file or a peer manifest,
     `--plain-beyond-loopback` on `guatiao-remote-server`,
     `WsListen::bind_beyond_loopback` and `WsConnect::beyond_loopback` in
-    Rust. `RemoteSource::weakened()` lists it and the server says it at
-    start. `weakened()` is now built with `ws` as well as `tls`, and its
-    items are `coqui_peer::Weakening` (the type the TLS ones are).
+    Rust. `RemoteSource::tls_differences()` lists it and the server says it at
+    start. `tls_differences()` is built with `ws` as well as `tls`, and its
+    items are `TlsDifference` (`setting`, `value`, `modern`).
   - Mutual TLS runs over `wss://` and `https://`: coqui-web-channel reports the
     certificate each side presented (`Channel::peer_certificates`, a
     resumed TLS 1.3 session's included), and `Link::peer_id()` names the
@@ -2311,9 +2302,9 @@ write now.
   `--policy` file (`profile = "modern"`); the old names are refused.
   guatiao keeps TLS 1.3 only as its default, although coqui-peer-tls's
   own is now `intermediate`: `TlsConfig::new` holds a side to `modern`,
-  and so does a `policy` map naming no `profile`. `weakened()` still
-  lists every setting looser than TLS 1.3 only, TLS 1.2 among them, and
-  the server prints them as "weaker than modern". A policy may name
+  and so does a `policy` map naming no `profile`. `tls_differences()`
+  lists every setting that differs from TLS 1.3 only, TLS 1.2 among them,
+  and the server prints them as "differs from the modern profile". A policy may name
   `cipher_profiles`, `crypto` (`ring`) and `require_ems`. coqui-peer-tls's
   `tls12` feature is gone (TLS 1.2 is always built, the policy chooses).
 

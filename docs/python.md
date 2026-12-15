@@ -115,8 +115,8 @@ for note in changed.get("notes", []):
 
 Nothing runs on its own: call `refresh()` when you want the registry to
 agree with disk. `notes` is there only when a source has something worth
-showing that is neither a refusal nor a skip, such as the TLS settings a
-remote source's policy weakens; each is told once, by the first refresh
+showing that is neither a refusal nor a skip, such as the TLS settings of a
+remote source's policy that differ from modern; each is told once, by the first refresh
 that finds it.
 
 ### Checking what is loaded
@@ -137,7 +137,7 @@ def check(c: Checked) -> bool:
 with Registry("my-host", "1.0") as reg:
     reg.set_verify(check, placement=Placement.COPY, dir="/var/lib/myapp/verified")
     report = reg.load_file("/opt/myapp/plugins/libgreeters.so")
-    report["loaded"]["verified"]    # {"digest": "sha256:...", "weakened": [], "copy": "..."}
+    report["loaded"]["verified"]    # {"digest": "sha256:...", "allowances": [], "copy": "..."}
 ```
 
 `Checked` carries the `role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`, `FILE`),
@@ -146,8 +146,8 @@ reports do). The check accepts only by answering `True`; it refuses by
 raising or by answering anything else, so a lookup that finds nothing
 (`None`) refuses. `Placement.HELD`, the default, maps the file itself
 while holding it; `Placement.COPY` maps a copy kept in `dir`. `allow`
-(`Weakening`) names what a load may do without rather than refuse, and a
-load that did says so in its report's `weakened`. A refusal's report is
+(`Allowance`) names what a load may do without rather than refuse, and a
+load that did says so in its report's `allowances`. A refusal's report is
 `{"failed": ..., "digest": ...}`. `set_verify(None)` stops checking.
 
 The check is called on whichever thread reads the file: yours for a
@@ -317,7 +317,7 @@ says how much it takes:
 | `isolated` | only the configuration's `home` (else the installation libpython is in) and `paths` |
 
 `inherit`, and the registry's import search `path` that reaches
-`python3.dll` through `PATH`, are the weaker settings; naming the
+`python3.dll` through `PATH`, reach the interpreter from outside; naming the
 installation in the bridge's `import_dirs` keeps the default search, and
 makes it the interpreter's `home` unless another is named (`home` alone
 does not bring `python3.dll`: the registry maps it before the bridge
@@ -328,12 +328,11 @@ the file (`dirs`, `manifests`, `kinds`, `limits`, `paths`, `isolation`,
 `home`), so a configuration that does not fit, a key it does not know
 included, is refused before any interpreter starts. The settings table
 comes from that schema
-(`crates/guatiao-source-py/include/python.settings.json`). Where a setting gives something up it is marked
-`x-weakens`: `dirs`, `manifests`, `paths` and `home` (the interpreter
-imports and runs what it finds there) and `isolation` when it is
-`inherit`. The registry tells a host that sets one with a note on the
-first refresh; a configuration that sets none is not marked. `limits` has
-no mark. The rules between fields (`home` is not taken under `inherit`,
+(`crates/guatiao-source-py/include/python.settings.json`). The interpreter imports and runs what it finds
+under `dirs`, `manifests`, `paths` and `home`, and takes its environment
+under `isolation` `inherit`. The registry tells a host that gives a
+setting at other than its default with a note on the first refresh
+(`<path> = <value> (default: <default>)`). The rules between fields (`home` is not taken under `inherit`,
 and names a directory) are checked when the interpreter starts.
 
 An interpreter already running (a Python host's own) is joined as it is:

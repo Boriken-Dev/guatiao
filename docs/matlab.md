@@ -104,8 +104,7 @@ A source file may declare the settings it accepts.
 without mapping the file (the registry's `import_dirs` property is added),
 and `reg.add_source_file` refuses a configuration that does not fit it with
 `guatiao:BadValue`, in the schema's words, before running any of the file's
-code. `guatiao.weakened(schema, config)` lists the settings a configuration
-gives that the schema marks `x-weakens`.
+code.
 
 A settings screen lists every provider of every loaded library at once, none
 of them built, with `reg.catalog()` (a cell of structs, best first: what
@@ -260,7 +259,7 @@ end
 
 reg.set_verify(@pinned_only, 'Placement', 'copy', 'Dir', '/var/lib/myapp/verified');
 report = reg.load_file('/opt/myapp/plugins/libgreeters.so');
-report.loaded.verified     % digest, weakened, copy
+report.loaded.verified     % digest, allowances, copy
 ```
 
 `file` is a struct of `role`, `path`, the exact `data` (a `uint8` row),

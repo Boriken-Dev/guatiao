@@ -139,9 +139,7 @@ end
 A host adds the source with where the manifests and the kinds are, and
 any limits. The source declares exactly these settings (`dirs`,
 `manifests`, `kinds`, `limits`), which a host reads before it maps the
-file; a key it does not declare is refused. `dirs` and `manifests` are
-marked `x-weakens` (what is found there runs as code in the source);
-`limits` is not. The schema is `crates/guatiao-source-lua/include/lua.settings.json`.
+file; a key it does not declare is refused. What is found under `dirs` and `manifests` runs as code in the source. The schema is `crates/guatiao-source-lua/include/lua.settings.json`.
 
 ```python
 registry.add_source_file("libguatiao_source_lua.so", {
@@ -257,7 +255,7 @@ reg:set_verify(function(file)
   return true                                        -- only true accepts
 end, { placement = "copy", dir = "/var/lib/myapp/verified" })
 local loaded, why = reg:load_file("/opt/myapp/plugins/libgreeters.so")
--- loaded.verified: digest, reused, copy, weakened
+-- loaded.verified: digest, reused, copy, allowances
 ```
 
 `file` is a table of `role`, `path`, the exact `data` (a string), `sha256` and

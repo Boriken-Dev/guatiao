@@ -721,44 +721,6 @@ reported. A secret is compared as it is and reported as the placeholder
 on each side that has a value, and a key the schema does not declare is
 reported the same way. Local `$ref`s are followed.
 
-## Where a setting weakens
-
-A field whose value gives up a protection says so in its schema with
-`x-weakens`, an annotation validation ignores:
-
-```json
-{"type": "string", "enum": ["shipped", "inherit"],
- "x-weakens": {"text": "shares the host's interpreter",
-               "when": {"const": "inherit"}}}
-```
-
-- `text`: what the setting gives up, in the words a person reads.
-- `when` (optional): a schema the **given** value is checked against;
-  the mark applies when it accepts. Without it any given value applies.
-  `{"const": true}`, `{"type": "number", "exclusiveMinimum": 64}` and any other schema
-  work.
-
-`guatiao_schema_weakened(schema, config, alloc, out)` in C and
-`schema::weakened` in Rust walk a configuration with its schema and
-answer a **list of maps**, one per marked field the configuration gives
-a matching value, in the order of the path segments compared as text:
-
-```json
-[{"path": ["isolation"], "key": "isolation",
-  "text": "shares the host's interpreter"}]
-```
-
-`path` and `key` are as in "Where a value differs"; the value is never
-quoted, and the text is the schema author's, reported as written. A field
-the configuration leaves out is never listed, whatever its default. The
-walk covers an object's declared fields, an open map's entries and the
-fields of a variant's selected arm; a list's elements are not walked.
-Local `$ref`s are followed (in Rust, `inline_refs` first). `weakened`
-does not validate: a value that does not fit is skipped, and only a tree
-nested past `GUATIAO_MAX_DEPTH` is an error. In Rust, `Weakens` writes
-the mark (`FieldBuilder::weakens`, with `when_equals`, `when_above`,
-`when_below` or `when` for the condition) and `FieldRef::weakens` reads it.
-
 ## A source's settings
 
 A source file (one that exports `guatiao_source` and declares `source=` in
@@ -781,7 +743,7 @@ A host reads it **without running the file**: from the file's bytes, as
 `Registry::source_file_settings` in Rust and each binding's
 `source_file_settings` answer the schema as a value, ready for
 `guatiao_schema_validate`, a form (`guatiao-intake`) and
-`guatiao_schema_weakened`. The answer is the declared schema **plus the
+`guatiao_schema_differences`. The answer is the declared schema **plus the
 registry's own `import_dirs` property** (a list of directories, a relative
 one the file's directory's), which the registry takes out of a
 configuration before the source sees it. A schema that declares
@@ -791,9 +753,13 @@ configuration before the source sees it. A schema that declares
 same schema **before it maps the file**: one that does not fit is refused
 (`GUATIAO_ERR_BAD_VALUE`, in the schema's words, never quoting a value)
 and none of the file's code has run, and the source sees only keys its
-schema declares. The settings the schema marks `x-weakens` that the
-configuration gives are told as notes with the source's first refresh,
-the key as the note's subject and the mark's text as its text.
+schema declares. Each setting the configuration gives at other than its
+schema default (`guatiao_schema_differences` against the defaults) is told
+as a note with the source's first refresh: the setting's path as the
+note's subject, the text `<path> = <value> (default: <default>)` (`(no
+default)` when the schema gives none; a secret's value is `[secret]`), and
+the detail `{"setting", "value", "default"}` (`default` left out when there
+is none).
 
 ## A value's display text
 
@@ -1134,10 +1100,10 @@ the CA bundle the peer uses: a change to any is a new peer.
 ## A source's note
 
 What a source wants its host to see that is neither a refusal nor a skip
-(a setting it runs looser than its default, say) is a map:
+(a setting given at other than its default, say) is a map:
 
 ```json
-{"subject": "lab", "text": "weaker than modern: allow_resumption = true (modern: false)",
+{"subject": "lab", "text": "differs from the modern profile: allow_resumption = true (modern: false)",
  "detail": {"setting": "allow_resumption", "value": "true", "modern": "false"}}
 ```
 
@@ -1164,8 +1130,8 @@ The answer has no `notes` when there is none to tell. Every binding's
 `refresh` hands this list over as data in its own idiom. Showing or
 logging a note is the host's.
 
-guatiao-source-remote tells a note per setting its TLS policy runs looser
-than modern (detail `setting`, `value`, `modern`), guatiao-source-py one
+guatiao-source-remote tells a note per setting its TLS policy has that
+differs from modern (detail `setting`, `value`, `modern`), guatiao-source-py one
 while the environment reaches its interpreter (subject `isolation`) and
 one when `home` was not applied (subject `home`); each source's page
 documents its notes.

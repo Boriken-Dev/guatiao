@@ -108,9 +108,7 @@ drops its state.
 The host adds the file with where the manifests and the kinds are, and
 optionally the limits. The source declares exactly these settings (`dirs`,
 `manifests`, `kinds`, `limits`), which a host reads before it maps the
-file; a key it does not declare is refused. `dirs` and `manifests` are
-marked `x-weakens` (what is found there runs as code in the source);
-`limits` is not. The schema is `crates/guatiao-source-rhai/include/rhai.settings.json`.
+file; a key it does not declare is refused. What is found under `dirs` and `manifests` runs as code in the source. The schema is `crates/guatiao-source-rhai/include/rhai.settings.json`.
 
 From Rust:
 
@@ -186,7 +184,7 @@ thousand levels deep can run past the stack and abort the host process. What a
 provider builds up in its own state over many calls is not covered
 either.
 
-`memory` is the weakest of the four: Rhai counts each container, not the
+`memory` is the least exact of the four: Rhai counts each container, not the
 sum of them. A script can hold many containers each under the limit, so
 set `operations` and `time_ms` beside it. With a limit on arrays, each
 `push` costs time in proportion to the array's length.

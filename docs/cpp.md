@@ -61,7 +61,7 @@ the `try_` forms exist, so `-fno-exceptions` code uses the same headers.
 The text forms ([Encodings](encodings.md)) are `date`, `time_of_day`,
 `date_time`, `timestamp`, `span` and `length`, each read and written by
 the library's own functions; `to_wire`/`from_wire` and a `receiver` carry
-values and channels; `validate`, `redact`, `weakened` and `merge` act on schemas.
+values and channels; `validate`, `redact` and `merge` act on schemas.
 `guatiao::serde::parse`/`emit` read and write JSON, TOML and YAML;
 `guatiao::intake` checks forms, lays them out and stores values flat.
 
@@ -257,7 +257,7 @@ reg.set_verify(
     },
     options);
 guatiao::value report = reg.load_file("/opt/myapp/plugins/libgreeters.so");
-// report["loaded"]["verified"]: digest, weakened, copy
+// report["loaded"]["verified"]: digest, allowances, copy
 ```
 
 `checked_file` carries the `role`, the `path`, the exact `data`/`size` and
