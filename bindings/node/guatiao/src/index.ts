@@ -40,4 +40,14 @@ export {
 } from './registry.js';
 export { redact } from './schema.js';
 export type { Check, Checked, Placement, Role, VerifyOptions, Allowance } from './verify.js';
-export { ListRef, MapRef, Ref, Value, type ReadOptions, type Step, type ValueOptions } from './value.js';
+export {
+  ListRef,
+  MapRef,
+  Ref,
+  Value,
+  wipingAlloc,
+  type ReadOptions,
+  type RevealedBytes,
+  type Step,
+  type ValueOptions,
+} from './value.js';

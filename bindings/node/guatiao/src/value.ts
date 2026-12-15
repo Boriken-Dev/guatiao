@@ -41,6 +41,171 @@ export interface Owner {
   cloneAlloc(): bigint;
 }
 
+/**
+ * The library's wiping allocator, for `new Value(secret, { alloc: wipingAlloc() })`:
+ * every block freed through it is overwritten with zeros first, the block a
+ * growing string or list leaves behind included. A slot its kind marks
+ * sensitive answers there. JavaScript's own `string`s are immutable and cannot
+ * be wiped: read a secret with `ref.reveal(fn)` rather than `toJS()`.
+ */
+export function wipingAlloc(): bigint {
+  return n.core().wipingAlloc;
+}
+
+/**
+ * Read-only bytes of a string, number or bytes node, valid only while the
+ * callback given to `Ref.reveal` runs.
+ */
+export interface RevealedBytes extends ArrayLike<number>, Iterable<number> {
+  readonly length: number;
+  readonly byteLength: number;
+  readonly [index: number]: number;
+  at(index: number): number | undefined;
+  slice(start?: number, end?: number): Uint8Array;
+  subarray(begin?: number, end?: number): RevealedBytes;
+  indexOf(searchElement: number, fromIndex?: number): number;
+  lastIndexOf(searchElement: number, fromIndex?: number): number;
+  includes(searchElement: number, fromIndex?: number): boolean;
+  every(predicate: (value: number, index: number, array: RevealedBytes) => unknown): boolean;
+  some(predicate: (value: number, index: number, array: RevealedBytes) => unknown): boolean;
+  forEach(callbackfn: (value: number, index: number, array: RevealedBytes) => void): void;
+  entries(): IterableIterator<[number, number]>;
+  keys(): IterableIterator<number>;
+  values(): IterableIterator<number>;
+}
+
+const revealing = new WeakMap<Owner, number>();
+const lending = new WeakMap<Owner, number>();
+const borrowing = new WeakMap<Owner, number>();
+
+/** What a reveal, lend or borrow marks: the owner a borrowed view keeps, else `owner`. @internal */
+export function markedOwner(owner: Owner): Owner {
+  let at = owner;
+  while (at instanceof Borrowed && at.kept !== undefined) at = at.kept;
+  return at;
+}
+
+/** Throws while a reveal, lend or borrow of `owner`'s tree is running. @internal */
+export function checkUnrevealed(owner: Owner): void {
+  const target = markedOwner(owner);
+  if ((revealing.get(target) ?? 0) > 0) {
+    throw new TypeError('a reveal of this value is running: it cannot be changed or freed until the call returns');
+  }
+  if ((lending.get(target) ?? 0) > 0) {
+    throw new TypeError('this value is lent to a call: it cannot be changed, freed, lent again or borrowed until the call returns');
+  }
+  if ((borrowing.get(target) ?? 0) > 0) {
+    throw new TypeError('this value is borrowed by a call: it cannot be changed, freed or lent until the call returns');
+  }
+}
+
+/** Marks `owner`'s tree lent to a call until `unmarkLent`. @internal */
+export function markLent(owner: Owner): void {
+  const target = markedOwner(owner);
+  lending.set(target, (lending.get(target) ?? 0) + 1);
+}
+
+/** Ends what `markLent` began. @internal */
+export function unmarkLent(owner: Owner): void {
+  const target = markedOwner(owner);
+  const left = (lending.get(target) ?? 1) - 1;
+  if (left <= 0) lending.delete(target);
+  else lending.set(target, left);
+}
+
+/** Marks `owner`'s tree borrowed by a call until `unmarkBorrowed`. @internal */
+export function markBorrowed(owner: Owner): void {
+  const target = markedOwner(owner);
+  if ((lending.get(target) ?? 0) > 0) {
+    throw new TypeError('this value is lent to a call: it cannot be borrowed until the call returns');
+  }
+  borrowing.set(target, (borrowing.get(target) ?? 0) + 1);
+}
+
+/** Ends what `markBorrowed` began. @internal */
+export function unmarkBorrowed(owner: Owner): void {
+  const target = markedOwner(owner);
+  const left = (borrowing.get(target) ?? 1) - 1;
+  if (left <= 0) borrowing.delete(target);
+  else borrowing.set(target, left);
+}
+
+const READ_ONLY_MUTATORS = new Set<string | symbol>(['set', 'fill', 'copyWithin', 'reverse', 'sort']);
+
+function wrapIter<T>(iter: IterableIterator<T>, check: () => void): IterableIterator<T> {
+  return {
+    [Symbol.iterator]() {
+      return this;
+    },
+    next() {
+      check();
+      return iter.next();
+    },
+  };
+}
+
+function wrapRevealed(raw: Uint8Array, isOpen: () => boolean): RevealedBytes {
+  const check = (): void => {
+    if (!isOpen()) throw new TypeError('revealed bytes are read only during the call that lent them');
+  };
+  return new Proxy(raw, {
+    get(target, prop) {
+      check();
+      if (prop === 'buffer') throw new TypeError('revealed bytes cannot expose a writable buffer');
+      if (READ_ONLY_MUTATORS.has(prop)) {
+        return () => {
+          throw new TypeError('revealed bytes cannot be written');
+        };
+      }
+      if (prop === 'subarray') {
+        return (begin?: number, end?: number): RevealedBytes => {
+          check();
+          return wrapRevealed(target.subarray(begin, end), isOpen);
+        };
+      }
+      if (prop === Symbol.iterator || prop === 'entries' || prop === 'keys' || prop === 'values') {
+        const method = Reflect.get(target, prop, target) as () => IterableIterator<unknown>;
+        return (): IterableIterator<unknown> => {
+          check();
+          return wrapIter(method.call(target), check);
+        };
+      }
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+    set() {
+      throw new TypeError('revealed bytes cannot be written');
+    },
+    defineProperty() {
+      throw new TypeError('revealed bytes cannot be written');
+    },
+    deleteProperty() {
+      throw new TypeError('revealed bytes cannot be written');
+    },
+    setPrototypeOf() {
+      throw new TypeError('revealed bytes cannot be written');
+    },
+  }) as unknown as RevealedBytes;
+}
+
+function revealBytes<T>(owner: Owner, raw: Uint8Array, fn: (bytes: RevealedBytes) => T): T {
+  const target = markedOwner(owner);
+  if ((lending.get(target) ?? 0) > 0) {
+    throw new TypeError('this value is lent to a call: it cannot be revealed until the call returns');
+  }
+  let open = true;
+  const bytes = wrapRevealed(raw, () => open);
+  revealing.set(target, (revealing.get(target) ?? 0) + 1);
+  try {
+    return fn(bytes);
+  } finally {
+    open = false;
+    const left = (revealing.get(target) ?? 1) - 1;
+    if (left <= 0) revealing.delete(target);
+    else revealing.set(target, left);
+  }
+}
+
 // ---- reading, with nothing from the library ------------------------------------
 
 const payload = (node: bigint): bigint => node + BigInt(VALUE.payload);
@@ -292,6 +457,40 @@ export class Ref {
     return tagOf(this.node());
   }
 
+  /**
+   * Whether any part of this node's tree lives in the wiping allocator: a
+   * secret, which `inspect` and `toString` do not show.
+   */
+  get isSensitive(): boolean {
+    const node = this.node();
+    return node !== null && Boolean(n.core().fn.guatiao_value_is_sensitive!(node));
+  }
+
+  /**
+   * Runs `fn` with a read-only byte view over this string, number or bytes
+   * node where it lives, with no copy made. The view is released when `fn`
+   * returns, and changing or freeing the tree inside `fn` throws. Copying
+   * out of the view (`bytes.slice()`) makes a JavaScript buffer guatiao
+   * cannot wipe. `TypeError` for any other node kind, or while the tree is
+   * lent to a call.
+   */
+  reveal<T>(fn: (bytes: RevealedBytes) => T): T {
+    const target = markedOwner(this.owner);
+    if ((lending.get(target) ?? 0) > 0) {
+      throw new TypeError('this value is lent to a call: it cannot be revealed until the call returns');
+    }
+    const node = this.requireNode();
+    const tag = tagOf(node);
+    if (tag !== Tag.STRING && tag !== Tag.NUMBER && tag !== Tag.BYTES) {
+      throw new TypeError('only a string, a number or bytes can be revealed');
+    }
+    const at = payload(node);
+    const ptr = n.ptrAt(at, OWNED.ptr);
+    const len = n.size(at, OWNED.len);
+    if (len === 0 || ptr === 0n) return revealBytes(this.owner, new Uint8Array(0), fn);
+    return n.withView(ptr, len, (raw) => revealBytes(this.owner, raw, fn));
+  }
+
   isAbsent(): boolean {
     return this.tag === Tag.ABSENT;
   }
@@ -392,12 +591,17 @@ export class Ref {
 
   [inspect](): string {
     try {
+      if (this.isSensitive) return `${this.constructor.name} [sensitive]`;
       return `${this.constructor.name} ${JSON.stringify(this.toJS({ numbers: 'text' }), (_k, v: unknown) =>
         v instanceof Uint8Array ? `<${v.length} bytes>` : v,
       )}`;
     } catch {
       return `${this.constructor.name} <unreadable>`;
     }
+  }
+
+  toString(): string {
+    return this[inspect]();
   }
 }
 
@@ -674,6 +878,7 @@ export class Value extends Ref implements Disposable {
   /** @internal */
   checkWritable(): void {
     this.checkOpen();
+    checkUnrevealed(this);
   }
 
   /** @internal */
@@ -690,9 +895,22 @@ export class Value extends Ref implements Disposable {
     return this.#closed;
   }
 
+  /**
+   * Overwrites with zeros every byte this tree holds, in whatever allocator
+   * each part lives, then frees it: this value is null afterwards. What a
+   * secret built outside the wiping allocator needs before it goes; one
+   * built there is wiped by `close()` as well.
+   */
+  wipe(): void {
+    this.checkOpen();
+    checkUnrevealed(this);
+    raiseForStatus(n.core().fn.guatiao_value_wipe!(this.#root));
+  }
+
   /** Frees the tree; a second call does nothing. */
   close(): void {
     if (this.#closed) return;
+    checkUnrevealed(this);
     this.#closed = true;
     finalizer.unregister(this);
     try {
@@ -778,6 +996,7 @@ export class Value extends Ref implements Disposable {
    */
   moveOut(): bigint {
     this.checkOpen();
+    checkUnrevealed(this);
     const moved = n.alloc(SIZE.value);
     n.copy(moved, this.#root, SIZE.value);
     n.zero(this.#root, SIZE.value);
@@ -814,6 +1033,11 @@ export class Borrowed implements Owner {
   constructor(find: () => bigint | null, keep?: Owner) {
     this.#find = find;
     this.#keep = keep;
+  }
+
+  /** @internal */
+  get kept(): Owner | undefined {
+    return this.#keep;
   }
 
   root(): bigint {
@@ -863,15 +1087,21 @@ export function borrow(source: Ref, find: () => bigint | null): Ref {
  */
 export function withNodes<T>(items: readonly unknown[], body: (nodes: bigint[]) => T): T {
   const built: Value[] = [];
+  const borrowed: Owner[] = [];
   try {
     const nodes = items.map((item) => {
-      if (item instanceof Ref) return item.requireNode();
+      if (item instanceof Ref) {
+        markBorrowed(item.owner);
+        borrowed.push(item.owner);
+        return item.requireNode();
+      }
       const value = new Value(item);
       built.push(value);
       return value.requireNode();
     });
     return body(nodes);
   } finally {
+    for (const owner of borrowed.reverse()) unmarkBorrowed(owner);
     for (const value of built) value.close();
   }
 }

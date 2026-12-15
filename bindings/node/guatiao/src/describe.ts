@@ -75,6 +75,7 @@ const RESERVED = new Set(
 
 /** A type the description names, or that the slot has no answer. */
 type Spelled = TypeDescription | 'void';
+type ParsedType = { readonly desc: Spelled; readonly sensitive?: boolean };
 
 class Reader {
   readonly #kinds = new Map<string, { decl: InterfaceDeclaration; name: string }>();
@@ -148,16 +149,20 @@ class Reader {
 
   /** `node` as an argument or an answer. */
   type(node: TypeNode, position: 'arg' | 'answer', where: string): Spelled {
+    return this.#type(node, position, where).desc;
+  }
+
+  #type(node: TypeNode, position: 'arg' | 'answer', where: string): ParsedType {
     const { SyntaxKind } = this.ast;
     switch (node.kind) {
       case SyntaxKind.ParenthesizedType:
-        return this.type((node as unknown as { type: TypeNode }).type, position, where);
+        return this.#type((node as unknown as { type: TypeNode }).type, position, where);
       case SyntaxKind.StringKeyword:
-        return { type: position === 'arg' ? 'str' : 'text' };
+        return { desc: { type: position === 'arg' ? 'str' : 'text' } };
       case SyntaxKind.BooleanKeyword:
-        return { type: 'bool' };
+        return { desc: { type: 'bool' } };
       case SyntaxKind.VoidKeyword:
-        if (position === 'answer') return 'void';
+        if (position === 'answer') return { desc: 'void' };
         return this.refuse(node, `${where}: void is not an argument`);
       case SyntaxKind.NumberKeyword:
       case SyntaxKind.BigIntKeyword:
@@ -178,16 +183,16 @@ class Reader {
         if (position !== 'arg' || inner === 'void' || inner.type !== 'value' || inner.pass !== 'borrowed') {
           return this.refuse(node, `${where}: only a borrowed value (\`Ref | null\`) may be null`);
         }
-        return { ...inner, nullable: true };
+        return { desc: { ...inner, nullable: true } };
       }
       case SyntaxKind.TypeReference:
-        return this.reference(node, position, where);
+        return this.#reference(node, position, where);
       default:
         return this.refuse(node, `${where}: ${node.getText()} is not a type a slot has`);
     }
   }
 
-  reference(node: TypeNode, position: 'arg' | 'answer', where: string): Spelled {
+  #reference(node: TypeNode, position: 'arg' | 'answer', where: string): ParsedType {
     const ref = node as unknown as { typeName: Node; typeArguments?: readonly TypeNode[] };
     const found = this.declarations(ref.typeName);
     if (found.length === 0) {
@@ -196,10 +201,10 @@ class Reader {
     const marked = found.find((d) => this.tag(d, 'guatiaoType') !== undefined);
     const tag = marked === undefined ? undefined : this.tag(marked, 'guatiaoType');
     const { SyntaxKind } = this.ast;
-    if (tag !== undefined) return this.marker(tag, node, ref.typeArguments ?? [], position, where);
+    if (tag !== undefined) return this.#marker(tag, node, ref.typeArguments ?? [], position, where);
     const decl = found[0]!;
     if (decl.getSourceFile().isDeclarationFile && ref.typeName.getText() === 'Uint8Array') {
-      if (position === 'arg') return { type: 'bytes' };
+      if (position === 'arg') return { desc: { type: 'bytes' } };
       return this.refuse(node, `${where}: a slot answers text, a value, a map, a list or an object, not bytes`);
     }
     if (decl.kind === SyntaxKind.TypeAliasDeclaration) {
@@ -207,11 +212,11 @@ class Reader {
       if (alias.typeParameters?.length) {
         return this.refuse(node, `${where}: ${ref.typeName.getText()} takes type parameters, which a slot's type cannot`);
       }
-      return this.type(alias.type, position, where);
+      return this.#type(alias.type, position, where);
     }
     if (decl.kind === SyntaxKind.InterfaceDeclaration) {
       const iface = decl as InterfaceDeclaration;
-      if (this.isObjectKind(iface) && position === 'answer') return { type: 'object', kind: this.kindNamed(iface) };
+      if (this.isObjectKind(iface) && position === 'answer') return { desc: { type: 'object', kind: this.kindNamed(iface) } };
       return this.refuse(
         node,
         this.isObjectKind(iface)
@@ -223,16 +228,16 @@ class Reader {
   }
 
   /** The type a `@guatiaoType` declaration stands for. */
-  marker(tag: string, node: Node, args: readonly TypeNode[], position: 'arg' | 'answer', where: string): Spelled {
-    if (SCALARS.has(tag)) return { type: tag };
+  #marker(tag: string, node: Node, args: readonly TypeNode[], position: 'arg' | 'answer', where: string): ParsedType {
+    if (SCALARS.has(tag)) return { desc: { type: tag } };
     switch (tag) {
       case 'bytes_mut':
-        if (position === 'arg') return { type: 'bytes_mut' };
+        if (position === 'arg') return { desc: { type: 'bytes_mut' } };
         return this.refuse(node, `${where}: bytes_mut is an argument`);
       case 'tree_value':
       case 'tree_map':
       case 'tree_list':
-        return this.tree(tag, node, 'borrowed', position, where);
+        return { desc: this.tree(tag, node, 'borrowed', position, where) };
       case 'borrowed':
       case 'taken':
       case 'lent': {
@@ -241,14 +246,17 @@ class Reader {
         const target = this.target(args[0]!, where);
         if (target.object !== undefined) {
           if (tag === 'borrowed') return this.refuse(node, `${where}: an object is passed taken or lent`);
-          return { type: 'object', kind: this.kindNamed(target.object), pass: tag };
+          return { desc: { type: 'object', kind: this.kindNamed(target.object), pass: tag } };
         }
-        return this.tree(target.tree!, node, tag, position, where);
+        return { desc: this.tree(target.tree!, node, tag, position, where) };
       }
       case 'answer_value':
       case 'answer_map':
       case 'answer_list':
-        if (position === 'answer') return { type: tag.slice('answer_'.length) };
+        if (position === 'answer') return { desc: { type: tag.slice('answer_'.length) } };
+        return this.refuse(node, `${where}: ${node.getText()} is what a slot answers`);
+      case 'sensitive_text':
+        if (position === 'answer') return { desc: { type: 'text' }, sensitive: true };
         return this.refuse(node, `${where}: ${node.getText()} is what a slot answers`);
       case 'object_kind':
         return this.refuse(node, `${where}: ObjectKind is what an interface extends, not a type`);
@@ -343,15 +351,17 @@ class Reader {
       const unreserved = plain.endsWith('_') && RESERVED.has(plain.slice(0, -1)) ? plain.slice(0, -1) : plain;
       return { name: slotName(unreserved), ...spelled };
     });
-    const answer = this.type(m.type, 'answer', `${where} answer`);
+    const answer = this.#type(m.type, 'answer', `${where} answer`);
     const optional = m.postfixToken?.kind === SyntaxKind.QuestionToken;
+    const sensitive = this.tag(m, 'sensitive') !== undefined || answer.sensitive === true;
     const docText = this.doc(m);
     return {
       name: slot,
       required: !optional,
       fallible: this.tag(m, 'throws') !== undefined,
+      ...(sensitive ? { sensitive: true } : {}),
       args,
-      ...(answer === 'void' ? {} : { answer }),
+      ...(answer.desc === 'void' ? {} : { answer: answer.desc }),
       ...(docText === undefined ? {} : { doc: docText }),
     };
   }
