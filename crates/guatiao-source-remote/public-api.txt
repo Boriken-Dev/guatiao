@@ -9,7 +9,7 @@ pub fn guatiao_source_remote::client::RemoteSource::from_settings(guatiao_source
 pub fn guatiao_source_remote::client::RemoteSource::link(&self) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::new(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::objects_out(&self) -> usize
-pub fn guatiao_source_remote::client::RemoteSource::weakened(&self) -> alloc::vec::Vec<(alloc::string::String, coqui_peer::weakening::Weakening)>
+pub fn guatiao_source_remote::client::RemoteSource::tls_differences(&self) -> alloc::vec::Vec<(alloc::string::String, guatiao_source_remote::config::TlsDifference)>
 impl core::clone::Clone for guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_source_remote::client::RemoteSource
@@ -112,6 +112,22 @@ impl guatiao::value::visit::Walk for guatiao_source_remote::config::RemoteSettin
 pub fn guatiao_source_remote::config::RemoteSettings::walk<__V: guatiao::value::visit::Visitor>(&self, __V) -> core::result::Result<<__V as guatiao::value::visit::Visitor>::Ok, <__V as guatiao::value::visit::Visitor>::Error>
 impl guatiao::value::visit::glue::MapRead for guatiao_source_remote::config::RemoteSettings
 pub fn guatiao_source_remote::config::RemoteSettings::read_map<__M: guatiao::value::visit::MapWalker>(__M) -> core::result::Result<Self, guatiao::value::convert::MapError>
+pub struct guatiao_source_remote::config::TlsDifference
+pub guatiao_source_remote::config::TlsDifference::modern: alloc::string::String
+pub guatiao_source_remote::config::TlsDifference::setting: alloc::string::String
+pub guatiao_source_remote::config::TlsDifference::value: alloc::string::String
+impl guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> guatiao_source_remote::config::TlsDifference
+impl core::clone::Clone for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_source_remote::config::TlsDifference
+impl core::cmp::PartialEq for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_source_remote::config::TlsDifference
 pub fn guatiao_source_remote::config::acl_of(&guatiao::value::value::Value) -> core::result::Result<coqui_net_acl::Acl, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::config::client_of(&guatiao::value::types::map::Map) -> core::result::Result<(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::config::options_of(&guatiao::value::types::map::Map, guatiao_source_remote::protocol::Trust) -> core::result::Result<guatiao_source_remote::link::LinkOptions, guatiao::library::kind::ProviderError>
@@ -650,7 +666,6 @@ pub use guatiao_source_remote::transport::tls::Policy
 pub use guatiao_source_remote::transport::tls::Roots
 pub use guatiao_source_remote::transport::tls::TrustStore
 pub use guatiao_source_remote::transport::tls::WaitingEntry
-pub use guatiao_source_remote::transport::tls::Weakening
 pub struct guatiao_source_remote::transport::tls::TlsConfig
 impl guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::fingerprint(&self) -> coqui_peer::id::PeerId
@@ -663,8 +678,8 @@ pub fn guatiao_source_remote::transport::tls::TlsConfig::policy(self, coqui_peer
 pub fn guatiao_source_remote::transport::tls::TlsConfig::roots(self, coqui_peer_tls::roots::Roots) -> guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::server_tls(self) -> guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::store(self, coqui_peer::store::TrustStore) -> guatiao_source_remote::transport::tls::TlsConfig
+pub fn guatiao_source_remote::transport::tls::TlsConfig::tls_differences(&self) -> alloc::vec::Vec<guatiao_source_remote::config::TlsDifference>
 pub fn guatiao_source_remote::transport::tls::TlsConfig::trust_store(&self) -> core::option::Option<&coqui_peer::store::TrustStore>
-pub fn guatiao_source_remote::transport::tls::TlsConfig::weakened(&self) -> alloc::vec::Vec<coqui_peer::weakening::Weakening>
 pub fn guatiao_source_remote::transport::tls::TlsConfig::without_identity() -> core::io::error::Result<guatiao_source_remote::transport::tls::TlsConfig>
 impl core::clone::Clone for guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::clone(&self) -> Self
@@ -940,7 +955,7 @@ pub fn guatiao_source_remote::client::RemoteSource::from_settings(guatiao_source
 pub fn guatiao_source_remote::client::RemoteSource::link(&self) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::client::RemoteSource::new(alloc::boxed::Box<dyn guatiao_source_remote::transport::Connect>, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::objects_out(&self) -> usize
-pub fn guatiao_source_remote::client::RemoteSource::weakened(&self) -> alloc::vec::Vec<(alloc::string::String, coqui_peer::weakening::Weakening)>
+pub fn guatiao_source_remote::client::RemoteSource::tls_differences(&self) -> alloc::vec::Vec<(alloc::string::String, guatiao_source_remote::config::TlsDifference)>
 impl core::clone::Clone for guatiao_source_remote::client::RemoteSource
 pub fn guatiao_source_remote::client::RemoteSource::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_source_remote::client::RemoteSource
@@ -965,3 +980,19 @@ impl core::clone::Clone for guatiao_source_remote::server::Server
 pub fn guatiao_source_remote::server::Server::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_source_remote::server::Server
 pub fn guatiao_source_remote::server::Server::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guatiao_source_remote::TlsDifference
+pub guatiao_source_remote::TlsDifference::modern: alloc::string::String
+pub guatiao_source_remote::TlsDifference::setting: alloc::string::String
+pub guatiao_source_remote::TlsDifference::value: alloc::string::String
+impl guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> guatiao_source_remote::config::TlsDifference
+impl core::clone::Clone for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_source_remote::config::TlsDifference
+impl core::cmp::PartialEq for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao_source_remote::config::TlsDifference
+pub fn guatiao_source_remote::config::TlsDifference::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_source_remote::config::TlsDifference
