@@ -28,7 +28,7 @@ func TestATreeHandedOverIsMovedIntoThisBindingsAllocator(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer native.Free(root)
-	s := &Served{open: true}
+	s := &Served{slot: &SlotSpec{}, open: true}
 	kept, err := s.Taken(native.Payload(root), MapClass)
 	if err != nil {
 		t.Fatal(err)

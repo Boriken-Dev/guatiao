@@ -48,12 +48,13 @@ type outKind struct {
 }
 
 type outSlot struct {
-	Name     string    `json:"name"`
-	Required bool      `json:"required"`
-	Fallible bool      `json:"fallible"`
-	Args     []outType `json:"args"`
-	Answer   *outType  `json:"answer,omitempty"`
-	Doc      string    `json:"doc,omitempty"`
+	Name      string    `json:"name"`
+	Required  bool      `json:"required"`
+	Fallible  bool      `json:"fallible"`
+	Sensitive bool      `json:"sensitive,omitempty"`
+	Args      []outType `json:"args"`
+	Answer    *outType  `json:"answer,omitempty"`
+	Doc       string    `json:"doc,omitempty"`
 }
 
 type outType struct {
@@ -118,7 +119,7 @@ func directives(cg *ast.CommentGroup, where string, allowed ...string) (map[stri
 			}
 			return nil, fmt.Errorf("%s: //guatiao:%s is not one of %s here", where, rest, strings.Join(allowed, ", "))
 		}
-		if len(fields) == 1 && fields[0] != "infallible" && fields[0] != "kind" {
+		if len(fields) == 1 && fields[0] != "infallible" && fields[0] != "kind" && fields[0] != "sensitive" {
 			return nil, fmt.Errorf("%s: //guatiao:%s names what it marks", where, fields[0])
 		}
 		if _, twice := out[fields[0]]; twice {
@@ -127,6 +128,16 @@ func directives(cg *ast.CommentGroup, where string, allowed ...string) (map[stri
 		out[fields[0]] = fields[1:]
 	}
 	return out, nil
+}
+
+func sensitiveShape(words []string) (string, error) {
+	if len(words) == 0 {
+		return "", nil
+	}
+	if len(words) == 1 && slices.Contains([]string{"value", "map", "list", "text"}, words[0]) {
+		return words[0], nil
+	}
+	return "", fmt.Errorf("//guatiao:sensitive takes at most one answer shape (value, map, list or text)")
 }
 
 // at is a position as a refusal names it: the file's name and the line.
@@ -237,7 +248,7 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 			}
 			continue
 		}
-		before, err := directives(m.doc, at, "optional", "infallible", "lent", "taken", "nullable", "mut")
+		before, err := directives(m.doc, at, "optional", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
 		if err != nil {
 			return d, err
 		}
@@ -272,7 +283,7 @@ func (p *pkgInfo) describeSlot(m *goMethod, required bool, fallback *ast.Comment
 	if err != nil {
 		return outSlot{}, err
 	}
-	dirs, err := directives(m.doc, where, append([]string{"infallible", "lent", "taken", "nullable", "mut"}, also...)...)
+	dirs, err := directives(m.doc, where, append([]string{"infallible", "lent", "taken", "nullable", "mut", "sensitive"}, also...)...)
 	if err != nil {
 		return outSlot{}, err
 	}
@@ -293,6 +304,12 @@ func (p *pkgInfo) describeSlot(m *goMethod, required bool, fallback *ast.Comment
 		doc = fallback
 	}
 	s := outSlot{Name: name, Required: required, Args: []outType{}, Doc: docText(doc)}
+	words, marked := dirs["sensitive"]
+	s.Sensitive = marked
+	shape, err := sensitiveShape(words)
+	if err != nil {
+		return s, fmt.Errorf("%s: %w", where, err)
+	}
 	_, s.Fallible = dirs["infallible"]
 	s.Fallible = !s.Fallible
 	if n := len(m.results); n == 0 || n > 2 || m.results[n-1] != "error" {
@@ -324,6 +341,18 @@ func (p *pkgInfo) describeSlot(m *goMethod, required bool, fallback *ast.Comment
 			return s, fmt.Errorf("%s, the answer: %w", where, err)
 		}
 		s.Answer = &t
+	}
+	if shape != "" {
+		if len(m.results) != 2 || p.treeView(m.results[0], m.file) != "Value" {
+			return s, fmt.Errorf("%s: a sensitive %s answer needs a *%s.Value", where, shape, gt)
+		}
+		s.Answer = &outType{Type: shape}
+	}
+	if marked && s.Answer != nil && s.Answer.Type == "object" {
+		return s, fmt.Errorf("%s: a sensitive slot cannot answer an object", where)
+	}
+	if marked && s.Answer != nil && (s.Answer.Type == "text" || cTrees[s.Answer.Type] != "") && p.treeView(m.results[0], m.file) != "Value" {
+		return s, fmt.Errorf("%s: a sensitive %s answer needs a *%s.Value", where, s.Answer.Type, gt)
 	}
 	return s, nil
 }

@@ -553,6 +553,29 @@ func Recorded(node unsafe.Pointer) unsafe.Pointer {
 func n(p unsafe.Pointer) *C.guatiao_value { return (*C.guatiao_value)(p) }
 func a(p unsafe.Pointer) *C.guatiao_alloc { return (*C.guatiao_alloc)(p) }
 
+func AllocWiping(out unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_alloc_wiping(a(out)))
+}
+
+func AllocIsWiping(alloc unsafe.Pointer) bool {
+	return bool(C.gt_core_guatiao_alloc_is_wiping(a(alloc)))
+}
+
+func ValueIsSensitive(node unsafe.Pointer) bool {
+	return Tag(node) >= TagNumber && bool(C.gt_core_guatiao_value_is_sensitive(n(node)))
+}
+
+func ValueWipe(node unsafe.Pointer) uint32 {
+	if C.gt_core.guatiao_value_wipe == nil {
+		return OK // Absent can be built before the core opens.
+	}
+	return uint32(C.gt_core_guatiao_value_wipe(n(node)))
+}
+
+func ValueDisplay(node, alloc, out unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_value_display(n(node), a(alloc), n(out)))
+}
+
 // ValueFree frees what the node owns. Before the core library is open no
 // tree can own anything, and it does nothing.
 func ValueFree(node unsafe.Pointer) uint32 {

@@ -34,6 +34,12 @@
 
 #define GT_CORE(X)                                                                              \
   X(guatiao_status, guatiao_alloc_default, (guatiao_alloc *out), (out), "")                    \
+  X(guatiao_status, guatiao_alloc_wiping, (guatiao_alloc *out), (out), "")                    \
+  X(bool, guatiao_alloc_is_wiping, (const guatiao_alloc *alloc), (alloc), "")                  \
+  X(bool, guatiao_value_is_sensitive, (const guatiao_value *v), (v), "")                       \
+  X(guatiao_status, guatiao_value_wipe, (guatiao_value *v), (v), "")                          \
+  X(guatiao_status, guatiao_value_display,                                                    \
+    (const guatiao_value *v, const guatiao_alloc *alloc, guatiao_value *out), (v, alloc, out), "") \
   X(guatiao_status, guatiao_value_free, (guatiao_value *v), (v), "")                           \
   X(guatiao_status, guatiao_value_clone,                                                       \
     (const guatiao_alloc *alloc, const guatiao_value *src, guatiao_value *out), (alloc, src, out), "") \
@@ -244,9 +250,11 @@ typedef struct gt_counting {
   guatiao_alloc alloc;
   int64_t live;
   int64_t total;
+  int64_t unwiped;
 } gt_counting;
 gt_counting *gt_counting_new(void);
 void gt_counting_free(gt_counting *c);
 int64_t gt_counting_live(const gt_counting *c);
+int64_t gt_counting_unwiped(const gt_counting *c);
 
 #endif

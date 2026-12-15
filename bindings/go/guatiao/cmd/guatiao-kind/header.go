@@ -25,7 +25,8 @@ type cSlot struct {
 	ret    string
 	params []cParam
 	// lent are the arguments the field's comment calls lent.
-	lent map[string]bool
+	lent      map[string]bool
+	sensitive bool
 }
 
 type cParam struct {

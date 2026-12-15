@@ -27,8 +27,9 @@
 // //guatiao:optional (the interfaces of optional slots that follow its
 // methods, in table order) and //guatiao:floorhash; on a method
 // //guatiao:optional (those that come before it), //guatiao:infallible,
-// //guatiao:lent, //guatiao:taken, //guatiao:nullable and //guatiao:mut,
-// each naming arguments:
+// //guatiao:lent, //guatiao:taken, //guatiao:nullable and //guatiao:mut
+// (naming arguments), and //guatiao:sensitive (optionally naming the
+// answer shape value, map, list or text):
 //
 //	//go:generate go run github.com/Boriken-Dev/guatiao/bindings/go/guatiao/cmd/guatiao-kind -document ../include/tally_kind.kinds.json
 //

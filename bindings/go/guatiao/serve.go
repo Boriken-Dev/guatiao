@@ -32,6 +32,7 @@ type Served struct {
 	taken   []func()
 	after   []func()
 	blocks  []unsafe.Pointer
+	views   valueAccess
 }
 
 // Serve runs one call into slot i of the kind: body receives the
@@ -59,8 +60,16 @@ func serve(d *kindDesc, ctx uintptr, errp unsafe.Pointer, i int, body func(s *Se
 	}
 	st, message := statusOf(err)
 	if s.slot.Fallible {
-		native.WriteProviderError(errp, uint32(st), message)
+		if s.slot.Sensitive {
+			alloc, _ := WipingAlloc()
+			native.WriteProviderErrorIn(errp, uint32(st), message, alloc)
+		} else {
+			native.WriteProviderError(errp, uint32(st), message)
+		}
 	} else {
+		if s.slot.Sensitive {
+			message = sensitiveDisplay
+		}
 		warn(fmt.Errorf("%s.%s cannot fail, and failed: %s", d.spec.Name, s.slot.Name, message))
 	}
 	return uint32(st)
@@ -151,7 +160,7 @@ func (s *Served) nodeOver(p unsafe.Pointer, class TreeClass) unsafe.Pointer {
 }
 
 func (s *Served) view(node unsafe.Pointer, alloc unsafe.Pointer) Ref {
-	return Ref{o: &borrowed{find: func() unsafe.Pointer { return node }, alloc: alloc, open: s.isOpen}}
+	return Ref{o: &borrowed{find: func() unsafe.Pointer { return node }, alloc: alloc, open: s.isOpen, shared: &s.views}}
 }
 
 func wrapRef(r Ref, class TreeClass) any {
@@ -215,6 +224,9 @@ func (s *Served) receiveTaken(p unsafe.Pointer, class TreeClass, home bool) (*Va
 		return nil, &Error{Status: NullArgument, Message: "the " + class.String() + " argument is null"}
 	}
 	alloc, err := coreAlloc()
+	if s.slot.Sensitive && home {
+		alloc, err = WipingAlloc()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +240,11 @@ func (s *Served) receiveTaken(p unsafe.Pointer, class TreeClass, home bool) (*Va
 	v := adopt(node, alloc)
 	if home {
 		if err := check(native.ValueMakeLocal(node, alloc), "moving a tree handed over into this binding's allocator"); err != nil {
-			v.Close()
+			if s.slot.Sensitive {
+				v.Wipe()
+			} else {
+				v.Close()
+			}
 			return nil, err
 		}
 	}
@@ -282,16 +298,18 @@ func (s *Served) LentObject(p unsafe.Pointer, k AnyKind) (Remote, error) {
 // built in the allocator the carrier names. A *Value answered is handed
 // over: moved or copied, and closed.
 func (s *Served) Answer(out unsafe.Pointer, class TreeClass, x any) error {
+	payload := out
+	if class == ValueClass && out != nil {
+		payload = native.Payload(out)
+	}
+	if s.slot.Sensitive {
+		v, _ := x.(*Value)
+		return s.answerSensitive(out, payload, class.tag(), v, native.SizeMap)
+	}
 	if out == nil {
 		return &Error{Status: NullArgument, Message: "no slot for the answer"}
 	}
-	var named unsafe.Pointer
-	if class == ValueClass {
-		named = native.OwnedAlloc(native.Payload(out))
-	} else {
-		named = native.OwnedAlloc(out)
-	}
-	alloc := named
+	alloc := native.OwnedAlloc(payload)
 	if !native.Complete(alloc) {
 		var err error
 		if alloc, err = coreAlloc(); err != nil {
@@ -316,6 +334,54 @@ func (s *Served) Answer(out unsafe.Pointer, class TreeClass, x any) error {
 	} else {
 		native.Copy(out, native.Payload(node), native.SizeMap)
 	}
+	return nil
+}
+
+// AnswerSensitiveText hands a string Value over as an owned guatiao_string.
+func (s *Served) AnswerSensitiveText(out unsafe.Pointer, v *Value) error {
+	return s.answerSensitive(out, nil, native.TagString, v, native.SizeString)
+}
+
+func (s *Served) answerSensitive(out, carrier unsafe.Pointer, tag uint32, v *Value, size uintptr) error {
+	if v == nil {
+		return &Error{Status: NullArgument, Message: "no value for the sensitive answer"}
+	}
+	node, err := v.takeRoot()
+	if err != nil {
+		return err
+	}
+	v.Close()
+	defer native.Free(node)
+	transferred := false
+	defer func() {
+		if !transferred {
+			native.ValueWipe(node)
+		}
+	}()
+	if out == nil {
+		return &Error{Status: NullArgument, Message: "no slot for the answer"}
+	}
+	if tag != native.TagAbsent && native.Tag(node) != tag {
+		return &Error{Status: WrongKind, Message: fmt.Sprintf("the answer is a %s, expected %s", Tag(native.Tag(node)), Tag(tag))}
+	}
+	var alloc unsafe.Pointer
+	if carrier != nil {
+		alloc = native.OwnedAlloc(carrier)
+	}
+	if !native.AllocIsWiping(alloc) {
+		if alloc, err = WipingAlloc(); err != nil {
+			return err
+		}
+	}
+	if err := check(native.ValueMakeLocal(node, alloc), "moving the sensitive answer"); err != nil {
+		return err
+	}
+	if tag == native.TagAbsent {
+		native.Copy(out, node, native.SizeValue)
+	} else {
+		native.Copy(out, native.Payload(node), size)
+	}
+	transferred = true
 	return nil
 }
 

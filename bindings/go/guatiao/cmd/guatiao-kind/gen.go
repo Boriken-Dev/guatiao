@@ -556,6 +556,25 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 			params = params[:n-1]
 		}
 		m := sp.method
+		dirs, err := directives(m.doc, where(cs.name), "optional", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
+		if err != nil {
+			return nil, err
+		}
+		words, marked := dirs["sensitive"]
+		shape, err := sensitiveShape(words)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", where(cs.name), err)
+		}
+		sp.c.sensitive = cs.sensitive || marked
+		if shape != "" {
+			cType, err := cAnswer(argDescription{Type: shape}, where(cs.name))
+			if err != nil {
+				return nil, err
+			}
+			if out == nil || out.typ != cType {
+				return nil, fmt.Errorf("%s: //guatiao:sensitive %s requires a %s answer in the table", where(cs.name), shape, cType)
+			}
+		}
 		if len(m.params) != len(params) {
 			return nil, fmt.Errorf("%s: %s takes %d arguments, the slot %d", where(cs.name), m.name, len(m.params), len(params))
 		}
@@ -569,18 +588,17 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 		wantResults := 1
 		if out != nil {
 			wantResults = 2
-			a, err := p.answerOf(*out, m.results[0], m.file)
-			if err != nil {
-				if len(m.results) < 2 {
-					return nil, fmt.Errorf("%s: %s answers (%s, error)", where(cs.name), m.name, out.typ)
-				}
-				return nil, fmt.Errorf("%s, the answer: %w", where(cs.name), err)
-			}
-			sp.ans = a
 		}
 		if len(m.results) != wantResults || m.results[len(m.results)-1] != "error" {
 			return nil, fmt.Errorf("%s: %s returns %s, and every slot's method returns an error last",
 				where(cs.name), m.name, map[bool]string{true: "(answer, error)", false: "error"}[out != nil])
+		}
+		if out != nil {
+			a, err := p.answerOf(*out, m.results[0], m.file, sp.c.sensitive)
+			if err != nil {
+				return nil, fmt.Errorf("%s, the answer: %w", where(cs.name), err)
+			}
+			sp.ans = a
 		}
 		plan.slots = append(plan.slots, sp)
 	}
@@ -657,13 +675,19 @@ func classView(class string) string {
 	return "Ref"
 }
 
-func (p *pkgInfo) answerOf(cp cParam, goType string, f *ast.File) (answer, error) {
+func (p *pkgInfo) answerOf(cp cParam, goType string, f *ast.File, sensitive bool) (answer, error) {
 	a := answer{cType: cp.typ, goType: goType}
 	switch cp.typ {
 	case "guatiao_string *":
 		a.kind = nText
+		if sensitive {
+			return a, want(goType, "*"+p.gt(f)+".Value")
+		}
 		return a, want(goType, "string")
 	case "guatiao_object *":
+		if sensitive {
+			return a, fmt.Errorf("a sensitive slot cannot answer an object")
+		}
 		a.kind = nObject
 		if a.objKind = p.objectKindOf(goType); a.objKind == "" {
 			return a, fmt.Errorf("an object answered is an object kind's interface, not %s", goType)
@@ -685,6 +709,9 @@ func (p *pkgInfo) answerOf(cp cParam, goType string, f *ast.File) (answer, error
 	}
 	a.kind, a.class = nTree, class
 	a.view = p.treeView(goType, f)
+	if sensitive {
+		return a, want(goType, "*"+p.gt(f)+".Value")
+	}
 	if a.view != "" && a.view != "Value" {
 		return a, fmt.Errorf("a tree answered is a *Value or a Go type, not a view (%s)", goType)
 	}
@@ -917,8 +944,11 @@ func (p *pkgInfo) emitKind(b *bytes.Buffer, k *kindPlan) {
 	fmt.Fprintf(b, "var %s = %s.NewKind(%s.KindSpec{\n\tName: %q,\n\tFloorHash: %d,\n\tObject: %t,\n\tSlots: []%s.SlotSpec{\n",
 		kindVar, gt, gt, k.decl.kind, k.table.floorHash, k.table.object, gt)
 	for _, s := range k.slots {
-		fmt.Fprintf(b, "\t\t{Name: %q, Required: %t, Fallible: %t, Serve: C.%s(), Iface: reflect.TypeFor[%s]()},\n",
-			s.c.name, s.required, s.fallible, p.cFunc(k, s, "serve"), s.method.iface)
+		fmt.Fprintf(b, "\t\t{Name: %q, Required: %t, Fallible: %t, ", s.c.name, s.required, s.fallible)
+		if s.c.sensitive {
+			b.WriteString("Sensitive: true, ")
+		}
+		fmt.Fprintf(b, "Serve: C.%s(), Iface: reflect.TypeFor[%s]()},\n", p.cFunc(k, s, "serve"), s.method.iface)
 	}
 	fmt.Fprintf(b, "\t},\n}, func(r %s.Remote) *%s { return &%s{Remote: r} })\n\n", gt, remote, remote)
 	fmt.Fprintf(b, "// %s is a caller's handle on a %s table: a method per slot. A slot\n// the table lacks answers guatiao.ErrUnsupported.\n", remote, k.table.name)
@@ -1059,7 +1089,11 @@ func (p *pkgInfo) emitCall(b *bytes.Buffer, k *kindPlan, s *slotPlan) {
 	case nTree:
 		fmt.Fprintf(b, "\tvar res %s\n\tif err := c.Answer(out, %s.%s, &res); err != nil {\n\t\treturn zero, err\n\t}\n\treturn res, nil\n", s.ans.goType, gt, s.ans.class)
 	case nText:
-		b.WriteString("\treturn c.AnswerText(out), nil\n")
+		if s.c.sensitive {
+			b.WriteString("\treturn c.AnswerSensitiveText(out)\n")
+		} else {
+			b.WriteString("\treturn c.AnswerText(out), nil\n")
+		}
 	case nScalar:
 		fmt.Fprintf(b, "\treturn %s(*(*%s)(out)), nil\n", s.ans.goType, cgoScalars[s.ans.cType])
 	case nObject:
@@ -1163,7 +1197,11 @@ func (p *pkgInfo) emitServe(b *bytes.Buffer, k *kindPlan, s *slotPlan) {
 	case nTree:
 		fmt.Fprintf(b, "\t\tres, err := %s\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn s.Answer(out, %s.%s, res)\n", invoke, gt, s.ans.class)
 	case nText:
-		fmt.Fprintf(b, "\t\tres, err := %s\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn s.AnswerText(out, res)\n", invoke)
+		name := "AnswerText"
+		if s.c.sensitive {
+			name = "AnswerSensitiveText"
+		}
+		fmt.Fprintf(b, "\t\tres, err := %s\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn s.%s(out, res)\n", invoke, name)
 	case nScalar:
 		fmt.Fprintf(b, "\t\tres, err := %s\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif out == nil {\n\t\t\treturn %s.Errorf(%s.NullArgument, \"no slot for the answer\")\n\t\t}\n\t\t*(*%s)(out) = %s(res)\n\t\treturn nil\n",
 			invoke, gt, gt, cgoScalars[s.ans.cType], cgoScalars[s.ans.cType])

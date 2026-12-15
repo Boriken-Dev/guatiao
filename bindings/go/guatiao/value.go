@@ -75,6 +75,7 @@ type owner interface {
 	buildAlloc() (unsafe.Pointer, error)
 	// cloneAlloc is the allocator a clone is made in.
 	cloneAlloc() (unsafe.Pointer, error)
+	access() *valueAccess
 }
 
 // owned is a root node this package allocated and frees.
@@ -83,7 +84,10 @@ type owned struct {
 	alloc   unsafe.Pointer // nil: the core library's own
 	closed  bool
 	cleanup runtime.Cleanup
+	use     valueAccess
 }
+
+func (o *owned) access() *valueAccess { return &o.use }
 
 func (o *owned) root() (unsafe.Pointer, error) {
 	if o.closed {
@@ -125,7 +129,19 @@ type borrowed struct {
 	// alloc is set for a tree lent writable, and names where writes build.
 	alloc unsafe.Pointer
 	// open, when set, says whether the call that lent it is still running.
-	open func() bool
+	open   func() bool
+	shared *valueAccess
+	use    valueAccess
+}
+
+func (b *borrowed) access() *valueAccess {
+	if b.keep != nil {
+		return b.keep.access()
+	}
+	if b.shared != nil {
+		return b.shared
+	}
+	return &b.use
 }
 
 func (b *borrowed) root() (unsafe.Pointer, error) {
@@ -365,9 +381,15 @@ func (r Ref) Any() (any, error) {
 // Unmarshal does: see the package documentation for the Go types it
 // fills. An absent node leaves dst as it was.
 func (r Ref) Decode(dst any) error {
+	defer runtime.KeepAlive(r.o)
 	node, err := r.node()
 	if err != nil {
 		return err
+	}
+	if r.o != nil {
+		access := r.o.access()
+		access.reading.Add(1)
+		defer access.reading.Add(-1)
 	}
 	return decodeInto(node, dst, r.Path())
 }
@@ -423,11 +445,18 @@ func (r Ref) Clone() (*Value, error) {
 
 // writable is the node and the allocator a write builds in.
 func (r Ref) writable() (unsafe.Pointer, unsafe.Pointer, error) {
+	return r.writableFor(nil)
+}
+
+func (r Ref) writableFor(lender *Call) (unsafe.Pointer, unsafe.Pointer, error) {
 	if r.o == nil {
 		return nil, nil, ErrReadOnly
 	}
 	alloc, err := r.o.buildAlloc()
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := r.o.access().checkWrite(lender); err != nil {
 		return nil, nil, err
 	}
 	node, err := r.requireNode()
@@ -801,10 +830,14 @@ func NewMap(opts ...Option) (*Value, error) { return NewValue(map[string]any{}, 
 // NewList is an empty list.
 func NewList(opts ...Option) (*Value, error) { return NewValue([]any{}, opts...) }
 
-// Close frees the tree; a second call does nothing. It always answers nil.
+// Close frees the tree and does nothing once it is closed.
+// It returns ErrBusy while the tree is revealed or in use by a call.
 func (v *Value) Close() error {
 	if v == nil || v.o == nil || v.o.closed {
 		return nil
+	}
+	if err := v.o.access().checkWrite(nil); err != nil {
+		return err
 	}
 	v.o.closed = true
 	v.o.cleanup.Stop()
@@ -812,7 +845,7 @@ func (v *Value) Close() error {
 	return nil
 }
 
-// Closed reports whether Close ran.
+// Closed reports whether Close or Wipe released the value.
 func (v *Value) Closed() bool { return v == nil || v.o == nil || v.o.closed }
 
 // takeRoot moves the tree out into a fresh node the caller owns, leaving
@@ -820,6 +853,9 @@ func (v *Value) Closed() bool { return v == nil || v.o == nil || v.o.closed }
 func (v *Value) takeRoot() (unsafe.Pointer, error) {
 	if v.Closed() {
 		return nil, ErrClosed
+	}
+	if err := v.o.access().checkWrite(nil); err != nil {
+		return nil, err
 	}
 	moved := native.Calloc(native.SizeValue)
 	native.Copy(moved, v.o.node, native.SizeValue)
