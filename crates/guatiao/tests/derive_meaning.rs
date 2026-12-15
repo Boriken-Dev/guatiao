@@ -1046,4 +1046,26 @@ fn case_34_arm_title_and_description() {
     case_34_arm_title_and_description::check();
 }
 
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod case_75_default_on_a_struct_takes_absent_fields_from_default {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] #[derive(Default)] #[map(default)] struct S { n: u32, #[map(default = 5)] m: u32, k: Option<u32> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["n", "m", "k"]);
+        assert_eq!(required(&d), Vec::<&str>::new());
+        assert!(default_of(&d, "m") == vectors::to_value(&json!(5)));
+        assert!(default_of(&d, "n") == vectors::to_value(&json!(0)));
+    }
+}
+
+#[test]
+fn case_75_default_on_a_struct_takes_absent_fields_from_default() {
+    case_75_default_on_a_struct_takes_absent_fields_from_default::check();
+}
+
 // END GENERATED

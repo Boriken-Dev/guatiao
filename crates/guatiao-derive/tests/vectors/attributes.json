@@ -296,6 +296,12 @@
       "coqui_builder": {"refuse": "`input` belongs to a parts struct"}
     },
     {
+      "name": "each belongs to a parts struct, not a settings type",
+      "item": "{derive} struct S { #[builder(each = header)] headers: Vec<String> }",
+      "guatiao": "accept",
+      "coqui_builder": {"refuse": "`each` belongs to a parts struct"}
+    },
+    {
       "name": "rank says which way a setting's values are ranked",
       "item": "{derive} struct S { #[builder(rank = \"descending\")] timeout: u32, #[builder(rank = \"ascending\")] attempts: u32 }",
       "guatiao": "accept",
@@ -499,6 +505,38 @@
       "item": "{derive} #[schema(title = \"x\")] struct S { a: u8 }",
       "guatiao": "accept",
       "coqui_builder": {"refuse": "`#[schema(..)]` describes a field or a variant"}
+    },
+    {
+      "name": "default on a struct takes absent fields from Default",
+      "item": "{derive} #[derive(Default)] #[map(default)] struct S { n: u32, #[map(default = 5)] m: u32, k: Option<u32> }",
+      "guatiao": "accept",
+      "coqui_builder": "accept",
+      "expect": {"kind": "group", "keys": ["n", "m", "k"], "required": [], "defaults": {"n": 0, "m": 5}},
+      "coqui_expect": {"kind": "group", "keys": ["n", "m", "k"], "required": [], "defaults": {"n": "0", "m": "5"}}
+    },
+    {
+      "name": "default on an enum",
+      "item": "{derive} #[map(default)] enum E { A, B }",
+      "guatiao": {"refuse": "unrecognised `#[map(...)]` option on an enum"},
+      "coqui_builder": {"refuse": "unrecognised `#[map(...)]` option on an enum"}
+    },
+    {
+      "name": "default on a tuple struct",
+      "item": "{derive} #[map(default)] struct S(u8);",
+      "guatiao": {"refuse": "only on one with named fields"},
+      "coqui_builder": {"refuse": "only on one with named fields"}
+    },
+    {
+      "name": "default on a unit struct",
+      "item": "{derive} #[map(default)] struct S;",
+      "guatiao": {"refuse": "only on one with named fields"},
+      "coqui_builder": {"refuse": "only on one with named fields"}
+    },
+    {
+      "name": "default on a transparent struct",
+      "item": "{derive} #[map(default, transparent)] struct S { a: u8 }",
+      "guatiao": {"refuse": "that is not `#[map(transparent)]`"},
+      "coqui_builder": {"refuse": "that is not `#[map(transparent)]`"}
     }
   ]
 }
