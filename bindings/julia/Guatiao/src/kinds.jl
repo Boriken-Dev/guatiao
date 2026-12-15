@@ -40,6 +40,17 @@ macro fallible(ex)
     return esc(Expr(:block, :__guatiao_fallible__, ex))
 end
 
+"""
+    @sensitive slot(...)
+
+Marks a slot whose answer is a secret: a caller names `wiping_alloc()` in
+its carrier and receives a `Value` kept there, a text answer (`::String`)
+included, never a Julia `String`. Not part of the floor hash.
+"""
+macro sensitive(ex)
+    return esc(Expr(:block, :__guatiao_sensitive__, ex))
+end
+
 "What crosses one argument or answer of a slot."
 struct Shape
     kind::Symbol        # :str :bytes :bytes_mut :scalar :value :map :list :object :text
@@ -53,7 +64,10 @@ struct SlotSpec
     answer::Union{Nothing,Shape}
     fallible::Bool
     required::Bool
+    sensitive::Bool
 end
+SlotSpec(name::Symbol, args::Vector{Shape}, answer::Union{Nothing,Shape}, fallible::Bool, required::Bool) =
+    SlotSpec(name, args, answer, fallible, required, false)
 
 """
 A kind described: its C name, floor hash, whether it is an object kind,
@@ -250,14 +264,14 @@ function status_of(e)
 end
 
 "Fills a `guatiao_provider_error *`, its message text the caller frees."
-function write_err(err::Ptr{GProviderError}, status::UInt32, message::AbstractString)
+function write_err(err::Ptr{GProviderError}, status::UInt32, message::AbstractString; alloc::Ptr{GAlloc} = binding_alloc())
     err == C_NULL && return nothing
     text = NO_STRING
     if !isempty(message)
         try
             root = new_root()
             try
-                build_text!(root, binding_alloc(), message, false)
+                build_text!(root, alloc, message, false)
                 text = arm_of(GString, unsafe_load(root))
             catch
                 guatiao_value_free(root)
@@ -274,13 +288,13 @@ function write_err(err::Ptr{GProviderError}, status::UInt32, message::AbstractSt
 end
 
 "Runs a served slot's body: every exception becomes a status, never crosses into C."
-function serve_call(body, where::String, err::Ptr{GProviderError}, fallible::Bool)
+function serve_call(body, where::String, err::Ptr{GProviderError}, fallible::Bool, sensitive::Bool = false)
     scope = Scope()
     status = UInt32(0)
     try
         body(scope)
     catch e
-        status = refuse(e, where, err, fallible)
+        status = refuse(e, where, err, fallible, sensitive)
         # A refusal still owns what it was handed, and frees it now rather than at a collection.
         for t in scope.taken
             try
@@ -292,16 +306,16 @@ function serve_call(body, where::String, err::Ptr{GProviderError}, fallible::Boo
     try
         close_scope(scope)
     catch e
-        status == 0 && (status = refuse(e, where, err, fallible))
+        status == 0 && (status = refuse(e, where, err, fallible, sensitive))
     end
     return status
 end
 
-function refuse(e, where, err, fallible)
+function refuse(e, where, err, fallible, sensitive::Bool = false)
     s, message = status_of(e)
     s == 0 && (s = UInt32(Internal))
     if fallible && err != C_NULL
-        write_err(err, s, message)
+        write_err(err, s, message; alloc = home_alloc(sensitive))
     else
         try
             WARN[]("$where cannot fail and failed: $message")
@@ -340,7 +354,10 @@ end
 function pass_borrow(x, scope::Scope, kind::Symbol)
     kind === :value && x === nothing && return Ptr{GValue}(C_NULL)
     if x isa Node
-        keep!(scope, owner_of(x))
+        owner = owner_of(x)
+        share_read!(owner)
+        after!(() -> unshare_read!(owner), scope)
+        keep!(scope, owner)
         return arm_ptr(require_node(x), kind, "a borrowed argument")
     end
     v = keep!(scope, Value(x))
@@ -350,8 +367,11 @@ end
 
 function pass_lent(x, scope::Scope, kind::Symbol)
     x isa Node || throw(ArgumentError("a lent argument is a Value or a view, so what the callee changes has somewhere to go"))
-    writable_alloc(owner_of(x))
-    keep!(scope, owner_of(x))
+    owner = owner_of(x)
+    writable_alloc(owner)
+    claim!(owner, :lent)
+    after!(() -> unclaim!(owner), scope)
+    keep!(scope, owner)
     node = require_node(x)
     # What the callee grew it with may be in its library's allocator: moved
     # into the one the tree records now, which a callee writing a fresh
@@ -392,29 +412,41 @@ function pass_taken(x, scope::Scope, kind::Symbol)
     return arm_ptr(root, kind, "a handed-over argument")
 end
 
-function carrier(kind::Symbol)
-    alloc = binding_alloc()
+home_alloc(sensitive::Bool) = sensitive ? wiping_alloc() : binding_alloc()
+
+function carrier(kind::Symbol, sensitive::Bool = false)
+    alloc = home_alloc(sensitive)
     kind === :map && return Ref(GMap(C_NULL, 0, 0, alloc))
     kind === :list && return Ref(GList(C_NULL, 0, 0, alloc))
     return Ref(node_of(TAG_ABSENT, GMap(C_NULL, 0, 0, alloc)))
 end
 
-function answer_tree(out::Ref, kind::Symbol)
+function answer_tree(out::Ref, kind::Symbol, sensitive::Bool = false)
+    home = home_alloc(sensitive)
     root = new_root()
     unsafe_store!(root, kind === :value ? out[] : node_of(TREE_TAG[kind], out[]))
     # A slot that ignored the carrier built it in its own allocator; moved home, it outlives the library.
-    status = guatiao_value_make_local(root, binding_alloc())
+    status = guatiao_value_make_local(root, home)
     if status != 0
         free_root(root)
         throw(GuatiaoError(status, "moving the answer into this binding's allocator"))
     end
-    return adopt(root)
+    return adopt(root, home)
 end
 
-function answer_text(out::Ref{GString})
+function answer_text(out::Ref{GString}, sensitive::Bool = false)
     s = out[]
     root = new_root()
     unsafe_store!(root, node_of(TAG_STRING, s))
+    if sensitive
+        home = wiping_alloc()
+        status = guatiao_value_make_local(root, home)
+        if status != 0
+            free_root(root)
+            throw(GuatiaoError(status, "moving the answer into the wiping allocator"))
+        end
+        return adopt(root, home)
+    end
     try
         text = text_of(s)
         isvalid(String, text) || throw(GuatiaoError(BadValue, "the answer is not UTF-8"))
@@ -529,10 +561,10 @@ end
 
 # ---- the callee's side: writing answers -------------------------------------------------------
 
-function write_tree(out::Ptr, result, kind::Symbol)
+function write_tree(out::Ptr, result, kind::Symbol, sensitive::Bool = false)
     out == C_NULL && throw(GuatiaoError(NullArgument, "no slot for the answer"))
     named = kind === :value ? unsafe_load(Ptr{Ptr{GAlloc}}(out + PAYLOAD + OWNED_ALLOC)) : unsafe_load(Ptr{Ptr{GAlloc}}(out + OWNED_ALLOC))
-    alloc = complete_alloc(named) ? named : binding_alloc()
+    alloc = complete_alloc(named) ? named : home_alloc(sensitive)
     whole = result isa ValueRef && isempty(result.path) && result.owner isa Value ? result.owner : result
     root = if whole isa Value && whole.alloc == alloc
         owned_tree(whole, kind)   # already where the caller wants it: moved
@@ -541,11 +573,11 @@ function write_tree(out::Ptr, result, kind::Symbol)
         r = new_root()
         try
             encode!(r, result, alloc)
+            whole isa Value && close(whole)
         catch
-            Libc.free(r)
+            free_root(r)
             rethrow()
         end
-        whole isa Value && close(whole)
         if !(kind === :value || load_tag(r) == TREE_TAG[kind])
             free_root(r)
             throw(GuatiaoError(WrongKind, "the answer is not a $kind"))
@@ -565,12 +597,39 @@ function write_tree(out::Ptr, result, kind::Symbol)
     return nothing
 end
 
-function write_text(out::Ptr{GString}, result)
+function write_text(out::Ptr{GString}, result, sensitive::Bool = false)
     out == C_NULL && throw(GuatiaoError(NullArgument, "no slot for the answer"))
+    home = home_alloc(sensitive)
+    if sensitive && result isa Node
+        whole = result isa ValueRef && isempty(result.path) && result.owner isa Value ? result.owner : result
+        root = if whole isa Value && whole.alloc == home
+            owned_tree(whole, :value)
+        else
+            r = new_root()
+            try
+                @held result check(guatiao_value_clone(home, require_node(result), r))
+                whole isa Value && close(whole)
+            catch
+                free_root(r)
+                rethrow()
+            end
+            r
+        end
+        if load_tag(root) != TAG_STRING
+            free_root(root)
+            throw(GuatiaoError(WrongKind, "a text answer is a string"))
+        end
+        try
+            unsafe_store!(out, arm_of(GString, unsafe_load(root)))
+        finally
+            Libc.free(root)
+        end
+        return nothing
+    end
     result isa AbstractString || throw(ArgumentError("a text answer is a String, not $(typeof(result))"))
     root = new_root()
     try
-        build_text!(root, binding_alloc(), result, false)
+        build_text!(root, home, result, false)
         unsafe_store!(out, arm_of(GString, unsafe_load(root)))
     finally
         Libc.free(root)
@@ -871,7 +930,7 @@ c_out_type(sh) = sh[1] === :text ? Ptr{GString} : sh[1] === :scalar ? Ptr{sh[3]}
 
 """
     @kind Name floor_hash = N [name = "c_name"] [object = true] begin
-        [@required] [@fallible] slot(arg::Shape, ...)::Answer
+        [@required] [@fallible] [@sensitive] slot(arg::Shape, ...)::Answer
         ...
     end
 
@@ -901,12 +960,15 @@ macro kind(name::Symbol, args...)
         ex isa LineNumberNode && continue
         required = false
         fallible = false
+        sensitive = false
         while ex isa Expr && ex.head === :macrocall
             m = macro_name(ex.args[1])
             if endswith(m, "required")
                 required = true
             elseif endswith(m, "fallible")
                 fallible = true
+            elseif endswith(m, "sensitive")
+                sensitive = true
             else
                 error("@kind $name: unexpected $m before a slot")
             end
@@ -936,13 +998,13 @@ macro kind(name::Symbol, args...)
         answer !== nothing && answer[1] === :object && !fallible &&
             error("$where answer: an object crosses on a fallible slot only")
         push!(slots, (fname = fname, argnames = argnames, shapes = shapes, answer = answer,
-            fallible = fallible, required = required))
+            fallible = fallible, required = required, sensitive = sensitive))
     end
     isempty(slots) && error("$name: a kind needs at least one slot; an empty table serves nothing")
 
     shape_expr(sh) = sh === nothing ? :nothing : :($G.Shape($(QuoteNode(sh[1])), $(QuoteNode(sh[2])), $(sh[3] === nothing ? :nothing : sh[3])))
     slot_exprs = [:($G.SlotSpec($(QuoteNode(s.fname)), $G.Shape[$(map(shape_expr, s.shapes)...)], $(shape_expr(s.answer)),
-        $(s.fallible), $(s.required))) for s in slots]
+        $(s.fallible), $(s.required), $(s.sensitive))) for s in slots]
 
     spec_const = Symbol("__guatiao_kind_", name)
     out = Expr(:block)
@@ -995,7 +1057,7 @@ macro kind(name::Symbol, args...)
             ans[1] === :text ? :($out_ = Ref($G.NO_STRING)) :
             ans[1] === :scalar ? :($out_ = Ref{$(ans[3])}(zero($(ans[3])))) :
             ans[1] === :object ? :($out_ = Ref($G.GObject(C_NULL, 0, C_NULL))) :
-            :($out_ = $G.carrier($(QuoteNode(ans[1]))))
+            :($out_ = $G.carrier($(QuoteNode(ans[1])), $(s.sensitive)))
         ptr_args = Any[]
         if ans !== nothing
             push!(ctypes, c_out_type(ans))
@@ -1006,10 +1068,10 @@ macro kind(name::Symbol, args...)
             push!(ptr_args, :(Base.unsafe_convert(Ptr{$G.GProviderError}, $err_)))
         end
         answer_expr = ans === nothing ? :(nothing) :
-            ans[1] === :text ? :($G.answer_text($out_)) :
+            ans[1] === :text ? :($G.answer_text($out_, $(s.sensitive))) :
             ans[1] === :scalar ? :($out_[]) :
             ans[1] === :object ? :($G.answer_object($(ans[3]), $out_)) :
-            :($G.answer_tree($out_, $(QuoteNode(ans[1]))))
+            :($G.answer_tree($out_, $(QuoteNode(ans[1])), $(s.sensitive)))
         pvals = [Symbol("__gq_p", k) for k in eachindex(ptr_args)]
         caller = quote
             function $(s.fname)($r_::$remote, $(s.argnames...))
@@ -1085,14 +1147,14 @@ macro kind(name::Symbol, args...)
             end
         end
         write_expr = ans === nothing ? :(nothing) :
-            ans[1] === :text ? :($G.write_text($out_, $result_)) :
+            ans[1] === :text ? :($G.write_text($out_, $result_, $(s.sensitive))) :
             ans[1] === :scalar ? :($G.write_scalar($out_, $result_)) :
             ans[1] === :object ? :($G.write_object($(ans[3]), $out_, $result_)) :
-            :($G.write_tree($out_, $result_, $(QuoteNode(ans[1]))))
+            :($G.write_tree($out_, $result_, $(QuoteNode(ans[1])), $(s.sensitive)))
         errarg = s.fallible ? err_ : :(Ptr{$G.GProviderError}(C_NULL))
         shim_def = quote
             function $shim($(sig...))::UInt32
-                return $G.serve_call($where, $errarg, $(s.fallible)) do $scope_
+                return $G.serve_call($where, $errarg, $(s.fallible), $(s.sensitive)) do $scope_
                     $(recv...)
                     $result_ = $(s.fname)($target_, $(vals...))
                     $write_expr

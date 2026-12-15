@@ -22,6 +22,9 @@ include("json.jl")
     @testset "values" begin
         include("values.jl")
     end
+    @testset "sensitive" begin
+        include("sensitive.jl")
+    end
     @testset "typed" begin
         include("typed.jl")
     end

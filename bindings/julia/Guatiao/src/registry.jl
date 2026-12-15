@@ -388,12 +388,16 @@ first (`BadValue` naming the field).
 """
 function create(reg::Registry, key::AbstractString, config)
     owned = config isa Node ? nothing : Value(config; alloc = reg.alloc)
-    src = owned === nothing ? config : owned
-    keep = owner_of(src)
     out = Ref{Ptr{Cvoid}}(C_NULL)
     err = Ref(GProviderError(0, NO_STRING))
     try
-        status = GC.@preserve reg keep out err with_text(k -> guatiao_registry_provider_create(handle(reg), k, require_node(src), out, err), key)
+        status = if config isa Node
+            with_read(owner_of(config)) do
+                GC.@preserve reg out err with_text(k -> guatiao_registry_provider_create(handle(reg), k, require_node(config), out, err), key)
+            end
+        else
+            GC.@preserve reg owned out err with_text(k -> guatiao_registry_provider_create(handle(reg), k, require_node(owned), out, err), key)
+        end
         finish_call(status, err, true, "create")
     finally
         owned === nothing || close(owned)
@@ -457,11 +461,15 @@ name, its path.
 """
 function add_source_file!(reg::Registry, path::AbstractString, config = Dict{String,Any}())
     owned = config isa Node ? nothing : Value(config; alloc = reg.alloc)
-    src = owned === nothing ? config : owned
-    keep = owner_of(src)
     err = Ref(GProviderError(0, NO_STRING))
     try
-        status = GC.@preserve reg keep err with_text(p -> guatiao_registry_add_source_file(handle(reg), p, require_node(src), err), string(path))
+        status = if config isa Node
+            with_read(owner_of(config)) do
+                GC.@preserve reg err with_text(p -> guatiao_registry_add_source_file(handle(reg), p, require_node(config), err), string(path))
+            end
+        else
+            GC.@preserve reg owned err with_text(p -> guatiao_registry_add_source_file(handle(reg), p, require_node(owned), err), string(path))
+        end
         finish_call(status, err, true, "add_source_file")
     finally
         owned === nothing || close(owned)

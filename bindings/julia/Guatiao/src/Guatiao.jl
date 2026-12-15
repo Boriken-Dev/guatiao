@@ -31,10 +31,11 @@ include("provide.jl")
 include("ffi.jl")
 
 export Value, ValueRef, MapRef, ListRef, NumberText, absent, decode, schema, redact,
+    wiping_alloc, is_sensitive, reveal, wipe!,
     from_wire, to_wire, Wire,
     GuatiaoError, Unparsed, LibraryNotFound, MissingSymbol, FloorMismatch,
     Timestamp, Span, Length,
-    Registry, Instance, @kind, @provider, @required, @fallible, Lent, Taken
+    Registry, Instance, @kind, @provider, @required, @fallible, @sensitive, Lent, Taken
 
 function __init__()
     reset_native!()

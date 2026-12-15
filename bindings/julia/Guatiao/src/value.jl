@@ -31,6 +31,18 @@ Base.parse(::Type{T}, n::NumberText) where {T<:Real} = parse(T, n.text)
 
 abstract type AbstractOwner end
 
+# Guards a tree's memory against freeing, moving or mutation while a
+# `reveal` view, a read, or a lent call holds it.
+mutable struct Claims
+    lock::ReentrantLock
+    reveals::Int
+    claim::Symbol
+    claim_task::Union{Nothing,Task}
+    claim_depth::Int
+    readers::Int
+end
+Claims() = Claims(ReentrantLock(), 0, :none, nothing, 0, 0)
+
 """
     Value(x = absent; alloc)
 
@@ -39,13 +51,14 @@ this package's API header). `close(v)` frees it; one dropped unclosed is
 freed when the collector finds it. `Value(f, x)` hands the value to `f`
 and closes it afterwards (a `do` block). `alloc` names the
 `guatiao_alloc` to build in (kept alive by the caller); the default is
-the library's own.
+the library's own (`wiping_alloc()` overwrites every freed block).
 """
 mutable struct Value <: AbstractOwner
     root::Ptr{GValue}
     alloc::Ptr{GAlloc}
+    claims::Claims
     function Value(root::Ptr{GValue}, alloc::Ptr{GAlloc}, ::Val{:adopt})
-        v = new(root, alloc)
+        v = new(root, alloc, Claims())
         finalizer(release!, v)
         return v
     end
@@ -61,10 +74,17 @@ function free_root(root::Ptr{GValue})
 end
 
 function release!(v::Value)
-    root = v.root
-    root == C_NULL && return nothing
-    v.root = C_NULL
-    free_root(root)
+    c = v.claims
+    root = lock(c.lock) do
+        r = v.root
+        r == C_NULL && return C_NULL
+        c.claim === :none || throw(InvalidStateException("this value is $(c.claim): it cannot be closed now", :busy))
+        c.readers > 0 && throw(InvalidStateException("this value is being read: it cannot be closed now", :busy))
+        c.reveals > 0 && throw(InvalidStateException("this value is being revealed: it cannot be closed now", :busy))
+        v.root = C_NULL
+        return r
+    end
+    root == C_NULL || free_root(root)
     return nothing
 end
 
@@ -113,9 +133,27 @@ mutable struct View <: AbstractOwner
     keep::Any
     scope::Any
     alloc::Ptr{GAlloc}
+    claims::Claims
 end
 View(node::Ptr{GValue}; find = nothing, keep = nothing, scope = nothing, alloc::Ptr{GAlloc} = Ptr{GAlloc}(C_NULL)) =
-    View(node, find, keep, scope, alloc)
+    View(node, find, keep, scope, alloc, Claims())
+
+claims_of(v::Value) = v.claims
+function claims_of(v::View)
+    k = v.keep
+    while k isa View
+        k = k.keep
+    end
+    return k isa Value ? k.claims : v.claims
+end
+backed_by_value(::Value) = true
+function backed_by_value(v::View)
+    k = v.keep
+    while k isa View
+        k = k.keep
+    end
+    return k isa Value
+end
 
 root_node(v::Value) = (r = v.root; r == C_NULL && throw(closed_error()); r)
 "Throws unless what a view keeps (a Value, a view, a registry) is still open."
@@ -137,6 +175,78 @@ function writable_alloc(v::View)
 end
 clone_alloc(v::Value) = v.alloc
 clone_alloc(::View) = binding_alloc()
+
+function claim!(o::AbstractOwner, what::Symbol)
+    c = claims_of(o)
+    t = current_task()
+    lock(c.lock) do
+        root_node(o)
+        if c.claim !== :none
+            if what === :changing && c.claim === :changing && c.claim_task === t
+                c.claim_depth += 1
+                return nothing
+            end
+            throw(InvalidStateException("this value is $(c.claim): it cannot be $(what) now", :busy))
+        end
+        c.readers > 0 && throw(InvalidStateException("this value is being read: it cannot be $(what) now", :busy))
+        c.reveals > 0 && throw(InvalidStateException("this value is being revealed: it cannot be $(what) now", :busy))
+        c.claim = what
+        c.claim_task = t
+        c.claim_depth = 1
+        return nothing
+    end
+end
+
+function unclaim!(o::AbstractOwner)
+    c = claims_of(o)
+    lock(c.lock) do
+        c.claim_depth -= 1
+        if c.claim_depth == 0
+            c.claim = :none
+            c.claim_task = nothing
+        end
+        return nothing
+    end
+end
+
+function with_claim(f, o::AbstractOwner, what::Symbol)
+    claim!(o, what)
+    try
+        return f()
+    finally
+        unclaim!(o)
+    end
+end
+
+function share_read!(o::AbstractOwner)
+    c = claims_of(o)
+    t = current_task()
+    lock(c.lock) do
+        root_node(o)
+        if c.claim !== :none && !(c.claim === :changing && c.claim_task === t)
+            throw(InvalidStateException("this value is $(c.claim): it cannot be read now", :busy))
+        end
+        c.readers += 1
+        return nothing
+    end
+end
+
+function unshare_read!(o::AbstractOwner)
+    c = claims_of(o)
+    lock(c.lock) do
+        c.readers -= 1
+        return nothing
+    end
+end
+
+function with_read(f, o::AbstractOwner)
+    share_read!(o)
+    try
+        return GC.@preserve o f()
+    finally
+        unshare_read!(o)
+    end
+end
 
 "A key (a map's) or a 0-based position (a list's) on a path from the root."
 const Key = Union{String,Int}
@@ -188,7 +298,7 @@ const ROOT_PATH = Key[]
 macro held(n, ex)
     return esc(quote
         let __owner = $(@__MODULE__).owner_of($n)
-            GC.@preserve __owner $ex
+            $(@__MODULE__).with_read(() -> $ex, __owner)
         end
     end)
 end
@@ -290,6 +400,133 @@ function tag(n::Node)
 end
 isabsent(n::Node) = tag(n) === :absent
 isnull(n::Node) = tag(n) === :null
+
+"""
+    is_sensitive(n) -> Bool
+
+Whether any buffer of `n`'s tree lives in the library's wiping
+allocator: a secret, which `show` prints as `[sensitive]`. `false` for
+a path naming nothing.
+"""
+function is_sensitive(n::Node)
+    return @held n begin
+        p = node_ptr(n)
+        p != C_NULL && guatiao_value_is_sensitive(p)
+    end
+end
+
+"""
+    RevealedBytes
+
+A read-only `AbstractVector{UInt8}` over a string's, number's or bytes'
+own memory, handed to `reveal`'s callback. Throws `InvalidStateException`
+once the callback returns, and `ArgumentError` on any write.
+"""
+mutable struct RevealedBytes <: AbstractVector{UInt8}
+    ptr::Ptr{UInt8}
+    len::Int
+    active::Bool
+end
+Base.IndexStyle(::Type{RevealedBytes}) = IndexLinear()
+function Base.size(b::RevealedBytes)
+    b.active || throw(InvalidStateException("this revealed view has ended", :closed))
+    return (b.len,)
+end
+function Base.getindex(b::RevealedBytes, i::Int)
+    b.active || throw(InvalidStateException("this revealed view has ended", :closed))
+    @boundscheck 1 <= i <= b.len || throw(BoundsError(b, i))
+    return unsafe_load(b.ptr, i)
+end
+Base.setindex!(::RevealedBytes, v, i...) = throw(ArgumentError("a revealed view is read-only"))
+function Base.pointer(b::RevealedBytes)
+    b.active || throw(InvalidStateException("this revealed view has ended", :closed))
+    return b.ptr
+end
+function Base.show(io::IO, b::RevealedBytes)
+    b.active ? print(io, "Guatiao.RevealedBytes(", b.len, " bytes)") : print(io, "Guatiao.RevealedBytes(ended)")
+end
+
+function revealable_slice(p::Ptr{GValue}, n::Node)
+    t = load_tag(p)
+    if t == TAG_STRING || t == TAG_NUMBER
+        s = unsafe_load(payload_ptr(GString, p))
+        return (s.ptr, Int(s.len))
+    elseif t == TAG_BYTES
+        b = unsafe_load(payload_ptr(GBuffer, p))
+        return (b.ptr, Int(b.len))
+    end
+    throw(GuatiaoError(WrongKind, "at $(path_text(path_of(n))): only a string, a number or bytes can be revealed"))
+end
+
+"""
+    reveal(f, n::Node)
+
+Calls `f` with a read-only `RevealedBytes` (`AbstractVector{UInt8}`) over
+the string, number or bytes node `n`'s own memory, with no copy made.
+The view ends when `f` returns; copying out of it (`String(...)`,
+`collect(...)`) makes data Julia keeps that guatiao cannot wipe.
+
+While `reveal` runs, `close`, `wipe!`, handing `n`'s value to a slot,
+lending it and every write to it throw `InvalidStateException`. Of a
+view borrowed from outside a `Value` (a provider's argument, a registry
+schema), `f` reads a private copy in `wiping_alloc()` that is wiped when
+`f` returns.
+"""
+function reveal(f, n::Node)
+    owner = owner_of(n)
+    if !backed_by_value(owner)
+        tmp = with_read(owner) do
+            p = require_node(n)
+            revealable_slice(p, n)
+            alloc = wiping_alloc()
+            root = new_root()
+            status = guatiao_value_clone(alloc, p, root)
+            status == 0 || (Libc.free(root); check(status))
+            adopt(root, alloc)
+        end
+        try
+            return reveal(f, tmp)
+        finally
+            close(tmp)
+        end
+    end
+    c = claims_of(owner)
+    ptr, len = lock(c.lock) do
+        c.claim === :none || throw(InvalidStateException("this value is $(c.claim): it cannot be revealed now", :busy))
+        p = require_node(n)
+        slice = revealable_slice(p, n)
+        c.reveals += 1
+        slice
+    end
+    view = RevealedBytes(ptr, len, true)
+    try
+        return GC.@preserve owner f(view)
+    finally
+        view.active = false
+        lock(c.lock) do
+            c.reveals -= 1
+        end
+    end
+end
+
+"""
+    wipe!(v::Value)
+
+Overwrites with zeros every byte `v`'s tree owns (its texts, numbers,
+bytes and map keys, at any depth, in whatever allocator each lives),
+then frees the tree and leaves `v` holding `nothing` (null). What a
+secret built outside `wiping_alloc()` needs before it goes; one built
+there is wiped by `close` as well.
+
+Throws `InvalidStateException` if `v` is closed, or while a `reveal`, a
+read or a lent call on `v` is running.
+"""
+function wipe!(v::Value)
+    with_claim(v, :wiping) do
+        GC.@preserve v check(guatiao_value_wipe(root_node(v)))
+    end
+    return v
+end
 
 const MAX_DEPTH = 128
 
@@ -535,58 +772,76 @@ function as_list_node(n::Node)
 end
 
 function Base.setindex!(n::Union{Value,ValueRef,MapRef}, x, key::AbstractString)
-    alloc = writable_alloc(owner_of(n))
+    owner = owner_of(n)
+    alloc = writable_alloc(owner)
     k = String(key)
     # Built before the node is found: building can run code that changes the tree.
     build_child_into!(x, alloc, 0) do tmp
-        @held n GC.@preserve k check(guatiao_map_set(alloc, as_map_node(n), gstr(k), tmp))
+        with_claim(owner, :changing) do
+            @held n GC.@preserve k check(guatiao_map_set(alloc, as_map_node(n), gstr(k), tmp))
+        end
     end
     return n
 end
 
 function Base.delete!(n::Union{Value,ValueRef,MapRef}, key::AbstractString)
-    writable_alloc(owner_of(n))
+    owner = owner_of(n)
+    writable_alloc(owner)
     k = String(key)
-    status = @held n GC.@preserve k guatiao_map_discard(as_map_node(n), gstr(k))
+    status = with_claim(owner, :changing) do
+        @held n GC.@preserve k guatiao_map_discard(as_map_node(n), gstr(k))
+    end
     status == UInt32(NotFound) || check(status)
     return n
 end
 
 function Base.empty!(n::Union{Value,ValueRef,MapRef,ListRef})
-    writable_alloc(owner_of(n))
-    @held n begin
-        p = require_node(n)
-        t = load_tag(p)
-        t == TAG_MAP ? check(guatiao_map_clear(p)) :
-        t == TAG_LIST ? check(guatiao_list_clear(p)) :
-        throw(GuatiaoError(WrongKind, "at $(path_text(path_of(n))): not a map or a list"))
+    owner = owner_of(n)
+    writable_alloc(owner)
+    with_claim(owner, :changing) do
+        @held n begin
+            p = require_node(n)
+            t = load_tag(p)
+            t == TAG_MAP ? check(guatiao_map_clear(p)) :
+            t == TAG_LIST ? check(guatiao_list_clear(p)) :
+            throw(GuatiaoError(WrongKind, "at $(path_text(path_of(n))): not a map or a list"))
+        end
     end
     return n
 end
 
 "`merge!(m, src)`: copies every entry of the map `src`, replacing collisions in place."
 function Base.merge!(n::Union{Value,ValueRef,MapRef}, src::Node)
-    alloc = writable_alloc(owner_of(n))
-    @held n @held src check(guatiao_map_copy_from(alloc, as_map_node(n), require_node(src)))
+    owner = owner_of(n)
+    alloc = writable_alloc(owner)
+    with_claim(owner, :changing) do
+        @held n @held src check(guatiao_map_copy_from(alloc, as_map_node(n), require_node(src)))
+    end
     return n
 end
 
 function Base.push!(n::Union{Value,ValueRef,ListRef}, xs...)
-    alloc = writable_alloc(owner_of(n))
+    owner = owner_of(n)
+    alloc = writable_alloc(owner)
     for x in xs
         build_child_into!(x, alloc, 0) do tmp
-            @held n check(guatiao_list_push(alloc, as_list_node(n), tmp))
+            with_claim(owner, :changing) do
+                @held n check(guatiao_list_push(alloc, as_list_node(n), tmp))
+            end
         end
     end
     return n
 end
 
 function Base.deleteat!(n::Union{Value,ValueRef,ListRef}, i::Integer)
-    writable_alloc(owner_of(n))
-    @held n begin
-        p = as_list_node(n)
-        1 <= i <= list_len(p) || throw(BoundsError(n, i))
-        check(guatiao_list_discard(p, Csize_t(i - 1)))
+    owner = owner_of(n)
+    writable_alloc(owner)
+    with_claim(owner, :changing) do
+        @held n begin
+            p = as_list_node(n)
+            1 <= i <= list_len(p) || throw(BoundsError(n, i))
+            check(guatiao_list_discard(p, Csize_t(i - 1)))
+        end
     end
     return n
 end
@@ -594,28 +849,31 @@ end
 # The C surface appends and removes: setting or inserting at a position
 # clones every element, clears the list and pushes the new order back.
 function rebuild_list!(n, at::Int, x, replace::Bool)
-    alloc = writable_alloc(owner_of(n))
+    owner = owner_of(n)
+    alloc = writable_alloc(owner)
     held = Ptr{GValue}[]   # every root made here; a pushed one holds null
-    @held n try
-        p = as_list_node(n)
-        order = Ptr{GValue}[]
-        for i in 0:list_len(p)-1
-            c = new_root()
-            push!(held, c)
-            check(guatiao_value_clone(alloc, list_at(p, i), c))
-            push!(order, c)
+    with_claim(owner, :changing) do
+        @held n try
+            p = as_list_node(n)
+            order = Ptr{GValue}[]
+            for i in 0:list_len(p)-1
+                c = new_root()
+                push!(held, c)
+                check(guatiao_value_clone(alloc, list_at(p, i), c))
+                push!(order, c)
+            end
+            fresh = new_root()
+            push!(held, fresh)
+            encode!(fresh, x, alloc)
+            p = as_list_node(n)
+            replace ? (order[at] = fresh) : insert!(order, at, fresh)
+            check(guatiao_list_clear(p))
+            for c in order
+                check(guatiao_list_push(alloc, as_list_node(n), c))
+            end
+        finally
+            foreach(free_root, held)
         end
-        fresh = new_root()
-        push!(held, fresh)
-        encode!(fresh, x, alloc)
-        p = as_list_node(n)
-        replace ? (order[at] = fresh) : insert!(order, at, fresh)
-        check(guatiao_list_clear(p))
-        for c in order
-            check(guatiao_list_push(alloc, as_list_node(n), c))
-        end
-    finally
-        foreach(free_root, held)
     end
     return n
 end
@@ -646,7 +904,15 @@ function Base.show(io::IO, v::Value)
         print(io, "Guatiao.Value(closed)")
     else
         print(io, "Guatiao.Value(")
-        show(io, try GC.@preserve(v, plain(root_node(v))) catch; "?" end)
+        try
+            if is_sensitive(v)
+                print(io, "[sensitive]")
+            else
+                show(io, @held v plain(root_node(v)))
+            end
+        catch
+            print(io, "?")
+        end
         print(io, ")")
     end
 end
@@ -663,10 +929,17 @@ nothing. For handing a tree over to a callee.
 """
 function take_root!(v::Value)
     moved = new_root()
-    GC.@preserve v begin
-        root = root_node(v)
-        unsafe_store!(moved, unsafe_load(root))
-        unsafe_store!(root, ZERO_VALUE)
+    try
+        with_claim(v, :handing) do
+            GC.@preserve v begin
+                root = root_node(v)
+                unsafe_store!(moved, unsafe_load(root))
+                unsafe_store!(root, ZERO_VALUE)
+            end
+        end
+    catch
+        Libc.free(moved)
+        rethrow()
     end
     return moved
 end
