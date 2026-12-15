@@ -296,17 +296,17 @@
       "coqui_builder": {"refuse": "`input` belongs to a parts struct"}
     },
     {
-      "name": "stricter says which way a setting gets stricter",
-      "item": "{derive} struct S { #[builder(stricter = \"lower\")] timeout: u32, #[builder(stricter = \"higher\")] attempts: u32 }",
+      "name": "rank says which way a setting's values are ranked",
+      "item": "{derive} struct S { #[builder(rank = \"descending\")] timeout: u32, #[builder(rank = \"ascending\")] attempts: u32 }",
       "guatiao": "accept",
       "coqui_builder": "accept",
-      "expect": {"kind": "group", "keys": ["timeout", "attempts"], "stricter": {"timeout": "lower", "attempts": "higher"}}
+      "expect": {"kind": "group", "keys": ["timeout", "attempts"], "rank": {"timeout": "descending", "attempts": "ascending"}}
     },
     {
-      "name": "stricter takes higher or lower",
-      "item": "{derive} struct S { #[builder(stricter = \"upper\")] timeout: u32 }",
+      "name": "rank takes ascending or descending",
+      "item": "{derive} struct S { #[builder(rank = \"upper\")] timeout: u32 }",
       "guatiao": "accept",
-      "coqui_builder": {"refuse": "takes \"higher\" or \"lower\""}
+      "coqui_builder": {"refuse": "takes \"ascending\" or \"descending\""}
     },
     {
       "name": "an unknown builder key on a field",

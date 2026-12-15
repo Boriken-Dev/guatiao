@@ -22,11 +22,11 @@ path = "src/lib.rs"
 [dependencies]
 guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1" }
 guatiao-intake = { path = "../guatiao-intake", version = "=0.0.0-alpha.1" }
-coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad" }
+coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda" }
 
 [dev-dependencies]
 # Both derives on one fixture, so the two descriptions can be compared.
-coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c1875f8276bd6366c38e9133fdb1181a0ffbaaad", features = ["derive", "zeroize"] }
+coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "fe34266ebf4d5d80ea083bfe28b7683304587fda", features = ["derive", "zeroize"] }
 guatiao = { path = "../guatiao", features = ["derive"] }
 guatiao-serde = { path = "../guatiao-serde", features = ["json"] }
 serde_json = "1"

@@ -63,7 +63,7 @@ fn entries(profile: &Profile) -> Vec<(String, Expect)> {
     let mut out: Vec<(String, Expect)> = profile
         .entries()
         .iter()
-        .map(|(key, expect)| (key.to_string(), expect.clone()))
+        .map(|(key, rule)| (key.to_string(), rule.expect().clone()))
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
