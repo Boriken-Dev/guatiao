@@ -62,6 +62,12 @@ function out = call_slot(remote, slot, args)
       out = guatiao.internal.remote_of(c.ret_kind, result, []);
     case {20, 21, 22}
       out = guatiao.Value.adopt(result);
+    case 1
+      if c.sensitive
+        out = guatiao.Value.adopt(result);
+      else
+        out = result;
+      end
     case 0
       out = [];
     otherwise

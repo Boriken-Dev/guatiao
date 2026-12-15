@@ -150,7 +150,7 @@ int cmd_kind_new(gt_call *c) {
       !gt_arg_bool(c, 2, "object", &obj))
     return 0;
   const mxArray *args = gt_arg(c, 3), *rets = gt_arg(c, 4), *fallible = gt_arg(c, 5), *required = gt_arg(c, 6);
-  const mxArray *arg_kinds = gt_arg(c, 7), *ret_kinds = gt_arg(c, 8);
+  const mxArray *arg_kinds = gt_arg(c, 7), *ret_kinds = gt_arg(c, 8), *sensitive = gt_arg(c, 9);
   if (!args || !mxIsCell(args) || !arg_kinds || !mxIsCell(arg_kinds))
     return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "a kind's slots are cells");
   int user = (int)mxGetNumberOfElements(args);
@@ -210,11 +210,13 @@ int cmd_kind_new(gt_call *c) {
         ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "an object answer names its kind");
       s->ret_kind_id = (uint64_t)rk;
     }
-    int f = 0, r = 0;
+    int f = 0, r = 0, sens = 0;
     int_at(fallible, (size_t)i, &f);
     int_at(required, (size_t)i, &r);
+    int_at(sensitive, (size_t)i, &sens);
     s->fallible = f;
     s->required = r;
+    s->sensitive = sens;
     s->kind = k;
     s->index_m = i + 1;
   }
@@ -479,11 +481,11 @@ static void *tree_pointer(int shape, guatiao_value *v, const char **why) {
   return want == GUATIAO_MAP ? (void *)&v->payload.map : (void *)&v->payload.list;
 }
 
-/* A tree answered by a slot, moved into the binding's allocator so it
- * outlives the library: a slot that ignored the carrier built it in its
- * own, wholly or in part. */
-static guatiao_status into_binding(guatiao_value *v) {
-  return gt_core.guatiao_value_make_local(v, &gt_binding_alloc);
+/* A tree answered by a slot, moved into `home` so it outlives the
+ * library: a slot that ignored the carrier built it in its own, wholly or
+ * in part. */
+static guatiao_status into_alloc(guatiao_value *v, const guatiao_alloc *home) {
+  return gt_core.guatiao_value_make_local(v, home);
 }
 
 /* The allocator a container node records when it can build, else `fallback`. */
@@ -527,7 +529,7 @@ static void drop_answer(const gt_slot *sl, out_store *out) {
   }
 }
 
-static int remote_answer(gt_call *c, const gt_slot *sl, out_store *outs) {
+static int remote_answer(gt_call *c, const gt_slot *sl, const guatiao_alloc *home, out_store *outs) {
   out_store out = *outs;
   mxArray *x = NULL;
   switch (sl->ret) {
@@ -537,9 +539,23 @@ static int remote_answer(gt_call *c, const gt_slot *sl, out_store *outs) {
     set_absent(&v);
     v.tag = GUATIAO_STRING;
     v.payload.text = out.s;
-    int ok = gt_text_out(c, guatiao_string_text(&v), &x);
-    gt_free(&v);
-    if (!ok) return 0;
+    if (sl->sensitive) {
+      guatiao_status moved = into_alloc(&v, home);
+      if (moved != GUATIAO_OK) {
+        gt_free(&v);
+        return gt_fail(c, moved, "moving the answer into the wiping allocator");
+      }
+      uint64_t id = gt_owner_new(&v, home);
+      if (!id) {
+        gt_free(&v);
+        return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
+      }
+      x = mxCreateDoubleScalar((double)id);
+    } else {
+      int ok = gt_text_out(c, guatiao_string_text(&v), &x);
+      gt_free(&v);
+      if (!ok) return 0;
+    }
     break;
   }
   case S_VALUE:
@@ -548,12 +564,12 @@ static int remote_answer(gt_call *c, const gt_slot *sl, out_store *outs) {
     guatiao_value v = out.v;
     if (sl->ret == S_MAP) v.tag = GUATIAO_MAP;
     if (sl->ret == S_LIST) v.tag = GUATIAO_LIST;
-    guatiao_status moved = into_binding(&v);
+    guatiao_status moved = into_alloc(&v, home);
     if (moved != GUATIAO_OK) {
       gt_free(&v);
-      return gt_fail(c, moved, "moving the answer into this binding's allocator");
+      return gt_fail(c, moved, sl->sensitive ? "moving the answer into the wiping allocator" : "moving the answer into this binding's allocator");
     }
-    uint64_t id = gt_owner_new(&v, &gt_binding_alloc);
+    uint64_t id = gt_owner_new(&v, home);
     if (!id) {
       gt_free(&v);
       return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
@@ -628,12 +644,21 @@ int cmd_remote_call(gt_call *c) {
   if (!fn) return gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "the table leaves out the %s slot %d", k->name, i);
   if (!args || !mxIsCell(args) || (int)mxGetNumberOfElements(args) != sl->nargs)
     return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "the slot takes %d arguments", sl->nargs);
+  const guatiao_alloc *wiping = NULL;
+  if (sl->sensitive) {
+    wiping = gt_wiping_alloc(c);
+    if (!wiping) return 0;
+  }
+  const guatiao_alloc *answer_home = wiping ? wiping : &gt_binding_alloc;
 
   arg_store store[GT_MAX_ARGS];
   guatiao_value tmp[GT_MAX_ARGS];
   int built[GT_MAX_ARGS];
   guatiao_value *lent[GT_MAX_ARGS]; /* a lent tree of the caller's, settled once the call returns */
   const guatiao_alloc *lent_home[GT_MAX_ARGS];
+  gt_owner *lent_owners[GT_MAX_ARGS];
+  gt_owner *taken_owners[GT_MAX_ARGS];
+  gt_owner *borrowed_owners[GT_MAX_ARGS];
   mxArray *refs[GT_MAX_ARGS];
   guatiao_object objs[GT_MAX_ARGS];
   gt_remote *obj_remote[GT_MAX_ARGS];
@@ -641,6 +666,9 @@ int cmd_remote_call(gt_call *c) {
   memset(store, 0, sizeof store);
   memset(built, 0, sizeof built);
   memset(lent, 0, sizeof lent);
+  memset(lent_owners, 0, sizeof lent_owners);
+  memset(taken_owners, 0, sizeof taken_owners);
+  memset(borrowed_owners, 0, sizeof borrowed_owners);
   memset(refs, 0, sizeof refs);
   for (int j = 0; j < sl->nargs; j++) set_absent(&tmp[j]);
   int ok = 1;
@@ -704,13 +732,32 @@ int cmd_remote_call(gt_call *c) {
         break;
       }
       owner_alloc = o->alloc; /* found: the walk refuses a closed owner */
-      if (s >= S_LENT_VALUE && s <= S_LENT_LIST && (o->flags & GT_READONLY)) {
-        ok = gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "argument %d: a read-only view is not lent", j + 1);
-        break;
+      if (s >= S_LENT_VALUE && s <= S_LENT_LIST) {
+        if (o->flags & GT_READONLY) {
+          ok = gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "argument %d: a read-only view is not lent", j + 1);
+          break;
+        }
+        if (o->revealing > 0) {
+          ok = gt_fail(c, GUATIAO_ERR_BUSY, "argument %d: this secret is being revealed", j + 1);
+          break;
+        }
+        if (o->lent > 0 || o->borrowing > 0) {
+          ok = gt_fail(c, GUATIAO_ERR_BUSY, "argument %d: this value is already in a call", j + 1);
+          break;
+        }
       }
       if (s >= S_TAKEN_VALUE) {
         moving[j] = (o->flags & GT_OWNED) && (!steps || mxIsEmpty(steps));
-        if (!moving[j]) {
+        if (moving[j]) {
+          if (o->revealing > 0) {
+            ok = gt_fail(c, GUATIAO_ERR_BUSY, "argument %d: this secret is being revealed", j + 1);
+            break;
+          }
+          if (o->lent > 0 || o->borrowing > 0) {
+            ok = gt_fail(c, GUATIAO_ERR_BUSY, "argument %d: this value is already in a call", j + 1);
+            break;
+          }
+        } else {
           /* A view is handed over as a copy; its value stays the caller's. */
           guatiao_status st = gt_core.guatiao_value_clone(&gt_binding_alloc, node, &tmp[j]);
           if (st) {
@@ -729,13 +776,30 @@ int cmd_remote_call(gt_call *c) {
       break;
     }
     store[j].p = p;
-    if (s >= S_LENT_VALUE && s <= S_LENT_LIST && refs[j]) {
-      lent[j] = node;
-      lent_home[j] = recorded_alloc(node, owner_alloc);
+    if (refs[j]) {
+      double oid = mxGetScalar(mxGetCell(refs[j], 1));
+      gt_owner *o = (gt_owner *)gt_handle_get((uint64_t)oid, GT_H_OWNER);
+      if (s >= S_LENT_VALUE && s <= S_LENT_LIST) {
+        lent[j] = node;
+        lent_home[j] = recorded_alloc(node, owner_alloc);
+        o->lent++;
+        lent_owners[j] = o;
+      } else if (s >= S_TAKEN_VALUE && s <= S_TAKEN_LIST) {
+        if (moving[j]) {
+          o->lent++;
+          taken_owners[j] = o;
+        }
+      } else {
+        o->borrowing++;
+        borrowed_owners[j] = o;
+      }
     }
   }
   if (!ok) {
     for (int j = 0; j < sl->nargs; j++) {
+      if (lent_owners[j]) lent_owners[j]->lent--;
+      if (taken_owners[j]) taken_owners[j]->lent--;
+      if (borrowed_owners[j]) borrowed_owners[j]->borrowing--;
       gt_free(&tmp[j]);
       if (refs[j]) mxDestroyArray(refs[j]);
     }
@@ -781,9 +845,9 @@ int cmd_remote_call(gt_call *c) {
   memset(&out, 0, sizeof out);
   void *outp = &out;
   if (sl->ret == S_VALUE) {
-    out.v.payload.map.alloc = &gt_binding_alloc; /* the carrier: an ABSENT value naming our allocator */
+    out.v.payload.map.alloc = answer_home; /* the carrier: an ABSENT value naming the allocator */
   } else if (sl->ret == S_MAP || sl->ret == S_LIST) {
-    out.v.payload.map.alloc = &gt_binding_alloc;
+    out.v.payload.map.alloc = answer_home;
     outp = &out.v.payload.map;
   }
   if (sl->ret != R_NONE) values[n++] = &outp;
@@ -807,6 +871,9 @@ int cmd_remote_call(gt_call *c) {
     }
   for (int j = 0; j < sl->nargs; j++) {
     int s = sl->args[j];
+    if (lent_owners[j]) lent_owners[j]->lent--;
+    if (taken_owners[j]) taken_owners[j]->lent--;
+    if (borrowed_owners[j]) borrowed_owners[j]->borrowing--;
     if (s < S_TAKEN_VALUE && built[j]) gt_free(&tmp[j]); /* what was handed over is the callee's */
   }
   if (st) {
@@ -823,7 +890,7 @@ int cmd_remote_call(gt_call *c) {
     return gt_fail(c, settled, "moving what slot %d of %s put into a lent tree into that tree's allocator",
                    sl->index_m, sl->kind->name);
   }
-  if (!remote_answer(c, sl, &out)) return 0;
+  if (!remote_answer(c, sl, answer_home, &out)) return 0;
   if (has_buffers) {
     mxArray *bufs = mxCreateCellMatrix(1, (mwSize)sl->nargs);
     for (int j = 0; j < sl->nargs; j++) {
@@ -875,20 +942,25 @@ double gt_id_of_ctx(const void *ctx) {
   return (double)((v - 65536) / 16);
 }
 
-/* A status and words written into a provider error, from any thread. */
-void gt_write_err(guatiao_provider_error *err, guatiao_status st, const char *msg) {
+/* A status and words written into a provider error in `a`, from any thread. */
+void gt_write_err_in(guatiao_provider_error *err, guatiao_status st, const char *msg, const guatiao_alloc *a) {
   if (!err) return;
   err->status = st;
   memset(&err->message, 0, sizeof err->message);
   size_t n = msg ? strlen(msg) : 0;
   if (!n) return;
-  uint8_t *p = (uint8_t *)gt_malloc(n);
+  const guatiao_alloc *home = (a && a->struct_size >= sizeof(guatiao_alloc) && a->alloc && a->free) ? a : &gt_binding_alloc;
+  uint8_t *p = (uint8_t *)home->alloc(home->ctx, n, 1);
   if (!p) return;
   memcpy(p, msg, n);
   err->message.ptr = p;
   err->message.len = n;
   err->message.cap = n;
-  err->message.alloc = &gt_binding_alloc;
+  err->message.alloc = home;
+}
+
+void gt_write_err(guatiao_provider_error *err, guatiao_status st, const char *msg) {
+  gt_write_err_in(err, st, msg, &gt_binding_alloc);
 }
 
 const char *const GT_WRONG_THREAD = "M code runs only on the interpreter's thread, inside a call into guatiao";
@@ -1030,7 +1102,7 @@ static int served_args(served_job *j, mxArray **out, char *msg, size_t msglen) {
     }
     /* The method owns it and may keep it: moved out of the caller's
      * allocators, which may go with the caller's library. */
-    guatiao_status moved = into_binding(&v);
+    guatiao_status moved = into_alloc(&v, &gt_binding_alloc);
     if (moved != GUATIAO_OK) {
       gt_free(&v);
       refused = moved;
@@ -1232,11 +1304,12 @@ static void served_slot(ffi_cif *cif, void *ret, void **args, void *user) {
   j->status = GUATIAO_ERR_INTERNAL;
   j->answer.live = 1;
   j->answer.ret = sl->ret;
+  j->answer.sensitive = sl->sensitive;
   j->answer.out = out_arg(sl, args);
   served_body(j);
   served_settle(j);
   guatiao_status st = j->status;
-  if (st && err) gt_write_err(err, st, j->msg);
+  if (st && err) gt_write_err_in(err, st, j->msg, sl->sensitive ? gt_wiping_alloc_or_binding() : &gt_binding_alloc);
   else if (st) fprintf(stderr, "guatiao: a slot that cannot fail failed: %s\n", j->msg);
   free(j);
   *(ffi_arg *)ret = st;
@@ -1361,14 +1434,17 @@ int cmd_answer(gt_call *c) {
     ans->live = 0;
     return 1;
   }
-  const guatiao_alloc *a = &gt_binding_alloc;
+  const guatiao_alloc *a = NULL;
+  if (ans->sensitive) a = gt_wiping_alloc(c);
+  else a = &gt_binding_alloc;
+  if (!a) return 0;
+  const guatiao_alloc *carried = NULL;
   if (ans->ret == S_VALUE) {
-    const guatiao_alloc *carried = ((guatiao_value *)out)->payload.map.alloc;
-    if (carried) a = carried;
+    carried = ((guatiao_value *)out)->payload.map.alloc;
   } else if (ans->ret == S_MAP || ans->ret == S_LIST) {
-    const guatiao_alloc *carried = ((guatiao_map *)out)->alloc;
-    if (carried) a = carried;
+    carried = ((guatiao_map *)out)->alloc;
   }
+  if (carried && carried->struct_size >= sizeof(guatiao_alloc) && carried->alloc && carried->free) a = carried;
   guatiao_value tmp;
   if (!gt_build(c, result, a, &tmp)) return 0;
   if (!ans->live) { /* building ran M code, which may have answered already */

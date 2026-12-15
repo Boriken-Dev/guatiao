@@ -4,8 +4,9 @@
 
 classdef Allocator
 % An allocator the gateway made. guatiao.Allocator.counting() counts the
-% blocks it handed out and has not had back (live()); trees record their
-% allocator, so one stays for the session.
+% blocks it handed out and has not had back (live()); guatiao.wiping_alloc()
+% overwrites memory before freeing it. Trees record their allocator, so one
+% stays for the session.
 
   properties (SetAccess = private)
     Id = 0

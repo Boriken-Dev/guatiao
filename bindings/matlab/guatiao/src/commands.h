@@ -13,8 +13,14 @@
   X(value_new)                                                                 \
   X(value_close)                                                               \
   X(value_is_open)                                                             \
+  X(value_wipe)                                                                \
   X(node_read)                                                                 \
   X(node_tag)                                                                  \
+  X(node_is_sensitive)                                                         \
+  X(reveal_begin)                                                              \
+  X(reveal_read)                                                               \
+  X(reveal_text)                                                               \
+  X(reveal_end)                                                                \
   X(node_length)                                                               \
   X(node_keys)                                                                 \
   X(node_child)                                                                \
@@ -28,6 +34,7 @@
   X(number_check)                                                              \
   X(number_read)                                                               \
   X(alloc_counting)                                                            \
+  X(alloc_wiping)                                                              \
   X(alloc_live)                                                                \
   X(alloc_refuse)                                                              \
   X(node_alloc_is)                                                             \

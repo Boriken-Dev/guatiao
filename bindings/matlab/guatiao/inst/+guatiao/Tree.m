@@ -8,7 +8,7 @@ classdef (Abstract) Tree < handle
 % never a cached address: a write beside a node can move the array it
 % sits in.
 %
-% Reading:  data, tag, length, keys, has, isabsent, isnull, path, copy, to_wire
+% Reading:  data, tag, length, keys, has, isabsent, isnull, is_sensitive, path, copy, reveal, to_wire
 % Writing:  set, push, insert, remove, clear, merge
 % Views:    at(key) or at(position, from 1)
 
@@ -54,6 +54,32 @@ classdef (Abstract) Tree < handle
 
     function tf = isnull(self)
       tf = strcmp(self.tag(), 'null');
+    end
+
+    function tf = is_sensitive(self)
+    % Whether this node or anything beneath it lives in the wiping allocator.
+      tf = guatiao_mex('node_is_sensitive', self.OwnerId, self.Steps);
+    end
+
+    function varargout = reveal(self, fn)
+    % Calls fn(bytes) with a RevealedBytes read-only view over a string,
+    % number, or bytes node's own memory, released as soon as fn returns or
+    % errors. Writing, lending, closing or wiping this tree fails with
+    % guatiao:Busy while revealed.
+      if ~isa(fn, 'function_handle')
+        error('guatiao:BadValue', 'reveal expects a function handle');
+      end
+      n = max(nargout, 0);
+      guatiao_mex('reveal_begin', self.OwnerId, self.Steps);
+      view = guatiao.RevealedBytes(self.OwnerId, self.Steps);
+      cleanup = onCleanup(@() end_reveal(view, self.OwnerId)); %#ok<NASGU>
+      if n == 0
+        fn(view);
+      else
+        out = cell(1, n);
+        [out{:}] = fn(view);
+        varargout = out;
+      end
     end
 
     function n = at(self, sel)
@@ -133,8 +159,12 @@ classdef (Abstract) Tree < handle
 
     function disp(self)
       try
-        fprintf('  guatiao %s (%s): %s\n', class_word(self), self.tag(), ...
-                guatiao.serde.emit(self, 'json'));
+        if self.is_sensitive()
+          fprintf('  guatiao %s (%s): [sensitive]\n', class_word(self), self.tag());
+        else
+          fprintf('  guatiao %s (%s): %s\n', class_word(self), self.tag(), ...
+                  guatiao.serde.emit(self, 'json'));
+        end
       catch e
         fprintf('  guatiao %s: %s\n', class_word(self), e.message);
       end
@@ -171,5 +201,13 @@ function w = class_word(x)
     w = 'value';
   else
     w = 'view';
+  end
+end
+
+function end_reveal(view, owner_id)
+  view.release_view();
+  try
+    guatiao_mex('reveal_end', owner_id);
+  catch
   end
 end

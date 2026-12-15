@@ -62,6 +62,7 @@ typedef struct gt_slot {
   uint64_t ret_kind_id;
   int fallible;
   int required;
+  int sensitive;
   int destroy; /* an object kind's first slot: void (*)(void *ctx) */
   int index_m; /* its position in the kind's description, from 1; 0 for destroy */
   struct gt_kind *kind;
@@ -96,6 +97,7 @@ typedef struct gt_remote {
 typedef struct gt_pending {
   int live;
   int ret;
+  int sensitive;
   void *out;
 } gt_pending;
 
@@ -103,6 +105,7 @@ void gt_kinds_init(void);
 double gt_id_of_ctx(const void *ctx);
 void gt_queue_destroy(double id);
 void gt_write_err(guatiao_provider_error *err, guatiao_status st, const char *msg);
+void gt_write_err_in(guatiao_provider_error *err, guatiao_status st, const char *msg, const guatiao_alloc *alloc);
 void gt_destroy_object(const void *table, size_t size, void *ctx);
 
 /* Whether M code may run now: on the interpreter's thread, inside a call

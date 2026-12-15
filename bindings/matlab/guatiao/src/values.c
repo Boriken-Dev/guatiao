@@ -114,7 +114,28 @@ int cmd_value_close(gt_call *c) {
   uint64_t id = 0;
   if (!gt_arg_id(c, 0, &id)) return 1;
   gt_owner *o = (gt_owner *)gt_handle_get(id, GT_H_OWNER);
-  if (o && (o->flags & GT_OWNED)) gt_owner_drop((gt_owner *)gt_handle_take(id, GT_H_OWNER));
+  if (o && (o->flags & GT_OWNED)) {
+    if (o->revealing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "a reveal of this value is running");
+    if (o->lent > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is lent to a call");
+    if (o->borrowing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is borrowed by a call");
+    gt_owner_drop((gt_owner *)gt_handle_take(id, GT_H_OWNER));
+  }
+  return 1;
+}
+
+/* value_wipe(id): overwrites every owned byte with zeros and frees, leaving null */
+int cmd_value_wipe(gt_call *c) {
+  gt_owner *o = NULL;
+  if (!gt_arg_handle(c, 0, GT_H_OWNER, "value", (void **)&o) || !GT_NEED_CORE(c, guatiao_value_wipe)) return 0;
+  if (!(o->flags & GT_OWNED)) return gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "a borrowed value cannot be wiped");
+  if (o->revealing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "a reveal of this value is running");
+  if (o->lent > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is lent to a call");
+  if (o->borrowing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is borrowed by a call");
+  guatiao_status st = gt_core.guatiao_value_wipe(o->root);
+  if (st) return gt_fail(c, st, "the wipe was refused");
+  uint64_t id = 0;
+  gt_arg_id(c, 0, &id);
+  gt_owner_drop((gt_owner *)gt_handle_take(id, GT_H_OWNER));
   return 1;
 }
 
@@ -143,6 +164,119 @@ int cmd_node_tag(gt_call *c) {
   guatiao_value *v = NULL;
   if (!gt_arg_node(c, 0, NULL, &v)) return 0;
   gt_answer(c, 0, gt_cstr_mx(tag_name(guatiao_tag_of(v))));
+  return 1;
+}
+
+int cmd_node_is_sensitive(gt_call *c) {
+  guatiao_value *v = NULL;
+  if (!gt_arg_node(c, 0, NULL, &v) || !GT_NEED_CORE(c, guatiao_value_is_sensitive)) return 0;
+  gt_answer(c, 0, mxCreateLogicalScalar(gt_core.guatiao_value_is_sensitive(v)));
+  return 1;
+}
+
+static int node_bytes(gt_call *c, const guatiao_value *v, const uint8_t **ptr, size_t *len) {
+  switch (guatiao_tag_of(v)) {
+  case GUATIAO_STRING:
+    *ptr = v->payload.text.ptr;
+    *len = v->payload.text.len;
+    return 1;
+  case GUATIAO_NUMBER:
+    *ptr = v->payload.number.ptr;
+    *len = v->payload.number.len;
+    return 1;
+  case GUATIAO_BYTES:
+    *ptr = v->payload.bytes.ptr;
+    *len = v->payload.bytes.len;
+    return 1;
+  default:
+    return gt_fail(c, GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
+  }
+}
+
+/* reveal_begin(id, path) -> byte length; increments owner->revealing */
+int cmd_reveal_begin(gt_call *c) {
+  gt_owner *o = NULL;
+  guatiao_value *v = NULL;
+  if (!gt_arg_node(c, 0, &o, &v)) return 0;
+  const uint8_t *ptr = NULL;
+  size_t len = 0;
+  if (!node_bytes(c, v, &ptr, &len)) return 0;
+  o->revealing++;
+  gt_answer(c, 0, mxCreateDoubleScalar((double)len));
+  return 1;
+}
+
+/* reveal_read(id, path[, idx]) -> uint8 row */
+int cmd_reveal_read(gt_call *c) {
+  guatiao_value *v = NULL;
+  if (!gt_arg_node(c, 0, NULL, &v)) return 0;
+  const uint8_t *ptr = NULL;
+  size_t len = 0;
+  if (!node_bytes(c, v, &ptr, &len)) return 0;
+  const mxArray *idx = gt_arg(c, 2);
+  if (!idx) {
+    mxArray *out = mxCreateNumericMatrix(1, (mwSize)len, mxUINT8_CLASS, mxREAL);
+    if (len && ptr) memcpy(mxGetData(out), ptr, len);
+    gt_answer(c, 0, out);
+    return 1;
+  }
+  if (!(mxIsNumeric(idx) || mxIsLogical(idx)) || mxIsComplex(idx) || mxIsSparse(idx))
+    return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "an index is a whole number from 1");
+  size_t n = mxGetNumberOfElements(idx);
+  mxArray *out = mxCreateNumericMatrix(1, (mwSize)n, mxUINT8_CLASS, mxREAL);
+  uint8_t *dst = (uint8_t *)mxGetData(out);
+  mxClassID cid = mxGetClassID(idx);
+  const void *data = mxGetData(idx);
+  for (size_t i = 0; i < n; i++) {
+    double d = 0;
+    switch (cid) {
+    case mxDOUBLE_CLASS: d = n == 1 ? mxGetScalar(idx) : ((const double *)data)[i]; break;
+    case mxSINGLE_CLASS: d = ((const float *)data)[i]; break;
+    case mxINT8_CLASS: d = ((const int8_t *)data)[i]; break;
+    case mxUINT8_CLASS: d = ((const uint8_t *)data)[i]; break;
+    case mxINT16_CLASS: d = ((const int16_t *)data)[i]; break;
+    case mxUINT16_CLASS: d = ((const uint16_t *)data)[i]; break;
+    case mxINT32_CLASS: d = ((const int32_t *)data)[i]; break;
+    case mxUINT32_CLASS: d = ((const uint32_t *)data)[i]; break;
+    case mxINT64_CLASS: d = (double)((const int64_t *)data)[i]; break;
+    case mxUINT64_CLASS: d = (double)((const uint64_t *)data)[i]; break;
+    default: mxDestroyArray(out); return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "an index is a whole number from 1");
+    }
+    if (!isfinite(d) || d != floor(d) || d < 1 || d > (double)len) {
+      mxDestroyArray(out);
+      return gt_fail(c, GUATIAO_ERR_NOT_FOUND, "index out of bounds");
+    }
+    dst[i] = ptr[(size_t)d - 1];
+  }
+  gt_answer(c, 0, out);
+  return 1;
+}
+
+/* reveal_text(id, path) -> char row */
+int cmd_reveal_text(gt_call *c) {
+  guatiao_value *v = NULL;
+  if (!gt_arg_node(c, 0, NULL, &v)) return 0;
+  uint32_t tag = guatiao_tag_of(v);
+  if (tag != GUATIAO_STRING && tag != GUATIAO_NUMBER)
+    return gt_fail(c, GUATIAO_ERR_WRONG_KIND, "char() reveals a string or number node, not %s", tag_name(tag));
+  const uint8_t *ptr = NULL;
+  size_t len = 0;
+  if (!node_bytes(c, v, &ptr, &len)) return 0;
+  mxArray *out = NULL;
+  if (!gt_text_out(c, guatiao_str_from((const char *)ptr, len), &out)) return 0;
+  gt_answer(c, 0, out);
+  return 1;
+}
+
+/* reveal_end(id): decrements owner->revealing */
+int cmd_reveal_end(gt_call *c) {
+  uint64_t id = 0;
+  if (!gt_arg_id(c, 0, &id)) {
+    c->status = GUATIAO_OK;
+    return 1;
+  }
+  gt_owner *o = (gt_owner *)gt_handle_get(id, GT_H_OWNER);
+  if (o && o->revealing > 0) o->revealing--;
   return 1;
 }
 
@@ -219,6 +353,8 @@ int cmd_node_child(gt_call *c) {
 static int writable(gt_call *c, gt_owner **o, guatiao_value **v) {
   if (!gt_arg_node(c, 0, o, v)) return 0;
   if ((*o)->flags & GT_READONLY) return gt_fail(c, GUATIAO_ERR_UNSUPPORTED, "this view is read-only");
+  if ((*o)->revealing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "a reveal of this value is running");
+  if ((*o)->borrowing > 0) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is borrowed by a call");
   return 1;
 }
 
@@ -422,7 +558,14 @@ int cmd_node_copy(gt_call *c) {
   set_absent(&out);
   guatiao_status st = gt_core.guatiao_value_clone(a, v, &out);
   if (st) return gt_fail(c, st, "the copy was refused");
-  return answer_id(c, gt_owner_new(&out, a), &out);
+  const guatiao_alloc *owner_alloc = a;
+  const mxArray *alloc_arg = gt_arg(c, 2);
+  if ((!alloc_arg || mxIsEmpty(alloc_arg)) && gt_core.guatiao_value_is_sensitive &&
+      gt_core.guatiao_value_is_sensitive(&out)) {
+    const guatiao_alloc *w = gt_wiping_alloc(c);
+    if (w) owner_alloc = w;
+  }
+  return answer_id(c, gt_owner_new(&out, owner_alloc), &out);
 }
 
 /* number_check(text): refuses text that is not a number */
@@ -460,6 +603,19 @@ int cmd_alloc_counting(gt_call *c) {
   return 1;
 }
 
+/* alloc_wiping() -> id; kept for the session, as trees record it */
+int cmd_alloc_wiping(gt_call *c) {
+  static uint64_t wiping_id = 0;
+  const guatiao_alloc *a = gt_wiping_alloc(c);
+  if (!a) return 0;
+  if (!wiping_id) {
+    wiping_id = gt_handle_add(GT_H_WIPING, (void *)a);
+    if (!wiping_id) return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
+  }
+  gt_answer(c, 0, mxCreateDoubleScalar((double)wiping_id));
+  return 1;
+}
+
 int cmd_alloc_live(gt_call *c) {
   gt_counting *k = NULL;
   if (!gt_arg_handle(c, 0, GT_H_COUNTING, "allocator", (void **)&k)) return 0;
@@ -490,7 +646,11 @@ int cmd_node_alloc_is(gt_call *c) {
   case GUATIAO_BYTES: rec = v->payload.bytes.alloc; break;
   default: break;
   }
-  gt_answer(c, 0, mxCreateLogicalScalar(rec == a));
+  int same = rec == a;
+  if (!same && rec && gt_core.guatiao_alloc_is_wiping && gt_core.guatiao_alloc_is_wiping(a) &&
+      gt_core.guatiao_alloc_is_wiping(rec))
+    same = 1;
+  gt_answer(c, 0, mxCreateLogicalScalar(same));
   return 1;
 }
 
