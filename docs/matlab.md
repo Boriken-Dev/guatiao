@@ -169,16 +169,34 @@ providers through the same tables it calls any library's through.
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A `char` array read out of it cannot
-be reliably wiped from M code: arrays are copied on write, so earlier
-copies stay. `guatiao_value_wipe` overwrites a tree you hold in another
-allocator.
+A secret built in `guatiao.wiping_alloc()` (via `'Alloc',
+guatiao.wiping_alloc()` on `guatiao.Value`, `Tree.copy`,
+`guatiao.Value.from_wire`, `guatiao.wire.Receiver`, `guatiao.redact` or
+`guatiao.serde.parse`) is overwritten when guatiao frees it.
+`node.is_sensitive()` asks whether a node or any descendant lives there,
+and `disp` shows `[sensitive]` in place of JSON.
 
-MATLAB and Octave reads a kind description's `"sensitive": true` and
-does nothing with it: a caller of a slot marked sensitive gets the
-answer in this binding's default allocator, and text as a language
-string, as for any other slot.
+```matlab
+w = guatiao.wiping_alloc();
+token = guatiao.Value('secret', 'Alloc', w);
+len = token.reveal(@(bytes) bytes.length());   % bytes is valid inside fn only
+token.wipe();                                  % overwrites and closes now
+```
+
+`node.reveal(fn)` passes a `guatiao.RevealedBytes` read-only view
+(`length()`, `at(idx)`, `bytes()`, `uint8()`, `char()`, `is_open()`) over
+a string, number or bytes leaf, released as soon as `fn` returns or
+raises; writes, `close()`, `wipe()` and lending raise `guatiao:Busy`
+while revealed. A `char` or `uint8` array read out of it into M cannot
+be reliably wiped from M code: arrays are copied on write, so earlier
+copies stay. `Value.wipe()` overwrites every owned byte of a tree in any
+allocator sooner than closing or freeing it.
+
+A slot marked `'Sensitive', true` (what `guatiao.write_kinds` emits from
+`"sensitive": true` in a kind description, outside the floor hash) names
+the wiping allocator in its carrier and answers a `guatiao.Value` kept
+there, a `'string'` slot included (never a `char` array); a provider in M
+builds its answers (and errors) there or in the carrier its caller gave.
 
 ## Threads
 

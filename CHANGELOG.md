@@ -14,6 +14,13 @@ write now.
 
 ### Added
 
+- **MATLAB and Octave keep secrets in the wiping allocator.**
+  `guatiao.wiping_alloc()`, `Tree.is_sensitive()`, `[sensitive]` in
+  `disp`, `Tree.reveal(fn)` with `guatiao.RevealedBytes`, and
+  `Value.wipe()`; `guatiao.slot(..., 'Sensitive', true)` (kept by
+  `guatiao.write_kinds`) names the wiping allocator and answers a
+  `guatiao.Value` kept there (including `'string'` answers, never a
+  `char` array), and an M provider builds answers and errors there.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

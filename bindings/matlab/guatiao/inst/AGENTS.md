@@ -82,8 +82,10 @@ A provider method answers a status by raising one:
 
 `v = guatiao.Value(x)` builds a value from MATLAB data and owns its root;
 `guatiao.Value()` holds absent; `guatiao.Value(x, 'Alloc', a)` builds in
-allocator `a`. `v.close()` frees it (a second close does nothing); the
-last reference going frees it too. `v.is_open()`.
+allocator `a` (for example `guatiao.wiping_alloc()`). `v.close()` frees
+it (a second close does nothing); `v.wipe()` overwrites every owned byte
+in the tree and frees it, leaving it closed (refuses borrowed, lent or
+revealed trees); the last reference going frees it too. `v.is_open()`.
 
 ```matlab
 v = guatiao.Value(struct('host', '10.0.0.1', 'port', 5900, 'tags', {{'a', 'b'}}));
@@ -106,6 +108,8 @@ Methods of a value and of a view (`guatiao.Tree`):
 | `length()` | entries of a map, elements of a list, 1 for any other value, 0 for null and absent |
 | `keys()`, `has(key)` | a map's keys in insertion order (a cell row), whether it holds one |
 | `isabsent()`, `isnull()` | |
+| `is_sensitive()` | whether this node or anything beneath it lives in the wiping allocator (`disp` prints `[sensitive]`) |
+| `reveal(fn)` | calls `fn(bytes)` with a read-only `guatiao.RevealedBytes` (`length()`, `at(idx)`, `bytes()`, `uint8()`, `char()`, `is_open()`) over a leaf, released on return or error; writes, `close()`, `wipe()` and lending raise `Busy` while active |
 | `path()` | the node's path, intake grammar, positions from 0: `'agent[1].name'` |
 | `set(sel, x)` | sets a map's entry (a new key goes last) or replaces a list's element, appending at length + 1 |
 | `push(x, ...)`, `insert(at, x)` | appends to a list; inserts before position `at` (from 1) |
@@ -157,7 +161,8 @@ directions stop past 128 nested containers. Text crosses as UTF-8.
 `guatiao.Number(text)`: `Text`, `double(n)`, `char(n)`, `==`.
 `guatiao.Allocator.counting()`: an allocator counting live blocks
 (`live()`, `records(node)`, `refuse(on)` refusing every allocation while
-`on`), kept for the session.
+`on`), kept for the session. `guatiao.wiping_alloc()`: the core library's
+wiping allocator (`records(node)` matches any wiping allocator).
 
 ## Configurations and their schemas
 
@@ -257,6 +262,20 @@ r.close();
   given.
 
 ## Secrets
+
+`w = guatiao.wiping_alloc()` returns the core library's wiping allocator;
+memory freed there is overwritten before release. Trees built with
+`'Alloc', w` (in `guatiao.Value`, `Tree.copy`, `guatiao.Value.from_wire`,
+`guatiao.wire.Receiver`, `guatiao.redact`, `guatiao.serde.parse`) report
+`v.is_sensitive()` as true (including an ancestor whose descendant lives
+there), `disp` shows `[sensitive]`, and `Tree.copy()` keeps sensitive
+subtrees there. `v.reveal(fn)` exposes a string, number or bytes leaf's
+bytes to `fn(bytes)` as a `guatiao.RevealedBytes` view (`length()`,
+`at(idx)`, `bytes()`, `uint8()`, `char()`, `is_open()`) valid only until
+`fn` returns or errors, blocking `close()`, `wipe()`, writes and lending
+with `guatiao:Busy` while active; `char` or `uint8` arrays read into M
+variables cannot be wiped from M code. `Value.wipe()` overwrites every
+owned byte in any allocator and frees the tree, leaving it closed.
 
 `guatiao.redact(schema, value, placeholder, 'Alloc', a)`: a new
 `guatiao.Value` with every field the schema marks (`x-sensitive` or
@@ -446,7 +465,7 @@ a provider inherits must not share a property name).
 name, the floor hash the header defines, a `guatiao.slot` per slot in the
 header's order (required and optional in any order); an object kind's
 remote ends with `destroy()`, and a slot may be named `close`. `guatiao.slot(name, {argname, shape, ...}, 'Returns',
-shape, 'Required', tf, 'Fallible', tf)`. Each slot has a method calling
+shape, 'Required', tf, 'Fallible', tf, 'Sensitive', tf)`. Each slot has a method calling
 `self.call(slotname, args...)`. `describe` refuses, as the kind attribute
 and the library's reader do, no slot at all, two arguments of one slot
 with one name, a slot named `header`, `guatiao.lent('bytes')` on a kind that is not
@@ -462,8 +481,8 @@ an object kind, and an object passed or answered on a slot that is not
 | `'value'`, `'map'`, `'list'` | `const guatiao_value *` / `map *` / `list *` | a value, a view or MATLAB data | a read-only `guatiao.Value`, valid for the call |
 | `guatiao.lent('value'/'map'/'list')` | the same without `const`, lent | a value or view, changed in place | a writable `guatiao.Value`, valid for the call; what is added is built in the allocator the tree records, and what a callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent; a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value), what it answered freed |
 | `guatiao.taken('value'/'map'/'list')` | the same, handed over | a value (moved: it holds absent afterwards), a view (copied) or MATLAB data | a `guatiao.Value` the method owns, moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; a null one refuses the call, and each is taken, and freed, even when another argument refuses it |
-| answer `'value'`, `'map'`, `'list'` | `guatiao_value/map/list *out` | a `guatiao.Value`, moved into this binding's allocator on arrival when the slot built it in its own | MATLAB data or a value, built in the allocator the carrier names (`[]`, `{}` and `struct()` the empty container) |
-| answer `'string'` | `guatiao_string *out` | `char` | `char` |
+| answer `'value'`, `'map'`, `'list'` | `guatiao_value/map/list *out` | a `guatiao.Value`, moved into this binding's allocator (or the wiping allocator when `'Sensitive', true`) on arrival | MATLAB data or a value, built in the allocator the carrier names (`[]`, `{}` and `struct()` the empty container; wiping when `'Sensitive', true`) |
+| answer `'string'` | `guatiao_string *out` | `char` (or a `guatiao.Value` in the wiping allocator when `'Sensitive', true`) | `char` (or a `guatiao.Value` holding text; built in wiping allocator when `'Sensitive', true`) |
 | answer scalar | `T *out` | a number or logical | a number or logical |
 | no answer | | `[]` | ignored |
 | `guatiao.taken(K)` (object kind class) | `guatiao_object` | an object of class `K` (a subclass implementing it) or a remote of `K` this side owns (handed over) | a remote of `K`, owned: `destroy()` ends it |
