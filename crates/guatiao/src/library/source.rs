@@ -188,8 +188,8 @@ pub enum SourceError {
         /// What is wrong with the declaration.
         why: String,
     },
-    /// The source file could not be verified: a strict check failed (the
-    /// reason names the [`Allowance`](super::Allowance) that would allow
+    /// The source file could not be verified: a check failed (the
+    /// reason names the [`Allowance`](super::Allowance) that would accept
     /// it), or the placement cannot work here. Nothing of it was mapped.
     Unverifiable {
         /// The file.

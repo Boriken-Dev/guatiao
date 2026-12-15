@@ -96,7 +96,7 @@ pub(crate) enum ReadError {
 #[derive(Debug)]
 pub(crate) enum MapError {
     /// The placement cannot work here: no sealed anonymous file, no
-    /// `/proc`; or a strict check on an import failed.
+    /// `/proc`; or a check on an import failed.
     Unverifiable(String),
     /// The loader refused the bytes, in its own words.
     Open(String),
