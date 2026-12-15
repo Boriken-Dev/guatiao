@@ -189,7 +189,8 @@ the first step from code and answers the document.
   an optional slot, before or after a required one, as in a trait. A
   slot's name is the method's in snake_case, so a method that would not
   come back the same (`parseHTTP`) is refused. `@throws` marks a slot
-  that can refuse.
+  that can refuse; `@sensitive` (or `SensitiveText`) marks a slot whose
+  answer is a secret.
 - **Doc comments** are the descriptions' `doc`.
 - **The floor hash** is the FNV-1a of the shape and every slot in table
   order, spelled as Rust spells them, so an interface repeating a trait's
@@ -240,7 +241,8 @@ export type Counter = Implementation<typeof Counter>;
 
 - `required` marks the slots every table fills; a table shorter than them
   is refused. `fallible` marks a slot that can refuse, with a
-  `guatiao_provider_error *err` last.
+  `guatiao_provider_error *err` last. `sensitive` marks a slot whose
+  answer is a secret.
 - An integer says its width (`t.i8` to `t.i64`, `t.u8` to `t.u64`,
   `t.usize`, `t.isize`), as C does; the 64-bit ones and the word-wide
   `usize` and `isize` cross as `bigint`.
@@ -402,17 +404,52 @@ there is no lookup at load time. The same module runs under
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A JavaScript `string` read out of it
-cannot be wiped: it is immutable and the engine keeps it until it
-collects it. A `Uint8Array` over a buffer you own can be zeroed; prefer
-bytes to text for a secret, and `guatiao_value_wipe` for a tree you hold
-in another allocator.
+A secret lives in the wiping allocator (`wipingAlloc()`), which
+overwrites every block with zeros before releasing it (growth and moves
+included):
 
-Node reads a kind description's `"sensitive": true` and does nothing
-with it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+```ts
+import { inspect } from 'node:util';
+import { Value, wipingAlloc } from 'guatiao';
+
+using token = new Value({ user: 'alice', token: 't0ken' }, { alloc: wipingAlloc() });
+token.isSensitive;                // true: some part lives in the wiping allocator
+inspect(token);                   // 'Value [sensitive]' (and token.toString())
+token.asMap().get('token')!.reveal((bytes) => {
+  // bytes is a read-only byte view over the tree's own memory, no copy made
+  use(bytes);
+});
+// token.close() overwrites, then frees; other.wipe() overwrites a tree in any allocator and frees it
+```
+
+- `ref.isSensitive` says whether any part of a tree lives in the wiping
+  allocator; `util.inspect` and `toString()` show `[sensitive]` for it
+  (`Value <closed>` once closed). `value.wipe()` overwrites every byte a
+  tree holds, in whatever allocator each part lives, then frees it and
+  leaves the value null.
+- `ref.reveal(fn)` hands `fn` a read-only `RevealedBytes` view over a
+  string's, number's or bytes' own memory (no copy made), released as
+  soon as `fn` returns (`TypeError` for any other node or after `fn`
+  returns). While `fn` runs, `close()`, `wipe()`, handing the value to a
+  slot, lending it and every change to it throw `TypeError`.
+- While a value is lent to a call (`t.lent`), `reveal(fn)`, changes,
+  `close()`, `wipe()`, a second lend and borrowing it throw `TypeError`;
+  while a call borrows it, changes, `close()`, `wipe()` and lending it
+  do. A call never has one value lent and borrowed, or lent twice, in
+  either order (a view `borrow()` answers counts against the value it
+  reads).
+- A slot its kind marks sensitive (`slot(...).sensitive()`, `{ sensitive:
+  true }`, `@sensitive` or `SensitiveText` in an interface, `"sensitive":
+  true` in a description; not part of the floor hash) names the wiping
+  allocator in its carrier and answers a `Value` kept there, a text
+  answer included (`SensitiveText` on the provider interface, `Value` on
+  the remote), never a JavaScript `string`; a Node provider builds its
+  answer and refusal message there.
+- **What Node cannot wipe**: a JavaScript `string` (`toJS()`,
+  `stringOr()`, `GuatiaoError.message`) or copied `Uint8Array`
+  (`bytes.slice()`). JavaScript strings are immutable and V8 keeps them
+  until it collects them; a provider's own `string` is the same. Keep a
+  secret in a `Value` and read it through `reveal(fn)`.
 
 ## Threads
 

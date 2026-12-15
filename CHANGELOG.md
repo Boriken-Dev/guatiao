@@ -14,6 +14,7 @@ write now.
 
 ### Added
 
+- **Node keeps a secret in the wiping allocator.** `wipingAlloc()` is the library's wiping allocator (`new Value(x, { alloc: wipingAlloc() })`), `Ref.isSensitive` asks whether any part of a tree lives there (shown as `[sensitive]` by `inspect` and `toString()`), `Ref.reveal(fn)` hands a read-only `RevealedBytes` view over a string's, number's or bytes' own memory released after `fn` (refusing changes, closes, wipes, hand-overs and lends meanwhile, and refused while lent), and `Value.wipe()` overwrites a tree in any allocator and frees it; a slot marked sensitive (`slot().sensitive()`, `@sensitive` or `SensitiveText` in interfaces, `sensitive: true` in `kind()` and descriptions; not hashed) names `wipingAlloc()` in its carrier and answers a `Value` kept there, text included (`SensitiveText` on the interface, `Value` on the remote), never a JS `string`, and a Node provider builds its answer and refusal message there.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a
