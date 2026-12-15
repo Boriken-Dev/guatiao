@@ -15,7 +15,7 @@ own: guatiao is loaded at run time.
 
 | import | what |
 | --- | --- |
-| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `Redact`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
+| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `WipingAlloc`, `Redact`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
 | `.../bindings/go/guatiao/civil` | `Date`, `Time`, `DateTime`, `Span`, `Length`, instants as `time.Time` |
 | `.../bindings/go/guatiao/cmd/guatiao-kind` | the command writing a kind package's glue, run by `go generate` |
 
@@ -56,11 +56,12 @@ process.
 
 ## Values
 
-`*Value` owns a root node; `Close()` frees it (and answers nil; a second
-call does nothing). A Value dropped unclosed is freed when the garbage
-collector finds it and every `Ref` into it unreachable. `Ref` addresses a
-node by a path of keys and indices, walked again on every access, never a
-cached address: a write beside a node can move the array it sits in.
+`*Value` owns a root node. `Close()` frees it and does nothing on a second
+call. `Close()` and `Wipe()` return `ErrBusy` during `Reveal` or while an
+active call is using its memory. A Value dropped unclosed is freed when
+the garbage collector finds it and every `Ref` into it unreachable.
+`Ref` addresses a node by a path of keys and indices walked again on
+every access, since a write beside a node can move the array it sits in.
 `MapRef` and `ListRef` embed a `Ref` over a map and a list; `Value`
 embeds a `Ref` onto its root. The zero `Ref` names nothing.
 
@@ -319,9 +320,10 @@ slots); on a method of the kind's interface `//guatiao:optional
 <Iface>...` (optional slots before it); on any slot's method
 `//guatiao:infallible` (else fallible) and `//guatiao:lent`,
 `//guatiao:taken`, `//guatiao:nullable`, `//guatiao:mut` followed by
-argument names. The library reads every kind described, pinned hash or
-not, so `-document` needs it found, and refuses what no trait declares
-(an object on an `//guatiao:infallible` slot, a slot
+argument names. `//guatiao:sensitive` marks the slot and can name a C
+answer shape. See Secrets. The library reads every kind described, including
+those with pinned hashes, so `-document` needs it found. It refuses what
+no trait declares (an object on an `//guatiao:infallible` slot, a slot
 named `header`, bytes written in place on a kind with no `Destroy`); so does
 `-header` reading a C header, which also refuses a table with no slot and
 a slot naming one parameter twice. A `Ref`/`MapRef`/`ListRef` is borrowed,
@@ -567,6 +569,33 @@ answers a whole document as wire bytes crosses once this way, not once
 per node: `serde.Unmarshal` and `serde.Emit` of Go data do.
 
 ## Secrets
+
+`WipingAlloc() (unsafe.Pointer, error)` gives an allocator for
+`InAllocator(alloc)`. Guatiao overwrites each block it releases through
+this allocator, including during growth. `(Ref).IsSensitive()` checks
+whether the node's tree holds a buffer in this copy of the library's
+wiping allocator. `String()` and Go-syntax formatting show `[sensitive]`
+for that tree. `(Value).Wipe()` overwrites owned bytes in any allocator,
+then closes the value. Use `Close()` for regular release.
+
+`(Ref).Reveal(func([]byte)) error` lends a view over a string, number or
+byte node's memory for the callback. Keep the slice and any subslices
+read-only and within the callback. Keep the source of a borrowed node
+valid throughout. A reveal refuses other tags with `ErrWrongKind` and
+trees lent to another call with `ErrBusy`. Changes, handovers, lending,
+close and wipe return `ErrBusy` while the value is revealed. Go strings
+and Go copies live outside the wiping allocator.
+
+Sensitive slots (`"sensitive": true` in a description) name the wiping
+allocator in tree carriers. Their value, map, list and text answers are
+`*Value`s that the caller closes. The Go provider hands the value over
+and the binding moves it into wiping storage. The status of a refusal
+crosses with its message hidden. On an interface method,
+`//guatiao:sensitive` writes the mark with `-document` or supplies it with
+`-header`. A `*Value` result is a `value` on the C surface by default.
+`//guatiao:sensitive text`, `map` or `list` specifies that answer shape.
+A description read by `-description` carries both the mark and the
+answer shape. The mark leaves the floor hash unchanged.
 
 ```go
 shown, err := guatiao.Redact(schema, value, "[redacted]")
