@@ -119,7 +119,7 @@ system directory and in `os.add_dll_directory` directories;
 `ImportSearch.PATH` then looks for a library the file imports itself
 and those leave missing in the current directory and on `PATH`, as a non-Python
 host adding a Python bridge needs; unix ignores it),
-`set_verify(check, placement=Placement.HELD, allow=Weakening.NONE, dir=None)`
+`set_verify(check, placement=Placement.HELD, allow=Allowance.NONE, dir=None)`
 (verified loading: every file the registry opens from now on, a library, a
 source file, a library's import or a source's own file, is first shown to
 `check(Checked)` as `Checked.role` (`Role.LIBRARY`, `SOURCE`, `IMPORT`,
@@ -130,9 +130,9 @@ keeps its own status) or by answering anything else (`False`, `None`, a
 number, a reason: the refusal names it), and nothing of a refused file is
 mapped or run. `Placement.HELD` maps the file itself,
 held; `Placement.COPY` maps a copy kept in `dir`. `allow` is the
-`Weakening` bits the host lets a load use rather than refuse, and a
+`Allowance` bits the host lets a load use rather than refuse, and a
 load's report says which it used: `report["loaded"]["verified"]` is
-`{"digest", "weakened": [...], "copy"?}`, a refusal's report `{"failed",
+`{"digest", "allowances": [...], "copy"?}`, a refusal's report `{"failed",
 "digest"}`. `None` stops checking; a bad setting raises `BadValue`, a
 placement the platform lacks `Unsupported`. The check is called on
 whichever thread reads a file: the calling thread for a library or a
@@ -206,7 +206,7 @@ reloads one that changed. `refresh() -> dict`: `loaded` and `retired`
 detail}`) only when a source said something worth showing that is
 neither: each note the first refresh its source answers it, not again
 while it stays (`changed.get("notes", [])`; the remote source names its
-TLS settings weaker than modern there, `detail` `{setting, value,
+TLS settings that differ from modern there, `detail` `{setting, value,
 modern}`). A changed candidate loads before its
 old build is retired, and an `Instance` of the old keeps working; a
 library retired by hand stays out until its stamp changes; refusals are
@@ -615,10 +615,6 @@ from guatiao import redact
 
 shown = redact(schema, value, placeholder="[redacted]")   # a new Value; close it
 ```
-
-`weakened(schema, config) -> Value` lists, as `{path, key, text}`, the
-fields of `config` that give up a protection the schema marks
-(`x-weakens`); close it.
 
 `schema` and `value` are `Value`s, `Ref`s or plain data. Every field a
 schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and

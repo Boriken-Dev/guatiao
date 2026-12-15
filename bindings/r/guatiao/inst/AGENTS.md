@@ -18,7 +18,7 @@ library: one is opened at run time.
 | --- | --- |
 | library | `use_library`, `has_export` |
 | values | `value`, `absent`, `number`, `is_open`, `tag`, `is_absent`, `is_null`, `value_data`, `node_path`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` |
-| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact`, `weakened` |
+| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
 | kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
@@ -217,12 +217,6 @@ answers a new value with every field the schema marks (`x-sensitive` or
 describe hidden too. Local `$ref`s are followed. `WrongKind` for a
 schema that is not a map.
 
-`weakened(schema, config, alloc = NULL)` answers a new value listing the
-settings `config` gives that the schema marks `x-weakens`: one
-`list(path, key, text)` each (`key` in the path grammar, `text` what the
-setting gives up), in the order of the path segments. `WrongKind` for a
-schema that is not a map.
-
 ## Values as bytes, and channels
 
 `to_wire(x)` (a value, a view or R data) answers a raw vector in the wire
@@ -354,7 +348,7 @@ a check. A check that calls its own registry is answered `Busy`. `"held"` maps
 the file itself, held; `"copy"` maps a copy kept in `dir`; `allow` names
 `"unheld"`, `"shared_copy_dir"`, `"copy_by_path"`, `"changed_declaration"`. A
 load's answer is `list(failed, digest)` when refused and carries
-`loaded$verified` (`digest`, `weakened`, `copy`) when accepted;
+`loaded$verified` (`digest`, `allowances`, `copy`) when accepted;
 `set_verify(NULL)` stops checking; a bad setting raises `guatiao_error`
 (`BadValue`), and the preserved function is released with the setting),
 `provider_table(key, kind = NULL)` (`list(table, size,
@@ -406,7 +400,7 @@ source, answering `list(loaded, retired, skipped, refused)`, and `notes`
 (`list(source, subject, text, detail)` each) only when a source said
 something worth showing that is neither a refusal nor a skip, each note
 the first refresh its source answers it (the remote source names its TLS
-settings weaker than modern there, `detail` `list(setting, value,
+settings that differ from modern there, `detail` `list(setting, value,
 modern)`). Nothing refreshes on its own.
 
 ## Kinds: calling a table, serving one

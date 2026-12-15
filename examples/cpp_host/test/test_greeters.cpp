@@ -462,8 +462,10 @@ void a_sources_note_is_told_once() {
   reg.add_source_file(source, guatiao::make(item::map({{"greetings", item::map({{"hi", "hello"}})},
                                                        {"note", "the shelf is dusty, says Rust"}})));
   guatiao::value first = reg.refresh();
-  check(first["notes"].size() == 1, "the first refresh tells the note: " + json_of(first));
-  view note = first["notes"].at(0);
+  // The settings given come first (`greetings`, `note`), then the source's own.
+  check(first["notes"].size() == 3, "the first refresh tells the notes: " + json_of(first));
+  check(json_of(first["notes"].at(1)["detail"]["setting"]) == "\"note\"", "the setting given");
+  view note = first["notes"].at(2);
   check(note["source"].string_or("") == source, "by its source");
   check(json_of(note["subject"]) == "\"\"", "about the whole source");
   check(note["text"].string_or("") == "the shelf is dusty, says Rust", "in its words");

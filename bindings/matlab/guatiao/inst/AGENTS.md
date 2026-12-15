@@ -264,11 +264,6 @@ r.close();
 depth, and whatever the schema does not describe hidden too. Local
 `$ref`s are followed. `WrongKind` for a schema that is not a map.
 
-`guatiao.weakened(schema, config, 'Alloc', a)`: a new `guatiao.Value`
-listing the settings `config` gives that the schema marks `x-weakens`:
-one `struct(path, key, text)` each, in the order of the path segments.
-`WrongKind` for a schema that is not a map.
-
 ## Serde: JSON, TOML, YAML
 
 `[v, problem] = guatiao.serde.parse(text, format, 'ReadDataUris', tf,
@@ -358,7 +353,7 @@ before the check is called, so such a library cannot load under a check; a
 check calling its own registry is answered `guatiao:Busy`. `'held'` maps the file itself, held; `'copy'` maps a copy kept in
 `Dir`; `Allow` is a cell of `'unheld'`, `'shared_copy_dir'`,
 `'copy_by_path'`, `'changed_declaration'`. A load's answer has `failed` and
-`digest` when refused and `loaded.verified` (`digest`, `weakened`, `copy`)
+`digest` when refused and `loaded.verified` (`digest`, `allowances`, `copy`)
 when accepted; `set_verify([])` stops checking; a bad setting raises
 `guatiao:BadValue`, and the held handle is dropped when the core releases the
 setting), `provider_table(key,
@@ -404,7 +399,7 @@ registry agree with every source: struct(loaded, retired, skipped,
 refused), and `notes` (a cell of struct(source, subject, text, detail))
 only when a source said something worth showing that is neither, each
 note the first refresh its source answers it (`isfield(r, 'notes')`; the
-remote source names its TLS settings weaker than modern there, `detail`
+remote source names its TLS settings that differ from modern there, `detail`
 struct(setting, value, modern)). Nothing refreshes on its own.
 
 ## Kinds: calling a table, serving one

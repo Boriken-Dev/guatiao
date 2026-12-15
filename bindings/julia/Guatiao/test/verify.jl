@@ -60,7 +60,7 @@ end
             Guatiao.set_verify!(reg, c -> true)
             report = Guatiao.load_file(reg, file)
             @test report["loaded"]["verified"]["digest"] == digest_of(file)
-            @test report["loaded"]["verified"]["weakened"] == []
+            @test report["loaded"]["verified"]["allowances"] == []
             @test !isempty(Guatiao.providers(reg, "greeter"))
         end
     end
@@ -145,7 +145,7 @@ end
     @test isempty(Guatiao.VERIFY_STATES)
 end
 
-@testset "the header names the placement, role and weakening codes" begin
+@testset "the header names the placement, role and allowance codes" begin
     text = read(HEADER, String)
     named = Dict(m.captures[1] => parse(Int, m.captures[2])
                  for m in eachmatch(r"#define GUATIAO_(VERIFY_ALLOW_[A-Z_]+|ROLE_[A-Z]+|PLACEMENT_[A-Z]+) (\d+)", text))

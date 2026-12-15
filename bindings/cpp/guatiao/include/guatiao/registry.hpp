@@ -151,8 +151,8 @@ enum class verify_placement : std::uint32_t {
 
 /// What a host lets a verified load do without rather than refuse
 /// (`guatiao_verify`'s `allow`); a load that did says so in its report's
-/// `"weakened"`. Combine with `|`.
-enum class weakening : std::uint32_t {
+/// `"allowances"`. Combine with `|`.
+enum class allowance : std::uint32_t {
   none = 0,
   /// A copy directory another user can write.
   shared_copy_dir = GUATIAO_VERIFY_ALLOW_SHARED_COPY_DIR,
@@ -164,8 +164,8 @@ enum class weakening : std::uint32_t {
   changed_declaration = GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION,
 };
 
-constexpr weakening operator|(weakening a, weakening b) noexcept {
-  return static_cast<weakening>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+constexpr allowance operator|(allowance a, allowance b) noexcept {
+  return static_cast<allowance>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
 }
 
 /// What a check is shown: the file's path, exactly the bytes that will be
@@ -205,7 +205,7 @@ using verify_check = std::function<result<void>(const checked_file&)>;
 /// How a registry's verified loading is placed and what it allows.
 struct verify_options {
   verify_placement placement = verify_placement::held;
-  weakening allow = weakening::none;
+  allowance allow = allowance::none;
   /// The copy directory, for `verify_placement::copy`.
   std::string dir;
 };
@@ -474,7 +474,7 @@ class registry {
   /// and a source file (`verify_role::library` and `source`; `import` for a
   /// library a file imports, `file` for a source's own file). A refused
   /// file maps nothing and its load's report is `{"failed", "digest"}`; an
-  /// accepted library's carries `"verified": {"digest", "weakened",
+  /// accepted library's carries `"verified": {"digest", "allowances",
   /// "copy"}`. `status::bad_value` for an unknown placement or `allow` bit,
   /// or a copy with no `dir`; `status::unsupported` for a placement this
   /// platform lacks. The check is freed when the setting is replaced,

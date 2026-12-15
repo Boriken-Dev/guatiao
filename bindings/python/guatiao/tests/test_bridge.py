@@ -90,10 +90,13 @@ def test_the_host_is_told_what_the_interpreter_it_joined_takes(reg, tmp_path):
     name = reg.add_source_file(_BRIDGE, {"dirs": [str(tmp_path)], "home": sys.base_prefix})
     notes = reg.refresh()["notes"]
     assert all(n["source"] == name for n in notes), notes
-    # The settings' own marks come first, without a detail: `dirs` and
-    # `home` are marked as weakening, and the source tells the rest.
-    assert {n["subject"] for n in notes if not n["detail"]} == {"dirs", "home"}, notes
-    told = {n["subject"]: n["detail"] for n in notes if n["detail"]}
+    # The settings given at other than their defaults come first, as
+    # `{setting, value, default?}`, and the source tells the rest.
+    given = {n["subject"]: n["detail"] for n in notes if "setting" in n["detail"]}
+    assert set(given) == {"dirs", "home"}, notes
+    assert given["dirs"]["default"] == "[]", notes
+    assert "default" not in given["home"], notes
+    told = {n["subject"]: n["detail"] for n in notes if "setting" not in n["detail"]}
     expected = {"home": {"home": sys.base_prefix}}
     if not sys.flags.ignore_environment:
         expected["isolation"] = {"effective": "inherit", "configured": "shipped", "joined": True}

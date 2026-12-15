@@ -23,14 +23,3 @@ case("redaction", with_library({
   expect_error(redact(list(1), login), "guatiao_error")
   close(s)
 }))
-
-case("weakened settings", with_library({
-  schema <- value(read_json('{"type": "object", "properties": {
-    "verify": {"type": "boolean", "x-weakens": {"text": "skips certificate checks"}},
-    "name": {"type": "string"}}}'))
-  listed <- weakened(schema, list(verify = FALSE, name = "a"))
-  expect_equal(value_data(listed), list(list(path = list("verify"), key = "verify", text = "skips certificate checks")))
-  close(listed)
-  expect_error(weakened(list(1), list()), "guatiao_error")
-  close(schema)
-}))

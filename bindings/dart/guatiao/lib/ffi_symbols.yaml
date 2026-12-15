@@ -150,8 +150,6 @@ files:
         name: guatiao_schema_redact
       c:@F@guatiao_schema_validate:
         name: guatiao_schema_validate
-      c:@F@guatiao_schema_weakened:
-        name: guatiao_schema_weakened
       c:@F@guatiao_span_format:
         name: guatiao_span_format
       c:@F@guatiao_span_normalize:

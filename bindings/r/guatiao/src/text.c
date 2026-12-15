@@ -347,24 +347,6 @@ SEXP C_redact(SEXP schema, SEXP value, SEXP placeholder, SEXP alloc) {
   return owner;
 }
 
-SEXP C_weakened(SEXP schema, SEXP config, SEXP alloc) {
-  const guatiao_alloc *a = gt_alloc_arg(alloc);
-  guatiao_value ts, tc, out;
-  set_absent(&out);
-  const guatiao_value *s, *c;
-  gt_tree_args(schema, &ts, &s, config, &tc, &c, R_NilValue, NULL, NULL);
-  guatiao_status st = GT_CORE_FN(guatiao_schema_weakened)(s, c, a, &out);
-  gt_free(&ts);
-  gt_free(&tc);
-  if (st) {
-    gt_free(&out);
-    gt_raise(st, st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the weakened settings could not be listed");
-  }
-  SEXP owner = gt_owner_new(&out, a, alloc);
-  if (!owner) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
-  return owner;
-}
-
 SEXP C_schema_validate(SEXP schema, SEXP value) {
   guatiao_value ts, tv, err;
   set_absent(&err);

@@ -32,31 +32,3 @@ function redact(schema, value; placeholder::AbstractString = "[redacted]", alloc
         foreach(close, owned)
     end
 end
-
-"""
-    weakened(schema, config) -> Value
-
-The settings `config` gives that `schema` marks `x-weakens`: a list of
-`{path, key, text}` maps in the order of the path segments (`path` the key
-segments from the root, `key` the same as one line in the path grammar,
-`text` what the setting gives up). `schema` and `config` are `Value`s,
-views, or plain data. `WrongKind` for a schema that is not a map.
-"""
-function weakened(schema, config; alloc::Ptr{GAlloc} = binding_alloc())
-    owned = Value[]
-    keep = Any[]
-    try
-        ptrs = map((schema, config)) do a
-            a isa Node && (push!(keep, owner_of(a)); return require_node(a))
-            v = Value(a)
-            push!(owned, v)
-            require_node(v)
-        end
-        out = new_root()
-        status = GC.@preserve keep owned guatiao_schema_weakened(ptrs[1], ptrs[2], alloc, out)
-        status == 0 || (free_root(out); check(status))
-        return adopt(out, alloc)
-    finally
-        foreach(close, owned)
-    end
-end

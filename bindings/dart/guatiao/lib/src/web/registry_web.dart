@@ -72,7 +72,7 @@ class Registry {
   void setVerify(
     Check? check, {
     Placement placement = Placement.held,
-    Set<Weakening> allow = const <Weakening>{},
+    Set<Allowance> allow = const <Allowance>{},
     String? dir,
   }) => _no();
   ProviderTable providerTable(String key, {String? kind}) => _no();

@@ -21,8 +21,8 @@ export type Role = 'library' | 'source' | 'import' | 'file';
 /** Where the checked bytes are mapped from: the file itself, held; or a copy kept in `dir`. */
 export type Placement = 'held' | 'copy';
 
-/** What a load may do without rather than refuse; a load that did says so in its report's `weakened`. */
-export type Weakening = 'sharedCopyDir' | 'unheld' | 'copyByPath' | 'changedDeclaration';
+/** What a load may do without rather than refuse; a load that did says so in its report's `allowances`. */
+export type Allowance = 'sharedCopyDir' | 'unheld' | 'copyByPath' | 'changedDeclaration';
 
 /** What a check is shown, valid for the call: the file, exactly the bytes mapped or interpreted, and their SHA-256. */
 export interface Checked {
@@ -49,15 +49,15 @@ export type Check = (file: Checked) => boolean;
 export interface VerifyOptions {
   /** Where the checked bytes are mapped from; `'held'` unless named. */
   placement?: Placement;
-  /** The weakenings a load may use rather than refuse. */
-  allow?: readonly Weakening[];
+  /** The allowances a load may use rather than refuse. */
+  allow?: readonly Allowance[];
   /** The copy directory, for `'copy'`. */
   dir?: string;
 }
 
 const ROLES: readonly Role[] = ['library', 'source', 'import', 'file'];
 const PLACEMENTS: Readonly<Record<Placement, number>> = { held: 0, copy: 1 };
-const ALLOW: Readonly<Record<Weakening, number>> = { sharedCopyDir: 1, unheld: 2, copyByPath: 4, changedDeclaration: 8 };
+const ALLOW: Readonly<Record<Allowance, number>> = { sharedCopyDir: 1, unheld: 2, copyByPath: 4, changedDeclaration: 8 };
 
 let live = 0;
 
@@ -96,9 +96,9 @@ export function setVerify(registry: bigint, check: Check | null, options: Verify
   const placement = PLACEMENTS[options.placement ?? 'held'];
   if (placement === undefined) throw new BadValue(`no placement ${String(options.placement)}: 'held' or 'copy'`);
   let allow = 0;
-  for (const weakening of options.allow ?? []) {
-    const bit = ALLOW[weakening];
-    if (bit === undefined) throw new BadValue(`no weakening ${String(weakening)}`);
+  for (const allowance of options.allow ?? []) {
+    const bit = ALLOW[allowance];
+    if (bit === undefined) throw new BadValue(`no allowance ${String(allowance)}`);
     allow |= bit;
   }
   // koffi cannot register a callback from inside one.

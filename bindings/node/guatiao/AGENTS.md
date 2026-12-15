@@ -14,7 +14,7 @@ ships no native code of its own.
 
 | import | what |
 | --- | --- |
-| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `weakened`, `useLibrary`, the errors |
+| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `useLibrary`, the errors |
 | `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer` |
 | `guatiao/describe` | `describeInterfaces`, `floorHashOf`, `DescribeError`: a kind written as TypeScript interfaces, read into its description (needs `typescript` 7.0 or newer, and the library for the floor hash) |
 | `guatiao-kind` (bin) | writes `<base>.js` and `<base>.d.ts` from a kinds description, or from TypeScript interfaces |
@@ -160,7 +160,7 @@ makes on its own registry is answered `Busy`. `placement` is `'held'` (the
 file itself, held) or `'copy'` (kept in `dir`); `allow` lists `'unheld'`,
 `'sharedCopyDir'`, `'copyByPath'`, `'changedDeclaration'`. A load's answer is
 `{ failed, digest }` when refused and carries `loaded.verified` (`digest`,
-`weakened`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
+`allowances`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
 setting is `BadValue`, a placement the platform lacks `Unsupported`, and the
 koffi callbacks are unregistered after the core releases the setting),
 `providerTable(key, kind?)` (`{ table, size,
@@ -204,7 +204,7 @@ answering `{ loaded, retired, skipped, refused, notes? }`. `notes`
 (`{ source, subject, text, detail }[]`) is there only when a source said
 something worth showing that is neither a refusal nor a skip, each note
 the first refresh its source answers it (the remote source names its TLS
-settings weaker than modern there, `detail` `{ setting, value, modern }`).
+settings that differ from modern there, `detail` `{ setting, value, modern }`).
 Nothing refreshes on its own.
 
 ## Kinds: calling a table, serving one
@@ -648,10 +648,6 @@ for (const frame of frames) {
 ```ts
 using shown = redact(schema, value, '[redacted]');
 ```
-
-`weakened(schema, config)` is a `Value` (close it) listing, as `{ path, key,
-text }`, the fields of `config` that give up a protection the schema marks
-(`x-weakens`).
 
 Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced at
 any depth, and whatever the schema does not describe is hidden too.

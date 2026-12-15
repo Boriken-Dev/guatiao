@@ -333,7 +333,6 @@ const CORE: readonly Declared[] = [
   ['uint32_t guatiao_wire_receiver_accept(void *recv, guatiao_bytes frame, void *event)'],
   ['void guatiao_wire_receiver_free(void *recv)'],
   ['uint32_t guatiao_schema_redact(void *schema, void *value, guatiao_str placeholder, void *alloc, void *out)'],
-  ['uint32_t guatiao_schema_weakened(void *schema, void *config, void *alloc, void *out)'],
   ['uint32_t guatiao_date_add_span(void *date, void *span, void *out)'],
   ['uint32_t guatiao_datetime_add_span(void *at, void *span, void *out)'],
   ['uint32_t guatiao_duration_read(void *value, void *seconds, void *nanoseconds)'],

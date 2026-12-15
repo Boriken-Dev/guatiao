@@ -56,7 +56,6 @@
   X(intake_flatten)                                                            \
   X(intake_unflatten)                                                          \
   X(redact)                                                                    \
-  X(weakened)                                                                    \
   X(wire_encode)                                                               \
   X(wire_decode)                                                               \
   X(wire_read)                                                                 \

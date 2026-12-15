@@ -321,7 +321,7 @@ int cmd_registry_set_verify(gt_call *c) {
     return 1;
   }
   if (!mxIsClass(fn, "function_handle")) return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "the check is a function handle");
-  if (!gt_arg_double(c, 2, "the placement", &placement) || !gt_arg_double(c, 3, "the weakenings", &allow)) return 0;
+  if (!gt_arg_double(c, 2, "the placement", &placement) || !gt_arg_double(c, 3, "the allowances", &allow)) return 0;
   guatiao_str dir = {NULL, 0};
   const mxArray *dir_arg = gt_arg(c, 4);
   if (dir_arg && !mxIsEmpty(dir_arg) && !gt_arg_text(c, 4, "the copy directory", &dir)) return 0;

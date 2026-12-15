@@ -72,10 +72,6 @@
     (const guatiao_value *schema, const guatiao_value *value, guatiao_str placeholder,          \
      const guatiao_alloc *alloc, guatiao_value *out),                                           \
     (schema, value, placeholder, alloc, out), "")                                               \
-  X(guatiao_status, guatiao_schema_weakened,                                                   \
-    (const guatiao_value *schema, const guatiao_value *config, const guatiao_alloc *alloc,      \
-     guatiao_value *out),                                                                       \
-    (schema, config, alloc, out), "")                                                           \
   GT_TEXT_FORMS(X, date)                                                                        \
   GT_TEXT_FORMS(X, time)                                                                        \
   GT_TEXT_FORMS(X, datetime)                                                                    \

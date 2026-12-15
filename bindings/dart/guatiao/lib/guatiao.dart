@@ -33,7 +33,7 @@ export 'src/library.dart'
         loadModuleBytes,
         surfaces;
 export 'src/import_search.dart' show ImportSearch;
-export 'src/verify_types.dart' show Check, Checked, Placement, Role, Weakening;
+export 'src/verify_types.dart' show Check, Checked, Placement, Role, Allowance;
 export 'src/platform_native.dart'
     if (dart.library.js_interop) 'src/web/platform_web.dart';
 export 'src/registry.dart'
@@ -41,7 +41,7 @@ export 'src/registry.dart'
     show Instance, ProviderTable, Registry;
 export 'src/schema.dart'
     if (dart.library.js_interop) 'src/web/schema_web.dart'
-    show differences, redact, weakened;
+    show differences, redact;
 export 'src/status.dart'
     show
         AllocFailed,

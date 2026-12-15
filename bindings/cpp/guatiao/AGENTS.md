@@ -178,9 +178,6 @@ receiver keeps. One caller at a time.
 known, message}`, never the refused value. `redact(schema, value,
 placeholder, alloc)`: a copy with every secret (`x-sensitive`,
 `writeOnly`) and everything the schema does not describe replaced.
-`weakened(schema, config, alloc)` (`try_weakened`): a list of `{path, key,
-text}` for the fields of `config` that give up a protection the schema
-marks (`x-weakens`).
 `merge(merge_mode::{simple, deep, substitute}, earlier, later,
 merge_options{merge_lists, overrides}, alloc)`: a new tree, later winning;
 a disagreement's detail is the map describing it.
@@ -250,9 +247,9 @@ nothing. Not safe to call from two threads at once. Each method has its
   words) refuses and nothing of the file is mapped or run, and a check that
   throws refuses. `verify_options` carries `placement`
   (`verify_placement::held` maps the file itself, held; `copy` maps a copy
-  kept in `dir`) and `allow` (`weakening::unheld | ...`). A load's answer
+  kept in `dir`) and `allow` (`allowance::unheld | ...`). A load's answer
   holds `failed` and `digest` when refused and `loaded.verified` (`digest`,
-  `weakened`, `copy`) when accepted; a bad setting is `status::bad_value`, a
+  `allowances`, `copy`) when accepted; a bad setting is `status::bad_value`, a
   placement the platform lacks `status::unsupported`, and the
   `std::function` is destroyed only when the core releases the setting.
   The check may run on any thread, two at once (a script source reads its

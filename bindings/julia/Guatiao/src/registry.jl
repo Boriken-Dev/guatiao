@@ -241,9 +241,9 @@ file. `check` accepts only by returning exactly `true`; it refuses by
 throwing or by any other answer (`nothing`, `false`, `1`); a thrown `GuatiaoError` keeps its status,
 anything else is `CheckRefused` with its words. A refused file maps nothing
 and its load's report is `Dict("failed" => ..., "digest" => ...)`; an
-accepted library's carries `"verified" => Dict("digest", "weakened",
+accepted library's carries `"verified" => Dict("digest", "allowances",
 "copy")`. `placement` is `:held` (the file itself, held) or `:copy` (a copy
-kept in `dir`); `allow` lists the weakenings a load may use rather than
+kept in `dir`); `allow` lists the allowances a load may use rather than
 refuse (`:shared_copy_dir`, `:unheld`, `:copy_by_path`,
 `:changed_declaration`). `check = nothing` stops checking. A bad setting
 throws `GuatiaoError` (`BadValue`), a placement the platform lacks `Unsupported`;
@@ -265,7 +265,7 @@ function set_verify!(reg::Registry, check_fn; placement::Symbol = :held, allow =
     bits = UInt32(0)
     for w in allow
         bit = get(VERIFY_ALLOW, w, nothing)
-        bit === nothing && throw(GuatiaoError(BadValue, "no weakening $(repr(w))"))
+        bit === nothing && throw(GuatiaoError(BadValue, "no allowance $(repr(w))"))
         bits |= bit
     end
     state = Verifying(check_fn, false)
@@ -508,7 +508,7 @@ registry agree: `Dict("loaded" => [...], "retired" => [...], "skipped" =>
 [...], "refused" => [...])`, and `"notes" => [Dict("source", "subject",
 "text", "detail")...]` only when a source said something worth showing
 that is neither a refusal nor a skip (the remote source's TLS settings
-weaker than modern, say): each note the first refresh its source answers
+that differ from modern, say): each note the first refresh its source answers
 it, not again while it stays. Nothing refreshes on its own.
 """
 refresh!(reg::Registry) = answer(guatiao_registry_refresh, reg)

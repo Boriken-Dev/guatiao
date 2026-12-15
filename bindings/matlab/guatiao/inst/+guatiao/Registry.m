@@ -184,11 +184,11 @@ classdef Registry < handle
     % "own thread" before the check is called, so it cannot load under a
     % check. A call the check makes on this registry is answered Busy. A refused
     % file maps nothing, and its load's answer is a struct with failed and
-    % digest; an accepted library's carries verified (digest, weakened,
+    % digest; an accepted library's carries verified (digest, allowances,
     % copy). set_verify([]) stops checking.
     %
     % Options: 'Placement' ('held', the default, or 'copy'), 'Dir' (the copy
-    % directory), 'Allow' (a cell of the weakenings a load may use rather
+    % directory), 'Allow' (a cell of the allowances a load may use rather
     % than refuse: 'shared_copy_dir', 'unheld', 'copy_by_path',
     % 'changed_declaration').
       placement = guatiao.internal.option(varargin, 'Placement', 'held');
@@ -207,7 +207,7 @@ classdef Registry < handle
       for k = 1:numel(allow)
         at = find(strcmp(allow{k}, names));
         if isempty(at)
-          error('guatiao:BadValue', 'no such weakening: %s', allow{k});
+          error('guatiao:BadValue', 'no such allowance: %s', allow{k});
         end
         bits = bits + 2 ^ (at - 1);
       end

@@ -112,7 +112,7 @@ void an_accepting_check_over_the_c_greeter_loads_it_and_the_report_says_so() {
   guatiao::value report = MUST(reg.try_load_file(file.string()));
   guatiao::view verified = report["loaded"]["verified"];
   CHECK(verified["digest"].string_or("") == seen);
-  CHECK(verified["weakened"].size() == 0);
+  CHECK(verified["allowances"].size() == 0);
   CHECK(MUST(reg.try_providers("greeter")).size() > 0);
 }
 
@@ -181,7 +181,7 @@ void a_setting_the_core_cannot_take_is_refused_and_changes_nothing() {
   guatiao::registry reg = MUST(guatiao::registry::try_open("verify-bad", "1.0"));
   auto accept = [](const guatiao::checked_file&) -> guatiao::result<void> { return {}; };
   guatiao::verify_options unknown;
-  unknown.allow = static_cast<guatiao::weakening>(64);
+  unknown.allow = static_cast<guatiao::allowance>(64);
   CHECK(reg.try_set_verify(accept, unknown).code() == guatiao::status::bad_value);
   guatiao::verify_options no_dir;
   no_dir.placement = guatiao::verify_placement::copy;

@@ -78,9 +78,20 @@ def test_a_sources_note_is_told_once(shelf):
     with Registry("py-sources", "0.1") as reg:
         name = reg.add_source_file(path, {"ids": ["shelf_a"], "note": "the shelf is dusty, says C"})
         first = reg.refresh()
-        assert first["notes"] == [
-            {"source": name, "subject": "shelf", "text": "the shelf is dusty, says C", "detail": {"said": "by C"}}
-        ]
+        # The settings given come first (`ids`, `note`), then the shelf's own.
+        assert [n["subject"] for n in first["notes"]] == ["ids", "note", "shelf"]
+        assert first["notes"][1] == {
+            "source": name,
+            "subject": "note",
+            "text": 'note = "the shelf is dusty, says C" (no default)',
+            "detail": {"setting": "note", "value": '"the shelf is dusty, says C"'},
+        }
+        assert first["notes"][2] == {
+            "source": name,
+            "subject": "shelf",
+            "text": "the shelf is dusty, says C",
+            "detail": {"said": "by C"},
+        }
         assert reg.refresh() == {"loaded": [], "retired": [], "skipped": [], "refused": []}
 
 

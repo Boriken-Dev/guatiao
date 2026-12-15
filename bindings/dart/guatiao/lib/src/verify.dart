@@ -38,7 +38,7 @@ void setVerify(
   Pointer<guatiao_registry> registry,
   Check? check,
   Placement placement,
-  Set<Weakening> allow,
+  Set<Allowance> allow,
   String? dir,
 ) {
   final core = native.core();
@@ -48,8 +48,8 @@ void setVerify(
     return;
   }
   var bits = 0;
-  for (final weakening in allow) {
-    bits |= weakening.code;
+  for (final allowance in allow) {
+    bits |= allowance.code;
   }
 
   late final NativeCallable<_CheckC> checkCall;

@@ -113,14 +113,15 @@ void main() {
         'note': 'the shelf is dusty, says Rust',
       },
     );
-    expect(reg.refresh()['notes'], [
-      {
-        'source': name,
-        'subject': '',
-        'text': 'the shelf is dusty, says Rust',
-        'detail': {'said': 'by Rust'},
-      },
-    ]);
+    // The settings given come first, then the source's own.
+    final notes = reg.refresh()['notes'] as List;
+    expect(notes.map((n) => (n as Map)['subject']), ['greetings', 'note', '']);
+    expect(notes[2], {
+      'source': name,
+      'subject': '',
+      'text': 'the shelf is dusty, says Rust',
+      'detail': {'said': 'by Rust'},
+    });
     expect(reg.refresh().containsKey('notes'), isFalse);
   });
 
@@ -152,33 +153,6 @@ void main() {
       () => reg.sourceFileSettings(join([libraryDir(), 'no-such-file'])),
       throwsA(isA<NotFound>()),
     );
-  });
-
-  test('weakened lists the settings that give up a protection', () {
-    final schema = {
-      'type': 'object',
-      'properties': {
-        'loose': {
-          'type': 'boolean',
-          'x-weakens': {
-            'text': 'checks are skipped',
-            'when': {'const': true},
-          },
-        },
-      },
-    };
-    final found = weakened(schema, {'loose': true});
-    addTearDown(found.close);
-    expect(found.toDart(), [
-      {
-        'path': ['loose'],
-        'key': 'loose',
-        'text': 'checks are skipped',
-      },
-    ]);
-    final none = weakened(schema, {'loose': false});
-    addTearDown(none.close);
-    expect(none.toDart(), isEmpty);
   });
 
   test('a file that is no source is refused with words', () {

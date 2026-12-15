@@ -4,7 +4,7 @@
 
 // A source file's settings from C++: the schema it declares is read as
 // data, a configuration that does not fit is refused before the file is
-// mapped, and `weakened` lists what a configuration gives up. Through the
+// mapped. Through the
 // `try_` forms only, so it runs with exceptions on and off.
 
 #include <guatiao/guatiao.hpp>
@@ -42,28 +42,11 @@ void a_file_that_is_no_source_or_is_missing_is_refused() {
         guatiao::status::not_found);
 }
 
-void weakened_lists_the_settings_that_give_up_a_protection() {
-  guatiao::value schema = MUST(guatiao::try_make(item::map(
-      {{"type", "object"},
-       {"properties",
-        item::map({{"loose", item::map({{"type", "boolean"},
-                                        {"x-weakens", item::map({{"text", "checks are skipped"},
-                                                                 {"when", item::map({{"const", true}})}})}})}})}})));
-  guatiao::value on = MUST(guatiao::try_make(item::map({{"loose", true}})));
-  guatiao::value off = MUST(guatiao::try_make(item::map({{"loose", false}})));
-  guatiao::value found = MUST(guatiao::try_weakened(schema, on));
-  CHECK(found.size() == 1);
-  CHECK(found[0]["key"].string_or("") == "loose");
-  CHECK(found[0]["text"].string_or("") == "checks are skipped");
-  CHECK(MUST(guatiao::try_weakened(schema, off)).size() == 0);
-}
-
 }  // namespace
 
 int main() {
   a_source_file_answers_the_settings_it_declares();
   a_configuration_that_does_not_fit_is_refused_in_the_words_of_the_settings();
   a_file_that_is_no_source_or_is_missing_is_refused();
-  weakened_lists_the_settings_that_give_up_a_protection();
   return gt_test::finish("settings");
 }

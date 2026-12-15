@@ -518,10 +518,22 @@ func TestASourceNoteIsToldOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{map[string]any{
-		"source": shelf, "subject": "shelf", "text": "the shelf is dusty, says C",
-		"detail": map[string]any{"said": "by C"},
-	}}
+	// The settings given come first, as `<path> = <value> (default: ...)`,
+	// then the shelf's own.
+	want := []any{
+		map[string]any{
+			"source": shelf, "subject": "ids", "text": "ids = [] (no default)",
+			"detail": map[string]any{"setting": "ids", "value": "[]"},
+		},
+		map[string]any{
+			"source": shelf, "subject": "note", "text": "note = \"the shelf is dusty, says C\" (no default)",
+			"detail": map[string]any{"setting": "note", "value": "\"the shelf is dusty, says C\""},
+		},
+		map[string]any{
+			"source": shelf, "subject": "shelf", "text": "the shelf is dusty, says C",
+			"detail": map[string]any{"said": "by C"},
+		},
+	}
 	if !reflect.DeepEqual(first["notes"], want) {
 		t.Fatalf("%#v", first["notes"])
 	}

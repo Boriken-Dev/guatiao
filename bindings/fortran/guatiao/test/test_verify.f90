@@ -159,7 +159,7 @@ contains
 
   subroutine an_accepting_check_loads_the_c_greeter_and_says_so()
     type(guatiao_registry) :: reg
-    type(guatiao_value) :: answer, loaded, verified, weakened, providers
+    type(guatiao_value) :: answer, loaded, verified, allowances, providers
     type(probe), target :: seen
     class(*), pointer :: context
     character(:), allocatable :: file, first, second
@@ -175,9 +175,9 @@ contains
     call reg%load_file(file, answer)
     loaded = answer%key('loaded')
     verified = loaded%key('verified')
-    weakened = verified%key('weakened')
+    allowances = verified%key('allowances')
     call check_text(text_at(answer, 'loaded', 'verified', 'digest'), seen%last_digest, 'the report names the digest')
-    call check(weakened%length() == 0, 'a strict load weakened nothing')
+    call check(allowances%length() == 0, 'a load with every check on needed no allowance')
     call reg%providers('greeter', providers)
     call check(providers%length() > 0, 'the checked greeter serves')
     call reg%close()
@@ -277,7 +277,7 @@ contains
     reg = guatiao_open_registry('fortran-verify-bad', '1.0')
     live = guatiao_verify_live()
     call reg%set_verify(the_check, context, allow=64, stat=st)
-    call check_status(st, GUATIAO_ERR_BAD_VALUE, 'an unknown weakening is refused')
+    call check_status(st, GUATIAO_ERR_BAD_VALUE, 'an unknown allowance is refused')
     call reg%set_verify(the_check, context, placement=GUATIAO_PLACEMENT_COPY, stat=st)
     call check_status(st, GUATIAO_ERR_BAD_VALUE, 'a copy with no directory is refused')
     call reg%set_verify(the_check, context, placement=2, stat=st)

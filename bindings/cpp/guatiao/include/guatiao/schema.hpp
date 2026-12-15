@@ -54,20 +54,6 @@ inline result<value> try_redact(view schema, view v, std::string_view placeholde
   return value::adopt(out);
 }
 
-/// The settings of `config` that give up a protection the schema marks
-/// (`x-weakens`): a list of `{path, key, text}`, `text` being what the
-/// setting gives up. A field is listed when `config` gives it and the
-/// mark's `when` accepts it.
-inline result<value> try_weakened(view schema, view config, const guatiao_alloc* alloc = default_alloc()) {
-  guatiao_value out = detail::blank();
-  guatiao_status s = guatiao_schema_weakened(schema.raw(), config.raw(), alloc, &out);
-  if (s != GUATIAO_OK) {
-    guatiao_value_free(&out);
-    return detail::error_of(s, "the settings could not be checked");
-  }
-  return value::adopt(out);
-}
-
 /// How two maps layer.
 enum class merge_mode : std::uint32_t {
   /// Top-level keys replace; nested maps are not recursed into.
@@ -114,9 +100,6 @@ inline result<value> try_merge(merge_mode mode, view earlier, view later, const 
 
 #if GUATIAO_EXCEPTIONS
 inline void validate(view schema, view config) { try_validate(schema, config).value(); }
-inline value weakened(view schema, view config, const guatiao_alloc* alloc = default_alloc()) {
-  return try_weakened(schema, config, alloc).value();
-}
 inline value redact(view schema, view v, std::string_view placeholder, const guatiao_alloc* alloc = default_alloc()) {
   return try_redact(schema, v, placeholder, alloc).value();
 }

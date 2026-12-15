@@ -50,40 +50,6 @@ Value redact(
   return Value.adopt(out, alloc: allocator);
 }
 
-/// The settings of [config] that give up a protection the schema marks;
-/// see the VM's `weakened`, which this matches.
-Value weakened(Object? schema, Object? config, {Address? alloc}) {
-  final m = WasmModule.current;
-  final allocator = alloc ?? m.defaultAlloc;
-  final built = <Value>[];
-  Address nodeOf(Object? item) {
-    if (item is Ref) return item.requireNode();
-    final v = Value.fromDart(item);
-    built.add(v);
-    return v.pointer;
-  }
-
-  final out = m.alloc(valueSize);
-  try {
-    checkStatus(
-      m.call('guatiao_schema_weakened', [
-        nodeOf(schema),
-        nodeOf(config),
-        allocator,
-        out,
-      ]),
-    );
-  } catch (_) {
-    freeRoot(out);
-    rethrow;
-  } finally {
-    for (final v in built) {
-      v.close();
-    }
-  }
-  return Value.adopt(out, alloc: allocator);
-}
-
 /// Where [value] differs from [baseline], or from the schema's defaults;
 /// see the VM's `differences`, which this matches.
 Value differences(

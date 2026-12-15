@@ -282,11 +282,14 @@ function source_note()
   reg = guatiao.Registry('m-sources', '0.1');
   reg.add_source_file(shelf, struct('ids', {{}}, 'note', 'the shelf is dusty, says C'));
   first = reg.refresh();
-  expect_equal(numel(first.notes), 1);
-  expect_equal(first.notes{1}.subject, 'shelf');
-  expect_equal(first.notes{1}.text, 'the shelf is dusty, says C');
-  expect_equal(first.notes{1}.detail.said, 'by C');
-  expect_true(~isempty(first.notes{1}.source), 'names its source');
+  % The settings given come first, then the shelf's own.
+  expect_equal(numel(first.notes), 3);
+  expect_equal(first.notes{2}.subject, 'note');
+  expect_equal(first.notes{2}.detail.setting, 'note');
+  expect_equal(first.notes{3}.subject, 'shelf');
+  expect_equal(first.notes{3}.text, 'the shelf is dusty, says C');
+  expect_equal(first.notes{3}.detail.said, 'by C');
+  expect_true(~isempty(first.notes{3}.source), 'names its source');
   expect_true(~isfield(reg.refresh(), 'notes'), 'told once');
   reg.close();
 end

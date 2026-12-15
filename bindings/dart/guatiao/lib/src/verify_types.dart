@@ -42,8 +42,8 @@ enum Placement {
 
 /// What a host lets a verified load do without rather than refuse
 /// (`guatiao_verify`'s `allow`); a load that did says so in its report's
-/// `weakened`.
-enum Weakening {
+/// `allowances`.
+enum Allowance {
   /// A copy directory another user can write.
   sharedCopyDir(1),
 
@@ -56,7 +56,7 @@ enum Weakening {
   /// A scanned file whose declaration changed inside the check.
   changedDeclaration(8);
 
-  const Weakening(this.code);
+  const Allowance(this.code);
 
   /// The `GUATIAO_VERIFY_ALLOW_*` bit.
   final int code;

@@ -26,8 +26,8 @@ from .errors import (
     WrongKind,
 )
 from ._lib import LibraryNotFound, MissingSymbol, use_library
-from .registry import Checked, ImportSearch, Instance, Placement, Registry, Role, Weakening
-from .schema import differences, redact, weakened
+from .registry import Allowance, Checked, ImportSearch, Instance, Placement, Registry, Role
+from .schema import differences, redact
 from .value import ABSENT, List, Map, Ref, Value, wiping_alloc
 from . import wire
 
@@ -43,13 +43,12 @@ __all__ = [
     "Registry",
     "ImportSearch",
     "Placement",
-    "Weakening",
     "Role",
+    "Allowance",
     "Checked",
     "Instance",
     "differences",
     "redact",
-    "weakened",
     "wiping_alloc",
     "wire",
     "GuatiaoError",

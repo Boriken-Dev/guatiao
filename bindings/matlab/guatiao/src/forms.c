@@ -862,30 +862,6 @@ int cmd_redact(gt_call *c) {
   return 1;
 }
 
-/* weakened(schema, config, alloc) -> id */
-int cmd_weakened(gt_call *c) {
-  const guatiao_alloc *a = NULL;
-  if (!gt_arg_alloc(c, 2, &a) || !GT_NEED_CORE(c, guatiao_schema_weakened)) return 0;
-  guatiao_value t[2], out;
-  const guatiao_value *p[2];
-  int at[2] = {0, 1};
-  set_absent(&out);
-  if (!gt_tree_args(c, 2, at, t, p)) return 0;
-  guatiao_status st = gt_core.guatiao_schema_weakened(p[0], p[1], a, &out);
-  free_all(t, 2);
-  if (st) {
-    gt_free(&out);
-    return gt_fail(c, st, "%s", st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the weakened settings could not be listed");
-  }
-  uint64_t id = gt_owner_new(&out, a);
-  if (!id) {
-    gt_free(&out);
-    return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
-  }
-  gt_answer(c, 0, mxCreateDoubleScalar((double)id));
-  return 1;
-}
-
 /* schema_validate(schema, value) -> [] or the refusal as data */
 int cmd_schema_validate(gt_call *c) {
   if (!GT_NEED_CORE(c, guatiao_schema_validate)) return 0;

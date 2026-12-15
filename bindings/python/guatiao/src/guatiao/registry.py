@@ -43,9 +43,9 @@ class Placement(enum.IntEnum):
     COPY = 1
 
 
-class Weakening(enum.IntFlag):
+class Allowance(enum.IntFlag):
     """What a host allows a verified load to do without (`guatiao_verify`'s
-    `allow`); a load that used one reports it in `"weakened"`."""
+    `allow`); a load that used one reports it in `"allowances"`."""
 
     NONE = 0
     #: A copy directory another user can write.
@@ -430,7 +430,7 @@ class Registry:
         check: "CheckFn | None",
         *,
         placement: Placement = Placement.HELD,
-        allow: Weakening = Weakening.NONE,
+        allow: Allowance = Allowance.NONE,
         dir: "str | None" = None,
     ) -> None:
         """Shows every file this registry opens from now on to `check`
@@ -443,8 +443,8 @@ class Registry:
         file is mapped or run, and the load reports `{"failed": ...}` with
         the digest. `None` stops checking. `placement` says where the
         checked bytes are mapped from; `Placement.COPY` needs `dir`.
-        `allow` lists the weakenings a load may use rather than refuse; a
-        load reports what it used in `"verified"["weakened"]`. Raises
+        `allow` lists the allowances a load may use rather than refuse; a
+        load reports what it used in `"verified"["allowances"]`. Raises
         `BadValue` for a bad setting and `Unsupported` for a placement this
         platform does not offer.
 
@@ -724,7 +724,7 @@ class Registry:
 
         `notes` is there only when a source said something worth showing
         that is neither a refusal nor a skip -- the remote source's TLS
-        settings weaker than modern, say: each note the first refresh its
+        settings that differ from modern, say: each note the first refresh its
         source answers it, not again while it stays. `subject` names the
         part of the source it concerns (empty: the whole), `text` is words
         for a person, `detail` a dict a program reads instead.

@@ -120,8 +120,8 @@ func TestAnAcceptingCheckOverTheCGreeterLoadsItAndTheReportSaysSo(t *testing.T) 
 	if verified["digest"] != digestOf(file) {
 		t.Fatalf("%v", report)
 	}
-	if weakened, _ := verified["weakened"].([]any); len(weakened) != 0 {
-		t.Fatalf("a strict load weakened: %v", weakened)
+	if allowances, _ := verified["allowances"].([]any); len(allowances) != 0 {
+		t.Fatalf("a load with every check on used an allowance: %v", allowances)
 	}
 	providers, _ := reg.Providers("greeter")
 	if len(providers) == 0 {
@@ -225,7 +225,7 @@ func TestASettingTheCoreCannotTakeIsRefusedAndChangesNothing(t *testing.T) {
 	reg := registry(t)
 	accept := func(guatiao.Checked) error { return nil }
 	for name, v := range map[string]*guatiao.Verify{
-		"an unknown bit":       {Check: accept, Allow: guatiao.Weakening(64)},
+		"an unknown bit":       {Check: accept, Allow: guatiao.Allowance(64)},
 		"a copy with no dir":   {Check: accept, Placement: guatiao.PlacementCopy},
 		"an unknown placement": {Check: accept, Placement: guatiao.Placement(2)},
 		"no check":             {},

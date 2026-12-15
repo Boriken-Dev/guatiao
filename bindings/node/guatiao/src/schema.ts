@@ -34,26 +34,3 @@ export function redact(schema: unknown, value: unknown, placeholder = '[redacted
     return adopt(out, lib.alloc);
   });
 }
-
-/**
- * The settings of `config` that give up a protection the schema marks
- * (`x-weakens`): a list of `{ path, key, text }`, `text` being what the
- * setting gives up. A field is listed when `config` gives it and the
- * mark's `when` accepts it. `schema` and `config` are `Ref`s or plain data;
- * the answer is a new `Value` the caller closes. `WrongKind` for a schema
- * that is not a map.
- */
-export function weakened(schema: unknown, config: unknown): Value {
-  return withNodes([schema, config], ([s, c]) => {
-    const lib = n.core();
-    const out = n.alloc(SIZE.value);
-    try {
-      raiseForStatus(lib.fn.guatiao_schema_weakened!(s, c, lib.alloc, out));
-    } catch (e) {
-      n.freeNode(out);
-      n.release(out);
-      throw e;
-    }
-    return adopt(out, lib.alloc);
-  });
-}

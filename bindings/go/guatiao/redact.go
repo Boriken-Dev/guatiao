@@ -33,26 +33,3 @@ func Redact(schema, value any, placeholder string) (*Value, error) {
 	})
 	return out, err
 }
-
-// Weakened lists, as a Value to close, the settings config gives that
-// the schema marks x-weakens: each element is {path, key, text}, in the
-// order of the path segments. ErrWrongKind for a schema that is not a
-// map. schema and config are Values, views or plain data.
-func Weakened(schema, config any) (*Value, error) {
-	lib, err := core()
-	if err != nil {
-		return nil, err
-	}
-	var out *Value
-	err = withNodes([]any{schema, config}, func(nodes []unsafe.Pointer) error {
-		root := native.Calloc(native.SizeValue)
-		if err := check(native.SchemaWeakened(nodes[0], nodes[1], lib.Alloc(), root), ""); err != nil {
-			native.ValueFree(root)
-			native.Free(root)
-			return err
-		}
-		out = adopt(root, lib.Alloc())
-		return nil
-	})
-	return out, err
-}

@@ -15,7 +15,7 @@ own: guatiao is loaded at run time.
 
 | import | what |
 | --- | --- |
-| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `Redact`, `Weakened`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
+| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `Redact`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
 | `.../bindings/go/guatiao/civil` | `Date`, `Time`, `DateTime`, `Span`, `Length`, instants as `time.Time` |
 | `.../bindings/go/guatiao/cmd/guatiao-kind` | the command writing a kind package's glue, run by `go generate` |
 
@@ -192,7 +192,7 @@ status and anything else `CheckRefused` with its text. `PlacementHeld` maps
 the file itself, held; `PlacementCopy` maps a copy kept in `Dir`; `Allow`
 adds up `AllowUnheld`, `AllowSharedCopyDir`, `AllowCopyByPath` and
 `AllowChangedDeclaration`. A load's report is `{"failed", "digest"}` when
-refused and carries `loaded.verified` (`digest`, `weakened`, `copy`) when
+refused and carries `loaded.verified` (`digest`, `allowances`, `copy`) when
 accepted; `SetVerify(nil)` stops checking; a bad setting is `ErrBadValue`,
 a placement the platform lacks `ErrUnsupported`, and the callback state (a
 cgo handle) is freed only when the core releases the setting. `Check` may
@@ -242,14 +242,12 @@ answers, refusing with its words (a configuration that does not fit the
 file's declared settings is `ErrBadValue`, before anything is mapped);
 `SourceFileSettings(path)` answers that settings schema as a map without
 mapping the file (`ErrNotFound` unreadable, `ErrWrongKind` not a source),
-with the registry's `import_dirs` property added; `Weakened(schema,
-config)` lists the `{path, key, text}` of each setting a config gives that
-the schema marks `x-weakens`; `WatchDir(dir, rules...)` watches a
+with the registry's `import_dirs` property added; `WatchDir(dir, rules...)` watches a
 directory; `Refresh()` makes the registry agree with every source,
 answering `{loaded, retired, skipped, refused}`, and `notes`
 (`[{source, subject, text, detail}]`) only when a source said something
 worth showing that is neither, each note the first refresh its source
-answers it (the remote source names its TLS settings weaker than modern
+answers it (the remote source names its TLS settings that differ from modern
 there, `detail` `{setting, value, modern}`). Nothing refreshes on its
 own.
 

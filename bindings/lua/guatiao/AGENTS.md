@@ -62,7 +62,7 @@ reg:close()
   "unheld", "shared-copy-dir", "copy-by-path", "changed-declaration" } }`; a
   copy needs `dir`. A refused `load_file` answers `nil, why` (the check's words
   and the digest); an accepted library's table carries `verified` (`digest`,
-  `reused`, `copy`, `weakened`). `set_verify(nil)` stops checking. The check
+  `reused`, `copy`, `allowances`). `set_verify(nil)` stops checking. The check
   is called on the thread that set it only: a file a source reads on a
   thread of its own (a JavaScript, Lua or Rhai library's script) is refused
   in words without the check being called, so such a library does not load

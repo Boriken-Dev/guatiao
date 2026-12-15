@@ -624,9 +624,6 @@ func ListClear(node unsafe.Pointer) uint32 { return uint32(C.gt_core_guatiao_lis
 func SchemaRedact(schema, value unsafe.Pointer, placeholder string, alloc, out unsafe.Pointer) uint32 {
 	return uint32(C.gt_core_guatiao_schema_redact(n(schema), n(value), str(placeholder), a(alloc), n(out)))
 }
-func SchemaWeakened(schema, config, alloc, out unsafe.Pointer) uint32 {
-	return uint32(C.gt_core_guatiao_schema_weakened(n(schema), n(config), a(alloc), n(out)))
-}
 
 // Loaded reports whether the core library's exports are resolved.
 func Loaded() bool { return C.gt_core.guatiao_value_free != nil }

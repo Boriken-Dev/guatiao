@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `weakened`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,7 +23,7 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `weakened`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
+`absent`, `decode`, `schema`, `redact`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
 `Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
 `Instance`, `@kind`, `@provider`, `@required`, `@fallible`, `Lent`,
@@ -293,7 +293,7 @@ words name the answer) and nothing of the file is mapped or run, a
 words. `:held` maps the file itself, held; `:copy` maps a copy kept in
 `dir`; `allow` lists `:unheld`, `:shared_copy_dir`, `:copy_by_path`,
 `:changed_declaration`. A load's report is `Dict("failed", "digest")` when
-refused and carries `loaded["verified"]` (`digest`, `weakened`, `copy`) when
+refused and carries `loaded["verified"]` (`digest`, `allowances`, `copy`) when
 accepted; `set_verify!(reg, nothing)` stops checking; a bad setting throws
 `GuatiaoError(BadValue)`. The check may run on any thread, two at once (a
 script source reads its libraries on its engine's own thread, Julia adopting
@@ -343,16 +343,14 @@ source it answers, refusing with its own words (a configuration that does
 not fit the file's declared settings is `BadValue`, before anything is
 mapped); `source_file_settings(reg, path)` answers that settings schema as
 a `Dict` without mapping the file (`NotFound` unreadable, `WrongKind` not
-a source), the registry's `import_dirs` property added; `weakened(schema,
-config)` is a `Value` listing the `{path, key, text}` of each setting a
-configuration gives that the schema marks `x-weakens`; `watch_dir!(reg, dir;
+a source), the registry's `import_dirs` property added; `watch_dir!(reg, dir;
 rules)` watches a directory; `refresh!(reg)` makes the registry agree with
 every source, answering `Dict("loaded" => [...], "retired" => [...],
 "skipped" => [...], "refused" => [...])`, and `"notes" => [Dict("source",
 "subject", "text", "detail")...]` only when a source said something worth
 showing that is neither, each note the first refresh its source answers it
 (`get(changed, "notes", [])`; the remote source names its TLS settings
-weaker than modern there, `detail` `{setting, value, modern}`). Nothing
+that differ from modern there, `detail` `{setting, value, modern}`). Nothing
 refreshes on its own.
 
 Every registry call that can reach a library is made in a GC-safe region,

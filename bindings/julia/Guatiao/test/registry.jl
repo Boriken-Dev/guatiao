@@ -319,8 +319,14 @@ end
     else
         Registry("julia-sources", "0.1") do reg
             name = Guatiao.add_source_file!(reg, shelf, Dict("ids" => String[], "note" => "the shelf is dusty, says C"))
-            @test Guatiao.refresh!(reg)["notes"] == [Dict("source" => name, "subject" => "shelf",
-                "text" => "the shelf is dusty, says C", "detail" => Dict("said" => "by C"))]
+            notes = Guatiao.refresh!(reg)["notes"]
+            # The settings given come first, then the shelf's own.
+            @test [n["subject"] for n in notes] == ["ids", "note", "shelf"]
+            @test notes[2] == Dict("source" => name, "subject" => "note",
+                "text" => "note = \"the shelf is dusty, says C\" (no default)",
+                "detail" => Dict("setting" => "note", "value" => "\"the shelf is dusty, says C\""))
+            @test notes[3] == Dict("source" => name, "subject" => "shelf",
+                "text" => "the shelf is dusty, says C", "detail" => Dict("said" => "by C"))
             @test !haskey(Guatiao.refresh!(reg), "notes")
         end
     end
@@ -361,16 +367,6 @@ end
             @test e.status == Guatiao.NotFound
         end
     end
-end
-
-@testset "lists the weakened settings of a configuration" begin
-    schema = Dict("type" => "object", "properties" => Dict(
-        "verify" => Dict("type" => "boolean", "x-weakens" => Dict("text" => "skips certificate checks")),
-        "name" => Dict("type" => "string")))
-    listed = weakened(schema, Dict("verify" => false, "name" => "a"))
-    @test Guatiao.plain(Guatiao.require_node(listed)) == [Dict("path" => ["verify"], "key" => "verify", "text" => "skips certificate checks")]
-    close(listed)
-    @test_throws GuatiaoError weakened(5, Dict())
 end
 
 @testset "follows the files of a watched directory" begin

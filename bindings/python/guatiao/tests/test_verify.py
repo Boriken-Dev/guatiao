@@ -20,7 +20,7 @@ try:
 except _lib.LibraryNotFound:
     pytest.skip("no guatiao library built", allow_module_level=True)
 
-from guatiao import Checked, Placement, Registry, Role, Weakening
+from guatiao import Allowance, Checked, Placement, Registry, Role
 
 import native
 
@@ -80,7 +80,7 @@ def test_an_accepting_check_over_the_c_greeter_loads_it_and_the_report_says_so(t
         report = reg.load_file(str(file))
         verified = report["loaded"]["verified"]
         assert verified["digest"] == _digest(file)
-        assert verified["weakened"] == []
+        assert verified["allowances"] == []
         assert any(p["id"].startswith("c_greeter") for p in reg.providers("greeter"))
 
 
@@ -144,7 +144,7 @@ def test_a_check_may_refuse_with_a_status_of_its_own(tmp_path):
 def test_a_setting_the_core_cannot_take_is_refused_and_changes_nothing(tmp_path):
     with Registry("verify-bad", "1.0") as reg:
         with pytest.raises(errors.BadValue):
-            reg.set_verify(lambda c: None, allow=Weakening(64))
+            reg.set_verify(lambda c: None, allow=Allowance(64))
         with pytest.raises(errors.BadValue):
             reg.set_verify(lambda c: None, placement=Placement.COPY)  # no dir
         with pytest.raises(errors.BadValue):
@@ -152,12 +152,12 @@ def test_a_setting_the_core_cannot_take_is_refused_and_changes_nothing(tmp_path)
         assert reg._verifying is None
 
 
-def test_every_weakening_is_a_bit_the_header_names():
+def test_every_allowance_is_a_bit_the_header_names():
     text = (Path(__file__).resolve().parents[4] / "crates/guatiao/include/guatiao.h").read_text()
     import re
 
     names = dict(re.findall(r"#define GUATIAO_(VERIFY_ALLOW_[A-Z_]+|ROLE_[A-Z]+|PLACEMENT_[A-Z]+) (\d+)", text))
-    assert {int(v) for k, v in names.items() if k.startswith("VERIFY_ALLOW_")} == {int(w) for w in Weakening if w}
+    assert {int(v) for k, v in names.items() if k.startswith("VERIFY_ALLOW_")} == {int(w) for w in Allowance if w}
     for role in Role:
         assert names[f"ROLE_{role.name}"] == str(int(role))
     for placement in Placement:
@@ -290,8 +290,8 @@ def test_a_file_open_for_writing_loads_only_when_unheld_is_allowed(tmp_path):
             return True
 
         with Registry("verify-unheld-allowed", "1.0") as reg:
-            reg.set_verify(release_writer, allow=Weakening.UNHELD)
+            reg.set_verify(release_writer, allow=Allowance.UNHELD)
             report = reg.load_file(str(library))
-            assert report["loaded"]["verified"]["weakened"] == ["unheld"], report
+            assert report["loaded"]["verified"]["allowances"] == ["unheld"], report
     finally:
         writer.close()

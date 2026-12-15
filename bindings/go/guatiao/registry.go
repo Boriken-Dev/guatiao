@@ -539,7 +539,7 @@ func (r *Registry) WatchDir(dir string, rules ...string) error {
 // makes this registry agree: {"loaded", "retired", "skipped", "refused"},
 // and "notes" ([{"source", "subject", "text", "detail"}]) only when a
 // source said something worth showing that is neither a refusal nor a
-// skip, such as the remote source's TLS settings weaker than modern: each
+// skip, such as the remote source's TLS settings that differ from modern: each
 // note the first refresh its source answers it, not again while it stays.
 func (r *Registry) Refresh() (map[string]any, error) {
 	var out map[string]any

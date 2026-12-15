@@ -68,10 +68,6 @@
     (const guatiao_value *schema, const guatiao_value *config, const guatiao_alloc *alloc,      \
      guatiao_value *out_error),                                                                 \
     (schema, config, alloc, out_error), "")                                                     \
-  X(guatiao_status, guatiao_schema_weakened,                                                   \
-    (const guatiao_value *schema, const guatiao_value *config, const guatiao_alloc *alloc,      \
-     guatiao_value *out),                                                                       \
-    (schema, config, alloc, out), "")                                                           \
   X(guatiao_status, guatiao_schema_redact,                                                     \
     (const guatiao_value *schema, const guatiao_value *value, guatiao_str placeholder,          \
      const guatiao_alloc *alloc, guatiao_value *out),                                           \

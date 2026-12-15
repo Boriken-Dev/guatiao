@@ -310,9 +310,9 @@ its engine's own thread is refused ("own thread") before the check is
 called, such a library cannot load under a check, and the callbacks are
 released on the host's thread; a call the check makes on its own registry is
 answered `Busy`. `Placement.held` maps the file itself, held; `Placement.copy` maps
-a copy kept in `dir`; `allow` is a `Set<Weakening>`. A load's report is
+a copy kept in `dir`; `allow` is a `Set<Allowance>`. A load's report is
 `{failed, digest}` when refused and carries `loaded.verified` (`digest`,
-`weakened`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
+`allowances`, `copy`) when accepted; `setVerify(null)` stops checking; a bad
 setting is `BadValue`, a placement the platform lacks `Unsupported`, and the
 native callables are closed after the core releases the setting; not on the
 web), `providerConfig(key)` (a borrowed, read-only `Ref` onto the
@@ -777,9 +777,6 @@ await link.close();
 final shown = redact(schema, value, placeholder: '[redacted]');  // close it
 ```
 
-`weakened(schema, config) -> Value` lists, as `{path, key, text}`, the
-fields of `config` that give up a protection the schema marks
-(`x-weakens`); close it.
 
 `schema` and `value` are `Ref`s, `Value`s or plain data. Every field a
 schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and

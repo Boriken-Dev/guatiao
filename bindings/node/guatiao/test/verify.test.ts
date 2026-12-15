@@ -62,9 +62,9 @@ describe.skipIf(!compiled)('Registry.setVerify', () => {
     const file = path.join(libs!.greeterDir, libraryFilename('c_greeter'));
     using reg = new Registry('node-verify-accept', '1.0');
     reg.setVerify(() => true);
-    const report = reg.loadFile(file) as { loaded: { verified: { digest: string; weakened: string[] } } };
+    const report = reg.loadFile(file) as { loaded: { verified: { digest: string; allowances: string[] } } };
     expect(report.loaded.verified.digest).toBe(digestOf(file));
-    expect(report.loaded.verified.weakened).toEqual([]);
+    expect(report.loaded.verified.allowances).toEqual([]);
     expect(reg.providers('greeter').length).toBeGreaterThan(0);
   });
 

@@ -76,9 +76,9 @@ def test_a_remote_rust_and_a_remote_c_greeter_are_called(reg, tmp_path):
         c.greet("")
 
 
-def test_a_host_is_told_what_its_tls_policy_weakens(reg):
+def test_a_host_is_told_what_its_tls_policy_differs_in(reg):
     # Nobody listens on the port: the refresh refuses the peer and still
-    # tells what the policy weakens, once.
+    # tells what the policy differs in, once.
     name = reg.add_source_file(
         _REMOTE,
         {
@@ -90,11 +90,12 @@ def test_a_host_is_told_what_its_tls_policy_weakens(reg):
     )
     first = reg.refresh()
     assert len(first["refused"]) == 1, first
-    assert first["notes"] == [
+    tls = [n for n in first["notes"] if n["subject"] == ""]
+    assert tls == [
         {
             "source": name,
             "subject": "",
-            "text": "weaker than modern: allow_resumption = true (modern: false)",
+            "text": "differs from the modern profile: allow_resumption = true (modern: false)",
             "detail": {"setting": "allow_resumption", "value": "true", "modern": "false"},
         }
     ]

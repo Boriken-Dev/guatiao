@@ -242,7 +242,6 @@ const P = Ptr{Cvoid}
 @cdef "guatiao" "" :plain guatiao_list_clear(node::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_schema_validate(schema::PV, config::PV, a::PA, out::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_schema_redact(schema::PV, value::PV, placeholder::GStr, a::PA, out::PV)::UInt32
-@cdef "guatiao" "" :plain guatiao_schema_weakened(schema::PV, config::PV, a::PA, out::PV)::UInt32
 
 # ---- the wire encoding and channels --------------------------------------------
 @cdef "guatiao" "" :plain guatiao_wire_encode(a::PA, value::PV, out::PV)::UInt32

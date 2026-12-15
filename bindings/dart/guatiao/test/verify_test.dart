@@ -127,7 +127,7 @@ void main() {
     final verified = ((report['loaded']! as Map)['verified']! as Map)
         .cast<String, Object?>();
     expect(verified['digest'], digestOf(File(file)));
-    expect(verified['weakened'], isEmpty);
+    expect(verified['allowances'], isEmpty);
     expect(reg.providers('greeter'), isNotEmpty);
   });
 
@@ -234,7 +234,7 @@ void main() {
     },
   );
 
-  test('the header names the placement, role and weakening codes', () {
+  test('the header names the placement, role and allowance codes', () {
     final header = File(
       repoPath(['crates', 'guatiao', 'include', 'guatiao.h']),
     ).readAsStringSync();
@@ -249,7 +249,7 @@ void main() {
           .where((e) => e.key.startsWith('VERIFY_ALLOW_'))
           .map((e) => e.value)
           .toSet(),
-      Weakening.values.map((w) => w.code).toSet(),
+      Allowance.values.map((w) => w.code).toSet(),
     );
     for (final r in Role.values) {
       expect(named['ROLE_${r.name.toUpperCase()}'], r.code);

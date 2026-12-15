@@ -302,8 +302,8 @@ export class Registry implements Disposable {
    * exact bytes and their SHA-256; returning accepts, throwing or returning
    * `false` refuses, and a refused file maps nothing: its load's answer is
    * `{ failed, digest }`. An accepted library's carries `verified: { digest,
-   * weakened, copy? }`. `null` stops checking. `BadValue` for a bad setting
-   * (an unknown placement or weakening, `'copy'` with no `dir`),
+   * allowances, copy? }`. `null` stops checking. `BadValue` for a bad setting
+   * (an unknown placement or allowance, `'copy'` with no `dir`),
    * `Unsupported` for a placement the platform lacks; a refused setting
    * changes nothing. Releasing the registry, or replacing the setting, frees
    * the callbacks.
@@ -523,7 +523,7 @@ export class Registry implements Disposable {
    * this registry agree: `{ loaded, retired, skipped, refused, notes? }`.
    * `notes` is there only when a source said something worth showing that
    * is neither a refusal nor a skip (the remote source's TLS settings
-   * weaker than modern, say): each note the first refresh its source
+   * that differ from modern, say): each note the first refresh its source
    * answers it, not again while it stays; `subject` names the part of the
    * source it concerns (empty: the whole), `detail` is what a program
    * reads instead of `text`.

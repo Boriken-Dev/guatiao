@@ -63,7 +63,7 @@ case("an accepting check over the C greeter loads it and the report says so", wi
   })
   report <- reg$load_file(file)
   expect_equal(report$loaded$verified$digest, seen)
-  expect_equal(length(report$loaded$verified$weakened), 0L)
+  expect_equal(length(report$loaded$verified$allowances), 0L)
   expect_true(length(reg$providers("greeter")) > 0L)
   reg$close()
 }))
@@ -141,7 +141,7 @@ case("replacing the setting and closing the registry free the callback state", w
   expect_equal(.Call(gt$C_verify_live) - live, 0L)
 }))
 
-case("the header names the placement, role and weakening codes", with_repo({
+case("the header names the placement, role and allowance codes", with_repo({
   text <- paste(readLines(repo_file("crates", "guatiao", "include", "guatiao.h"), warn = FALSE), collapse = "\n")
   m <- regmatches(text, gregexpr("#define GUATIAO_(VERIFY_ALLOW_[A-Z_]+|ROLE_[A-Z]+|PLACEMENT_[A-Z]+) [0-9]+", text))[[1L]]
   named <- setNames(as.integer(sub(".* ", "", m)), sub("#define GUATIAO_([A-Z_]+) .*", "\\1", m))

@@ -105,7 +105,7 @@ function accepts_the_greeter()
   reg.set_verify(@accepting_check);
   report = reg.load_file(file);
   expect_equal(report.loaded.verified.digest, GT_VERIFY_SEEN{1}.digest, 'the digest');
-  expect_equal(numel(report.loaded.verified.weakened), 0, 'strict');
+  expect_equal(numel(report.loaded.verified.allowances), 0, 'no allowance');
   expect_true(numel(reg.providers('greeter')) > 0, 'the greeter serves');
   reg.close();
 end

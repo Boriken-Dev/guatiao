@@ -803,10 +803,10 @@ contains
   !> source file (GUATIAO_ROLE_LIBRARY, _SOURCE; _IMPORT for a library a file
   !> imports and _FILE for a source's own file). A refused file maps
   !> nothing, and its load's answer holds `failed` and `digest`; an accepted
-  !> library's holds `verified` (digest, weakened, copy). `context` is
+  !> library's holds `verified` (digest, allowances, copy). `context` is
   !> handed back to each call. `placement` is GUATIAO_PLACEMENT_HELD (the
   !> default) or _COPY (kept in `dir`); `allow` adds up the
-  !> GUATIAO_VERIFY_ALLOW_* weakenings a load may use rather than refuse.
+  !> GUATIAO_VERIFY_ALLOW_* allowances a load may use rather than refuse.
   !> GUATIAO_STAT_BAD_VALUE for a bad setting and _UNSUPPORTED for a placement
   !> the platform lacks; a refused setting changes nothing. Replacing the
   !> setting, or closing the registry, frees the check.

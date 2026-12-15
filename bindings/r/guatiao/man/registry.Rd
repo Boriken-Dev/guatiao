@@ -41,9 +41,9 @@ is mapped or run. \code{file} is a list: \code{role} (\code{"library"},
 or \code{TRUE}) and refuses by \code{stop()} (a \code{guatiao_error} keeps its
 status) or returning \code{FALSE}; a refused file maps nothing and its load's
 report is \code{list(failed, digest)}, an accepted library's carries
-\code{verified = list(digest, weakened, copy)}. \code{placement} is
+\code{verified = list(digest, allowances, copy)}. \code{placement} is
 \code{"held"} or \code{"copy"} (kept in \code{dir}); \code{allow} names the
-weakenings a load may use rather than refuse (\code{"shared_copy_dir"},
+allowances a load may use rather than refuse (\code{"shared_copy_dir"},
 \code{"unheld"}, \code{"copy_by_path"}, \code{"changed_declaration"}).
 \code{NULL} stops checking; a bad setting raises and changes nothing.}
 \item{\code{provider_table(key, kind = NULL)}, \code{provider_config(key)},

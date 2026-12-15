@@ -40,20 +40,20 @@ const (
 	PlacementCopy Placement = 1
 )
 
-// Weakening is a bit of what a host lets a verified load do without
-// rather than refuse; a load that did says so in its report's "weakened".
-type Weakening uint32
+// Allowance is a bit of what a host lets a verified load do without
+// rather than refuse; a load that did says so in its report's "allowances".
+type Allowance uint32
 
 const (
 	// AllowSharedCopyDir takes a copy directory another user can write.
-	AllowSharedCopyDir Weakening = 1
+	AllowSharedCopyDir Allowance = 1
 	// AllowUnheld takes a file another handle has open for writing.
-	AllowUnheld Weakening = 2
+	AllowUnheld Allowance = 2
 	// AllowCopyByPath maps a copy reopened by its path.
-	AllowCopyByPath Weakening = 4
+	AllowCopyByPath Allowance = 4
 	// AllowChangedDeclaration takes a scanned file whose declaration
 	// changed inside the check.
-	AllowChangedDeclaration Weakening = 8
+	AllowChangedDeclaration Allowance = 8
 )
 
 // Checked is what a check is shown: the file's path, exactly the bytes
@@ -85,8 +85,8 @@ type Verify struct {
 	Check Check
 	// Placement says where the checked bytes are mapped from.
 	Placement Placement
-	// Allow is the weakenings a load may use.
-	Allow Weakening
+	// Allow is the allowances a load may use.
+	Allow Allowance
 	// Dir is the copy directory, for PlacementCopy.
 	Dir string
 }
@@ -131,7 +131,7 @@ func init() {
 // a source file (RoleLibrary, RoleSource; RoleImport for a library a file
 // imports and RoleFile for a source's own file). A refused file maps
 // nothing, and its load's report is {"failed": ..., "digest": ...}; an
-// accepted library's carries "verified": {"digest", "weakened", "copy"}.
+// accepted library's carries "verified": {"digest", "allowances", "copy"}.
 // A nil v stops checking. ErrBadValue for a bad setting (an unknown
 // placement or Allow bit, PlacementCopy with no Dir or no Check) and
 // ErrUnsupported for a placement this platform does not offer; the

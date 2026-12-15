@@ -414,9 +414,9 @@ class Registry implements Finalizable {
   /// [check] is given the exact bytes and their SHA-256; returning accepts,
   /// throwing refuses, and a refused file maps nothing: its load's report is
   /// `{failed, digest}`. An accepted library's carries `verified: {digest,
-  /// weakened, copy?}`. A null [check] stops checking. [placement] says
+  /// allowances, copy?}`. A null [check] stops checking. [placement] says
   /// where the checked bytes are mapped from ([Placement.copy] needs
-  /// [dir]); [allow] lists the weakenings a load may use rather than
+  /// [dir]); [allow] lists the allowances a load may use rather than
   /// refuse. [BadValue] for a bad setting and [Unsupported] for a placement
   /// the platform lacks; a refused setting changes nothing. Replacing the
   /// setting, or closing the registry, frees the callbacks.
@@ -431,7 +431,7 @@ class Registry implements Finalizable {
   void setVerify(
     Check? check, {
     Placement placement = Placement.held,
-    Set<Weakening> allow = const <Weakening>{},
+    Set<Allowance> allow = const <Allowance>{},
     String? dir,
   }) {
     _checkOpen();

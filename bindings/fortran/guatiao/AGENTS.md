@@ -187,10 +187,6 @@ or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional).
 a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
 replaced, local `$ref`s followed, and whatever it does not describe
 hidden too.
-`call guatiao_weakened(schema, config, listed, stat, errmsg)`: a list of
-the settings `config` gives that the schema marks `x-weakens`, each a map
-`{path, key, text}`, in the order of the path segments;
-`GUATIAO_ERR_WRONG_KIND` for a schema that is not a map.
 
 ## Values on the wire, and channels
 
@@ -301,7 +297,7 @@ exact bytes), `sha256` and `digest`; leave `accept` `.true.` to accept, set it
 pointer handed back to each call. `placement` is `GUATIAO_PLACEMENT_HELD` or
 `_COPY` (kept in `dir`); `allow` adds up `GUATIAO_VERIFY_ALLOW_*`. A load's
 answer holds `failed` and `digest` when refused and `loaded%verified`
-(`digest`, `weakened`, `copy`) when accepted; a bad setting is
+(`digest`, `allowances`, `copy`) when accepted; a bad setting is
 `GUATIAO_ERR_BAD_VALUE`, a placement the platform lacks `_UNSUPPORTED`, and
 the check's state is freed only when the core releases the setting. The check
 may run on any thread, two at once (a script source reads its library's

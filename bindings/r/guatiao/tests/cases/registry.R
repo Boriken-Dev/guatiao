@@ -238,11 +238,14 @@ case("tells a source's note once", with_examples({
     reg <- registry("r-sources", "0.1")
     reg$add_source_file(shelf, list(ids = list(), note = "the shelf is dusty, says C"))
     notes <- reg$refresh()$notes
-    expect_equal(length(notes), 1)
-    expect_equal(notes[[1]]$subject, "shelf")
-    expect_equal(notes[[1]]$text, "the shelf is dusty, says C")
-    expect_equal(notes[[1]]$detail, list(said = "by C"))
-    expect_true(nchar(notes[[1]]$source) > 0)
+    # The settings given come first, then the shelf's own.
+    expect_equal(length(notes), 3)
+    expect_equal(vapply(notes, function(n) n$subject, ""), c("ids", "note", "shelf"))
+    expect_equal(notes[[2]]$text, "note = \"the shelf is dusty, says C\" (no default)")
+    expect_equal(notes[[2]]$detail, list(setting = "note", value = "\"the shelf is dusty, says C\""))
+    expect_equal(notes[[3]]$text, "the shelf is dusty, says C")
+    expect_equal(notes[[3]]$detail, list(said = "by C"))
+    expect_true(nchar(notes[[3]]$source) > 0)
     expect_true(is.null(reg$refresh()$notes))
     reg$close()
   }

@@ -4,7 +4,6 @@
 \alias{field}
 \alias{from_value}
 \alias{redact}
-\alias{weakened}
 \alias{validate}
 \title{Schemas from S4 classes, typed reading, checks and redaction}
 \usage{
@@ -13,7 +12,6 @@ config_class(Class, ..., where = topenv(parent.frame()))
 field(type, default, doc = "", ...)
 from_value(x, type)
 redact(schema, value, placeholder = "[redacted]", alloc = NULL)
-weakened(schema, config, alloc = NULL)
 validate(schema, value)
 }
 \arguments{
@@ -53,10 +51,6 @@ ignored; a refusal is a \code{guatiao_error} \code{BadValue} naming the path
 
 \code{redact} replaces every field a schema marks (\code{x-sensitive} or
 \code{writeOnly}) at any depth, and whatever the schema does not describe.
-
-\code{weakened} lists the settings \code{config} gives that the schema marks
-\code{x-weakens}: a new value holding one \code{list(path, key, text)} each, in the
-order of the path segments (\code{WrongKind} for a schema that is not a map).
 }
 \examples{
 if (nzchar(Sys.getenv("GUATIAO_LIBRARY"))) {
