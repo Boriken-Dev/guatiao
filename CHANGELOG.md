@@ -14,6 +14,7 @@ write now.
 
 ### Added
 
+- **Julia keeps secrets in the wiping allocator.** `wiping_alloc()`, `is_sensitive`, `show` hiding `[sensitive]`, `reveal(f, n)`, `wipe!`, and `@sensitive` slots (returning a `Value` kept in `wiping_alloc()`, text answers included).
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

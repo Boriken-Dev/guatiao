@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,10 +23,11 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
+`absent`, `decode`, `schema`, `redact`, `wiping_alloc`, `is_sensitive`, `reveal`,
+`wipe!`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
 `Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
-`Instance`, `@kind`, `@provider`, `@required`, `@fallible`, `Lent`,
+`Instance`, `@kind`, `@provider`, `@required`, `@fallible`, `@sensitive`, `Lent`,
 `Taken`. The rest is reached as `Guatiao.name`.
 
 ## Finding the native library
@@ -72,7 +73,8 @@ close(v)
 **Building**: `Value(x = absent; alloc)` converts Julia data (below);
 `Value(nothing)` is null, `Value()` absent. `alloc` is a
 `Ptr{Guatiao.GAlloc}` the caller keeps alive while every tree built
-through it lives; the default is the library's own. A failed conversion
+through it lives; the default is the library's own (`wiping_alloc()`
+overwrites every freed block). A failed conversion
 frees what it built. `Value(root::Ptr{GValue})` takes over a root node a
 C function answered (C `malloc` memory).
 
@@ -202,13 +204,40 @@ Guatiao.readlength(value)                                   # Length: [s, ns], s
 
 ```julia
 shown = redact(schema, value; placeholder = "[redacted]")
+secret = Value(Dict("token" => "t0ken"); alloc = wiping_alloc())
+is_sensitive(secret)                    # true; show prints Guatiao.Value([sensitive])
+reveal(bytes -> use(bytes), secret["token"])
+wipe!(other)                            # any Value: overwritten, freed, left null
 ```
 
-Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced at
-any depth, and whatever the schema does not describe is hidden too.
-Local `$ref`s are followed. `schema` and `value` are Values, views or
-plain data; the answer is a new `Value`. `WrongKind` for a schema that is
-not a map.
+Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced by
+`redact` at any depth, and whatever the schema does not describe is hidden
+too. Local `$ref`s are followed. `schema` and `value` are Values, views
+or plain data; the answer is a new `Value`. `WrongKind` for a schema that
+is not a map.
+
+- `wiping_alloc()`: the library's wiping allocator, kept for the process;
+  every block freed through it is overwritten with zeros first.
+- `is_sensitive(n)`: whether any part of `n`'s tree lives in
+  `wiping_alloc()`; `show` of such a `Value` prints
+  `Guatiao.Value([sensitive])`.
+- `reveal(f, n)`: calls `f` with a read-only `Guatiao.RevealedBytes`
+  (`AbstractVector{UInt8}`) over the string's, number's or bytes' own
+  memory, with no copy made (`GuatiaoError(WrongKind)` for any other
+  node). Accessing the view after `f` returns throws
+  `InvalidStateException`; writing to it throws `ArgumentError`. While
+  `reveal` runs, `close`, `wipe!`, handing `n`'s value to a slot,
+  lending it and every write to it throw `InvalidStateException`. Of a
+  view borrowed from outside a `Value` (a provider's argument, a registry
+  schema), `f` reads a private copy in `wiping_alloc()` wiped when `f`
+  returns.
+- While a `Value` is lent to a slot, `reveal`, `close`, `wipe!`, writes,
+  and borrowing or lending it again throw `InvalidStateException`.
+- `wipe!(v)`: overwrites with zeros every byte `v`'s tree owns in any
+  allocator, then frees it and leaves `v` holding `nothing` (null).
+- **What cannot be wiped**: a Julia `String` (`n[]`, `decode(String, n)`,
+  `String(collect(bytes))`) is immutable and kept until collected, and a
+  Julia provider's own `String`.
 
 ## Values on the wire, and channels
 
@@ -392,7 +421,10 @@ position, so a function's Julia name is free; `floor_hash` is the
 header's `<table>_FLOOR_HASH`; the C name is the type's in lower case
 unless `name` says it. `@required` marks a slot every table fills,
 wherever it is declared, `@fallible` a slot ending in
-`guatiao_provider_error *err`. An object kind's `destroy` is `close` on
+`guatiao_provider_error *err`, and `@sensitive` a slot whose answer is a
+secret (a caller names `wiping_alloc()` in its carrier and receives a
+`Value` kept there, a text answer included, never a Julia `String`; not
+part of the floor hash). An object kind's `destroy` is `close` on
 its remote. Object kinds a slot names are declared before it. `@kind`
 refuses, as `#[guatiao::kind]` and the library's reader do, a kind with
 no slot, two arguments of one slot with one name, a slot named
@@ -423,8 +455,8 @@ refuses it.
 | `ValueRef`, `MapRef`, `ListRef` | `const guatiao_value *`, `const guatiao_map *`, `const guatiao_list *` | a Value, a view or plain data (`nothing` is a null value pointer) | a read-only view, valid for the call |
 | `Lent{ValueRef}`, `Lent{MapRef}`, `Lent{ListRef}` | the same without `const`, "Lent for the call" | a Value or a view, changed in place | a writable view, valid for the call; what is added is built in the allocator the tree records, and what a callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent; a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value), what it answered freed |
 | `Taken{ValueRef}`, `Taken{MapRef}`, `Taken{ListRef}` | the same, handed over | a Value (moved: it holds absent afterwards), a view (copied) or plain data | a `Value` the method owns (and closes, or its finalizer frees it), moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; taken, and freed, even when another argument refuses the call |
-| answer `ValueRef`, `MapRef`, `ListRef` | `guatiao_value/map/list *out` | a `Value`, moved into this binding's allocator on arrival when the slot built it in its own | any Julia data or a `Value`, built in the allocator the carrier names (a Value elsewhere is copied there and closed) |
-| answer `String` | `guatiao_string *out` | a `String` | a `String` |
+| answer `ValueRef`, `MapRef`, `ListRef` | `guatiao_value/map/list *out` | a `Value`, moved into this binding's allocator on arrival when the slot built it in its own (into `wiping_alloc()` when `@sensitive`) | any Julia data or a `Value`, built in the allocator the carrier names (a Value elsewhere is copied there and closed) |
+| answer `String` | `guatiao_string *out` | a `String` (`Value` in `wiping_alloc()` when `@sensitive`) | a `String` (or a `Value`/`ValueRef` holding a string when `@sensitive`) |
 | answer scalar | `T *out` | the scalar | the scalar |
 | answer `Nothing` | no answer | `nothing` | ignored |
 | `Taken{K}` (object kind) | `guatiao_object` | any value implementing `K`, or a remote this side owns (handed over) | `KRemote`, owned: `close` destroys it |
