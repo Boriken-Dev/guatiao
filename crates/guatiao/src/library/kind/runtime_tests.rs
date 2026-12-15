@@ -401,7 +401,7 @@ impl Drop for Made {
     }
 }
 
-// SAFETY: test-only, and weaker than the contract: a marker is never
+// SAFETY: test-only, and short of the contract: a marker is never
 // called as code, only through `DirectPrepared::call`, which runs the
 // handler on the array a call with the signature would hand it.
 unsafe impl Mechanism for Direct {

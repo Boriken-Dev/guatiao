@@ -9,7 +9,7 @@
 //! | --- | --- |
 //! | `connect` | `tcp://host:port`, `quic://host:port` (QUIC), `ws://host:port/path` and `wss://host:port/path` (WebSocket, as a browser connects, without and with TLS), `https://host:port/path` (WebTransport, HTTP/3 over QUIC, as a browser connects), `tls://host:port` (TCP with TLS), `local://name` (a socket path on Unix, a pipe name on Windows), `shm://name` (shared memory beside that), `rdma://host:port` (RDMA, experimental, Linux only), or for a child `child` instead |
 //! | `rdma_device` | the RDMA device `rdma://` goes through (default: the first) |
-//! | `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`): a weakening of the `none` security, listed by `RemoteSource::weakened` |
+//! | `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`); listed by `RemoteSource::tls_differences` |
 //! | `child` | a list: the program and its arguments, served on its stdio |
 //! | `security` | `none`, `server-tls` or `mutual-tls`: none on a child, `local://` and `shm://` (the only one they run), mutual TLS on every network transport unless told |
 //! | `key`, `key_file` | the pre-shared key, as text or a file's bytes: proved both ways with `none`, and at server TLS when the server asks for it |
@@ -45,7 +45,6 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use guatiao::library::ProviderError;
-use guatiao::schema::Weakens;
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{List, Map, Status};
 use guatiao_bridge::manifest::{self, ManifestFormat};
@@ -136,11 +135,8 @@ pub struct RemoteSettings {
     /// arguments.
     pub child: Option<Vec<String>>,
     /// The link's security: none on a child, `local://` and `shm://`,
-    /// mutual TLS on every network transport unless told.
-    #[schema(annotate(
-        "x-weakens",
-        Weakens::new("the link is not encrypted, and no certificate proves the peer").when_equals("none")
-    ))]
+    /// mutual TLS on every network transport unless told. `none` encrypts
+    /// nothing and checks no certificate.
     pub security: Option<Security>,
     /// The pre-shared key, as text.
     #[schema(sensitive)]
@@ -163,89 +159,70 @@ pub struct RemoteSettings {
     /// TLS: also trust a server whose certificate an authority issued for
     /// the host dialled: `platform` (the operating system's authorities) or
     /// a CA bundle's path.
-    #[schema(annotate(
-        "x-weakens",
-        Weakens::new(
-            "a certificate authority, not only a pinned fingerprint, can vouch for the server"
-        )
-    ))]
     pub roots: Option<String>,
     /// TLS: the policy, a map in coqui-peer-tls's text form (modern, TLS
     /// 1.3 only, unless it names a profile).
-    #[schema(annotate(
-        "x-weakens",
-        Weakens::new("the TLS policy accepts an older protocol or checks less than modern").when(policy_looser())
-    ))]
     pub policy: Option<guatiao::Map>,
     /// How long a call waits, in milliseconds; 0 waits as long as the
     /// link lives.
-    #[schema(
-        default = Some(30_000u64),
-        annotate(
-            "x-weakens",
-            Weakens::new("a call waits for as long as the link lives").when_equals(0)
-        )
-    )]
+    #[schema(default = Some(30_000u64))]
     pub timeout_ms: Option<u64>,
     /// The largest frame the link takes, in bytes.
-    #[schema(
-        default = Some(67_108_864u64),
-        annotate(
-            "x-weakens",
-            Weakens::new("the link takes frames above the default bound").when_above(67_108_864u64)
-        )
-    )]
+    #[schema(default = Some(67_108_864u64))]
     pub max_frame: Option<u64>,
     /// The most calls a link has open at once.
-    #[schema(
-        default = Some(64u64),
-        annotate(
-            "x-weakens",
-            Weakens::new("the link has more calls open at once than the default bound").when_above(64u64)
-        )
-    )]
+    #[schema(default = Some(64u64))]
     pub max_calls: Option<u64>,
     /// The RDMA device `rdma://` goes through (default: the first).
     pub rdma_device: Option<String>,
     /// `true` lets a `ws://` URL name a host beyond this machine, with
     /// nothing encrypted.
-    #[schema(
-        default = Some(false),
-        annotate(
-            "x-weakens",
-            Weakens::new("a plain ws:// link may reach a host beyond this machine, with nothing encrypted").when_equals(true)
-        )
-    )]
+    #[schema(default = Some(false))]
     pub plain_beyond_loopback: Option<bool>,
     /// Instead of `connect` or `child`: directories of peer manifests (and
-    /// their immediate subdirectories).
-    #[schema(annotate(
-        "x-weakens",
-        Weakens::new("the source reads peers, and so where it connects, from these directories")
-    ))]
+    /// their immediate subdirectories); the source connects where they say.
     pub dirs: Option<Vec<String>>,
-    /// Instead of `connect` or `child`: peer manifest files.
-    #[schema(annotate(
-        "x-weakens",
-        Weakens::new("the source reads peers, and so where it connects, from these files")
-    ))]
+    /// Instead of `connect` or `child`: peer manifest files; the source
+    /// connects where they say.
     pub manifests: Option<Vec<String>>,
 }
 
-/// A TLS policy that is looser than modern for certain: a profile older
-/// than modern, or a check switched off. The run-time notes list every
-/// other setting `coqui-peer-tls` counts looser.
-fn policy_looser() -> guatiao::Value {
-    const SCHEMA: &str = r#"{"anyOf":[
-        {"type":"object","properties":{"profile":{"enum":["intermediate","legacy"]}},"required":["profile"]},
-        {"type":"object","properties":{"check_validity":{"const":false}},"required":["check_validity"]},
-        {"type":"object","properties":{"allow_chain_when_pinned":{"const":true}},"required":["allow_chain_when_pinned"]}]}"#;
-    guatiao_serde::text::json::from_str(
-        SCHEMA,
-        guatiao::value::alloc::Alloc::rust(),
-        guatiao_serde::Presentation::new(),
-    )
-    .expect("the schema is JSON")
+/// A setting of a link's TLS that differs from coqui-peer-tls's `modern`
+/// profile: its name, the value the link has and the profile's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsDifference {
+    /// The setting's name: `allow_resumption`, `client_auth`, ...
+    pub setting: String,
+    /// What the link has, as text.
+    pub value: String,
+    /// What the `modern` profile has, as text.
+    pub modern: String,
+}
+
+impl TlsDifference {
+    /// A difference in `setting`: `value` here, `modern` in the profile.
+    pub fn new(
+        setting: impl Into<String>,
+        value: impl Into<String>,
+        modern: impl Into<String>,
+    ) -> TlsDifference {
+        TlsDifference {
+            setting: setting.into(),
+            value: value.into(),
+            modern: modern.into(),
+        }
+    }
+}
+
+impl core::fmt::Display for TlsDifference {
+    /// `<setting> = <value> (modern: <modern>)`.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "{} = {} (modern: {})",
+            self.setting, self.value, self.modern
+        )
+    }
 }
 
 impl RemoteSettings {
@@ -439,38 +416,34 @@ fn plain_beyond_loopback_in(map: &Map) -> Result<bool, ProviderError> {
     }
 }
 
-/// Every setting looser than strict in a configuration: in the TLS policy
-/// it names (TLS 1.2 among them, its access control list's default
-/// included), when its link runs TLS, and a plain `ws://` allowed beyond
-/// this machine. Empty under the modern policy, and at no security, where
-/// no TLS policy applies.
+/// Every setting of a configuration that differs from the `modern`
+/// profile: in the TLS policy it names (TLS 1.2 among them, its access
+/// control list's default included), when its link runs TLS, and a plain
+/// `ws://` allowed beyond this machine. Empty under the modern policy, and
+/// at no security, where no TLS policy applies.
 #[cfg(any(feature = "tls", feature = "ws"))]
-pub(crate) fn weakened_in(map: &Map) -> Vec<coqui_peer::Weakening> {
+pub(crate) fn tls_differences_in(map: &Map) -> Vec<TlsDifference> {
     let scheme = match text(map, "connect") {
         Ok(Some(connect)) => connect.split_once("://").map_or("", |(scheme, _)| scheme),
         _ => "child",
     };
     #[allow(unused_mut)]
-    let mut weakened = Vec::new();
+    let mut found: Vec<TlsDifference> = Vec::new();
     #[cfg(feature = "tls")]
     match (security_in(map, scheme), map.get("policy")) {
         (Ok(Security::None) | Err(_), _) | (_, None) => {}
-        (Ok(_), Some(policy)) => weakened.extend(policy_of(policy).map_or_else(
+        (Ok(_), Some(policy)) => found.extend(policy_of(policy).map_or_else(
             |_| Vec::new(),
-            |p| p.weakened_against(&crate::transport::tls::Policy::modern()),
+            |p| crate::transport::tls::differences_from_modern(&p),
         )),
     }
     #[cfg(feature = "ws")]
     if scheme == "ws" && plain_beyond_loopback_in(map).unwrap_or(false) {
-        weakened.push(coqui_peer::Weakening::new(
-            "plain_beyond_loopback",
-            "true",
-            "false",
-        ));
+        found.push(TlsDifference::new("plain_beyond_loopback", "true", "false"));
     }
     #[cfg(not(feature = "ws"))]
     let _ = scheme;
-    weakened
+    found
 }
 
 /// The authorities `roots` names: `platform`, or a CA bundle's path,

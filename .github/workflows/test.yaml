@@ -86,7 +86,7 @@ jobs:
     # Undefined behaviour the tests pass through: the value model is repr(C)
     # unions, raw slices and a hand-rolled drop. Only the tests that load no
     # library run here -- Miri cannot map one -- and the one deep-tree test is
-    # skipped for time, not weakened. The nightly is pinned so a run means
+    # skipped for time only. The nightly is pinned so a run means
     # the same thing twice.
     name: Miri (value model, loader)
     runs-on: ubuntu-latest

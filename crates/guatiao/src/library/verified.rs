@@ -31,7 +31,7 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::verify::Weakening;
+use super::verify::Allowance;
 
 /// One copy a directory holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,8 +223,8 @@ pub(crate) struct Copied {
     pub(crate) path: PathBuf,
     /// Whether it was there already.
     pub(crate) reused: bool,
-    /// [`Weakening::SharedCopyDir`] when the directory needed it.
-    pub(crate) weakened: Vec<Weakening>,
+    /// [`Allowance::SharedCopyDir`] when the directory needed it.
+    pub(crate) allowances: Vec<Allowance>,
 }
 
 /// Puts `bytes`, whose SHA-256 is `digest`, at `<dir>/<hex>/<name>` and
@@ -288,7 +288,7 @@ fn place_once(
     after_rename: &dyn Fn(&Path),
 ) -> Result<Copied, Failed> {
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    let mut weakened = Vec::new();
+    let mut allowances = Vec::new();
     let inner = dir.join(&hex);
     private_dir(dir).map_err(|e| format!("the copy directory {}: {e}", dir.display()))?;
     private_dir(&inner).map_err(|e| format!("the copy directory {}: {e}", inner.display()))?;
@@ -313,20 +313,20 @@ fn place_once(
                     at.display()
                 )));
             }
-            if weakened.is_empty() {
-                weakened.push(Weakening::SharedCopyDir);
+            if allowances.is_empty() {
+                allowances.push(Allowance::SharedCopyDir);
             }
         }
     }
     let path = inner.join(name);
-    let found = |reused: bool, file: File, weakened: Vec<Weakening>| Copied {
+    let found = |reused: bool, file: File, allowances: Vec<Allowance>| Copied {
         file,
         path: path.clone(),
         reused,
-        weakened,
+        allowances,
     };
     if let Some(file) = matching(&path, digest, allow_shared)? {
-        return Ok(found(true, file, weakened));
+        return Ok(found(true, file, allowances));
     }
     let temp = write_temp(&inner, name, bytes).map_err(|e| {
         if e.1 {
@@ -339,7 +339,7 @@ fn place_once(
         Ok(()) => {
             after_rename(&path);
             match matching(&path, digest, allow_shared)? {
-                Some(file) => Ok(found(false, file, weakened)),
+                Some(file) => Ok(found(false, file, allowances)),
                 None => Err(Failed::Raced(format!(
                     "the copy written at {} does not read back as the bytes checked",
                     path.display()
@@ -357,7 +357,7 @@ fn place_once(
             // Another writer's copy may have taken the name first, and be
             // held already; it is the same bytes if it hashes to them.
             match matching(&path, digest, allow_shared)? {
-                Some(file) => Ok(found(true, file, weakened)),
+                Some(file) => Ok(found(true, file, allowances)),
                 None => Err(Failed::Placing(format!(
                     "a copy at {} holds other bytes and cannot be replaced: {e}",
                     path.display()
@@ -417,7 +417,7 @@ fn matching(path: &Path, digest: &[u8; 32], allow_shared: bool) -> Result<Option
 
 /// Whether only this process's effective user may write the opened copy:
 /// it owns it and neither its group nor others may write it. A copy kept
-/// from a looser setting, or changed since, is replaced rather than reused.
+/// from an earlier allowance, or changed since, is replaced rather than reused.
 #[cfg(unix)]
 fn file_alone(file: &File) -> bool {
     use std::os::unix::fs::MetadataExt as _;

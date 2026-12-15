@@ -96,10 +96,8 @@ names directories of peer manifests (`{"dirs": ["peers"]}`): each
 `<name>.guatiao` of `type = "remote"` is a peer, its libraries
 served as `<name>/<id>`. The keys are the schema the library file declares
 (`include/remote.settings.json`, `RemoteSettings` in Rust): a key outside it is
-refused before the file is mapped, and the settings that give something up
-(`plain_beyond_loopback`, `security: none`, `roots`, a `timeout_ms` of 0,
-`max_frame` and `max_calls` above their defaults, `dirs`, `manifests`, a looser
-`policy`) carry `x-weakens`.
+refused before the file is mapped, and each setting states its type, default
+and what it does.
 
 A server:
 

@@ -95,8 +95,15 @@ fn a_source_written_in_rust_tells_its_note_once() {
         .add_source_file(&source, &noting)
         .expect("the source starts");
     let first = registry.refresh();
-    assert_eq!(first.notes.len(), 1, "{first:?}");
-    let (from, note) = &first.notes[0];
+    // The settings given come first (`greetings`, `note`), then the
+    // source's own.
+    assert_eq!(first.notes.len(), 3, "{first:?}");
+    assert_eq!(first.notes[1].1.subject(), "note");
+    assert_eq!(
+        first.notes[1].1.text(),
+        "note = \"the shelf is dusty, says Rust\" (no default)"
+    );
+    let (from, note) = &first.notes[2];
     assert_eq!(from, &name);
     assert_eq!(
         (note.subject(), note.text()),

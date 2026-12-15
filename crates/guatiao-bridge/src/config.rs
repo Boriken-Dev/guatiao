@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use guatiao::Map;
-use guatiao::schema::Weakens;
 use guatiao::value::convert::TryAsRef;
 use guatiao::{FromValue, Schema, ToValue};
 
@@ -35,12 +34,6 @@ pub fn text_list(map: &Map, key: &str) -> Result<Vec<String>, BridgeError> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Schema, FromValue)]
 pub struct NoSettings {}
 
-fn reads_libraries(what: &str) -> Weakens {
-    Weakens::new(&format!(
-        "the source reads libraries from these {what} and runs their code"
-    ))
-}
-
 /// What a bridge's source is configured with: the keys every bridge
 /// shares, and the engine's own beside them.
 ///
@@ -55,18 +48,15 @@ fn reads_libraries(what: &str) -> Weakens {
 /// | `kinds` | kind description documents (`<crate>.kinds.json`) |
 /// | `limits` | [`LimitsSettings`] |
 ///
-/// `dirs` and `manifests` are marked `x-weakens`: what is found there runs
-/// as code in the source.
+/// What is found under `dirs` and `manifests` runs as code in the source.
 #[derive(Debug, Clone, Default, PartialEq, Schema, FromValue)]
 pub struct BridgeSettings<S> {
     /// Directories whose manifests, and those of their immediate
     /// subdirectories, are libraries this source serves.
     #[map(default)]
-    #[schema(annotate("x-weakens", reads_libraries("directories")))]
     pub dirs: Vec<String>,
     /// Manifest files, listed as well.
     #[map(default)]
-    #[schema(annotate("x-weakens", reads_libraries("files")))]
     pub manifests: Vec<String>,
     /// Kind description documents (`<crate>.kinds.json`) the source serves
     /// providers through.
@@ -169,8 +159,7 @@ impl<S> Config<S> {
 }
 
 /// The `limits` key: what a library's code may use, each limit optional
-/// and off until set. Setting one only tightens, so none is marked
-/// `x-weakens`.
+/// and off until set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Schema, FromValue, ToValue)]
 pub struct LimitsSettings {
     /// Operations per call.
@@ -310,12 +299,12 @@ mod tests {
     }
 
     #[test]
-    fn what_a_source_reads_libraries_from_is_marked_and_defaults_are_not() {
+    fn a_configuration_of_defaults_differs_nowhere_and_a_given_key_is_listed() {
         let schema = BridgeSettings::<NoSettings>::schema().expect("a schema");
         let inlined = guatiao::schema::inline_refs(&schema).expect("inlined");
         let root = guatiao::schema::SchemaRef::new(&inlined).expect("an object");
         assert!(
-            guatiao::schema::weakened(root, &Map::new().into())
+            guatiao::schema::differences(root, &Map::new().into(), None, "[secret]")
                 .expect("walked")
                 .is_empty()
         );
@@ -326,9 +315,10 @@ mod tests {
         let mut limits = Map::new();
         limits.set("operations", 10u64);
         map.set("limits", limits);
-        let marked = guatiao::schema::weakened(root, &map.into()).expect("walked");
-        let keys: Vec<String> = marked.iter().map(|w| w.key()).collect();
-        assert_eq!(keys, ["dirs"], "limits never weaken");
+        let found =
+            guatiao::schema::differences(root, &map.into(), None, "[secret]").expect("walked");
+        let keys: Vec<String> = found.iter().map(|d| d.key()).collect();
+        assert_eq!(keys, ["dirs", "limits.operations"]);
     }
 
     #[test]

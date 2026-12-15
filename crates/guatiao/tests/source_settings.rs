@@ -4,7 +4,7 @@
 
 //! A source file's declared settings: read as data before the file is
 //! mapped, checked against the configuration it is added with, and
-//! reported where they weaken something.
+//! reported where they differ from their defaults.
 //!
 //! `tests/c_consumer/source_probe.c` serves nothing and appends a line to a
 //! marker file when its initialiser runs and when its entry point runs, so
@@ -118,7 +118,8 @@ fn marks(marker: &Path) -> Vec<String> {
 
 const SCHEMA: &str = r#"{"type":"object","properties":{
     "n":{"type":"integer","minimum":1},
-    "loose":{"type":"boolean","x-weakens":{"text":"the probe skips its checks","when":{"const":true}}}
+    "quick":{"type":"boolean","default":false,"description":"The probe skips its checks."},
+    "secret":{"type":"string","x-sensitive":true,"writeOnly":true}
   },"additionalProperties":false}"#;
 
 fn config(entries: &[(&str, Value)]) -> Map {
@@ -156,7 +157,10 @@ fn the_declared_schema_is_read_as_data_and_carries_the_registrys_import_dirs() {
     let (path, marker) = build(&cc, "probe_read", &Probe::with(SCHEMA));
     let registry = Registry::new("source-settings", "1.0");
     let schema = registry.source_file_settings(&path).expect("declared");
-    assert_eq!(property_names(&schema), ["n", "loose", "import_dirs"]);
+    assert_eq!(
+        property_names(&schema),
+        ["n", "quick", "secret", "import_dirs"]
+    );
     assert!(marks(&marker).is_empty(), "nothing of the file ran");
 }
 
@@ -342,12 +346,18 @@ fn adding_a_library_that_is_no_source_says_so_not_that_it_lacks_settings() {
 }
 
 #[test]
-fn a_setting_that_weakens_is_told_once_with_the_first_refresh() {
+fn a_setting_given_at_other_than_its_default_is_told_once_with_the_first_refresh() {
     let cc = compiler!();
-    let (path, _) = build(&cc, "probe_weakens", &Probe::with(SCHEMA));
+    let (path, _) = build(&cc, "probe_differs", &Probe::with(SCHEMA));
     let mut registry = Registry::new("source-settings", "1.0");
     let name = registry
-        .add_source_file(&path, &config(&[("loose", Value::from(true))]))
+        .add_source_file(
+            &path,
+            &config(&[
+                ("quick", Value::from(true)),
+                ("secret", Value::from("hunter2")),
+            ]),
+        )
         .expect("it fits");
 
     let first = registry.refresh();
@@ -358,14 +368,36 @@ fn a_setting_that_weakens_is_told_once_with_the_first_refresh() {
         .collect();
     assert_eq!(
         told,
-        [(name.as_str(), "loose", "the probe skips its checks")]
+        [
+            (name.as_str(), "quick", "quick = true (default: false)"),
+            (
+                name.as_str(),
+                "secret",
+                "secret = \"[secret]\" (no default)"
+            ),
+        ]
+    );
+    let detail = first.notes[0].1.detail();
+    let text = |key: &str| -> String {
+        let value: &guatiao::Text =
+            TryAsRef::try_as_ref(detail.get(key).expect("keyed")).expect("text");
+        value.to_string()
+    };
+    assert_eq!(text("setting"), "quick");
+    assert_eq!(text("value"), "true");
+    assert_eq!(text("default"), "false");
+    let secret = &first.notes[1].1;
+    assert!(secret.detail().get("default").is_none());
+    assert!(
+        !secret.text().contains("hunter2"),
+        "a secret is never shown"
     );
     assert!(registry.refresh().notes.is_empty(), "told once");
 
-    // A value the mark does not match says nothing.
-    let (other, _) = build(&cc, "probe_tight", &Probe::with(SCHEMA));
+    // The defaults, given or not, say nothing.
+    let (other, _) = build(&cc, "probe_defaults", &Probe::with(SCHEMA));
     registry
-        .add_source_file(&other, &config(&[("loose", Value::from(false))]))
+        .add_source_file(&other, &config(&[("quick", Value::from(false))]))
         .expect("it fits");
     assert!(registry.refresh().notes.is_empty());
 }
@@ -392,7 +424,10 @@ fn under_a_check_the_settings_are_read_from_the_checked_bytes() {
         .expect("offered on Windows and Linux");
 
     let schema = registry.source_file_settings(&path).expect("declared");
-    assert_eq!(property_names(&schema), ["n", "loose", "import_dirs"]);
+    assert_eq!(
+        property_names(&schema),
+        ["n", "quick", "secret", "import_dirs"]
+    );
     assert_eq!(seen.load(Ordering::SeqCst), 1);
 
     let refused = registry

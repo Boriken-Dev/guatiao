@@ -44,12 +44,23 @@ use coqui_peer_tls::{PeerError, Pins, Refusal, TlsHandshake, Trust};
 use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, ClientConfig, ServerConfig};
 
-pub use coqui_peer_tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry, Weakening};
+pub use coqui_peer_tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry};
 
 use super::stream::{StreamReader, StreamWriter};
 use super::tcp::{Accepted, CONNECT_TIMEOUT, bind_address, dial};
 use super::{Connect, Connection, FrameRead};
+use crate::config::TlsDifference;
 use crate::lock;
+
+/// Every setting of `policy` that differs from the `modern` profile, as
+/// coqui-peer-tls lists them.
+pub(crate) fn differences_from_modern(policy: &Policy) -> Vec<TlsDifference> {
+    policy
+        .weakened_against(&Policy::modern())
+        .into_iter()
+        .map(|w| TlsDifference::new(w.setting, w.value, w.strict))
+        .collect()
+}
 
 /// The application protocol both ends name and require, so a link never
 /// completes with a TLS endpoint of something else.
@@ -337,7 +348,8 @@ impl TlsConfig {
     /// Server TLS rather than mutual TLS: as a server it presents its
     /// certificate and asks clients for none (they prove themselves inside
     /// the link, by the key or a token); as a client it presents none.
-    /// Listed by [`weakened`](TlsConfig::weakened) as `client_auth`.
+    /// Listed by [`tls_differences`](TlsConfig::tls_differences) as
+    /// `client_auth`.
     pub fn server_tls(mut self) -> TlsConfig {
         self.mutual = false;
         self
@@ -440,20 +452,20 @@ impl TlsConfig {
         &self.policy
     }
 
-    /// Every setting of the policy looser than the modern one (TLS 1.2
-    /// among them), its access control list's default included, and at
-    /// server TLS `client_auth`; empty under the modern policy at mutual
-    /// TLS.
-    pub fn weakened(&self) -> Vec<Weakening> {
-        let mut weakened = self.policy.weakened_against(&Policy::modern());
+    /// Every setting of the policy that differs from the `modern` profile
+    /// (TLS 1.2 among them), its access control list's default included,
+    /// and at server TLS `client_auth`; empty under the modern policy at
+    /// mutual TLS.
+    pub fn tls_differences(&self) -> Vec<TlsDifference> {
+        let mut found = differences_from_modern(&self.policy);
         if !self.mutual {
-            weakened.push(Weakening {
-                setting: coqui_peer_tls::CLIENT_AUTH_SETTING.to_string(),
-                value: "none".to_string(),
-                strict: "certificate".to_string(),
-            });
+            found.push(TlsDifference::new(
+                coqui_peer_tls::CLIENT_AUTH_SETTING,
+                "none",
+                "certificate",
+            ));
         }
-        weakened
+        found
     }
 
     /// This side in a refusal's words: its fingerprint, or that it

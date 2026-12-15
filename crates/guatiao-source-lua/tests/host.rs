@@ -198,8 +198,12 @@ fn a_lua_host_is_told_a_sources_note_once() {
                 note = "the shelf is dusty, says Rust",
             })
             local first = reg:refresh()
-            assert(#first.notes == 1, "one note")
-            local note = first.notes[1]
+            -- The settings given come first (`greetings`, `note`), then the
+            -- source's own.
+            assert(#first.notes == 3, "three notes")
+            assert(first.notes[2].subject == "note", "the setting given")
+            assert(first.notes[2].detail.setting == "note", "with its detail")
+            local note = first.notes[3]
             assert(note.source == name, "by its source")
             assert(note.subject == "", "about the whole source")
             assert(note.detail.said == "by Rust", "with its detail")

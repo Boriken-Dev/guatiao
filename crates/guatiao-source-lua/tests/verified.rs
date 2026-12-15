@@ -182,7 +182,7 @@ fn a_refusing_check_over_the_c_greeter_loads_nothing_and_an_accepting_one_loads_
         local ok = reg:load_file(file)
         assert(ok, "an accepted library loads")
         assert(ok.verified.digest == digest, "the report names the digest")
-        assert(#ok.verified.weakened == 0, "a strict load weakened nothing")
+        assert(#ok.verified.allowances == 0, "a load with every check on needed no allowance")
         assert(#reg:providers("greeter") > 0, "the greeter serves")
         reg:close()
         "#,

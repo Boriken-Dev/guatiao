@@ -192,12 +192,12 @@ no one declares included, is refused before the source runs. The table is
 rendered from the schema, not written by hand: read it with
 `Registry::source_file_settings`.
 
-| key | holds | `x-weakens` |
-| --- | --- | --- |
-| `dirs`, `manifests` | lists of paths | yes: the source reads libraries from there and runs their code |
-| `kinds` | kind description documents to load (`Kinds::load`, through `config.host()`) | no |
-| `limits` | `LimitsSettings`: `operations`, `memory`, `time_ms`, `depth`, whole numbers, each optional | no: there is no default, and setting one only tightens |
-| the engine's | `S`'s fields | as `S` marks them |
+| key | holds |
+| --- | --- |
+| `dirs`, `manifests` | lists of paths: the source reads libraries from there and runs their code |
+| `kinds` | kind description documents to load (`Kinds::load`, through `config.host()`) |
+| `limits` | `LimitsSettings`: `operations`, `memory`, `time_ms`, `depth`, whole numbers, each optional, none set by default |
+| the engine's | `S`'s fields |
 
 `Config<S>` is `BridgeSettings<S>` read into paths and `Limits`, with the
 engine's own settings under `config.engine()`. `BridgeSettings::from_map(&map)`

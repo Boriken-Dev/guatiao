@@ -538,20 +538,6 @@ impl FieldBuilder {
         self
     }
 
-    /// Marks the field as giving something up when it is set: `x-weakens`.
-    /// [`weakened`](super::weakened) lists it for a configuration that
-    /// gives a matching value. An annotation: validation refuses nothing
-    /// for it.
-    ///
-    /// Read back with
-    /// [`FieldRef::weakens`](super::read::FieldRef::weakens).
-    pub fn weakens(mut self, weakens: super::Weakens) -> FieldBuilder {
-        use crate::value::convert::ToValue;
-        let value = weakens.to_value_in(self.alloc);
-        put(&mut self.state, vocab::X_WEAKENS, value);
-        self
-    }
-
     /// JSON Schema's `writeOnly` alone: accepted, never handed back.
     ///
     /// [`sensitive`](FieldBuilder::sensitive) writes this and `x-sensitive`

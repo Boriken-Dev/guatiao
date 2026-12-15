@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What a host decides about the loader. Every bound is here, and every
-//! check defaults to the strict choice, which the host may weaken; only a
+//! check is on by default, and the host may accept the case it names; only a
 //! value that cannot work is refused.
 
 #![forbid(unsafe_code)]

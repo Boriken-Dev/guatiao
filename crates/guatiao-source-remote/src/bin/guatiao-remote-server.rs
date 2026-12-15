@@ -61,7 +61,7 @@ guatiao-remote-server --state-dir DIR (--waiting | --accept FINGERPRINT)
                         unless this or --state-dir names one
   --plain-beyond-loopback
                         ws://: listen on any address, not on this machine alone,
-                        with nothing encrypted (a weakening, said at start)
+                        with nothing encrypted (said at start)
   --hashes-file PATH    https://: write the hashes a page pins (a JSON list
                         of sha256:<hex>, the certificate presented and the
                         next) here, again at every new certificate
@@ -1019,7 +1019,7 @@ fn serve_ws(front: &alloc::sync::Arc<Front>, address: &str, a: &Args) -> Result<
     );
     if listener.plain_beyond_loopback() {
         eprintln!(
-            "guatiao-remote-server: weaker than modern: plain_beyond_loopback = true (modern: false)"
+            "guatiao-remote-server: differs from the modern profile: plain_beyond_loopback = true (modern: false)"
         );
     }
     serve_accepted(front, || listener.accept())
@@ -1129,7 +1129,7 @@ fn secure_config(
 }
 
 /// The line a secure server starts with, then each setting of its policy
-/// looser than the modern one.
+/// that differs from the modern profile.
 #[cfg(feature = "tls")]
 fn say_serving(
     url: &str,
@@ -1141,10 +1141,10 @@ fn say_serving(
         "guatiao-remote-server: serving {url} as {}, trusting {trusting}, admitting {said}",
         config.fingerprint(),
     );
-    for w in config.weakened() {
+    for w in config.tls_differences() {
         eprintln!(
-            "guatiao-remote-server: weaker than modern: {} = {} (modern: {})",
-            w.setting, w.value, w.strict
+            "guatiao-remote-server: differs from the modern profile: {} = {} (modern: {})",
+            w.setting, w.value, w.modern
         );
     }
 }
@@ -1212,10 +1212,10 @@ fn serve_wt(front: &alloc::sync::Arc<Front>, address: &str, a: &Args) -> Result<
             "guatiao-remote-server: serving https://{}/ (WebTransport), trusting {trusting}, admitting {said}",
             listener.local_addr().map_err(|e| e.to_string())?,
         );
-        for w in config.weakened() {
+        for w in config.tls_differences() {
             eprintln!(
-                "guatiao-remote-server: weaker than modern: {} = {} (modern: {})",
-                w.setting, w.value, w.strict
+                "guatiao-remote-server: differs from the modern profile: {} = {} (modern: {})",
+                w.setting, w.value, w.modern
             );
         }
         listener

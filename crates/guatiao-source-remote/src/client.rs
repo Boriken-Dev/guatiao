@@ -74,9 +74,9 @@ struct Peer {
     /// Counts links across every peer of a source, so no stamp repeats
     /// within it.
     generations: Arc<AtomicU64>,
-    /// The settings of its TLS policy looser than the modern one.
+    /// The settings of its TLS policy that differ from the modern one.
     #[cfg(any(feature = "tls", feature = "ws"))]
-    weakened: Vec<coqui_peer::Weakening>,
+    tls_differences: Vec<crate::config::TlsDifference>,
 }
 
 /// Peers' providers, served to a host's registry: one peer, or every peer
@@ -300,7 +300,7 @@ impl Peer {
             opened: Mutex::new(BTreeMap::new()),
             generations,
             #[cfg(any(feature = "tls", feature = "ws"))]
-            weakened: Vec::new(),
+            tls_differences: Vec::new(),
         }
     }
 
@@ -309,7 +309,7 @@ impl Peer {
         let _ = map;
         Peer {
             #[cfg(any(feature = "tls", feature = "ws"))]
-            weakened: config::weakened_in(map),
+            tls_differences: config::tls_differences_in(map),
             ..self
         }
     }
@@ -864,19 +864,19 @@ impl RemoteSource {
         }
     }
 
-    /// Every setting looser than strict in a configuration or a peer
-    /// manifest, by peer: the TLS policy's looser than modern (TLS 1.3
-    /// only), and a plain `ws://` allowed beyond this machine
+    /// Every setting in a configuration or a peer manifest that differs
+    /// from the modern profile (TLS 1.3 only), by peer: the TLS policy's,
+    /// and a plain `ws://` allowed beyond this machine
     /// (`plain_beyond_loopback`). A peer's name, or empty for the one peer
     /// of a `connect` or `child` configuration. What a host shows or logs, as
     /// `guatiao-remote-server` prints its own. Described peers are those
     /// the last refresh found. Empty when every peer is held to the modern
     /// policy, and for a source made by [`RemoteSource::new`], whose
-    /// `TlsConfig::weakened` its host holds already.
+    /// `TlsConfig::tls_differences` its host holds already.
     #[cfg(any(feature = "tls", feature = "ws"))]
-    pub fn weakened(&self) -> Vec<(String, coqui_peer::Weakening)> {
+    pub fn tls_differences(&self) -> Vec<(String, crate::config::TlsDifference)> {
         let each = |name: &str, peer: &Peer| {
-            peer.weakened
+            peer.tls_differences
                 .iter()
                 .map(|w| (name.to_string(), w.clone()))
                 .collect::<Vec<_>>()
@@ -923,24 +923,25 @@ impl Source for RemoteSource {
         }
     }
 
-    /// Each setting [`weakened`](RemoteSource::weakened) lists, about its
-    /// peer (empty for the one peer of a `connect` or `child`
-    /// configuration), with `{"setting", "value", "modern"}` as its detail.
+    /// Each setting [`tls_differences`](RemoteSource::tls_differences)
+    /// lists, about its peer (empty for the one peer of a `connect` or
+    /// `child` configuration), with `{"setting", "value", "modern"}` as its
+    /// detail.
     #[cfg(any(feature = "tls", feature = "ws"))]
     fn notes(&self) -> Result<Vec<guatiao::library::Note>, ProviderError> {
         Ok(self
-            .weakened()
+            .tls_differences()
             .into_iter()
             .map(|(peer, w)| {
                 let mut detail = Map::new();
                 detail.set("setting", w.setting.as_str());
                 detail.set("value", w.value.as_str());
-                detail.set("modern", w.strict.as_str());
+                detail.set("modern", w.modern.as_str());
                 guatiao::library::Note::new(
                     peer,
                     format!(
-                        "weaker than modern: {} = {} (modern: {})",
-                        w.setting, w.value, w.strict
+                        "differs from the modern profile: {} = {} (modern: {})",
+                        w.setting, w.value, w.modern
                     ),
                 )
                 .with_detail(detail)

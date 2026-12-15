@@ -153,4 +153,4 @@ pub use serving::{Candidate, Note, Source};
 #[cfg(feature = "loader")]
 pub use source::{Refreshed, Refused, Served, SourceError};
 #[cfg(feature = "loader")]
-pub use verify::{Checked, Placement, Role, Unsupported, Verified, Verify, Weakening};
+pub use verify::{Allowance, Checked, Placement, Role, Unsupported, Verified, Verify};

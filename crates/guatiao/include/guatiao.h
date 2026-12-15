@@ -1350,8 +1350,7 @@ typedef struct guatiao_library_info {
  calls `guatiao_source` (`guatiao_registry_source_file_settings` answers
  it as a value); a source should check again, as it may be called by a
  host that did not. The schema must not declare `import_dirs`, which is
- the registry's, and may mark a setting that gives up a protection with
- `x-weakens`.
+ the registry's.
  */
 typedef struct guatiao_source_info {
   /*
@@ -1407,7 +1406,7 @@ typedef struct guatiao_source_info {
   void (*close)(void *ctx, struct guatiao_str id, const struct guatiao_library_info *info);
   /*
    What the source wants its host to see now that is neither a refusal
-   nor a skip (a setting it runs looser than its default, say), asked
+   nor a skip (a setting given at other than its default, say), asked
    after every `list`: writes a list into `out`, one map per note,
    `{"subject": text, "text": text, "detail": map}`. `text` is words for
    a person and required; `subject` names the part of the source it
@@ -1459,7 +1458,7 @@ typedef struct guatiao_checked {
 
 /*
  A registry's verified loading, as `guatiao_registry_set_verify` takes
- it: where the checked bytes are mapped from, the weakenings allowed,
+ it: where the checked bytes are mapped from, the allowances allowed,
  and the host's check.
 
  `check` answers `GUATIAO_OK` to map the file, or any other status, with
@@ -1494,7 +1493,7 @@ typedef struct guatiao_verify {
    */
   uint32_t placement;
   /*
-   `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check strict.
+   `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check on.
    */
   uint32_t allow;
   /*
@@ -1516,7 +1515,7 @@ typedef struct guatiao_verify {
    */
   void (*release)(void *ctx);
   /*
-   `GUATIAO_VERIFY_*` bits that are not weakenings
+   `GUATIAO_VERIFY_*` bits that are not allowances
    (`GUATIAO_VERIFY_SAME_THREAD`); 0 for none.
    */
   uint32_t flags;
@@ -2372,7 +2371,7 @@ guatiao_status guatiao_registry_libraries_keyed_by(struct guatiao_registry *reg,
 
  Under the registry's check (`guatiao_registry_set_verify`) a refusal's
  map carries `"digest": "sha256:..."` as well, and a loaded library's
- map `"verified": {"digest", "reused", "weakened": ["unheld", ...]}`,
+ map `"verified": {"digest", "reused", "allowances": ["unheld", ...]}`,
  with `"copy"` when it was mapped from one.
 
  `GUATIAO_ERR_BAD_VALUE` when `path` is not UTF-8, and
@@ -2496,7 +2495,7 @@ guatiao_status guatiao_registry_add_source_file(struct guatiao_registry *reg,
 
  `guatiao_registry_add_source_file` checks its configuration against
  the same schema before mapping the file, and
- `guatiao_schema_validate` and `guatiao_schema_weakened` work on it.
+ `guatiao_schema_validate` works on it.
 
  `out` is written ABSENT first and `err` empty; on a refusal `err`
  carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
@@ -3228,34 +3227,6 @@ guatiao_status guatiao_schema_differences(const struct guatiao_value *schema,
                                           struct guatiao_str placeholder,
                                           const struct guatiao_alloc *alloc,
                                           struct guatiao_value *out);
-
-/*
- The settings `config` gives that `schema` marks `x-weakens`, written to
- `out` as a list through `alloc`.
-
- Each element is a map `{path: [text...], key: text, text: text}`: `path`
- the key segments from the root, `key` the same as one line in the path
- grammar of `guatiao-intake`, and `text` what the setting gives up, as
- the schema wrote it. The value is never quoted. A field is listed when
- `config` gives it and its `when` schema (any value, when it has none)
- accepts the given value; a field `config` leaves out is never listed.
- The list is in the order of the path segments, compared as text. Local
- `$ref`s are followed first.
-
- `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
- `GUATIAO_ERR_BAD_VALUE` for a tree nested past `GUATIAO_MAX_DEPTH`,
- `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
- ABSENT first.
-
- # Safety
-
- Every non-null pointer addresses what its type says, and `out`
- addresses writable storage for one value.
- */
-guatiao_status guatiao_schema_weakened(const struct guatiao_value *schema,
-                                       const struct guatiao_value *config,
-                                       const struct guatiao_alloc *alloc,
-                                       struct guatiao_value *out);
 
 /*
  Reads a span into `out`: an ISO 8601 duration (`P1Y2M3W4DT5H6M7.5S`,
@@ -4444,7 +4415,6 @@ static inline double guatiao_float_or(const guatiao_value *v, double fallback) {
 #define GUATIAO_KEY_X_SENSITIVE "x-sensitive"
 #define GUATIAO_KEY_X_ENUM_LABELS "x-enum-labels"
 #define GUATIAO_KEY_X_VARIANT_TAG "x-variant-tag"
-#define GUATIAO_KEY_X_WEAKENS "x-weakens"
 #define GUATIAO_KEY_TYPE_NULL "null"
 #define GUATIAO_KEY_TYPE_BOOLEAN "boolean"
 #define GUATIAO_KEY_TYPE_INTEGER "integer"

@@ -34,10 +34,11 @@ The file declares its settings as `guatiao_source_settings`
 which a host reads before it maps the file, so the table below is rendered
 from the schema (`Registry::source_file_settings`) and a configuration that
 does not fit, a key it does not declare included, is `GUATIAO_ERR_BAD_VALUE`
-and starts no interpreter. `dirs`, `manifests`, `paths` and `home` are marked
-`x-weakens` (the interpreter imports and runs what it finds there), and so
-is `isolation` when it is `inherit`; the registry tells a host that sets one
-with a note on the first refresh. `limits` has no mark.
+and starts no interpreter. The interpreter imports and runs what it finds
+under `dirs`, `manifests`, `paths` and `home`, and takes its environment
+under `isolation` `inherit`. The registry tells a host that gives a setting
+at other than its default with a note on the first refresh:
+`<path> = <value> (default: <default>)`.
 
 | key | holds | default |
 | --- | --- | --- |
@@ -63,12 +64,11 @@ code a library runs:
 | `isolation` | `sys.path` and `site` read | ignored |
 | --- | --- | --- |
 | `shipped` (the default) | what is shipped with the program: a `._pth` or a `pyvenv.cfg` beside the host's executable, and on Windows the executable's own directory, which CPython puts on `sys.path` (a module or `sitecustomize.py` there is found); `home`; the installation's site-packages | `PYTHONPATH`, `PYTHONHOME` and every other `PYTHON*` variable, user site-packages, a program found on `PATH` |
-| `inherit` | the environment as well, as a `python` started there would | nothing: the weaker setting |
+| `inherit` | the environment as well, as a `python` started there would | nothing |
 | `isolated` | exactly the standard library of `home` (else of libpython's own installation) and `paths`: the module search path is set to it, `site` is not run, and from 3.14 CPython is told the executable is the installation's own | everything beside the host's executable, the installation's site-packages, the environment |
 
-`inherit` and the import search `path` (the registry's) are the weaker
-settings. A configuration that sets `inherit` is told by the settings' own
-mark, before the source runs. What only the source knows it tells as the
+A configuration that sets `inherit` is told by the first refresh's note of
+the setting, before the source runs. What only the source knows it tells as the
 refresh's notes (every binding's `refresh` hands them over;
 `docs/encodings.md`, "A source's note"), the first refresh after it was
 added:

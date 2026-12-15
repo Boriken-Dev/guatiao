@@ -62,7 +62,7 @@ impl Candidate {
 }
 
 /// Something a source wants its host to show that is neither a refusal
-/// nor a skip: a setting it runs looser than its default, say. A refresh
+/// nor a skip: a setting given at other than its default, say. A refresh
 /// reports a note once, the first time the source answers it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {

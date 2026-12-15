@@ -32,13 +32,15 @@ mod tests {
     use guatiao::Schema;
     use guatiao_bridge::{BridgeSettings, NoSettings};
 
-    /// A configuration that sets nothing gives nothing up.
+    /// A configuration that sets nothing differs from the defaults nowhere.
     #[test]
-    fn the_defaults_weaken_nothing() {
+    fn a_configuration_that_sets_nothing_differs_nowhere() {
         let schema = BridgeSettings::<NoSettings>::schema().expect("a schema");
         let inlined = guatiao::schema::inline_refs(&schema).expect("inlined");
         let root = guatiao::schema::SchemaRef::new(&inlined).expect("an object");
-        let told = guatiao::schema::weakened(root, &guatiao::Map::new().into()).expect("walked");
+        let told =
+            guatiao::schema::differences(root, &guatiao::Map::new().into(), None, "[secret]")
+                .expect("walked");
         assert!(told.is_empty(), "{told:?}");
     }
 }

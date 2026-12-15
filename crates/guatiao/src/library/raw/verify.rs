@@ -22,7 +22,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use crate::library::verify::{Placement, Verify, Weakening};
+use crate::library::verify::{Allowance, Placement, Verify};
 
 #[cfg(unix)]
 pub(super) mod needed;
@@ -53,8 +53,8 @@ pub(crate) struct Placed {
     pub(crate) copy: Option<PathBuf>,
     /// Whether that copy was there already.
     pub(crate) reused: bool,
-    /// The weakenings placing it needed: `shared-copy-dir`, `copy-by-path`.
-    pub(crate) weakened: Vec<Weakening>,
+    /// The allowances placing it needed: `shared-copy-dir`, `copy-by-path`.
+    pub(crate) allowances: Vec<Allowance>,
 }
 
 /// The effective user of this process, as the copy directory's owner must
@@ -117,7 +117,7 @@ pub(crate) enum MapError {
 /// `unheld` is allowed), plainly for a copy, which is made from the bytes.
 pub(crate) fn read(path: &Path, verify: &Verify) -> Result<ReadFile, ReadError> {
     let (mut file, hold) = match verify.placement() {
-        Placement::Held => open_held(path, verify.allows(Weakening::Unheld))?,
+        Placement::Held => open_held(path, verify.allows(Allowance::Unheld))?,
         Placement::Copy(_) => (
             open_regular(path, |p| std::fs::File::open(p)).map_err(ReadError::Io)?,
             None,
@@ -264,8 +264,8 @@ pub(crate) unsafe fn map_read(
         let copying = Copying {
             dir,
             digest,
-            allow_shared: verify.allows(Weakening::SharedCopyDir),
-            allow_by_path: verify.allows(Weakening::CopyByPath),
+            allow_shared: verify.allows(Allowance::SharedCopyDir),
+            allow_by_path: verify.allows(Allowance::CopyByPath),
             proc_root: Path::new("/proc"),
         };
         // SAFETY: forwarded.
@@ -348,8 +348,8 @@ pub(crate) struct Imports<'a> {
     /// takes for its imports; those are read, checked and mapped first as
     /// well, even when the library itself is mapped from a copy.
     own_dir: Option<PathBuf>,
-    /// The weakenings placing imports needed beyond the library's own.
-    weakened: Vec<Weakening>,
+    /// The allowances placing imports needed beyond the library's own.
+    allowances: Vec<Allowance>,
 }
 
 impl<'a> Imports<'a> {
@@ -362,7 +362,7 @@ impl<'a> Imports<'a> {
             held: Vec::new(),
             unheld: false,
             own_dir: None,
-            weakened: Vec::new(),
+            allowances: Vec::new(),
         }
     }
 
@@ -380,12 +380,12 @@ impl<'a> Imports<'a> {
         hold.imports.extend(self.held);
         #[cfg(not(windows))]
         let _ = hold;
-        if self.unheld && !placed.weakened.contains(&Weakening::Unheld) {
-            placed.weakened.push(Weakening::Unheld);
+        if self.unheld && !placed.allowances.contains(&Allowance::Unheld) {
+            placed.allowances.push(Allowance::Unheld);
         }
-        for weakening in self.weakened {
-            if !placed.weakened.contains(&weakening) {
-                placed.weakened.push(weakening);
+        for allowance in self.allowances {
+            if !placed.allowances.contains(&allowance) {
+                placed.allowances.push(allowance);
             }
         }
     }
@@ -400,7 +400,7 @@ impl super::imports::Preloader for Imports<'_> {
     fn read(&mut self, file: &Path) -> Result<Vec<u8>, super::imports::Preload> {
         use super::imports::Preload;
         let (mut opened, hold) =
-            open_held(file, self.verify.allows(Weakening::Unheld)).map_err(|e| match e {
+            open_held(file, self.verify.allows(Allowance::Unheld)).map_err(|e| match e {
                 ReadError::Io(e) => Preload::Refused(format!("{}: {e}", file.display())),
                 ReadError::Unheld(why) => Preload::Verify(MapError::Unverifiable(format!(
                     "{}, which it imports: {why}",
@@ -520,7 +520,7 @@ unsafe fn map_copy(
     let placed = Placed {
         copy: Some(copied.path.clone()),
         reused: copied.reused,
-        weakened: copied.weakened,
+        allowances: copied.allowances,
     };
     #[cfg(windows)]
     {
@@ -546,7 +546,7 @@ unsafe fn map_copy(
             // to the bytes checked.
             unsafe { memfd::map(OwnedFd::from(copied.file), copying.proc_root, false)? }
         } else if copying.allow_by_path {
-            placed.weakened.push(Weakening::CopyByPath);
+            placed.allowances.push(Allowance::CopyByPath);
             // SAFETY: forwarded; the copy was hashed to the bytes checked
             // just now, and only the directory's owner can replace it.
             unsafe { super::image::map(&copied.path, search, &[]) }.map_err(MapError::Open)?
@@ -569,7 +569,7 @@ unsafe fn map_copy(
         #[cfg(not(unix))]
         let _ = imports;
         let mut placed = placed;
-        placed.weakened.push(Weakening::CopyByPath);
+        placed.allowances.push(Allowance::CopyByPath);
         // SAFETY: forwarded; the copy was hashed to the bytes checked just
         // now, and only the directory's owner can replace it.
         let library =
@@ -1510,7 +1510,7 @@ mod tests {
 
     /// A copy placed where `/proc` is not mounted: strict, it is refused
     /// naming `copy-by-path`; allowed, it is mapped by its path and the
-    /// weakening reported.
+    /// allowance reported.
     #[cfg_attr(miri, ignore = "Miri cannot map a library")]
     #[test]
     fn a_copy_with_no_proc_is_mapped_by_its_path_only_when_allowed() {
@@ -1560,7 +1560,7 @@ mod tests {
             )
         }
         .expect("allowed, it maps by its path");
-        assert_eq!(placed.weakened, [Weakening::CopyByPath]);
+        assert_eq!(placed.allowances, [Allowance::CopyByPath]);
         assert!(placed.reused, "the strict try wrote the copy first");
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let name = library.file_name().expect("a file name");

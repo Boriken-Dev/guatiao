@@ -29,8 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use guatiao::library::{
-    Declared, LoadError, Loading, Order, Placement, Registry, Role, Skipped, SourceError, Verify,
-    Weakening, scan_dir_with,
+    Allowance, Declared, LoadError, Loading, Order, Placement, Registry, Role, Skipped,
+    SourceError, Verify, scan_dir_with,
 };
 use guatiao::value::convert::TryAsRef;
 use guatiao::{List, Map, Status, Str, Value};
@@ -365,8 +365,8 @@ fn a_refusing_check_maps_nothing_and_an_accepting_one_loads() {
     assert_eq!(verified.copy, None);
     assert!(!verified.reused);
     assert!(
-        verified.weakened.is_empty(),
-        "a strict load weakened nothing"
+        verified.allowances.is_empty(),
+        "a strict load allowances nothing"
     );
     assert_eq!(loaded.digest().unwrap(), Some(digest));
     assert_eq!(
@@ -425,7 +425,7 @@ fn a_digest_already_loaded_is_skipped_before_the_check() {
 }
 
 /// Strict, a file another handle has open for writing cannot be held and
-/// is refused naming `unheld`; allowed, it loads reporting the weakening.
+/// is refused naming `unheld`; allowed, it loads reporting the allowance.
 /// The platform's loader itself will not map a file open for writing, so
 /// the check lets the writer go before it accepts.
 #[cfg(windows)]
@@ -456,7 +456,7 @@ fn a_file_open_for_writing_is_unverifiable_unless_unheld_is_allowed() {
                 release.lock().unwrap().take();
                 Ok(())
             })
-            .allow(Weakening::Unheld),
+            .allow(Allowance::Unheld),
         ))
         .unwrap();
     let loaded = registry
@@ -465,16 +465,16 @@ fn a_file_open_for_writing_is_unverifiable_unless_unheld_is_allowed() {
         .loaded()
         .expect("one provider");
     assert_eq!(
-        loaded.verified().unwrap().weakened,
-        [Weakening::Unheld],
-        "the weakening that applied is reported"
+        loaded.verified().unwrap().allowances,
+        [Allowance::Unheld],
+        "the allowance that applied is reported"
     );
     assert!(writer.lock().unwrap().is_none());
     assert_eq!(ran(&p.marker), ["verified_checked"]);
 }
 
 /// Linux holds the bytes in a sealed copy, so a writer elsewhere changes
-/// nothing: the load is strict and weakens nothing.
+/// nothing: the load takes no allowance.
 #[cfg(not(windows))]
 #[test]
 fn a_file_open_for_writing_loads_strictly_from_its_sealed_copy() {
@@ -490,7 +490,7 @@ fn a_file_open_for_writing_loads_strictly_from_its_sealed_copy() {
         .expect("held through its copy")
         .loaded()
         .expect("one provider");
-    assert!(loaded.verified().unwrap().weakened.is_empty());
+    assert!(loaded.verified().unwrap().allowances.is_empty());
 }
 
 /// A scanned file replaced between its probe and its read: the filter
@@ -533,7 +533,7 @@ fn a_scanned_file_that_changes_its_declaration_is_unverifiable_unless_allowed() 
     let mut registry = Registry::new("verified-load-declaration", "1.0");
     registry
         .set_verify(Some(
-            Verify::new(Placement::Held, |_| Ok(())).allow(Weakening::ChangedDeclaration),
+            Verify::new(Placement::Held, |_| Ok(())).allow(Allowance::ChangedDeclaration),
         ))
         .unwrap();
     let mut seen: Vec<String> = Vec::new();
@@ -560,8 +560,8 @@ fn a_scanned_file_that_changes_its_declaration_is_unverifiable_unless_allowed() 
     let loaded = registry.loaded().last().unwrap();
     assert_eq!(loaded.id, "verified_b", "the bytes read are what loaded");
     assert_eq!(
-        loaded.verified().unwrap().weakened,
-        [Weakening::ChangedDeclaration]
+        loaded.verified().unwrap().allowances,
+        [Allowance::ChangedDeclaration]
     );
     assert_eq!(ran(&marker), ["verified_b"]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -815,7 +815,7 @@ fn a_copy_is_written_once_and_reused_by_a_second_registry() {
     let verified = loaded.verified().unwrap();
     assert_eq!(verified.copy.as_deref(), Some(expected.as_path()));
     assert!(!verified.reused, "written by this load");
-    assert!(verified.weakened.is_empty(), "{:?}", verified.weakened);
+    assert!(verified.allowances.is_empty(), "{:?}", verified.allowances);
     assert_eq!(std::fs::read(&expected).unwrap(), bytes);
     let written = std::fs::metadata(&expected).unwrap().modified().unwrap();
 
@@ -899,7 +899,7 @@ fn a_copy_needs_no_hold_on_the_original() {
         .expect("copied from the bytes read")
         .loaded()
         .expect("one provider");
-    assert!(loaded.verified().unwrap().weakened.is_empty());
+    assert!(loaded.verified().unwrap().allowances.is_empty());
 }
 
 /// `copies` lists exactly the copies a directory holds, and
@@ -1123,13 +1123,13 @@ fn a_shared_copy_directory_is_unverifiable_unless_allowed() {
     let mut registry = Registry::new("verified-load-shared", "1.0");
     registry
         .set_verify(Some(
-            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Allowance::SharedCopyDir),
         ))
         .unwrap();
     let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
     assert_eq!(
-        loaded.verified().unwrap().weakened,
-        [Weakening::SharedCopyDir]
+        loaded.verified().unwrap().allowances,
+        [Allowance::SharedCopyDir]
     );
     assert_eq!(ran(&p.marker), ["verified_checked"]);
 }
@@ -1378,11 +1378,11 @@ fn a_c_check_refuses_and_accepts_and_the_report_says_so() {
         .expect("a verified load says so");
     assert_eq!(text(verified, "digest"), digest);
     assert!(verified.get("copy").is_none());
-    let weakened: &List = verified
-        .get("weakened")
+    let allowances: &List = verified
+        .get("allowances")
         .and_then(|v| TryAsRef::try_as_ref(v))
-        .expect("the weakenings, empty");
-    assert!(weakened.is_empty(), "allowed, but nothing needed it");
+        .expect("the allowances, empty");
+    assert!(allowances.is_empty(), "allowed, but nothing needed it");
     assert_eq!(ran(&p.marker), ["verified_checked"]);
     drop(answer);
     // SAFETY: live and used nowhere else.
@@ -2164,7 +2164,7 @@ fn copies_never_follow_a_link_or_a_junction_at_a_digest() {
     for shared in [false, true] {
         let mut verify = Verify::new(Placement::Copy(copies.clone()), |_| Ok(()));
         if shared {
-            verify = verify.allow(Weakening::SharedCopyDir);
+            verify = verify.allow(Allowance::SharedCopyDir);
         }
         let mut registry = Registry::new("verified-load-links", "1.0");
         registry.set_verify(Some(verify)).unwrap();
@@ -2216,13 +2216,13 @@ fn a_windows_copy_directory_others_may_write_is_unverifiable_unless_allowed() {
     let mut registry = Registry::new("verified-load-acl", "1.0");
     registry
         .set_verify(Some(
-            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Allowance::SharedCopyDir),
         ))
         .unwrap();
     let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
     assert_eq!(
-        loaded.verified().unwrap().weakened,
-        [Weakening::SharedCopyDir]
+        loaded.verified().unwrap().allowances,
+        [Allowance::SharedCopyDir]
     );
     assert_eq!(ran(&p.marker), ["verified_checked"]);
     drop(registry);
@@ -2240,7 +2240,7 @@ fn a_windows_copy_directory_others_may_write_is_unverifiable_unless_allowed() {
     let mut fresh = verifying_as(Placement::Copy(open.join("copies")), |_| Ok(()));
     let loaded = fresh.load_file(&r.library).unwrap().loaded().unwrap();
     assert!(
-        loaded.verified().unwrap().weakened.is_empty(),
+        loaded.verified().unwrap().allowances.is_empty(),
         "a directory it made is its own"
     );
     drop(fresh);
@@ -2293,7 +2293,7 @@ fn a_windows_copy_directory_is_judged_with_every_directory_above_it() {
     grant("*S-1-5-32-545:(W)");
     let mut adding = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
     let loaded = adding.load_file(&p.library).unwrap().loaded().unwrap();
-    assert!(loaded.verified().unwrap().weakened.is_empty());
+    assert!(loaded.verified().unwrap().allowances.is_empty());
     drop(adding);
     std::fs::remove_file(&p.marker).unwrap();
 
@@ -2312,13 +2312,13 @@ fn a_windows_copy_directory_is_judged_with_every_directory_above_it() {
     let mut registry = Registry::new("verified-load-above", "1.0");
     registry
         .set_verify(Some(
-            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Weakening::SharedCopyDir),
+            Verify::new(Placement::Copy(dir), |_| Ok(())).allow(Allowance::SharedCopyDir),
         ))
         .unwrap();
     let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
     assert_eq!(
-        loaded.verified().unwrap().weakened,
-        [Weakening::SharedCopyDir]
+        loaded.verified().unwrap().allowances,
+        [Allowance::SharedCopyDir]
     );
 }
 
@@ -2351,7 +2351,7 @@ fn a_unix_copy_directory_is_judged_with_every_directory_above_it() {
     let mut sticky = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
     let loaded = sticky.load_file(&p.library).unwrap().loaded().unwrap();
     assert!(
-        loaded.verified().unwrap().weakened.is_empty(),
+        loaded.verified().unwrap().allowances.is_empty(),
         "sticky is safe"
     );
     let copy = loaded.verified().unwrap().copy.clone().unwrap();

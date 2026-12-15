@@ -16,8 +16,8 @@
 //! The handshake of a connection runs on the thread serving it, which is
 //! given the connection's addresses for the policy's list.
 //!
-//! A plain `ws://` beyond loopback carries nothing secret and is a
-//! weakening: [`WsListen::bind_beyond_loopback`] and
+//! A plain `ws://` beyond loopback carries nothing secret:
+//! [`WsListen::bind_beyond_loopback`] and
 //! [`WsConnect::beyond_loopback`] choose it, and a host reports it (a
 //! source made from a configuration lists it; one made from a connector
 //! has the connector, which says it).
@@ -112,8 +112,8 @@ impl WsConnect {
     }
 
     /// Lets a plain `ws://` URL name a host beyond this machine: nothing
-    /// is encrypted, and the key proof alone decides the link. A
-    /// weakening, which a host reports ([`plain_beyond_loopback`](Self::plain_beyond_loopback)).
+    /// is encrypted, and the key proof alone decides the link. A host
+    /// reports it ([`plain_beyond_loopback`](Self::plain_beyond_loopback)).
     #[must_use]
     pub fn beyond_loopback(mut self) -> WsConnect {
         self.beyond_loopback = true;
@@ -357,7 +357,7 @@ impl WsListen {
 
     /// Binds `address`, any address a wildcard included, with no TLS:
     /// nothing is encrypted and the key proof and the list alone decide
-    /// who links. A weakening, which a host reports
+    /// who links. A host reports it
     /// ([`plain_beyond_loopback`](Self::plain_beyond_loopback)).
     pub fn bind_beyond_loopback(address: &str, acl: Acl) -> io::Result<WsListen> {
         WsListen::plain(address, acl, true)

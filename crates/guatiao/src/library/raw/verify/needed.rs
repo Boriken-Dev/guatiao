@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use object::read::elf::{Dyn as _, FileHeader, ProgramHeader as _};
 use object::{Endianness, FileKind, elf};
 
-use super::{Imports, MapError, Weakening};
+use super::{Allowance, Imports, MapError};
 
 /// How deep a chain of needed libraries beside the library is followed; a
 /// longer one is refused rather than left to the loader.
@@ -450,7 +450,7 @@ impl Imports<'_> {
             ));
         };
         #[cfg(target_os = "linux")]
-        if !self.verify.allows(Weakening::CopyByPath) {
+        if !self.verify.allows(Allowance::CopyByPath) {
             return Err(MapError::Unverifiable(
                 "a copy is mapped through /proc/self/fd, which is not mounted; allow \
                  `copy-by-path` to map it by its path"
@@ -466,17 +466,17 @@ impl Imports<'_> {
             &digest,
             name,
             bytes,
-            self.verify.allows(Weakening::SharedCopyDir),
+            self.verify.allows(Allowance::SharedCopyDir),
         )
         .map_err(MapError::Unverifiable)?;
-        for weakening in copied
-            .weakened
+        for allowance in copied
+            .allowances
             .iter()
             .copied()
-            .chain([Weakening::CopyByPath])
+            .chain([Allowance::CopyByPath])
         {
-            if !self.weakened.contains(&weakening) {
-                self.weakened.push(weakening);
+            if !self.allowances.contains(&allowance) {
+                self.allowances.push(allowance);
             }
         }
         // SAFETY: forwarded; the copy was hashed to the bytes checked just

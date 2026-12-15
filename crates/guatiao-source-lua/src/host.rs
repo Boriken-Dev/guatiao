@@ -12,7 +12,7 @@ use std::path::Path;
 use guatiao::Map;
 use guatiao::library::kind::{DescribedRemote, InstantiateError};
 use guatiao::library::{
-    Checked, ImportSearch, Placement, Refreshed, Registry, Role, Verify, Weakening,
+    Allowance, Checked, ImportSearch, Placement, Refreshed, Registry, Role, Verify,
 };
 use guatiao_bridge::Held;
 use mlua::prelude::*;
@@ -242,13 +242,13 @@ impl HeldCheck {
     }
 }
 
-/// The weakening named `name`, as `Weakening`'s `Display` spells it.
-fn weakening(name: &str) -> Option<Weakening> {
+/// The allowance named `name`, as `Allowance`'s `Display` spells it.
+fn allowance(name: &str) -> Option<Allowance> {
     [
-        Weakening::SharedCopyDir,
-        Weakening::Unheld,
-        Weakening::CopyByPath,
-        Weakening::ChangedDeclaration,
+        Allowance::SharedCopyDir,
+        Allowance::Unheld,
+        Allowance::CopyByPath,
+        Allowance::ChangedDeclaration,
     ]
     .into_iter()
     .find(|w| w.to_string() == name)
@@ -333,11 +333,11 @@ impl UserData for RegistryView {
                         if let Some(copy) = &v.copy {
                             verified.set("copy", copy.display().to_string())?;
                         }
-                        let weakened = lua.create_table()?;
-                        for w in &v.weakened {
-                            weakened.raw_push(w.to_string())?;
+                        let allowances = lua.create_table()?;
+                        for w in &v.allowances {
+                            allowances.raw_push(w.to_string())?;
                         }
-                        verified.set("weakened", weakened)?;
+                        verified.set("allowances", allowances)?;
                         t.set("verified", verified)?;
                     }
                     out.push_back(LuaValue::Table(t));
@@ -524,7 +524,7 @@ impl UserData for RegistryView {
                 };
                 let mut placement = "held".to_string();
                 let mut dir: Option<String> = None;
-                let mut allow: Vec<Weakening> = Vec::new();
+                let mut allow: Vec<Allowance> = Vec::new();
                 if let Some(options) = options {
                     if let Some(p) = options.get::<Option<String>>("placement")? {
                         placement = p;
@@ -533,8 +533,8 @@ impl UserData for RegistryView {
                     if let Some(list) = options.get::<Option<LuaTable>>("allow")? {
                         for name in list.sequence_values::<String>() {
                             let name = name?;
-                            allow.push(weakening(&name).ok_or_else(|| {
-                                LuaError::runtime(format!("no weakening {name:?}"))
+                            allow.push(allowance(&name).ok_or_else(|| {
+                                LuaError::runtime(format!("no allowance {name:?}"))
                             })?);
                         }
                     }

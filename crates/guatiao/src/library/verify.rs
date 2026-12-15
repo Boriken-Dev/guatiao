@@ -16,9 +16,9 @@
 //! that refuses means nothing of the file was mapped and none of its
 //! initialisers ran.
 //!
-//! Every check here is strict, and each one a host can loosen is a
-//! [`Weakening`] it allows on its [`Verify`]; one that applied to a library
-//! is reported in [`Verified::weakened`].
+//! Every check here is on by default, and a host's [`Verify`] can accept the
+//! case each one names as an [`Allowance`]; one that applied to a library
+//! is reported in [`Verified::allowances`].
 
 #![forbid(unsafe_code)]
 
@@ -51,9 +51,9 @@ pub enum Placement {
     /// mapped as [`Held`](Placement::Held) maps a file on Windows (so it
     /// cannot be removed while it is loaded), through `/proc/self/fd` on
     /// Linux, and by its path on macOS and FreeBSD, where there is no load
-    /// by descriptor ([`Weakening::CopyByPath`], implied and reported).
+    /// by descriptor ([`Allowance::CopyByPath`], implied and reported).
     /// The directory, and each `<hex>` directory in it, must be one only
-    /// this process's account can change ([`Weakening::SharedCopyDir`]
+    /// this process's account can change ([`Allowance::SharedCopyDir`]
     /// admits one that is not): on unix owned by the effective user,
     /// writable by no one else, and under directories owned by root or
     /// that user and writable by no one else unless sticky; on Windows
@@ -114,13 +114,13 @@ pub enum Role {
     File,
 }
 
-/// A strict check a host may loosen on its [`Verify`].
+/// A case a check names that a host accepts on its [`Verify`].
 ///
 /// Its `Display` is the name a refusal and a report use:
 /// `shared-copy-dir`, `unheld`, `copy-by-path`, `changed-declaration`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[non_exhaustive]
-pub enum Weakening {
+pub enum Allowance {
     /// A copy directory (or a `<hex>` directory in it) that another account
     /// owns or can change, one under a directory another account can
     /// change (unix), or one that is a junction (Windows). Allowed, the
@@ -152,33 +152,33 @@ pub enum Weakening {
     ChangedDeclaration,
 }
 
-impl Weakening {
+impl Allowance {
     /// The bit of a C `allow` mask that names it.
     pub(crate) const fn bit(self) -> u32 {
         match self {
-            Weakening::SharedCopyDir => 1,
-            Weakening::Unheld => 2,
-            Weakening::CopyByPath => 4,
-            Weakening::ChangedDeclaration => 8,
+            Allowance::SharedCopyDir => 1,
+            Allowance::Unheld => 2,
+            Allowance::CopyByPath => 4,
+            Allowance::ChangedDeclaration => 8,
         }
     }
 
-    /// Every weakening, in bit order.
-    pub(crate) const ALL: [Weakening; 4] = [
-        Weakening::SharedCopyDir,
-        Weakening::Unheld,
-        Weakening::CopyByPath,
-        Weakening::ChangedDeclaration,
+    /// Every allowance, in bit order.
+    pub(crate) const ALL: [Allowance; 4] = [
+        Allowance::SharedCopyDir,
+        Allowance::Unheld,
+        Allowance::CopyByPath,
+        Allowance::ChangedDeclaration,
     ];
 }
 
-impl core::fmt::Display for Weakening {
+impl core::fmt::Display for Allowance {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Weakening::SharedCopyDir => "shared-copy-dir",
-            Weakening::Unheld => "unheld",
-            Weakening::CopyByPath => "copy-by-path",
-            Weakening::ChangedDeclaration => "changed-declaration",
+            Allowance::SharedCopyDir => "shared-copy-dir",
+            Allowance::Unheld => "unheld",
+            Allowance::CopyByPath => "copy-by-path",
+            Allowance::ChangedDeclaration => "changed-declaration",
         })
     }
 }
@@ -208,7 +208,7 @@ pub(crate) const OFF_ITS_THREAD: &str = "the host's check answers on its own thr
      script engine's), so it was not shown to the check";
 
 /// A registry's verified loading: where the checked bytes are mapped
-/// from, the host's check, and the weakenings it allows.
+/// from, the host's check, and the allowances it allows.
 ///
 /// One setting per registry, for every file it opens from then on
 /// ([`Registry::set_verify`](super::Registry::set_verify)). The check runs
@@ -260,7 +260,7 @@ impl Home {
 
 impl core::fmt::Debug for Verify {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let allowed: Vec<Weakening> = Weakening::ALL
+        let allowed: Vec<Allowance> = Allowance::ALL
             .into_iter()
             .filter(|w| self.allows(*w))
             .collect();
@@ -274,7 +274,7 @@ impl core::fmt::Debug for Verify {
 
 impl Verify {
     /// Verified loading placed as `placement`, refusing what `check`
-    /// refuses, with every check strict.
+    /// refuses, with every check on.
     pub fn new(
         placement: Placement,
         check: impl Fn(&Checked<'_>) -> Result<(), String> + Send + Sync + 'static,
@@ -305,15 +305,15 @@ impl Verify {
         self.home.is_some()
     }
 
-    /// The same, allowing `weakening` as well.
-    pub fn allow(mut self, weakening: Weakening) -> Verify {
-        self.allowed |= weakening.bit();
+    /// The same, allowing `allowance` as well.
+    pub fn allow(mut self, allowance: Allowance) -> Verify {
+        self.allowed |= allowance.bit();
         self
     }
 
-    /// Whether `weakening` is allowed.
-    pub fn allows(&self, weakening: Weakening) -> bool {
-        self.allowed & weakening.bit() != 0
+    /// Whether `allowance` is allowed.
+    pub fn allows(&self, allowance: Allowance) -> bool {
+        self.allowed & allowance.bit() != 0
     }
 
     /// Where the checked bytes are mapped from.
@@ -381,10 +381,9 @@ pub struct Verified {
     pub copy: Option<PathBuf>,
     /// Whether that copy was already there, written by an earlier load.
     pub reused: bool,
-    /// The weakenings the host allowed that applied to this library, in
-    /// the order they applied; empty when it loaded under every strict
-    /// check.
-    pub weakened: Vec<Weakening>,
+    /// The allowances the host allowed that applied to this library, in
+    /// the order they applied; empty when no check needed one.
+    pub allowances: Vec<Allowance>,
 }
 
 /// A [`Verify`] this platform cannot place.
@@ -426,14 +425,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_weakening_has_its_own_bit_and_name() {
+    fn every_allowance_has_its_own_bit_and_name() {
         let mut bits = 0;
-        for w in Weakening::ALL {
+        for w in Allowance::ALL {
             assert_eq!(bits & w.bit(), 0, "{w} shares a bit");
             bits |= w.bit();
         }
         assert_eq!(bits, 0b1111);
-        let names: Vec<String> = Weakening::ALL.iter().map(ToString::to_string).collect();
+        let names: Vec<String> = Allowance::ALL.iter().map(ToString::to_string).collect();
         assert_eq!(
             names,
             [
@@ -446,16 +445,16 @@ mod tests {
     }
 
     #[test]
-    fn a_verify_is_strict_until_a_weakening_is_allowed() {
+    fn a_verify_allows_nothing_until_an_allowance_is_given() {
         let v = Verify::new(Placement::Held, |_| Ok(()));
-        assert!(Weakening::ALL.iter().all(|w| !v.allows(*w)));
+        assert!(Allowance::ALL.iter().all(|w| !v.allows(*w)));
         let v = v
-            .allow(Weakening::Unheld)
-            .allow(Weakening::Unheld)
-            .allow(Weakening::ChangedDeclaration);
-        assert!(v.allows(Weakening::Unheld));
-        assert!(v.allows(Weakening::ChangedDeclaration));
-        assert!(!v.allows(Weakening::SharedCopyDir));
+            .allow(Allowance::Unheld)
+            .allow(Allowance::Unheld)
+            .allow(Allowance::ChangedDeclaration);
+        assert!(v.allows(Allowance::Unheld));
+        assert!(v.allows(Allowance::ChangedDeclaration));
+        assert!(!v.allows(Allowance::SharedCopyDir));
         assert!(format!("{v:?}").contains("Unheld"));
     }
 

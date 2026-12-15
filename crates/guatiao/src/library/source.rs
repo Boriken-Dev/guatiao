@@ -38,7 +38,9 @@ use super::registry::LoadError;
 use super::registry::{Loading, Registry, Skipped};
 use super::scan::{Admitted, Declared, Found, ScanRules, admit, candidate, found, found_bytes};
 use super::verify::Role;
-use crate::schema::{SchemaRef, ValidationError, inline_refs, validate_map, weakened};
+use crate::schema::{
+    Difference, SchemaRef, ValidationError, differences, inline_refs, validate_map,
+};
 use crate::value::status::Status;
 use crate::value::types::{Map, Value};
 
@@ -187,7 +189,7 @@ pub enum SourceError {
         why: String,
     },
     /// The source file could not be verified: a strict check failed (the
-    /// reason names the [`Weakening`](super::Weakening) that would allow
+    /// reason names the [`Allowance`](super::Allowance) that would allow
     /// it), or the placement cannot work here. Nothing of it was mapped.
     Unverifiable {
         /// The file.
@@ -358,8 +360,8 @@ fn served_settings(declared: Value) -> Result<Value, String> {
 }
 
 /// Checks `config` (without `import_dirs`) against the settings a source
-/// file declares, and answers a note for each setting it gives that the
-/// schema marks `x-weakens`. A file that cannot be read as an object file
+/// file declares, and answers a note for each setting it gives at other than its
+/// default. A file that cannot be read as an object file
 /// passes: mapping reports it. A file that declares no settings is refused.
 fn check_settings(
     path: &Path,
@@ -389,11 +391,32 @@ fn check_settings(
         path: path.to_path_buf(),
         error,
     })?;
-    let weak = weakened(root, &value).map_err(|e| settings(e.to_string()))?;
-    Ok(weak
-        .into_iter()
-        .map(|w| Note::new(w.key(), w.text))
-        .collect())
+    let found = differences(root, &value, None, SECRET).map_err(|e| settings(e.to_string()))?;
+    Ok(found.iter().map(difference_note).collect())
+}
+
+/// Shown in a note in place of a secret setting's value.
+const SECRET: &str = "[secret]";
+
+/// The note for a setting the configuration gives at a value other than
+/// its default: `<path> = <value> (default: <default>)`, and the same as
+/// the map `{"setting", "value", "default"}` (`default` left out when
+/// there is none).
+fn difference_note(difference: &Difference) -> Note {
+    let key = difference.key();
+    let shown = |value: &Option<Value>| value.as_ref().map(ToString::to_string);
+    let value = shown(&difference.value).unwrap_or_else(|| "null".to_string());
+    let mut detail = Map::new();
+    detail.set("setting", Value::from(key.as_str()));
+    detail.set("value", Value::from(value.as_str()));
+    let text = match shown(&difference.baseline) {
+        Some(default) => {
+            detail.set("default", Value::from(default.as_str()));
+            format!("{key} = {value} (default: {default})")
+        }
+        None => format!("{key} = {value} (no default)"),
+    };
+    Note::new(key, text).with_detail(detail)
 }
 
 fn rejected(name: &str, why: Rejected) -> SourceError {
@@ -424,7 +447,7 @@ pub(crate) struct SourceState {
     /// The kinds the libraries it opens may reach through their host, or
     /// `None` for every provider.
     scope: Option<Vec<String>>,
-    /// What its declared settings say the configuration weakens: told with
+    /// The settings the configuration gives at other than their defaults: told with
     /// the first refresh, once.
     declared: Vec<Note>,
 }
@@ -810,7 +833,7 @@ impl Registry {
             id: id.map(str::to_string),
             reason,
         };
-        // What the configuration weakens is known from the start: told with
+        // What the configuration sets is known from the start: told with
         // the first refresh, once.
         report.notes.extend(
             core::mem::take(&mut self.sources[at].declared)

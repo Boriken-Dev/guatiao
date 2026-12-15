@@ -39,7 +39,7 @@ use std::sync::Mutex;
 mod c_compiler;
 
 use guatiao::library::{
-    ImportSearch, LoadError, Loading, Placement, Registry, Skipped, SourceError, Verify, Weakening,
+    Allowance, ImportSearch, LoadError, Loading, Placement, Registry, Skipped, SourceError, Verify,
 };
 use guatiao::{List, Map};
 
@@ -182,7 +182,7 @@ fn child(args: &[String]) {
             }
         });
         if unheld {
-            verify = verify.allow(Weakening::Unheld);
+            verify = verify.allow(Allowance::Unheld);
         }
         registry.set_verify(Some(verify)).expect("offered here");
     }
@@ -191,11 +191,11 @@ fn child(args: &[String]) {
         "load" => match registry.load_file(file) {
             Ok(Loading::Skipped(Skipped::DeclinedThisHost)) => "mapped".to_string(),
             Ok(Loading::Loaded(loaded)) if verifying => {
-                let weakened = loaded
+                let allowances = loaded
                     .verified()
-                    .map(|v| v.weakened.iter().map(ToString::to_string).collect())
+                    .map(|v| v.allowances.iter().map(ToString::to_string).collect())
                     .unwrap_or_else(Vec::<String>::new);
-                println!("weakened={}", weakened.join(","));
+                println!("allowances={}", allowances.join(","));
                 "mapped".to_string()
             }
             Err(LoadError::Open { reason, .. }) => format!("refused: {}", one_line(&reason)),
@@ -557,8 +557,8 @@ struct Shown {
     marks: Vec<String>,
     /// `role:directory/file` for each file the check was shown, in order.
     checked: Vec<String>,
-    /// The weakenings a library that loaded reports, if one did.
-    weakened: Option<Vec<String>>,
+    /// The allowances a library that loaded reports, if one did.
+    allowances: Option<Vec<String>>,
 }
 
 impl Shown {
@@ -575,8 +575,8 @@ impl Shown {
                 shown.marks = list(rest);
             } else if let Some(rest) = line.strip_prefix("checked=") {
                 shown.checked = list(rest);
-            } else if let Some(rest) = line.strip_prefix("weakened=") {
-                shown.weakened = Some(list(rest));
+            } else if let Some(rest) = line.strip_prefix("allowances=") {
+                shown.allowances = Some(list(rest));
             }
         }
         shown
@@ -708,7 +708,7 @@ impl Case<'_> {
             let mut want = Shown {
                 marks: expected.marks.clone(),
                 checked: vec![format!("{role}:plugin/{}", dll("import_plugin"))],
-                weakened: expected.weakened.clone(),
+                allowances: expected.allowances.clone(),
             };
             want.checked.extend(expected.checked.iter().cloned());
             match self.run_showing(root, search, action) {
@@ -958,7 +958,7 @@ fn windows_verified_cases<'a>(
     let shown = |marks: &[&str], checked: &[&str]| Shown {
         marks: strings(marks),
         checked: strings(checked),
-        weakened: None,
+        allowances: None,
     };
     let held = ["verify=held"];
     let both = ["load", "source"];
@@ -1343,7 +1343,7 @@ fn windows_verified_cases<'a>(
     // An import another handle writes cannot be held: strictly the load is
     // unverifiable before the import is shown; with `unheld` it is read,
     // checked (the check lets the writer go), mapped by its path, and the
-    // library reports the weakening.
+    // library reports the allowance.
     let unloads = f.plugin_unloads.as_deref().expect("built on Windows");
     let writer = "writer={case}/path/import_dep.dll";
     let strict = Case {
@@ -1373,7 +1373,7 @@ fn windows_verified_cases<'a>(
         true,
         "",
         &Shown {
-            weakened: Some(strings(&["unheld"])),
+            allowances: Some(strings(&["unheld"])),
             ..accepted
         },
         &mut failures,
@@ -1478,7 +1478,7 @@ fn unix_cases(f: &Fixtures) -> Vec<String> {
         &Shown {
             marks: vec!["import_dep".to_string(), "import_plugin".to_string()],
             checked: Vec::new(),
-            weakened: None,
+            allowances: None,
         },
         &mut failures,
     );
@@ -1498,7 +1498,7 @@ fn linux_import_dirs_cases(f: &Fixtures, in_dirs: Case<'_>) -> Vec<String> {
     let shown = |marks: &[&str], checked: &[&str]| Shown {
         marks: strings(marks),
         checked: strings(checked),
-        weakened: None,
+        allowances: None,
     };
     let held = ["verify=held"];
     let copy = ["verify=copy:{case}/copies"];
@@ -1600,7 +1600,7 @@ fn linux_verified_cases(f: &Fixtures, origin: Case<'_>) -> Vec<String> {
     let shown = |marks: &[&str], checked: &[&str]| Shown {
         marks: strings(marks),
         checked: strings(checked),
-        weakened: None,
+        allowances: None,
     };
     let held = ["verify=held"];
     let both = ["load", "source"];

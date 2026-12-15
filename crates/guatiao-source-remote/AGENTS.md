@@ -39,13 +39,14 @@ RemoteSource::from_settings(RemoteSettings) -> Result<RemoteSource, ProviderErro
 impl Source for RemoteSource                       // registry.add_source(name, source)
 source.link() -> Result<Arc<Link>, ProviderError> // connects unless connected; NOT_FOUND for described peers
 source.disconnect(); source.objects_out() -> usize  // every peer's
-source.weakened() -> Vec<(String, Weakening)>      // `tls`: the configured policy's settings looser than modern (TLS 1.3 only), by peer name ("" for one peer); described peers after a refresh
+source.tls_differences() -> Vec<(String, TlsDifference)>  // `tls`: the configured policy's settings that differ from modern (TLS 1.3 only), by peer name ("" for one peer); described peers after a refresh
+TlsDifference { setting, value, modern }          // text each; Display: `S = V (modern: M)`
 ```
 
-- **Notes**: every setting `weakened()` lists is also a note
+- **Notes**: every setting `tls_differences()` lists is also a note
   (`Source::notes`, so a host in any language reads it in its refresh's
   `notes`): subject the peer's name (empty for the one peer of a `connect`
-  or `child` configuration), text `weaker than modern: S = V (modern: M)`,
+  or `child` configuration), text `differs from the modern profile: S = V (modern: M)`,
   detail `{"setting", "value", "modern"}`, each told the first refresh
   that finds it. `guatiao-remote-server` prints its sources' notes as
   `guatiao-remote-server: SOURCE: [SUBJECT: ]TEXT`, and what each refresh
@@ -139,8 +140,8 @@ they run) and mutual-tls on the network transports unless told; `ws://`
 (loopback unless `--plain-beyond-loopback`) and `rdma://` run none alone,
 `wss://` and `tls://` TLS alone, `quic://` and `https://` any.
 `--plain-beyond-loopback` (`ws://` only) lets it listen on any address with
-nothing encrypted, and it says so at start as a weakening
-(`weaker than modern: plain_beyond_loopback = true`). `https://` (WebTransport) presents
+nothing encrypted, and it says so at start
+(`differs from the modern profile: plain_beyond_loopback = true`). `https://` (WebTransport) presents
 certificates it makes, a new one every `ROTATE_EVERY`, unless
 `--identity` (at any security) or `--state-dir` names one; its second stderr line is
 `guatiao-remote-server: certificate hashes sha256:<hex> sha256:<hex>`
@@ -243,11 +244,11 @@ tcp::{TcpConnect::new("host:port").timeout(d), TcpListen::bind(addr, Acl)?, list
 tcp::TcpListen::accept() -> io::Result<Accepted::{Connection, Refused(SocketAddr)}>
 tcp::{TcpListen::from_listener(TcpListener, Acl), from_stream(TcpStream)?}   // sockets the caller set up
 tls::TlsConfig::{new(Identity), open(dir)?}.pins(ids).store(TrustStore).roots(Roots).policy(Policy)   // tls
-tls::{TlsConfig::fingerprint(), weakened(), identity(), trust_store()}
+tls::{TlsConfig::fingerprint(), tls_differences(), identity(), trust_store()}
 tls::TlsConfig::{server_tls(self), is_mutual(), without_identity()?}   // server TLS: the client presents no certificate
 tls::{TlsConnect::new("host:port", &TlsConfig)?.timeout(d), TlsListen::bind(addr, &TlsConfig)?, TlsListen::from_listener(TcpListener, &TlsConfig)?}
 tls::TlsListen::accept() -> io::Result<tcp::Accepted>      // the handshake runs on the first read
-tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry, Weakening, IDENTITY_FILE}   // coqui-peer-tls's
+tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry, IDENTITY_FILE}   // coqui-peer-tls's
 tls::Roots::{bundle_file(path), bundle_pem(text), platform()}   // platform() with `platform-roots`
 quic::{QuicConnect::new("host:port", &TlsConfig)?.timeout(d), QuicListen::bind(addr, &TlsConfig)?, QuicListen::from_socket(UdpSocket, &TlsConfig)?}   // quic
 quic::{QuicConnect::trusted("host:port")?, QuicListen::bind_trusted(addr, Acl)?, QuicListen::from_socket_trusted(UdpSocket, Acl)?}   // quic, no security
@@ -259,7 +260,7 @@ webtransport::{ROTATE_EVERY, ROTATE_MAX}                   // six days; six days
 local::{LocalConnect::new(name), LocalListen::bind(name)?.accept()}   // local: a path on Unix, a pipe name on Windows
 shm::{ShmConnect::new(name), ShmListen::bind(name)?.accept(), RING}   // shm: the same names; the rings are mapped on the first read
 ws::{WsConnect::new("ws://host:port/path").timeout(d), WsListen::bind(addr, Acl)?}   // ws, loopback alone
-ws::{WsConnect::beyond_loopback(self), WsListen::bind_beyond_loopback(addr, Acl)?, plain_beyond_loopback()}   // a plain ws:// beyond loopback: a weakening
+ws::{WsConnect::beyond_loopback(self), WsListen::bind_beyond_loopback(addr, Acl)?, plain_beyond_loopback()}   // a plain ws:// beyond loopback
 ws::WsConnect::local_addr(self, SocketAddr) -> WsConnect   // binds each connection's socket first (port 0: any); refused: PermissionDenied
 webtransport::WtConnect::local_addr(self, SocketAddr) -> WtConnect   // the same; WtConnect is Clone, a clone sharing the TLS session store (so it can resume a session)
 transport::FrameRead::set_max_frame_after(&mut self, messages: usize, bytes: usize) -> bool   // stage the read bound by position (default false: cannot); the link calls it with (1, max_frame) before the WELCOME where a PROOF follows
@@ -290,7 +291,7 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   made.
 - **Server TLS** (`TlsConfig::server_tls`): a server presents its
   certificate and asks for none (coqui-peer-tls's configuration without
-  client authentication, listed by `weakened()` as `client_auth`); a
+  client authentication, listed by `tls_differences()` as `client_auth`); a
   client presents none and verifies the server by its pins, store or roots; on
   `tls://`, `quic://` and `wss://`. A server's link then has no
   `peer_id()`, and its access control list decides by address alone. A
@@ -302,7 +303,7 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   from that source (then it is refused as it presents its certificate and
   not recorded); the waiting caps count an IPv6 source by its /64
   (`TrustStore::with_ipv6_prefix`). Session resumption is off at both
-  ends unless the policy sets `allow_resumption` (a weakening), so a peer
+  ends unless the policy sets `allow_resumption`, so a peer
   removed from the store is refused at its next link; a resumed session
   (a mutual `wss://` too) runs no verifier, so the store and the list's
   fingerprint rules are not asked again for it. A WebTransport listener
@@ -456,8 +457,8 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   naming `plain_beyond_loopback` and `wss://`), and
   `WsListen::bind_beyond_loopback` / `WsConnect::beyond_loopback` (the
   `plain_beyond_loopback` key, `--plain-beyond-loopback`) choose it: nothing
-  is encrypted and the key proof and the list alone decide, a weakening
-  `RemoteSource::weakened()` lists for a source made from a configuration
+  is encrypted and the key proof and the list alone decide;
+  `RemoteSource::tls_differences()` lists it for a source made from a configuration
   and the server prints at start (a source made by `RemoteSource::new`
   holds a connector its host can ask: `WsConnect::plain_beyond_loopback`).
   On a wildcard bind a list rule naming the address or port a client came
@@ -552,12 +553,12 @@ The settings are `config::RemoteSettings`, one struct with every key whatever
 features are built, and its schema is committed as
 `include/remote.settings.json` (`GUATIAO_WRITE_HEADER=1 cargo test -p
 guatiao-source-remote --lib` rewrites it; a test compares). A key outside it
-is refused before the file is mapped. Fields marked `x-weakens`:
-`plain_beyond_loopback` (true), `security` (`none`), `roots`, `timeout_ms`
-(0), `max_frame` and `max_calls` (above 64 MiB, above 64), `dirs`, `manifests`,
-`policy` (profile `intermediate` or `legacy`, `check_validity` false,
-`allow_chain_when_pinned` true; the rest a policy loosens stay the run-time
-notes). `key` and `token` are `sensitive`; `pins` has a pattern. The
+is refused before the file is mapped. Each field states its type, default
+and what it does; a configuration that gives a setting at other than its
+default is told with a first-refresh note (`<path> = <value> (default:
+<default>)`), and the settings of a TLS policy that differ from `modern`
+are the run-time notes (`TlsDifference`). `key` and `token` are `sensitive`;
+`pins` has a pattern. The
 exclusive groups and the scheme/security rules below are the source's own
 checks, read from a map `RemoteSettings` converts to.
 
@@ -565,7 +566,7 @@ checks, read from a map `RemoteSettings` converts to.
 | --- | --- |
 | `connect` | `tcp://host:port`, `tls://host:port`, `quic://host:port`, `ws://host:port/path`, `wss://host:port/path`, `https://host:port/path` (WebTransport), `local://name`, `shm://name`, `rdma://host:port` |
 | `rdma_device` | the RDMA device `rdma://` goes through (default: the first) |
-| `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`); a weakening, listed by `RemoteSource::weakened()` (feature `tls` or `ws`) |
+| `plain_beyond_loopback` | `true` lets a `ws://` URL name a host beyond this machine, with nothing encrypted (default `false`); listed by `RemoteSource::tls_differences()` (feature `tls` or `ws`) |
 | `child` | list: the server program and its arguments |
 | `security` | `none`, `server-tls`, `mutual-tls` (`config::Security`); none on a child, `local://`, `shm://`, mutual-tls elsewhere unless named |
 | `key`, `key_file` | the pre-shared key (none; server TLS when asked) |

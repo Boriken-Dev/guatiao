@@ -116,7 +116,7 @@ fn lan_address() -> Option<core::net::IpAddr> {
     (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
 }
 
-/// A plain WebSocket beyond loopback is a deliberate, named weakening: off
+/// A plain WebSocket beyond loopback is a deliberate, named choice: off
 /// by default at the listener, the connector and the configuration, and
 /// listed by the source when it is on. Nothing here needs a network.
 #[test]
@@ -150,7 +150,7 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
     config.set("security", "none");
     config.set("key", "test-key");
     let off = common::from_config(&config).unwrap();
-    assert!(off.weakened().is_empty());
+    assert!(off.tls_differences().is_empty());
     let e = off.link().unwrap_err();
     assert!(
         e.message().contains("plain_beyond_loopback"),
@@ -159,11 +159,11 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
     );
     config.set("plain_beyond_loopback", true);
     let on = common::from_config(&config).unwrap();
-    let weakened = on.weakened();
-    assert_eq!(weakened.len(), 1, "{weakened:?}");
-    assert_eq!(weakened[0].0, "");
-    assert_eq!(weakened[0].1.setting, "plain_beyond_loopback");
-    assert_eq!(weakened[0].1.value, "true");
+    let found = on.tls_differences();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "");
+    assert_eq!(found[0].1.setting, "plain_beyond_loopback");
+    assert_eq!(found[0].1.value, "true");
 }
 
 /// The same over an address of this machine beyond loopback, which only a
@@ -235,7 +235,7 @@ fn a_wildcard_plain_websocket_listener_refuses_on_a_rule_naming_a_destination() 
 }
 
 /// The server binary listens beyond loopback only when told, and says it
-/// at start as a weakening.
+/// at start.
 #[test]
 fn the_server_program_listens_beyond_loopback_only_when_told() {
     use common::procs;
@@ -263,7 +263,7 @@ fn the_server_program_listens_beyond_loopback_only_when_told() {
             let serving = line.contains("serving ws://");
             said.push(line);
             if serving {
-                // The weakening follows the serving line.
+                // The difference follows the serving line.
                 while let Ok(more) = lines.recv_timeout(Duration::from_millis(500)) {
                     said.push(more);
                 }
@@ -281,7 +281,7 @@ fn the_server_program_listens_beyond_loopback_only_when_told() {
     let named = run(&["--plain-beyond-loopback"]);
     assert!(named.contains("serving ws://"), "{named}");
     assert!(
-        named.contains("weaker than modern: plain_beyond_loopback = true"),
+        named.contains("differs from the modern profile: plain_beyond_loopback = true"),
         "{named}"
     );
     let _ = std::fs::remove_dir_all(&dir);

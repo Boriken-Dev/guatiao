@@ -14,7 +14,7 @@
 //! auditor's scope is one directory rather than the whole crate.
 //!
 //! `deny` plus an `allow` on that directory was the alternative and is
-//! weaker: `deny` is overridable from an enclosing scope in a way `forbid`
+//! less: `deny` is overridable from an enclosing scope in a way `forbid`
 //! is not, so the property would hold only until somebody wrote an
 //! `#[allow]`.
 //!

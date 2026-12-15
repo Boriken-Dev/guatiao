@@ -291,7 +291,17 @@ fn the_c_surface_adds_a_source_file_and_refreshes() {
         .get("notes")
         .and_then(TryAsRef::<guatiao::List>::try_as_ref)
         .expect("the shelf's note");
-    assert_eq!(notes.len(), 1);
+    // The settings given come first (`ids`, `note`), then the shelf's own.
+    assert_eq!(notes.len(), 3, "{notes:?}");
+    let given: &Map = TryAsRef::<Map>::try_as_ref(&notes[1]).expect("a map");
+    assert_eq!(
+        given.get("subject").and_then(TryAsRef::<str>::try_as_ref),
+        Some("note")
+    );
+    assert_eq!(
+        given.get("text").and_then(TryAsRef::<str>::try_as_ref),
+        Some("note = \"the shelf is dusty, says C\" (no default)")
+    );
     let mut detail = Map::new();
     detail.set("said", "by C");
     let mut expected = Map::new();
@@ -299,7 +309,7 @@ fn the_c_surface_adds_a_source_file_and_refreshes() {
     expected.set("subject", "shelf");
     expected.set("text", "the shelf is dusty, says C");
     expected.set("detail", detail);
-    assert_eq!(notes[0], Value::from(expected));
+    assert_eq!(notes[2], Value::from(expected));
     drop(out);
 
     // The note stays and is not told again: no `notes` at all.

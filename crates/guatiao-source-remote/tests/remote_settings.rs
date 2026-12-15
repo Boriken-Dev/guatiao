@@ -8,7 +8,7 @@
 
 use guatiao::schema::read::SchemaRef;
 use guatiao::schema::validate::validate_map;
-use guatiao::schema::{PATTERNS_ENFORCED, Schema, inline_refs, weakened};
+use guatiao::schema::{PATTERNS_ENFORCED, Schema, differences, inline_refs};
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{List, Map, Status, Value};
 use guatiao_source_remote::{RemoteSettings, RemoteSource};
@@ -41,34 +41,34 @@ fn fits(schema: &Value, config: &Map) -> bool {
     .is_ok()
 }
 
-fn marked(config: &Map) -> Vec<String> {
-    weakened(
+fn differing(config: &Map) -> Vec<String> {
+    differences(
         SchemaRef::new(&schema()).unwrap(),
         &Value::from(config.clone()),
+        None,
+        "[secret]",
     )
     .unwrap()
     .into_iter()
-    .map(|w| w.key())
+    .map(|d| d.key())
     .collect()
 }
 
 #[test]
-fn a_configuration_giving_nothing_weakens_nothing() {
-    assert!(marked(&Map::new()).is_empty());
-    // Defaults, restated, are not a weakening.
+fn a_configuration_giving_the_defaults_differs_nowhere() {
+    assert!(differing(&Map::new()).is_empty());
+    // Defaults, restated, are no difference.
     let same = config(&[
         ("timeout_ms", 30_000.into()),
         ("max_frame", (64u64 << 20).into()),
         ("max_calls", 64.into()),
         ("plain_beyond_loopback", false.into()),
-        ("policy", Map::new().into()),
-        ("security", "mutual-tls".into()),
     ]);
-    assert!(marked(&same).is_empty(), "{:?}", marked(&same));
+    assert!(differing(&same).is_empty(), "{:?}", differing(&same));
 }
 
 #[test]
-fn each_setting_that_gives_something_up_is_marked_when_it_does() {
+fn each_setting_given_at_other_than_its_default_is_listed() {
     for (key, value) in [
         ("plain_beyond_loopback", Value::from(true)),
         ("security", "none".into()),
@@ -79,31 +79,8 @@ fn each_setting_that_gives_something_up_is_marked_when_it_does() {
         ("dirs", texts(&["peers"])),
         ("manifests", texts(&["peer.guatiao"])),
     ] {
-        assert_eq!(marked(&config(&[(key, value)])), [key]);
+        assert_eq!(differing(&config(&[(key, value)])), [key]);
     }
-    for (key, value) in [
-        ("security", Value::from("server-tls")),
-        ("timeout_ms", 1.into()),
-        ("max_frame", (64u64 << 20).into()),
-        ("max_calls", 64.into()),
-    ] {
-        assert!(marked(&config(&[(key, value)])).is_empty(), "{key}");
-    }
-}
-
-#[test]
-fn a_looser_tls_policy_is_marked_for_what_the_schema_can_say() {
-    for (key, value) in [
-        ("profile", Value::from("intermediate")),
-        ("profile", "legacy".into()),
-        ("check_validity", false.into()),
-        ("allow_chain_when_pinned", true.into()),
-    ] {
-        let policy = config(&[(key, value)]);
-        assert_eq!(marked(&config(&[("policy", policy.into())])), ["policy"]);
-    }
-    let modern = config(&[("profile", "modern".into())]);
-    assert!(marked(&config(&[("policy", modern.into())])).is_empty());
 }
 
 #[test]

@@ -56,9 +56,9 @@ use std::path::Path;
 use super::{guard, guard_with, out};
 use crate::library::ProviderError;
 use crate::library::{
-    Checked, EntryFn, HostInfo, ImportSearch, LibraryInfo, LoadError, LoadReport, Loading, Order,
-    Placement, Provider, Refreshed, Registry, Role, ScanRules, SearchPath, Served, Skipped,
-    SourceError, SourceInfo, UnloadError, Verify, Weakening, WhyNot, scan_dir_rules, scan_path,
+    Allowance, Checked, EntryFn, HostInfo, ImportSearch, LibraryInfo, LoadError, LoadReport,
+    Loading, Order, Placement, Provider, Refreshed, Registry, Role, ScanRules, SearchPath, Served,
+    Skipped, SourceError, SourceInfo, UnloadError, Verify, WhyNot, scan_dir_rules, scan_path,
 };
 use crate::schema::read::SchemaRef;
 use crate::schema::validate::validate_map;
@@ -1031,7 +1031,7 @@ pub unsafe extern "C" fn guatiao_registry_libraries_keyed_by(
 ///
 /// Under the registry's check (`guatiao_registry_set_verify`) a refusal's
 /// map carries `"digest": "sha256:..."` as well, and a loaded library's
-/// map `"verified": {"digest", "reused", "weakened": ["unheld", ...]}`,
+/// map `"verified": {"digest", "reused", "allowances": ["unheld", ...]}`,
 /// with `"copy"` when it was mapped from one.
 ///
 /// `GUATIAO_ERR_BAD_VALUE` when `path` is not UTF-8, and
@@ -1262,7 +1262,7 @@ pub unsafe extern "C" fn guatiao_registry_add_source_file(
 ///
 /// `guatiao_registry_add_source_file` checks its configuration against
 /// the same schema before mapping the file, and
-/// `guatiao_schema_validate` and `guatiao_schema_weakened` work on it.
+/// `guatiao_schema_validate` works on it.
 ///
 /// `out` is written ABSENT first and `err` empty; on a refusal `err`
 /// carries words to free like any text. `GUATIAO_ERR_NOT_FOUND` when the
@@ -2112,7 +2112,7 @@ pub struct VerifyChecked<'a> {
 }
 
 /// A registry's verified loading, as `guatiao_registry_set_verify` takes
-/// it: where the checked bytes are mapped from, the weakenings allowed,
+/// it: where the checked bytes are mapped from, the allowances allowed,
 /// and the host's check.
 ///
 /// `check` answers `GUATIAO_OK` to map the file, or any other status, with
@@ -2143,7 +2143,7 @@ pub struct VerifySettings<'a> {
     pub struct_size: u32,
     /// `GUATIAO_PLACEMENT_HELD` or `GUATIAO_PLACEMENT_COPY`.
     pub placement: u32,
-    /// `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check strict.
+    /// `GUATIAO_VERIFY_ALLOW_*` bits; 0 keeps every check on.
     pub allow: u32,
     /// The copy directory, for `GUATIAO_PLACEMENT_COPY`; ignored otherwise.
     pub dir: Str<'a>,
@@ -2159,7 +2159,7 @@ pub struct VerifySettings<'a> {
     >,
     /// Frees `ctx`, or null.
     pub release: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
-    /// `GUATIAO_VERIFY_*` bits that are not weakenings
+    /// `GUATIAO_VERIFY_*` bits that are not allowances
     /// (`GUATIAO_VERIFY_SAME_THREAD`); 0 for none.
     pub flags: u32,
 }
@@ -2319,9 +2319,9 @@ pub unsafe extern "C" fn guatiao_registry_set_verify(
             release: settings.release,
         };
         let mut setting = Verify::new(placement, move |checked| host.call(checked));
-        for weakening in Weakening::ALL {
-            if settings.allow & weakening.bit() != 0 {
-                setting = setting.allow(weakening);
+        for allowance in Allowance::ALL {
+            if settings.allow & allowance.bit() != 0 {
+                setting = setting.allow(allowance);
             }
         }
         if settings.flags & GUATIAO_VERIFY_SAME_THREAD != 0 {
@@ -2848,11 +2848,11 @@ fn library_value(alloc: Alloc, one: &crate::library::Loaded) -> Result<Value, Va
             )?;
         }
         v.try_set("reused", Value::from(verified.reused))?;
-        let mut weakened = List::new_in(alloc);
-        for w in &verified.weakened {
-            weakened.try_push(Text::new_in(alloc, &w.to_string()).map(Value::from)?)?;
+        let mut allowances = List::new_in(alloc);
+        for w in &verified.allowances {
+            allowances.try_push(Text::new_in(alloc, &w.to_string()).map(Value::from)?)?;
         }
-        v.try_set("weakened", weakened)?;
+        v.try_set("allowances", allowances)?;
         map.try_set("verified", v)?;
     }
     Ok(map.into())

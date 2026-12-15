@@ -470,7 +470,8 @@ fn a_peer_removed_from_the_store_cannot_link_again() {
 }
 
 /// The control for the test above: resumption kept by the policy (listed
-/// as a weakening) lets a removed peer back in on the session it holds.
+/// among the differences from modern) lets a removed peer back in on the
+/// session it holds.
 #[test]
 fn resumption_kept_by_the_policy_lets_a_removed_peer_link_again() {
     let dir = scratch("resumed");
@@ -479,11 +480,11 @@ fn resumption_kept_by_the_policy_lets_a_removed_peer_link_again() {
     let server = TlsConfig::open(&dir).unwrap().policy(policy.clone());
     assert!(
         server
-            .weakened()
+            .tls_differences()
             .iter()
             .any(|w| w.setting == "allow_resumption"),
         "{:?}",
-        server.weakened()
+        server.tls_differences()
     );
     let client_id = Identity::generate().unwrap();
     let store = TrustStore::open(&dir).unwrap();
@@ -939,7 +940,7 @@ fn the_server_prints_what_a_source_it_adds_says() {
     let _ = child.wait();
     assert!(
         said.contains(&format!(
-            "{}: weaker than modern: allow_resumption = true (modern: false)",
+            "{}: differs from the modern profile: allow_resumption = true (modern: false)",
             remote.display()
         )),
         "{said}"
@@ -948,7 +949,7 @@ fn the_server_prints_what_a_source_it_adds_says() {
 }
 
 /// What a source says first on a later refresh is printed too: a peer
-/// manifest with a weaker policy, written once the server runs, is read by
+/// manifest with a policy that differs from modern, written once the server runs, is read by
 /// its `--refresh-ms` loop, which tells it once.
 #[test]
 fn the_server_prints_what_a_source_says_on_a_later_refresh() {
@@ -974,7 +975,7 @@ fn the_server_prints_what_a_source_says_on_a_later_refresh() {
             .arg(config),
     );
     let told = format!(
-        "{}: lab: weaker than modern: allow_resumption = true (modern: false)",
+        "{}: lab: differs from the modern profile: allow_resumption = true (modern: false)",
         remote.display()
     );
     let mut said = String::new();
@@ -1145,12 +1146,12 @@ fn a_configuration_map_reaches_the_secure_level() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A host sees every setting looser than the modern policy that its own
+/// A host sees every setting that differs from the modern policy that its own
 /// configuration and its peer manifests name, by peer, as the server
 /// binary prints its own.
 #[test]
-fn a_host_sees_the_settings_its_configuration_weakens() {
-    let dir = scratch("weakened");
+fn a_host_sees_the_settings_its_configuration_differs_in() {
+    let dir = scratch("found");
     let identity = dir.join("host.pem");
     let mut config = guatiao::Map::new();
     config.set("connect", "tls://127.0.0.1:9");
@@ -1161,17 +1162,21 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     pins.push(pin.as_str());
     config.set("pins", pins);
     let source = common::from_config(&config).unwrap();
-    assert!(source.weakened().is_empty(), "{:?}", source.weakened());
+    assert!(
+        source.tls_differences().is_empty(),
+        "{:?}",
+        source.tls_differences()
+    );
 
     let mut policy = guatiao::Map::new();
     policy.set("profile", "modern");
     policy.set("allow_resumption", true);
     config.set("policy", policy.clone());
     let source = common::from_config(&config).unwrap();
-    let weakened = source.weakened();
-    assert_eq!(weakened.len(), 1, "{weakened:?}");
-    assert_eq!(weakened[0].0, "");
-    assert_eq!(weakened[0].1.setting, "allow_resumption");
+    let found = source.tls_differences();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "");
+    assert_eq!(found[0].1.setting, "allow_resumption");
 
     // No TLS runs at none, so no policy holds.
     let mut plain = guatiao::Map::new();
@@ -1180,7 +1185,11 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     plain.set("key", "a key");
     plain.set("policy", policy);
     let source = common::from_config(&plain).unwrap();
-    assert!(source.weakened().is_empty(), "{:?}", source.weakened());
+    assert!(
+        source.tls_differences().is_empty(),
+        "{:?}",
+        source.tls_differences()
+    );
 
     // A peer manifest's own policy, under the peer's name, once a refresh
     // has read it.
@@ -1201,23 +1210,23 @@ fn a_host_sees_the_settings_its_configuration_weakens() {
     described.set("dirs", dirs);
     let source = common::from_config(&described).unwrap();
     assert!(
-        source.weakened().is_empty(),
+        source.tls_differences().is_empty(),
         "nothing read before a refresh"
     );
     let _ = refresh(&source);
-    let weakened = source.weakened();
-    assert_eq!(weakened.len(), 1, "{weakened:?}");
-    assert_eq!(weakened[0].0, "lab");
-    assert_eq!(weakened[0].1.setting, "allow_resumption");
+    let found = source.tls_differences();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "lab");
+    assert_eq!(found[0].1.setting, "allow_resumption");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// TLS 1.3 only is the default here, as `TlsConfig::new` holds a side to,
 /// although coqui-peer-tls's own default allows TLS 1.2 too: a `policy`
 /// map naming no `profile` starts from `modern`, and TLS 1.2 is listed
-/// among the settings a policy weakens.
+/// among the settings a policy can differ in.
 #[test]
-fn a_policy_naming_no_profile_is_tls_1_3_only_and_tls_1_2_is_a_weakening() {
+fn a_policy_naming_no_profile_is_tls_1_3_only_and_tls_1_2_is_a_difference() {
     use guatiao_source_remote::config::policy_of;
     let mut unnamed = guatiao::Map::new();
     unnamed.set("allow_resumption", true);
@@ -1235,10 +1244,14 @@ fn a_policy_naming_no_profile_is_tls_1_3_only_and_tls_1_2_is_a_weakening() {
     );
 
     let config = TlsConfig::new(Identity::generate().unwrap());
-    assert!(config.weakened().is_empty(), "{:?}", config.weakened());
-    let weakened = config.policy(intermediate).weakened();
-    assert_eq!(weakened.len(), 1, "{weakened:?}");
-    assert_eq!(weakened[0].setting, "tls_versions");
+    assert!(
+        config.tls_differences().is_empty(),
+        "{:?}",
+        config.tls_differences()
+    );
+    let found = config.policy(intermediate).tls_differences();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].setting, "tls_versions");
 
     // The presets' former names are refused.
     for old in ["strict", "compatible"] {
@@ -1248,11 +1261,11 @@ fn a_policy_naming_no_profile_is_tls_1_3_only_and_tls_1_2_is_a_weakening() {
     }
 }
 
-/// What the policy weakens reaches the host as the refresh's notes, which
+/// What the policy differs in reaches the host as the refresh's notes, which
 /// is how a host in any language sees it: once, about the peer, in words
 /// and as a detail, even when the peer cannot be reached.
 #[test]
-fn a_host_is_told_what_its_policy_weakens_by_the_refresh() {
+fn a_host_is_told_what_its_policy_differs_in_by_the_refresh() {
     let mut config = guatiao::Map::new();
     config.set("connect", "tls://127.0.0.1:9");
     config.set("security", "server-tls");
@@ -1274,7 +1287,7 @@ fn a_host_is_told_what_its_policy_weakens_by_the_refresh() {
     assert_eq!(note.subject(), "");
     assert_eq!(
         note.text(),
-        "weaker than modern: allow_resumption = true (modern: false)"
+        "differs from the modern profile: allow_resumption = true (modern: false)"
     );
     let mut detail = guatiao::Map::new();
     detail.set("setting", "allow_resumption");

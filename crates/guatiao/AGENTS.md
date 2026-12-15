@@ -99,7 +99,7 @@ Settings::program() -> Vec<u8>;  Settings::program_needs() -> Result<Vec<Version
   `stack_arguments`, `callback_threads`, `max_table_copies`, `mark_search`,
   `blocked_signals`, `environment`, `start_timeout`, `error_capacity`,
   `declaration_window`), and every check a
-  strict default the host may weaken (`accept_any_ld_so`, `read_unsized_declaration`,
+  default the host may change (`accept_any_ld_so`, `read_unsized_declaration`,
   `open_flags` `NOW | LOCAL`, `allow_reserved_signal_handlers`,
   `fence_program_break`). Refused as unworkable: no workers, fewer
   `max_workers` than `workers`, a stack alignment not a power of two of at
@@ -1390,20 +1390,6 @@ absent where that side has none. Python `guatiao.differences(schema, value,
 baseline=None, placeholder="***")` and Dart `differences(...)` return it.
 `tests/vectors/differences.json` is the shared vector file.
 
-**`x-weakens` marks a field whose given value gives up a protection**:
-`{"text": .., "when": <schema>?}` (`vocab::X_WEAKENS`; written with
-`FieldBuilder::weakens(Weakens::new(text).when_equals(..) | when_above(..) |
-when_below(..) | when(schema))`, read with `FieldRef::weakens()`). Validation
-ignores it. `schema::weakened(schema, config) -> Vec<Weakened { path, text
-}>` (`.key()` is the path in intake's grammar; `weakened_value_in` the same
-as a list of `{path, key, text}`) walks where `differences` walks and lists
-each marked field the configuration **gives** whose value `when` accepts
-(any value without one); an absent field is never listed, whatever its
-default, and **no value is quoted**. **Run `inline_refs` first** in Rust; C
-`guatiao_schema_weakened(schema, config, alloc, out)` follows local `$ref`s
-itself and has `redact`'s statuses. A registry tells the matches of a
-source file's configuration as notes ("Sources" below).
-
 **`Secret<T: Wipe>`** (`guatiao::Secret`) holds a value nobody prints,
 and wipes it when dropped. It crosses as `T` (same value, same reader);
 its schema is `T`'s plus `writeOnly: true` and `x-sensitive: true`, so
@@ -2455,14 +2441,14 @@ Off unless a host sets one; a registry without a `Verify` reads, hashes
 and copies nothing. Under `load`:
 
 ```rust
-use guatiao::library::{Checked, Placement, Role, Verify, Weakening};
+use guatiao::library::{Checked, Placement, Role, Verify, Allowance};
 reg.set_verify(Some(
     Verify::new(Placement::Held, |c: &Checked<'_>| {   // Fn + Send + Sync + 'static
         // c.path: &Path as named, c.bytes: &[u8] (every byte), c.sha256: &[u8; 32],
         // c.role: Role::Library | Role::Source | Role::Import | Role::File
         if pinned(c.sha256) { Ok(()) } else { Err("not pinned".into()) }
     })
-    .allow(Weakening::Unheld)                          // repeatable; strict by default
+    .allow(Allowance::Unheld)                          // repeatable; every check on by default
     .on_this_thread(),                                 // optional: see Threads below
 ))?;                                                   // Err(Unsupported { reason })
 reg.set_verify(None)?;                                 // off again; never Err
@@ -2594,8 +2580,8 @@ reg.set_verify(None)?;                                 // off again; never Err
   held and mapped as `Held` maps a file (so it cannot be removed while
   loaded); on Linux through `/proc/self/fd/N`, and without `/proc` only
   when `CopyByPath` is allowed; on macOS and FreeBSD by its path,
-  `CopyByPath` implied and reported. Strictly (`SharedCopyDir` admits
-  otherwise): on unix `dir` and each `<hex>` directory are owned by the
+  `CopyByPath` implied and reported. Without `SharedCopyDir`, which admits
+  otherwise, on unix `dir` and each `<hex>` directory are owned by the
   effective user and writable by no one else, and every directory above
   `dir` as it resolves (and the directory holding each link on the way
   to it) is owned by root or that user and writable by no one else unless
@@ -2640,12 +2626,12 @@ reg.set_verify(None)?;                                 // off again; never Err
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
   no, to the file or to an import mapped first, which `path` names; nothing
   mapped, no initialiser ran); `LoadError::Unverifiable { path,
-  reason }` (a strict check failed, the reason naming the weakening that
-  would allow it, or the placement cannot work). For a source file:
+  reason }` (a check failed, the reason naming the allowance that
+  would accept it, or the placement cannot work). For a source file:
   `SourceError::CheckRefused { path, sha256, reason }`,
   `SourceError::Unverifiable { path, reason }` (C: `BAD_VALUE`,
   `UNSUPPORTED`).
-- **Weakenings** (`Display`: the name a refusal and a report use):
+- **Allowances** (`Display`: the name a refusal and a report use):
   `Unheld` (`unheld`; Windows: a file another handle has open for writing
   or mapped writable is read and checked unheld and mapped by its path;
   note the platform loader itself refuses a file open for writing, so this
@@ -2662,8 +2648,8 @@ reg.set_verify(None)?;                                 // off again; never Err
   before the map).
 - **Report**: `Loaded::verified() -> Option<&Verified>`, `Verified { sha256:
   String ("sha256:<64 hex>"), copy: Option<PathBuf>, reused: bool,
-  weakened: Vec<Weakening> }` (`#[non_exhaustive]`); `weakened` is empty
-  after a strict load. `Loaded::digest()` answers `verified.sha256`
+  allowances: Vec<Allowance> }` (`#[non_exhaustive]`); `allowances` is empty
+  when no check needed one. `Loaded::digest()` answers `verified.sha256`
   without opening the file again.
 - **C**: `guatiao_registry_set_verify(reg, &verify)` (null clears) with
   `guatiao_verify { struct_size, placement (GUATIAO_PLACEMENT_HELD 0,
@@ -2687,7 +2673,7 @@ reg.set_verify(None)?;                                 // off again; never Err
   `release` on the thread of the host's latest call into this registry,
   refusing a read on any other. Any call on the registry from `check` or
   `release` meanwhile answers `ERR_BUSY`. A loaded library's
-  map gains `"verified": {"digest", "copy"?, "reused", "weakened":
+  map gains `"verified": {"digest", "copy"?, "reused", "allowances":
   ["unheld", ...]}`; a refusal is `{"failed": "...", "digest":
   "sha256:..."}` (a scan's failed entries carry `digest` too). Copies:
   `guatiao_verified_copies(dir, alloc, out)` writes a list of `{"path",
@@ -2958,7 +2944,7 @@ Ok(vec![]) } }`.
 the thread calling the registry, panics caught.
 
 **Notes**: what a source wants its host to see that is neither a refusal
-nor a skip (a setting it runs looser than its default, say).
+nor a skip (a setting given at other than its default, say).
 `Note::new(subject, text)` (`subject` the part of the source it concerns,
 empty for the whole; `text` words for a person), `.with_detail(map)` (what
 a program reads instead, keys of the source's choosing); `subject()`,
@@ -3019,9 +3005,12 @@ without mapping the file (from the bytes the check saw under a `Verify`):
   against the declared schema **before mapping**: a configuration that does
   not fit is `SourceError::Invalid` (`BAD_VALUE`) and runs none of the
   file's code, which also means a source sees only settings its schema
-  declares (no unknown key reaches it). The settings the schema marks
-  `x-weakens` that the configuration gives are told as notes (subject the
-  key, text the mark's) with the source's first refresh.
+  declares (no unknown key reaches it). Each setting the configuration
+  gives at other than its schema default (`schema::differences` against
+  the defaults) is told as a note with the source's first refresh: subject
+  the setting's path, text `<path> = <value> (default: <default>)` (`(no
+  default)` when it has none; a secret's value is `[secret]`), detail
+  `{"setting", "value", "default"}` (`default` left out when there is none).
 
 `add_source_file` maps it, checks the
 table's slots lie in its code, and **never unmaps it**. The configuration's `import_dirs` (a list of

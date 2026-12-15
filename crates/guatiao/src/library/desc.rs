@@ -698,8 +698,7 @@ impl ProviderInfo<'_> {
 /// calls `guatiao_source` (`guatiao_registry_source_file_settings` answers
 /// it as a value); a source should check again, as it may be called by a
 /// host that did not. The schema must not declare `import_dirs`, which is
-/// the registry's, and may mark a setting that gives up a protection with
-/// `x-weakens`.
+/// the registry's.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct SourceInfo {
@@ -752,7 +751,7 @@ pub struct SourceInfo {
     pub close:
         Option<unsafe extern "C" fn(ctx: *mut c_void, id: Str, info: *const LibraryInfo<'static>)>,
     /// What the source wants its host to see now that is neither a refusal
-    /// nor a skip (a setting it runs looser than its default, say), asked
+    /// nor a skip (a setting given at other than its default, say), asked
     /// after every `list`: writes a list into `out`, one map per note,
     /// `{"subject": text, "text": text, "detail": map}`. `text` is words for
     /// a person and required; `subject` names the part of the source it

@@ -126,7 +126,7 @@ impl Engine for Python {
         crate::bridge::close(library);
     }
 
-    /// How the interpreter runs where that is looser than `shipped`, the
+    /// How the interpreter runs where that differs from `shipped`, the
     /// default: what [`notes`] found when the source started.
     fn notes(&self) -> Vec<Note> {
         self.notes.clone()
@@ -162,8 +162,8 @@ fn reader(host: Host, refused: Arc<Mutex<Option<BridgeError>>>) -> crate::bridge
 
 /// A note `isolation` when the interpreter was joined and its environment
 /// reaches it, and a note `home` when `home` was named and the interpreter
-/// was joined. A configuration that sets `inherit` is told by the settings'
-/// own mark, before the source runs.
+/// was joined. A configuration that sets `inherit` is told by the first
+/// refresh's note of the setting, before the source runs.
 fn notes(settings: &Settings, got: Got) -> Vec<Note> {
     let mut notes = Vec::new();
     if let Got::Joined { environment: true } = got {

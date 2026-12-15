@@ -246,8 +246,9 @@ The file declares its settings as `guatiao_source_settings`
 (`include/lua.settings.json`, the schema of the bridge's `BridgeSettings`:
 `dirs`, `manifests`, `kinds` and `limits`), which a host reads before it maps the file: a configuration that
 does not fit, a key the schema does not declare included, is
-`GUATIAO_ERR_BAD_VALUE` and runs none of the file's code. `dirs` and
-`manifests` are marked `x-weakens`; `limits` is not.
+`GUATIAO_ERR_BAD_VALUE` and runs none of the file's code. What is found under `dirs` and `manifests` runs as code in the file; a
+configuration that gives a setting at other than its default is told with
+a note on the first refresh.
 
 ## Gotchas
 

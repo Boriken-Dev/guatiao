@@ -286,19 +286,19 @@ fn a_server_tls_server_refuses_a_client_asking_mutual_tls() {
 }
 
 #[test]
-fn server_tls_is_listed_as_weaker_than_modern() {
+fn server_tls_is_listed_as_differing_from_modern() {
     let config = TlsConfig::new(Identity::generate().unwrap()).server_tls();
     assert!(!config.is_mutual());
     assert!(
         config
-            .weakened()
+            .tls_differences()
             .iter()
             .any(|w| w.setting == coqui_peer_tls::CLIENT_AUTH_SETTING),
         "{:?}",
-        config.weakened()
+        config.tls_differences()
     );
     let mutual = TlsConfig::new(Identity::generate().unwrap());
-    assert!(mutual.weakened().is_empty());
+    assert!(mutual.tls_differences().is_empty());
 }
 
 #[test]

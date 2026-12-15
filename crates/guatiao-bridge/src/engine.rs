@@ -162,7 +162,7 @@ pub trait Engine: 'static {
     }
 
     /// What the engine wants its host to see now that is neither a
-    /// refusal nor a skip (a setting it runs looser than its default, say),
+    /// refusal nor a skip (a setting given at other than its default, say),
     /// asked after every listing. Answer the whole set each time: a
     /// refresh tells a note the first time it appears. None by default.
     fn notes(&self) -> Vec<Note> {

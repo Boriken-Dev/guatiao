@@ -96,7 +96,7 @@ fn a_secret_is_also_write_only_for_tools_that_know_no_x_key() {
 fn write_only_alone_is_not_sensitive() {
     // `x-sensitive` stays the key this crate reads: "never log" is a
     // stronger promise than "never echoed back", and a producer that only
-    // wrote the weaker one did not make the stronger.
+    // wrote the first one did not make the second.
     let schema =
         one(FieldBuilder::new("token", KindBuilder::string()).option(vocab::WRITE_ONLY, true));
     let f = SchemaRef::new(&schema).unwrap().find("token").unwrap();
