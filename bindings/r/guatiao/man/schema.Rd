@@ -26,7 +26,7 @@ For \code{field}, the slot's class.}
 \item{default}{The field's default: it is then optional, and the schema states it.}
 \item{doc}{The field's \code{description}.}
 \item{x}{A value, a view or R data.}
-\item{schema, value, config}{Values, views or R data.}
+\item{schema, value}{Values, views or R data.}
 \item{placeholder}{What replaces each secret.}
 \item{alloc}{The allocator the answer is built through.}
 }
