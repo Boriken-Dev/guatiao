@@ -378,7 +378,11 @@ A slot marked `"sensitive": true` names the wiping allocator in its tree
 carrier. A generated Go method returns a `*guatiao.Value` for a sensitive
 value, map, list or text answer. The caller closes it. A Go provider hands
 its answer over and the binding moves it into wiping storage. Sensitive
-refusals preserve the status and hide the provider's message.
+refusals preserve the status and hide the provider's message: the
+caller's error holds `[sensitive]`, the message is overwritten and freed
+unread, and so is any answer the slot wrote. Arguments built from Go data
+for such a slot go into the wiping allocator; a `*Value` or view you
+already hold is borrowed as it is, and one you hand over is moved there.
 
 Use `//guatiao:sensitive` on a Go method to write the mark into a kind
 description. With a `*guatiao.Value` result the default answer shape is
