@@ -63,6 +63,15 @@ String _walkUp(bool Function(Directory) matches) {
   throw StateError('no repository root above ${Directory.current.path}');
 }
 
+/// A fresh directory under the checkout's `target/tmp`, not the system temp:
+/// verified loading refuses a copy directory another account can write to,
+/// and the system temp may grant that.
+Directory scratchDir(String prefix) {
+  final root = Directory(repoPath(['target', 'tmp', 'dart-tests']))
+    ..createSync(recursive: true);
+  return root.createTempSync(prefix);
+}
+
 /// A path under the repository root, joined for this platform.
 String repoPath(List<String> parts) =>
     [repoRoot(), ...parts].join(Platform.pathSeparator);
