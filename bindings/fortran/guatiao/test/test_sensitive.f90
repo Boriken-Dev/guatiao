@@ -1,12 +1,13 @@
 module test_sensitive_mod
   use, intrinsic :: iso_c_binding, only: c_associated, c_f_pointer, c_f_procpointer, c_funloc, c_funptr, &
-    c_int32_t, c_loc, c_null_ptr, c_ptr, c_size_t, c_sizeof
+    c_char, c_int32_t, c_loc, c_null_ptr, c_ptr, c_size_t, c_sizeof
   use, intrinsic :: iso_fortran_env, only: int8, int64
   use guatiao
   use guatiao_c
   use guatiao_kinds
   use guatiao_serde
   use guatiao_wire
+  use harness, only: check, check_text, check_status
   use vaults
   implicit none
   private
@@ -14,6 +15,15 @@ module test_sensitive_mod
   public :: watch_state, watching_allocator, set_text, push_text
   public :: memory_vault, memory_vault_plain, minimal_vault
   public :: ts_all_c, ts_pin_c, zero_owned, zero_value, zero_provider_error
+  public :: seen, probe_map, probe_lent, probe_remote, ptr_bytes
+  public :: capture_text, check_zero_copy, check_claims_during_reveal, lend_during_reveal
+
+  ! What the reveal callbacks below read and write: an internal procedure
+  ! cannot be an actual argument under flang on Windows ARM64.
+  character(:), allocatable :: seen
+  type(guatiao_value) :: probe_map, probe_lent
+  type(vault_remote), pointer :: probe_remote => null()
+  character(kind=c_char), pointer :: ptr_bytes(:) => null()
 
   character(*), parameter, public :: SECRET_LITERAL = 'hunter2-SECRET'
 
@@ -54,6 +64,12 @@ module test_sensitive_mod
   type, extends(vault) :: memory_vault
     integer :: calls = 0
     logical :: fail_all = .false.
+    logical :: use_watch = .false.
+    logical :: share_answer = .false.
+    type(watch_state), pointer :: ans_watch => null()
+    type(guatiao_value) :: kept_answer, kept_pin, captured
+    integer :: captured_reveal_st = GUATIAO_OK
+    integer :: captured_set_st = GUATIAO_OK
   contains
     procedure :: read => mv_read
     procedure :: all => mv_all
@@ -192,9 +208,22 @@ contains
     type(guatiao_value), intent(inout) :: answer
     type(guatiao_error), allocatable, intent(out) :: error
     type(guatiao_value) :: n
+    type(guatiao_allocator) :: walloc
     self%calls = self%calls + 1
     if (key == 'missing') then
       call guatiao_fail(error, GUATIAO_ERR_NOT_FOUND, 'missing secret ' // key)
+      return
+    end if
+    if (self%use_watch) then
+      walloc = watching_allocator(self%ans_watch)
+      if (self%share_answer) then
+        self%kept_answer = guatiao_map(alloc=walloc)
+        call self%kept_answer%set('secret', SECRET_LITERAL)
+        answer = self%kept_answer
+      else
+        answer = guatiao_map(alloc=walloc)
+        call answer%set('secret', SECRET_LITERAL)
+      end if
       return
     end if
     ! Deliberately build in the default allocator; the carrier/glue must move/wipe it.
@@ -210,9 +239,20 @@ contains
     type(guatiao_value), intent(inout) :: answer
     type(guatiao_error), allocatable, intent(out) :: error
     type(guatiao_value) :: sub
+    type(guatiao_allocator) :: walloc
     self%calls = self%calls + 1
     if (self%fail_all) then
       call guatiao_fail(error, GUATIAO_ERR_NOT_FOUND, 'vault all refused')
+      return
+    end if
+    if (self%use_watch) then
+      walloc = watching_allocator(self%ans_watch)
+      answer = guatiao_map(alloc=walloc)
+      call answer%set('api_key', SECRET_LITERAL)
+      sub = guatiao_map(alloc=walloc)
+      call sub%set('pin', SECRET_LITERAL)
+      call answer%set('nested', sub)
+      call sub%wipe()
       return
     end if
     answer = guatiao_map()
@@ -220,14 +260,21 @@ contains
     sub = guatiao_map()
     call set_text(sub, 'pin', '4321')
     call answer%set('nested', sub)
-    call sub%close()
+    call sub%wipe()
   end subroutine
 
   recursive subroutine mv_items(self, answer, error)
     class(memory_vault), intent(inout) :: self
     type(guatiao_value), intent(inout) :: answer
     type(guatiao_error), allocatable, intent(out) :: error
+    type(guatiao_allocator) :: walloc
     self%calls = self%calls + 1
+    if (self%use_watch) then
+      walloc = watching_allocator(self%ans_watch)
+      answer = guatiao_list(alloc=walloc)
+      call answer%push(SECRET_LITERAL)
+      return
+    end if
     answer = guatiao_list()
     call push_text(answer, 'tok-1')
     call push_text(answer, 'tok-2')
@@ -237,7 +284,18 @@ contains
     class(memory_vault), intent(inout) :: self
     type(guatiao_value), intent(inout) :: answer
     type(guatiao_error), allocatable, intent(out) :: error
+    type(guatiao_allocator) :: walloc
     self%calls = self%calls + 1
+    if (self%use_watch) then
+      walloc = watching_allocator(self%ans_watch)
+      if (self%share_answer) then
+        self%kept_pin = guatiao_of(SECRET_LITERAL, alloc=walloc)
+        answer = self%kept_pin
+      else
+        answer = guatiao_of(SECRET_LITERAL, alloc=walloc)
+      end if
+      return
+    end if
     ! Return a default-allocator string to verify the carrier/glue moves it.
     answer = guatiao_of('4242')
   end subroutine
@@ -271,8 +329,19 @@ contains
     class(memory_vault), intent(inout) :: self
     type(guatiao_value), intent(inout) :: map
     type(guatiao_error), allocatable, intent(out) :: error
+    type(guatiao_value) :: sub
     self%calls = self%calls + 1
+    if (.not. self%captured%is_closed()) then
+      sub = self%captured%key('secret')
+      call sub%reveal(noop_reveal, stat=self%captured_reveal_st)
+      call self%captured%set('extra', 'y', stat=self%captured_set_st)
+    end if
     call set_text(map, 'touched', 'secret-added')
+  end subroutine
+
+  subroutine noop_reveal(bytes)
+    character(len=*), intent(in) :: bytes
+    if (.false.) print *, len(bytes)
   end subroutine
 
   recursive subroutine mvp_read(self, key, answer, error)
@@ -387,6 +456,46 @@ contains
     call set_text(map, 'touched', 'min')
   end subroutine
 
+  subroutine capture_text(bytes)
+    character(len=*), intent(in) :: bytes
+    seen = bytes
+  end subroutine
+
+  subroutine check_zero_copy(bytes)
+    character(len=*), intent(in) :: bytes
+    character(kind=c_char) :: was
+    was = ptr_bytes(1)
+    ptr_bytes(1) = 'X'
+    call check(bytes(1:1) == 'X', 'reveal view aliases the node buffer directly without copy')
+    ptr_bytes(1) = was
+  end subroutine
+
+  subroutine check_claims_during_reveal(bytes)
+    character(len=*), intent(in) :: bytes
+    type(gt_value), target :: hand_node
+    integer :: cst
+    call check_text(bytes, SECRET_LITERAL, 'reveal inside claim check sees secret')
+    call probe_map%wipe(cst)
+    call check_status(cst, GUATIAO_ERR_BUSY, 'wipe refused while reveal is running')
+    call probe_map%set('extra', 'z', cst)
+    call check_status(cst, GUATIAO_ERR_BUSY, 'set refused while reveal is running')
+    call probe_map%remove('secret', cst)
+    call check_status(cst, GUATIAO_ERR_BUSY, 'remove refused while reveal is running')
+    call guatiao_hand_over(probe_map, GUATIAO_TAG_MAP, hand_node, cst)
+    call check_status(cst, GUATIAO_ERR_BUSY, 'hand_over refused while reveal is running')
+  end subroutine
+
+  subroutine lend_during_reveal(bytes)
+    character(len=*), intent(in) :: bytes
+    type(guatiao_error), allocatable :: lerr
+    call check_text(bytes, SECRET_LITERAL, 'reveal sees secret before lend attempt')
+    call probe_remote%touch(probe_lent, lerr)
+    call check(allocated(lerr), 'lend refused while reveal is running')
+    if (allocated(lerr)) then
+      call check_status(lerr%status, GUATIAO_ERR_BUSY, 'lend during reveal reports GUATIAO_ERR_BUSY')
+    end if
+  end subroutine
+
 end module test_sensitive_mod
 
 program test_sensitive
@@ -407,6 +516,7 @@ program test_sensitive
   call test_wiping_allocator()
   call test_sensitive_values()
   call test_wipe_overwrites_secret()
+  call test_reveal()
   call test_vault_sensitive_slots()
   call finish('test_sensitive')
 
@@ -699,7 +809,198 @@ contains
     ! Direct C-table call with uncarried (zeroed) outputs tests callee wiping fallback.
     call check_uncarried_c_calls(remote, mv)
 
+    ! Replaced sensitive answers move via make_local when unshared (overwriting
+    ! the provider's blocks) and clone when shared.
+    call check_replaced_answers_and_claims(remote, mv)
+
     call reg%close()
+  end subroutine
+
+  subroutine test_reveal()
+    type(guatiao_allocator) :: w
+    type(guatiao_value) :: s, num, b, empty, m, closed_v, sub
+    type(gt_value), pointer :: raw_v
+    integer(int8), parameter :: raw_bytes(3) = [65_int8, 0_int8, 66_int8]
+    integer :: st
+    character(:), allocatable :: msg
+
+    w = guatiao_wiping_alloc()
+    s = guatiao_of(SECRET_LITERAL, alloc=w)
+    seen = ''
+    call s%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal on sensitive string: ' // msg)
+    call check_text(seen, SECRET_LITERAL, 'reveal reads string bytes')
+
+    ! Zero-copy view: changing the node's own byte is visible inside reveal.
+    call c_f_pointer(s%raw(), raw_v)
+    call c_f_pointer(raw_v%payload%ptr, ptr_bytes, [raw_v%payload%len])
+    call s%reveal(check_zero_copy, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal zero-copy check: ' // msg)
+
+    num = guatiao_number('9876543210', alloc=w)
+    seen = ''
+    call num%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal on number: ' // msg)
+    call check_text(seen, '9876543210', 'reveal reads number text')
+
+    b = guatiao_of(raw_bytes, alloc=w)
+    seen = ''
+    call b%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal on bytes: ' // msg)
+    call check(len(seen) == 3 .and. seen(1:1) == 'A' .and. ichar(seen(2:2)) == 0 .and. seen(3:3) == 'B', &
+               'reveal reads raw bytes including NUL')
+
+    empty = guatiao_of('', alloc=w)
+    seen = 'nonempty'
+    call empty%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal on empty string: ' // msg)
+    call check(len(seen) == 0, 'reveal on empty string passes 0-length view')
+
+    m = guatiao_map(alloc=w)
+    call m%set('secret', SECRET_LITERAL)
+    sub = m%key('secret')
+    seen = ''
+    call sub%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal on map child: ' // msg)
+    call check_text(seen, SECRET_LITERAL, 'reveal on map child reads bytes')
+
+    ! Claims while reveal runs on sub: wipe, set, remove, and hand_over all fail with GUATIAO_ERR_BUSY.
+    probe_map = m
+    call sub%reveal(check_claims_during_reveal, st, msg)
+    call check_status(st, GUATIAO_OK, 'nested checks during reveal completed: ' // msg)
+    call check(.not. m%is_closed(), 'value stays open after refused mutations during reveal')
+    seen = ''
+    call sub%reveal(capture_text, st, msg)
+    call check_text(seen, SECRET_LITERAL, 'secret intact after refused claims')
+
+    ! Wrong kind, missing path, closed value.
+    call m%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_ERR_WRONG_KIND, 'reveal on map refuses with WRONG_KIND')
+    sub = m%key('missing')
+    call sub%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_ERR_NOT_FOUND, 'reveal on missing key refuses with NOT_FOUND')
+    closed_v = guatiao_of('x', alloc=w)
+    call closed_v%close()
+    call closed_v%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_STAT_CLOSED, 'reveal on closed value refuses with STAT_CLOSED')
+
+    call s%close()
+    call num%close()
+    call b%close()
+    call empty%close()
+    call m%close()
+  end subroutine
+
+  subroutine check_replaced_answers_and_claims(remote, mv)
+    type(vault_remote), intent(inout), target :: remote
+    type(memory_vault), intent(inout) :: mv
+    type(watch_state), target :: wstate
+    type(guatiao_error), allocatable :: err
+    type(guatiao_value) :: ans, child, sub, lent
+    character(:), allocatable :: msg
+    integer :: st
+
+    mv%ans_watch => wstate
+    mv%use_watch = .true.
+    mv%share_answer = .false.
+
+    ! 1. Sensitive value slot (`read` -> guatiao_settle_value)
+    call remote%read('api', ans, err)
+    call check(.not. allocated(err), 'watched read succeeded')
+    call check(ans%is_sensitive(), 'watched read answer is sensitive')
+    call check(wstate%allocs > 0 .and. wstate%frees == wstate%allocs, 'watched read freed every provider block')
+    call check(wstate%saw_secret == 0, 'watched read moved and overwrote provider secret blocks')
+    seen = ''
+    child = ans%key('secret')
+    call child%reveal(capture_text, st, msg)
+    call check_status(st, GUATIAO_OK, 'reveal watched read secret: ' // msg)
+    call check_text(seen, SECRET_LITERAL, 'watched read secret intact')
+    call ans%close()
+
+    ! 2. Sensitive map slot (`all` -> guatiao_settle_map / settle_tree)
+    call remote%all(ans, err)
+    call check(.not. allocated(err), 'watched all succeeded')
+    call check(ans%is_sensitive(), 'watched all answer is sensitive')
+    call check(wstate%allocs > 0 .and. wstate%frees == wstate%allocs, 'watched all freed every provider block')
+    call check(wstate%saw_secret == 0, 'watched all moved and overwrote provider secret blocks')
+    seen = ''
+    sub = ans%key('nested')
+    child = sub%key('pin')
+    call child%reveal(capture_text, st, msg)
+    call check_text(seen, SECRET_LITERAL, 'watched all nested secret intact')
+    call ans%close()
+
+    ! 3. Sensitive list slot (`items` -> guatiao_settle_list / settle_tree)
+    call remote%items(ans, err)
+    call check(.not. allocated(err), 'watched items succeeded')
+    call check(ans%is_sensitive(), 'watched items answer is sensitive')
+    call check(wstate%allocs > 0 .and. wstate%frees == wstate%allocs, 'watched items freed every provider block')
+    call check(wstate%saw_secret == 0, 'watched items moved and overwrote provider secret blocks')
+    seen = ''
+    child = ans%item(1)
+    call child%reveal(capture_text, st, msg)
+    call check_text(seen, SECRET_LITERAL, 'watched items secret intact')
+    call ans%close()
+
+    ! 4. Sensitive text slot (`pin` -> guatiao_sensitive_string_out)
+    call remote%pin(ans, err)
+    call check(.not. allocated(err), 'watched pin succeeded')
+    call check(ans%is_sensitive(), 'watched pin answer is sensitive')
+    call check(wstate%allocs > 0 .and. wstate%frees == wstate%allocs, 'watched pin freed every provider block')
+    call check(wstate%saw_secret == 0, 'watched pin moved and overwrote provider secret blocks')
+    seen = ''
+    call ans%reveal(capture_text, st, msg)
+    call check_text(seen, SECRET_LITERAL, 'watched pin secret intact')
+    call ans%close()
+
+    ! 5. Shared answer (`refs > 1`): cloned, keeping provider's handle intact.
+    mv%share_answer = .true.
+    call remote%read('api', ans, err)
+    call check(.not. allocated(err), 'shared read succeeded')
+    call check(ans%is_sensitive(), 'shared read answer is sensitive')
+    call check(wstate%frees == 0, 'shared read did not free provider handle')
+    call check(.not. mv%kept_answer%is_closed(), 'shared provider map stays open')
+    seen = ''
+    child = mv%kept_answer%key('secret')
+    call child%reveal(capture_text, st, msg)
+    call check_text(seen, SECRET_LITERAL, 'shared provider map keeps secret')
+    call ans%close()
+    call mv%kept_answer%wipe()
+    call check(wstate%saw_secret == 0, 'wiping shared provider map overwrites secret')
+
+    call remote%pin(ans, err)
+    call check(.not. allocated(err), 'shared pin succeeded')
+    call check(ans%is_sensitive(), 'shared pin answer is sensitive')
+    call check(wstate%frees == 0, 'shared pin did not free provider handle')
+    call check(.not. mv%kept_pin%is_closed(), 'shared provider pin stays open')
+    call ans%close()
+    call mv%kept_pin%wipe()
+    call check(wstate%saw_secret == 0, 'wiping shared provider pin overwrites secret')
+
+    mv%use_watch = .false.
+    mv%share_answer = .false.
+    nullify(mv%ans_watch)
+
+    ! 6. Lend vs reveal claims across remote%touch.
+    lent = guatiao_map(alloc=guatiao_wiping_alloc())
+    call lent%set('secret', SECRET_LITERAL)
+    mv%captured = lent
+    mv%captured_reveal_st = GUATIAO_OK
+    mv%captured_set_st = GUATIAO_OK
+    call remote%touch(lent, err)
+    call check(.not. allocated(err), 'touch while captured succeeded')
+    call check_status(mv%captured_reveal_st, GUATIAO_ERR_BUSY, 'reveal refused while value is lent to a call')
+    call check_status(mv%captured_set_st, GUATIAO_ERR_BUSY, 'set refused while value is lent to a call')
+    mv%captured = guatiao_absent()
+
+    ! Lend refused while reveal is running.
+    sub = lent%key('secret')
+    probe_lent = lent
+    probe_remote => remote
+    call sub%reveal(lend_during_reveal, st, msg)
+    nullify(probe_remote)
+    call check_status(st, GUATIAO_OK, 'lend-during-reveal probe completed: ' // msg)
+    call lent%close()
   end subroutine
 
   subroutine check_uncarried_c_calls(remote, mv)

@@ -549,6 +549,7 @@ contains
     type(gt_value), target :: copy
     type(c_ptr) :: a, p
     integer(c_int32_t) :: ignored
+    logical :: moved
     call c_f_pointer(out, slot)
     call c_f_pointer(gt_root(carrier), root)
     a = root%payload%alloc
@@ -571,6 +572,12 @@ contains
     p = gt_node(answer)
     if (.not. c_associated(p)) then
       stat = GUATIAO_ERR_WRONG_KIND
+      return
+    end if
+    call gt_move_tree(answer, a, tag, c_loc(copy), moved, stat)
+    if (stat /= GUATIAO_OK) return
+    if (moved) then
+      slot = copy%payload
       return
     end if
     stat = gt_value_clone(a, p, c_loc(copy))
@@ -600,7 +607,10 @@ contains
     end if
   end function
 
-  !> Writes a copy of the answer, in the carrier's allocator, over it.
+  !> Writes the answer, in the carrier's allocator, over it: moved there
+  !> when it is a root nothing else shares (every block it leaves is
+  !> overwritten), else a copy, and the provider's own tree stays its own
+  !> to release.
   recursive subroutine guatiao_settle_value(answer, out, stat, sensitive)
     type(guatiao_value), intent(in) :: answer
     type(c_ptr), intent(in) :: out
@@ -609,6 +619,7 @@ contains
     type(gt_value), pointer :: slot
     type(gt_value) :: none
     type(c_ptr) :: a, p
+    logical :: moved
     call c_f_pointer(out, slot)
     a = carrier_alloc(slot%payload%alloc, sensitive)
     p = gt_node(answer)
@@ -617,6 +628,8 @@ contains
       slot = none
       return
     end if
+    call gt_move_tree(answer, a, -1_c_int32_t, out, moved, stat)
+    if (moved .or. stat /= GUATIAO_OK) return
     stat = gt_value_clone(a, p, out)
   end subroutine
 
@@ -790,7 +803,9 @@ contains
   end function
 
   !> Writes `answer` (a string value, or absent for '') as a sensitive
-  !> slot's `guatiao_string *out`, in the wiping allocator.
+  !> slot's `guatiao_string *out`, in the wiping allocator: moved there
+  !> (the blocks it leaves overwritten) when it is a root nothing else
+  !> shares, else copied.
   recursive subroutine guatiao_sensitive_string_out(answer, out, stat)
     type(guatiao_value), intent(in) :: answer
     type(c_ptr), intent(in) :: out
@@ -799,6 +814,7 @@ contains
     type(gt_value), target :: copy
     type(gt_value), pointer :: n
     type(c_ptr) :: p
+    logical :: moved
     call c_f_pointer(out, slot)
     slot = gt_owned()
     p = gt_node(answer)
@@ -817,6 +833,12 @@ contains
       stat = GUATIAO_ERR_WRONG_KIND
       return
     end if
+    call gt_move_tree(answer, gt_wiping_alloc(), GUATIAO_TAG_STRING, c_loc(copy), moved, stat)
+    if (moved) then
+      slot = copy%payload
+      return
+    end if
+    if (stat /= GUATIAO_OK) return
     stat = int(gt_value_clone(gt_wiping_alloc(), p, c_loc(copy)))
     if (stat == GUATIAO_OK) slot = copy%payload
   end subroutine
@@ -987,8 +1009,9 @@ contains
     integer(c_int32_t) :: moved
     character(:), allocatable :: msg
     if (present(stat)) stat = GUATIAO_OK
-    call gt_writable_node(v, tag, node, alloc, st, msg)
+    call gt_writable_node(v, tag, node, alloc, st, msg, settling=.true.)
     if (st /= GUATIAO_OK) return
+    call gt_claim_lent(v, -1)
     if (c_associated(home)) alloc = home
     if (tag == GUATIAO_TAG_MAP) then
       moved = gt_map_settle_lent(node, alloc)
@@ -1050,6 +1073,7 @@ contains
     if (present(home)) home = alloc
     call c_f_pointer(ptr, n)
     ptr = c_loc(n%payload)
+    call gt_claim_lent(v, 1)
   end subroutine
 
   !> A tree handed to a remote slot: moved out of `v` (which then reads
@@ -1067,7 +1091,7 @@ contains
       return
     end if
     call gt_take_tree(v, c_loc(node), stat)
-    if (stat == GUATIAO_OK) return
+    if (stat == GUATIAO_OK .or. stat == GUATIAO_ERR_BUSY) return
     copy = v%clone(stat=stat)
     if (stat /= GUATIAO_OK) return
     call gt_take_tree(copy, c_loc(node), stat)

@@ -27,7 +27,7 @@ module guatiao_values
   public :: GT_VIA_PATH, GT_VIA_RESOLVE, gt_via
   public :: gt_wrap, gt_same_tree, gt_set_frees, gt_new_owned, gt_borrowed, gt_end_borrow, gt_node, gt_root, &
             gt_box_alloc, gt_writable_node, gt_take_tree, gt_is_closed, gt_was_closed, gt_read_only, &
-            gt_real_text, gt_parse_int64
+            gt_real_text, gt_parse_int64, gt_claim_lent, gt_move_tree
 
   !> A piece of text, for a list of keys.
   type :: guatiao_text
@@ -65,7 +65,16 @@ module guatiao_values
     logical :: closed = .false.
     logical :: read_only = .false.
     logical :: frees = .true.                    ! the tree is this box's to free
+    integer :: revealing = 0                     ! reveals running over this tree
+    integer :: lent = 0                          ! calls this tree is lent to
   end type
+
+  !> What reveal calls with a secret's bytes.
+  abstract interface
+    subroutine gt_reveal_i(bytes)
+      character(len=*), intent(in) :: bytes
+    end subroutine
+  end interface
 
   type :: guatiao_value
     type(gt_box), pointer, private :: box => null()
@@ -77,6 +86,7 @@ module guatiao_values
     final :: finalize
     procedure :: close => value_close
     procedure :: wipe => value_wipe
+    procedure :: reveal => value_reveal
     procedure :: is_closed => value_is_closed
     procedure :: is_sensitive => value_is_sensitive
     procedure :: key => value_key
@@ -193,6 +203,9 @@ contains
              (allocated(self%path) .and. size(self%path) > 0)) then
       st = GUATIAO_STAT_READ_ONLY
       msg = 'guatiao: only an owned root value can be wiped'
+    else if (self%box%revealing > 0 .or. self%box%lent > 0) then
+      st = GUATIAO_ERR_BUSY
+      msg = 'guatiao: the tree is being revealed or lent to a call'
     else
       call gt_need(GT_CORE, st, msg)
       if (st == GUATIAO_OK) then
@@ -201,6 +214,112 @@ contains
       end if
     end if
     call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> Calls `proc` with a read-only view over the bytes of a string, a
+  !> number or a byte string, in the node's own memory and valid only
+  !> during the call: nothing is copied, so a secret read this way is
+  !> never left in a buffer the caller must wipe. While `proc` runs the
+  !> tree refuses a change, a wipe and a hand-over (GUATIAO_ERR_BUSY);
+  !> close nothing inside it. GUATIAO_STAT_CLOSED once closed,
+  !> GUATIAO_ERR_BUSY while the tree is lent to a call,
+  !> GUATIAO_ERR_WRONG_KIND for another kind.
+  recursive subroutine value_reveal(self, proc, stat, errmsg)
+    class(guatiao_value), intent(in) :: self
+    procedure(gt_reveal_i) :: proc
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(gt_value), pointer :: n
+    type(gt_box), pointer :: b
+    integer :: st
+    character(:), allocatable :: msg
+    type(c_ptr) :: p
+    msg = ''
+    st = GUATIAO_OK
+    if (self%is_closed()) then
+      st = GUATIAO_STAT_CLOSED
+      msg = 'guatiao: the tree is closed'
+    else
+      p = gt_node(self)
+      if (.not. c_associated(p)) then
+        st = GUATIAO_ERR_NOT_FOUND
+        msg = 'guatiao: nothing at ' // where(self)
+      else
+        call c_f_pointer(p, n)
+        if (n%tag /= GUATIAO_TAG_STRING .and. n%tag /= GUATIAO_TAG_NUMBER .and. &
+            n%tag /= GUATIAO_TAG_BYTES) then
+          st = GUATIAO_ERR_WRONG_KIND
+          msg = 'guatiao: at ' // where(self) // ': want a string, a number or bytes, got ' // tag_name(n%tag)
+        else if (self%box%lent > 0) then
+          st = GUATIAO_ERR_BUSY
+          msg = 'guatiao: the tree is lent to a call'
+        end if
+      end if
+    end if
+    if (st == GUATIAO_OK) then
+      b => self%box
+      b%revealing = b%revealing + 1
+      call reveal_bytes(proc, n%payload%ptr, int(n%payload%len))
+      b%revealing = b%revealing - 1
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  recursive subroutine reveal_bytes(proc, p, n)
+    procedure(gt_reveal_i) :: proc
+    type(c_ptr), intent(in) :: p
+    integer, intent(in) :: n
+    character(len=n), pointer :: view
+    if (n <= 0 .or. .not. c_associated(p)) then
+      call proc('')
+      return
+    end if
+    call c_f_pointer(p, view)
+    call proc(view)
+  end subroutine
+
+  !> Counts a call this tree is lent to (`delta` 1 when the lend starts,
+  !> -1 once it is settled): a reveal, a change or a hand-over is
+  !> refused with GUATIAO_ERR_BUSY meanwhile.
+  recursive subroutine gt_claim_lent(v, delta)
+    type(guatiao_value), intent(in) :: v
+    integer, intent(in) :: delta
+    if (associated(v%box)) v%box%lent = max(0, v%box%lent + delta)
+  end subroutine
+
+  !> Moves the tree `v` owns, as its root and alone, into `alloc`
+  !> through the core's make-local (which overwrites each block it
+  !> leaves), writes the moved root's 40 bytes at `dst` and closes `v`.
+  !> `moved` is false, with nothing changed, for a tree that is shared,
+  !> borrowed, a sub-path or not `tag` (when `tag` is not -1): the
+  !> caller then clones. `stat` is the move's own refusal, the tree
+  !> whole where it was.
+  recursive subroutine gt_move_tree(v, alloc, tag, dst, moved, stat)
+    type(guatiao_value), intent(in) :: v
+    type(c_ptr), intent(in) :: alloc
+    integer(c_int32_t), intent(in) :: tag
+    type(c_ptr), intent(in) :: dst
+    logical, intent(out) :: moved
+    integer, intent(out) :: stat
+    type(gt_value), pointer :: from, to
+    type(gt_value) :: none
+    stat = GUATIAO_OK
+    moved = .false.
+    if (.not. associated(v%box)) return
+    if (v%box%closed .or. .not. v%box%frees .or. v%box%read_only .or. v%view_only) return
+    if (v%box%refs /= 1 .or. v%box%revealing > 0 .or. v%box%lent > 0) return
+    if (.not. allocated(v%path)) return
+    if (size(v%path) > 0) return
+    if (.not. associated(gt_value_make_local)) return
+    call c_f_pointer(v%box%root, from)
+    if (tag /= -1_c_int32_t .and. from%tag /= tag) return
+    stat = int(gt_value_make_local(v%box%root, alloc))
+    if (stat /= GUATIAO_OK) return
+    call c_f_pointer(dst, to)
+    to = from
+    from = none
+    call close_box(v%box)
+    moved = .true.
   end subroutine
 
   !> Whether the tree was closed (or this handle names none).
@@ -364,6 +483,10 @@ contains
     end if
     if (.not. v%box%frees .or. v%box%read_only .or. v%view_only .or. size(v%path) > 0) then
       stat = GUATIAO_STAT_READ_ONLY
+      return
+    end if
+    if (v%box%revealing > 0 .or. v%box%lent > 0) then
+      stat = GUATIAO_ERR_BUSY
       return
     end if
     call c_f_pointer(v%box%root, from)
@@ -1127,12 +1250,13 @@ contains
 
   ! The node a write goes to, checked to be `tag`, and the allocator to
   ! grow it through: the one the container records, else the tree's.
-  recursive subroutine gt_writable_node(self, tag, p, alloc, st, msg)
+  recursive subroutine gt_writable_node(self, tag, p, alloc, st, msg, settling)
     class(guatiao_value), intent(in) :: self
     integer(c_int32_t), intent(in) :: tag
     type(c_ptr), intent(out) :: p, alloc
     integer, intent(out) :: st
     character(:), allocatable, intent(out) :: msg
+    logical, intent(in), optional :: settling
     type(gt_value), pointer :: n
     p = c_null_ptr
     alloc = c_null_ptr
@@ -1142,6 +1266,14 @@ contains
       st = GUATIAO_STAT_READ_ONLY
       msg = 'guatiao: a borrowed view is read-only'
       return
+    end if
+    if (self%box%revealing > 0 .or. self%box%lent > 0) then
+      st = GUATIAO_ERR_BUSY
+      msg = 'guatiao: the tree is being revealed or lent to a call'
+      if (present(settling)) then
+        if (settling .and. self%box%revealing == 0) st = GUATIAO_OK
+      end if
+      if (st /= GUATIAO_OK) return
     end if
     p = gt_node(self)
     alloc = n%payload%alloc
