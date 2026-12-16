@@ -833,6 +833,12 @@ other.wipe();                                          // any Value: overwritten
   provider returns a `String` or a `Value` holding one), never a
   `String`. `KindSlot.sensitive` says it. A Dart provider's answer is
   built there.
+  The caller builds the text, bytes, map, list and value arguments it
+  converts there (a `Value` it already holds is passed as it is), and a
+  refusal is redacted: the message and any answer are wiped unread and the
+  exception keeps the status with the message `[sensitive]`. A Dart
+  provider builds its refusal message there, and a failure of a slot that
+  cannot fail is logged as `[sensitive]`.
 - **What cannot be wiped**: a Dart `String` (`toDart()`, `utf8.decode`
   make one), which the collector keeps and may have copied, and a
   provider's own `String`.
