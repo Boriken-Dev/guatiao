@@ -94,11 +94,14 @@ keys, in insertion order), `tag(x)` (`"absent"`, `"null"`, `"bool"`,
 every block with zeros before releasing it), `is_sensitive(x)` (whether
 any buffer of a node's tree lives in the wiping allocator; `FALSE` for
 plain R data; `print`, `format` and `str` show `[sensitive]`),
-`reveal(x, f)` (calls `f` with a read-only `guatiao_revealed` view over
-a string, number or bytes node's own bytes, supporting `length`, `[`,
-`[[` and `as.raw`; expires when `reveal` returns; `close`, `wipe`,
-writes, handing over and lending raise `Busy` while it runs, as does
-`reveal` while the value is lent to a call), and `wipe(x)` (overwrites
+`reveal(x, f)` (calls `f` with a read-only `guatiao_revealed` view of
+a string, number or bytes node, supporting `length`, `[`, `[[` and
+`as.raw`; expires when `reveal` returns; only `length` copies nothing,
+every element read answers a new R raw vector that is never wiped;
+`close`, `wipe`, writes, handing over and lending raise `Busy` while it
+runs and while a call reads the value as a borrowed argument, and
+`reveal` raises it while the value is lent to a call; one value passed
+both borrowed and lent in one call is refused), and `wipe(x)` (overwrites
 every byte a `guatiao_value`'s tree owns in any allocator, frees it and
 leaves `x` null).
 
@@ -227,12 +230,13 @@ overwrites every block with zeros before releasing it (on `close()`, on
 growth and on moves). `is_sensitive(x)` says whether any buffer of a
 node's tree lives there; `print()`, `format()` and `str()` show
 `[sensitive]` without reading the secret into R. `reveal(x, f)` passes
-`f` a read-only `guatiao_revealed` view over a string, number or bytes
-node's own memory (`length`, `[`, `[[`, `as.raw`) that expires when `f`
-returns; `wipe(x)` overwrites a `guatiao_value` in any allocator, frees
-it and leaves it null. R cannot wipe character strings read into R (kept
-in R's global `CHARSXP` cache) or copies made by `value_data()` or
-`as.raw()`.
+`f` a read-only `guatiao_revealed` view of a string, number or bytes
+node (`length`, `[`, `[[`, `as.raw`) that expires when `f` returns; only
+`length` copies nothing, every element read answers an R raw vector that
+is never wiped. `wipe(x)` overwrites a `guatiao_value` in any allocator,
+frees it and leaves it null. R cannot wipe character strings read into R
+(kept in R's global `CHARSXP` cache) or copies made by `value_data()`,
+`as.raw()` or an element read of a revealed view.
 
 `redact(schema, value, placeholder = "[redacted]", alloc = NULL)`
 answers a new value with every field the schema marks (`x-sensitive` or

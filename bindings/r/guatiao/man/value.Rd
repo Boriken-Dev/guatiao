@@ -56,8 +56,8 @@ not installed).}
 \item{value}{R data or a value to store.}
 \item{src}{A map, as a value or R data, whose entries are copied in,
 replacing collisions.}
-\item{f}{A function receiving a read-only \code{guatiao_revealed} view over
-the node's own bytes during the call.}
+\item{f}{A function receiving a read-only \code{guatiao_revealed} view of
+the node's bytes during the call.}
 }
 \value{\code{value} returns a \code{guatiao_value}, which owns its tree;
 \code{v$key}, \code{v[["key"]]} and \code{v[[i]]} return a view
@@ -108,11 +108,13 @@ overwrites every block with zeros before releasing it. \code{is_sensitive}
 says whether any buffer of a node's tree lives there; \code{print},
 \code{format} and \code{str} show \code{[sensitive]} for it without reading
 it into R. \code{reveal} calls \code{f} with a read-only
-\code{guatiao_revealed} view over a string, number or bytes node's own
-memory (\code{length}, \code{[}, \code{[[}, \code{as.raw}); the view expires
-when \code{reveal} returns, and closing, wiping, mutating, handing over or
-lending the value is refused while it runs, as is \code{reveal} while the
-value is lent to a call. \code{wipe} overwrites every byte a value's tree
+\code{guatiao_revealed} view of a string, number or bytes node
+(\code{length}, \code{[}, \code{[[}, \code{as.raw}); the view expires
+when \code{reveal} returns. Only \code{length} copies nothing: every element
+read answers a new R raw vector, which R frees without wiping. Closing,
+wiping, mutating, handing over or lending the value is refused while
+\code{reveal} runs and while a call reads it as a borrowed argument, and
+\code{reveal} is refused while the value is lent to a call. \code{wipe} overwrites every byte a value's tree
 owns in any allocator, frees it and leaves the value null.
 }
 \examples{

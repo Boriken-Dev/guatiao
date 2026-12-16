@@ -189,11 +189,14 @@ overwrites every block with zeros before releasing it (on `close()`, on
 growth and on moves). `is_sensitive(x)` asks whether any buffer of a
 node's tree lives there, and `print()`, `format()` and `str()` show
 `[sensitive]` without reading it into R. `reveal(ref, f)` calls `f` with a
-read-only `guatiao_revealed` view over a string, number or bytes node's
-own memory (`length`, `[`, `[[`, `as.raw`); the view expires when
-`reveal()` returns, and `close()`, `wipe()`, writes, handing over and
-lending refuse `Busy` while it runs, as `reveal()` refuses while the
-value is lent to a call. `wipe(v)` overwrites every byte a
+read-only `guatiao_revealed` view of a string, number or bytes node
+(`length`, `[`, `[[`, `as.raw`); the view expires when `reveal()`
+returns. Only `length` copies nothing: every element read (`[`, `[[`,
+`as.raw`) answers a new R raw vector, which R frees without wiping. While
+`reveal()` runs, and while a call reads the value as a borrowed argument,
+`close()`, `wipe()`, writes, handing over and lending refuse `Busy`;
+`reveal()` itself refuses while the value is lent to a call. Passing one
+value both borrowed and lent in a single call is refused. `wipe(v)` overwrites every byte a
 `guatiao_value` owns in any allocator, frees it and leaves it null.
 
 `method(..., sensitive = TRUE)` (and `"sensitive": true` in a kind
@@ -205,7 +208,7 @@ provider's answer is built there.
 
 What R cannot wipe: any character string read into R (R interns every
 string in its global `CHARSXP` cache, shared and kept), copies made by
-`value_data()` or `as.raw()`, and whatever a provider keeps of its own.
+`value_data()`, `as.raw()` or any element read of a revealed view, and whatever a provider keeps of its own.
 `redact(schema, value)` replaces every field a schema marks
 (`x-sensitive` or `writeOnly`) at any depth.
 

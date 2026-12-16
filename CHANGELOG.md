@@ -16,10 +16,11 @@ write now.
 
 - **R keeps a secret in the wiping allocator.** `bindings/r/guatiao` gains
   `wiping_alloc()`, `is_sensitive()`, `reveal(x, f)` (a read-only
-  `guatiao_revealed` view over a string, number or bytes node's own
-  memory that expires when the call returns, while `close`, `wipe`,
-  mutations, handing over and lending refuse `Busy` and `reveal` refuses
-  while lent), `wipe()`, `[sensitive]` printing, and `sensitive = TRUE`
+  `guatiao_revealed` view of a string, number or bytes node that
+  expires when the call returns, whose element reads answer unwiped R raw
+  vectors; `close`, `wipe`, mutations, handing over and lending refuse
+  `Busy` while it runs and while a call borrows the value as an argument,
+  and `reveal` refuses while lent), `wipe()`, `[sensitive]` printing, and `sensitive = TRUE`
   on `method()` (and `"sensitive": true` in `kinds_of()`), naming the
   wiping allocator in the carrier, answering a `guatiao_value` kept
   there (a `"string"` answer included, never an R string) and building an
