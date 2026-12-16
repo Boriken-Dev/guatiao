@@ -17,8 +17,40 @@ typedef struct guatiao_object { const void *table; size_t size; void *ctx; } gua
 typedef struct guatiao_value guatiao_value;
 typedef struct guatiao_map guatiao_map;
 typedef struct guatiao_list guatiao_list;
-typedef struct guatiao_string guatiao_string;
-typedef struct guatiao_provider_error guatiao_provider_error;
+typedef struct guatiao_string { uint8_t *ptr; size_t len; size_t cap; const void *alloc; } guatiao_string;
+typedef struct guatiao_provider_error { uint32_t status; guatiao_string message; } guatiao_provider_error;
+
+#ifdef _WIN32
+#include <windows.h>
+
+/* Go's runtime aborts a callback entered on a thread it did not start when
+ * more than 64 MiB of that thread's stack lie below the call (needm reads
+ * the bounds in os_windows.go). A script engine reserves far more for its
+ * own thread, so a slot called there is refused, with a message, rather
+ * than reaching the abort. The margin covers the frames Go adds first. */
+static bool gt_stack_too_deep(void) {
+  MEMORY_BASIC_INFORMATION mbi;
+  char here;
+  if (!VirtualQuery(&here, &mbi, sizeof mbi)) return false;
+  return (uintptr_t)&here - (uintptr_t)mbi.AllocationBase > (((uintptr_t)64 << 20) - ((uintptr_t)32 << 10));
+}
+#else
+static bool gt_stack_too_deep(void) { return false; }
+#endif
+
+static guatiao_status gt_refuse_stack(guatiao_provider_error *err) {
+  static const char text[] =
+      "a Go callback cannot run on this thread: it reserves more than 64 MiB of stack, "
+      "which Go's runtime refuses to enter on Windows";
+  if (err) {
+    err->status = 13; /* GUATIAO_ERR_UNSUPPORTED */
+    err->message.ptr = (uint8_t *)text;
+    err->message.len = sizeof text - 1;
+    err->message.cap = 0;
+    err->message.alloc = NULL;
+  }
+  return 13;
+}
 
 /* watcher_vtable.changed */
 uint32_t gkd79eeb88_call_watcher_changed(void *fn, uintptr_t ctx, const void *a0, size_t a0n, int64_t a1) {
@@ -26,6 +58,7 @@ uint32_t gkd79eeb88_call_watcher_changed(void *fn, uintptr_t ctx, const void *a0
   return ((guatiao_status (*)(void * ctx, guatiao_str name, int64_t total))fn)((void *)ctx, s0, a1);
 }
 static guatiao_status gkd79eeb88_tramp_watcher_changed(void * ctx, guatiao_str name, int64_t total) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gkd79eeb88_watcher_changed((uintptr_t)ctx, (void *)name.ptr, name.len, total);
 }
 void *gkd79eeb88_serve_watcher_changed(void) { return (void *)gkd79eeb88_tramp_watcher_changed; }
@@ -36,6 +69,7 @@ uint32_t gkd79eeb88_call_tally_add(void *fn, uintptr_t ctx, const void *a0, size
   return ((guatiao_status (*)(void * ctx, guatiao_str name, uint32_t by, int64_t * out, guatiao_provider_error * err))fn)((void *)ctx, s0, a1, (int64_t *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gkd79eeb88_tramp_tally_add(void * ctx, guatiao_str name, uint32_t by, int64_t * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gkd79eeb88_tally_add((uintptr_t)ctx, (void *)name.ptr, name.len, by, (void *)out, (void *)err);
 }
 void *gkd79eeb88_serve_tally_add(void) { return (void *)gkd79eeb88_tramp_tally_add; }
@@ -46,6 +80,7 @@ uint32_t gkd79eeb88_call_tally_total(void *fn, uintptr_t ctx, const void *a0, si
   return ((guatiao_status (*)(void * ctx, guatiao_str name, int64_t * out))fn)((void *)ctx, s0, (int64_t *)out);
 }
 static guatiao_status gkd79eeb88_tramp_tally_total(void * ctx, guatiao_str name, int64_t * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gkd79eeb88_tally_total((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)out);
 }
 void *gkd79eeb88_serve_tally_total(void) { return (void *)gkd79eeb88_tramp_tally_total; }
@@ -55,6 +90,7 @@ uint32_t gkd79eeb88_call_tally_all(void *fn, uintptr_t ctx, void *out) {
   return ((guatiao_status (*)(void * ctx, guatiao_map * out))fn)((void *)ctx, (guatiao_map *)out);
 }
 static guatiao_status gkd79eeb88_tramp_tally_all(void * ctx, guatiao_map * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gkd79eeb88_tally_all((uintptr_t)ctx, (void *)out);
 }
 void *gkd79eeb88_serve_tally_all(void) { return (void *)gkd79eeb88_tramp_tally_all; }
@@ -65,6 +101,7 @@ uint32_t gkd79eeb88_call_tally_known(void *fn, uintptr_t ctx, const void *a0, si
   return ((guatiao_status (*)(void * ctx, guatiao_str name, bool * out))fn)((void *)ctx, s0, (bool *)out);
 }
 static guatiao_status gkd79eeb88_tramp_tally_known(void * ctx, guatiao_str name, bool * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gkd79eeb88_tally_known((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)out);
 }
 void *gkd79eeb88_serve_tally_known(void) { return (void *)gkd79eeb88_tramp_tally_known; }
@@ -75,6 +112,7 @@ uint32_t gkd79eeb88_call_tally_checksum(void *fn, uintptr_t ctx, const void *a0,
   return ((guatiao_status (*)(void * ctx, guatiao_bytes data, uint32_t * out))fn)((void *)ctx, s0, (uint32_t *)out);
 }
 static guatiao_status gkd79eeb88_tramp_tally_checksum(void * ctx, guatiao_bytes data, uint32_t * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gkd79eeb88_tally_checksum((uintptr_t)ctx, (void *)data.ptr, data.len, (void *)out);
 }
 void *gkd79eeb88_serve_tally_checksum(void) { return (void *)gkd79eeb88_tramp_tally_checksum; }
@@ -84,6 +122,7 @@ uint32_t gkd79eeb88_call_tally_report(void *fn, uintptr_t ctx, void *a0, void *e
   return ((guatiao_status (*)(void * ctx, const guatiao_object * watcher, guatiao_provider_error * err))fn)((void *)ctx, (const guatiao_object *)a0, (guatiao_provider_error *)err);
 }
 static guatiao_status gkd79eeb88_tramp_tally_report(void * ctx, const guatiao_object * watcher, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gkd79eeb88_tally_report((uintptr_t)ctx, (void *)watcher, (void *)err);
 }
 void *gkd79eeb88_serve_tally_report(void) { return (void *)gkd79eeb88_tramp_tally_report; }
@@ -93,6 +132,7 @@ uint32_t gkd79eeb88_call_tally_load(void *fn, uintptr_t ctx, void *a0, void *out
   return ((guatiao_status (*)(void * ctx, guatiao_map * counts, uint32_t * out, guatiao_provider_error * err))fn)((void *)ctx, (guatiao_map *)a0, (uint32_t *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gkd79eeb88_tramp_tally_load(void * ctx, guatiao_map * counts, uint32_t * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gkd79eeb88_tally_load((uintptr_t)ctx, (void *)counts, (void *)out, (void *)err);
 }
 void *gkd79eeb88_serve_tally_load(void) { return (void *)gkd79eeb88_tramp_tally_load; }

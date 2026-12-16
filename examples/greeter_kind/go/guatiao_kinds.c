@@ -17,8 +17,40 @@ typedef struct guatiao_object { const void *table; size_t size; void *ctx; } gua
 typedef struct guatiao_value guatiao_value;
 typedef struct guatiao_map guatiao_map;
 typedef struct guatiao_list guatiao_list;
-typedef struct guatiao_string guatiao_string;
-typedef struct guatiao_provider_error guatiao_provider_error;
+typedef struct guatiao_string { uint8_t *ptr; size_t len; size_t cap; const void *alloc; } guatiao_string;
+typedef struct guatiao_provider_error { uint32_t status; guatiao_string message; } guatiao_provider_error;
+
+#ifdef _WIN32
+#include <windows.h>
+
+/* Go's runtime aborts a callback entered on a thread it did not start when
+ * more than 64 MiB of that thread's stack lie below the call (needm reads
+ * the bounds in os_windows.go). A script engine reserves far more for its
+ * own thread, so a slot called there is refused, with a message, rather
+ * than reaching the abort. The margin covers the frames Go adds first. */
+static bool gt_stack_too_deep(void) {
+  MEMORY_BASIC_INFORMATION mbi;
+  char here;
+  if (!VirtualQuery(&here, &mbi, sizeof mbi)) return false;
+  return (uintptr_t)&here - (uintptr_t)mbi.AllocationBase > (((uintptr_t)64 << 20) - ((uintptr_t)32 << 10));
+}
+#else
+static bool gt_stack_too_deep(void) { return false; }
+#endif
+
+static guatiao_status gt_refuse_stack(guatiao_provider_error *err) {
+  static const char text[] =
+      "a Go callback cannot run on this thread: it reserves more than 64 MiB of stack, "
+      "which Go's runtime refuses to enter on Windows";
+  if (err) {
+    err->status = 13; /* GUATIAO_ERR_UNSUPPORTED */
+    err->message.ptr = (uint8_t *)text;
+    err->message.len = sizeof text - 1;
+    err->message.cap = 0;
+    err->message.alloc = NULL;
+  }
+  return 13;
+}
 
 /* greeter_vtable.greet */
 uint32_t gk91140e18_call_greeter_greet(void *fn, uintptr_t ctx, const void *a0, size_t a0n, void *out, void *err) {
@@ -26,6 +58,7 @@ uint32_t gk91140e18_call_greeter_greet(void *fn, uintptr_t ctx, const void *a0, 
   return ((guatiao_status (*)(void * ctx, guatiao_str name, guatiao_map * out, guatiao_provider_error * err))fn)((void *)ctx, s0, (guatiao_map *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_greeter_greet(void * ctx, guatiao_str name, guatiao_map * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_greeter_greet((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_greeter_greet(void) { return (void *)gk91140e18_tramp_greeter_greet; }
@@ -36,6 +69,7 @@ uint32_t gk91140e18_call_greeter_shout(void *fn, uintptr_t ctx, const void *a0, 
   return ((guatiao_status (*)(void * ctx, guatiao_str name, guatiao_string * out))fn)((void *)ctx, s0, (guatiao_string *)out);
 }
 static guatiao_status gk91140e18_tramp_greeter_shout(void * ctx, guatiao_str name, guatiao_string * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk91140e18_greeter_shout((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)out);
 }
 void *gk91140e18_serve_greeter_shout(void) { return (void *)gk91140e18_tramp_greeter_shout; }
@@ -46,6 +80,7 @@ uint32_t gk91140e18_call_greeter_start(void *fn, uintptr_t ctx, const void *a0t,
   return ((guatiao_status (*)(void * ctx, guatiao_object listener, guatiao_object * out, guatiao_provider_error * err))fn)((void *)ctx, s0, (guatiao_object *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_greeter_start(void * ctx, guatiao_object listener, guatiao_object * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_greeter_start((uintptr_t)ctx, (void *)listener.table, listener.size, (uintptr_t)listener.ctx, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_greeter_start(void) { return (void *)gk91140e18_tramp_greeter_start; }
@@ -56,6 +91,7 @@ uint32_t gk91140e18_call_greeter_greet_into(void *fn, uintptr_t ctx, const void 
   return ((guatiao_status (*)(void * ctx, guatiao_str name, const guatiao_object * listener, guatiao_provider_error * err))fn)((void *)ctx, s0, (const guatiao_object *)a1, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_greeter_greet_into(void * ctx, guatiao_str name, const guatiao_object * listener, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_greeter_greet_into((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)listener, (void *)err);
 }
 void *gk91140e18_serve_greeter_greet_into(void) { return (void *)gk91140e18_tramp_greeter_greet_into; }
@@ -65,6 +101,7 @@ uint32_t gk91140e18_call_greeter_greet_from(void *fn, uintptr_t ctx, void *a0, v
   return ((guatiao_status (*)(void * ctx, guatiao_map * config, guatiao_map * out, guatiao_provider_error * err))fn)((void *)ctx, (guatiao_map *)a0, (guatiao_map *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_greeter_greet_from(void * ctx, guatiao_map * config, guatiao_map * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_greeter_greet_from((uintptr_t)ctx, (void *)config, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_greeter_greet_from(void) { return (void *)gk91140e18_tramp_greeter_greet_from; }
@@ -74,6 +111,7 @@ uint32_t gk91140e18_call_greeter_check(void *fn, uintptr_t ctx, void *a0, void *
   return ((guatiao_status (*)(void * ctx, guatiao_map * config, bool * out, guatiao_provider_error * err))fn)((void *)ctx, (guatiao_map *)a0, (bool *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_greeter_check(void * ctx, guatiao_map * config, bool * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_greeter_check((uintptr_t)ctx, (void *)config, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_greeter_check(void) { return (void *)gk91140e18_tramp_greeter_check; }
@@ -83,6 +121,7 @@ uint32_t gk91140e18_call_counter_count(void *fn, uintptr_t ctx, void *out) {
   return ((guatiao_status (*)(void * ctx, int64_t * out))fn)((void *)ctx, (int64_t *)out);
 }
 static guatiao_status gk91140e18_tramp_counter_count(void * ctx, int64_t * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk91140e18_counter_count((uintptr_t)ctx, (void *)out);
 }
 void *gk91140e18_serve_counter_count(void) { return (void *)gk91140e18_tramp_counter_count; }
@@ -93,6 +132,7 @@ uint32_t gk91140e18_call_listener_heard(void *fn, uintptr_t ctx, const void *a0,
   return ((guatiao_status (*)(void * ctx, guatiao_str what))fn)((void *)ctx, s0);
 }
 static guatiao_status gk91140e18_tramp_listener_heard(void * ctx, guatiao_str what) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk91140e18_listener_heard((uintptr_t)ctx, (void *)what.ptr, what.len);
 }
 void *gk91140e18_serve_listener_heard(void) { return (void *)gk91140e18_tramp_listener_heard; }
@@ -103,6 +143,7 @@ uint32_t gk91140e18_call_conversation_say(void *fn, uintptr_t ctx, const void *a
   return ((guatiao_status (*)(void * ctx, guatiao_str what, guatiao_provider_error * err))fn)((void *)ctx, s0, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_conversation_say(void * ctx, guatiao_str what, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_conversation_say((uintptr_t)ctx, (void *)what.ptr, what.len, (void *)err);
 }
 void *gk91140e18_serve_conversation_say(void) { return (void *)gk91140e18_tramp_conversation_say; }
@@ -113,6 +154,7 @@ uint32_t gk91140e18_call_conversation_read(void *fn, uintptr_t ctx, void *a0, si
   return ((guatiao_status (*)(void * ctx, guatiao_bytes_mut dst, int64_t * out))fn)((void *)ctx, s0, (int64_t *)out);
 }
 static guatiao_status gk91140e18_tramp_conversation_read(void * ctx, guatiao_bytes_mut dst, int64_t * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk91140e18_conversation_read((uintptr_t)ctx, (void *)dst.ptr, dst.len, (void *)out);
 }
 void *gk91140e18_serve_conversation_read(void) { return (void *)gk91140e18_tramp_conversation_read; }
@@ -122,6 +164,7 @@ uint32_t gk91140e18_call_conversation_turns(void *fn, uintptr_t ctx, void *out) 
   return ((guatiao_status (*)(void * ctx, int64_t * out))fn)((void *)ctx, (int64_t *)out);
 }
 static guatiao_status gk91140e18_tramp_conversation_turns(void * ctx, int64_t * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk91140e18_conversation_turns((uintptr_t)ctx, (void *)out);
 }
 void *gk91140e18_serve_conversation_turns(void) { return (void *)gk91140e18_tramp_conversation_turns; }
@@ -131,6 +174,7 @@ uint32_t gk91140e18_call_wide_echo_i64(void *fn, uintptr_t ctx, int64_t a0, void
   return ((guatiao_status (*)(void * ctx, int64_t x, int64_t * out, guatiao_provider_error * err))fn)((void *)ctx, a0, (int64_t *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_wide_echo_i64(void * ctx, int64_t x, int64_t * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_wide_echo_i64((uintptr_t)ctx, x, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_wide_echo_i64(void) { return (void *)gk91140e18_tramp_wide_echo_i64; }
@@ -140,6 +184,7 @@ uint32_t gk91140e18_call_wide_echo_u64(void *fn, uintptr_t ctx, uint64_t a0, voi
   return ((guatiao_status (*)(void * ctx, uint64_t x, uint64_t * out, guatiao_provider_error * err))fn)((void *)ctx, a0, (uint64_t *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk91140e18_tramp_wide_echo_u64(void * ctx, uint64_t x, uint64_t * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk91140e18_wide_echo_u64((uintptr_t)ctx, x, (void *)out, (void *)err);
 }
 void *gk91140e18_serve_wide_echo_u64(void) { return (void *)gk91140e18_tramp_wide_echo_u64; }
