@@ -33,9 +33,11 @@ func rhaiSource(t *testing.T) string {
 	return path
 }
 
-// The check is called off the host's thread and obeyed both ways, where Go's
-// runtime accepts a callback on that thread.
-func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHolds(t *testing.T) {
+// The check is called off the host's thread and obeyed both ways. Where the
+// engine's thread reserves more than 64 MiB of stack on Windows, which Go's
+// runtime cannot attach a callback on, the source is refused with that
+// reason instead and nothing loads.
+func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHoldsOrIsRefusedForItsStack(t *testing.T) {
 	source := rhaiSource(t)
 	repo := testenv.Repo()
 	config := map[string]any{
@@ -46,10 +48,14 @@ func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHolds(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	host := testenv.ThreadID()
 	// A mapped library cannot be deleted on Windows, so its copy is left to
-	// the temporary directory rather than the test's cleanup.
+	// the checkout's scratch folder rather than the test's cleanup.
 	copies := filepath.Join(t.TempDir(), "copies")
 	if runtime.GOOS == "windows" {
-		dir, err := os.MkdirTemp("", "guatiao-go-rhai-copies-")
+		scratch := filepath.Join(repo, "target", "tmp", "go-tests")
+		if err := os.MkdirAll(scratch, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dir, err := os.MkdirTemp(scratch, "rhai-copies-")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,12 +93,19 @@ func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHolds(t *testing.T) {
 		if err := reg.AddSourceFile(source, config); err != nil {
 			// Go's runtime aborts a callback entered on a thread reserving
 			// more than 64 MiB of stack, which the engine's thread can on
-			// Windows: the check is then refused with its reason.
-			if runtime.GOOS == "windows" && strings.Contains(err.Error(), "64 MiB of stack") {
-				reg.Close()
-				t.Skip("the engine's thread reserves too much stack for a Go callback: " + err.Error())
+			// Windows: the check is then refused with its reason, and
+			// nothing loads.
+			if runtime.GOOS != "windows" || !strings.Contains(err.Error(), "64 MiB of stack") {
+				t.Fatal(err)
 			}
-			t.Fatal(err)
+			if !errors.Is(err, guatiao.ErrCheckRefused) {
+				t.Errorf("the refusal is not CheckRefused: %v", err)
+			}
+			if libs, lerr := reg.Libraries(); lerr != nil || len(libs) != 0 {
+				t.Fatalf("a refused source loaded libraries: %v %v", libs, lerr)
+			}
+			reg.Close()
+			return
 		}
 		changed, err := reg.Refresh()
 		if err != nil {
