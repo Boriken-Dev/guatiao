@@ -14,6 +14,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -100,6 +101,15 @@ inline std::string read_repo_file(const std::string& rel) {
   std::ostringstream out;
   out << in.rdbuf();
   return out.str();
+}
+
+/// A folder for the libraries and copies a test builds, under the checkout's
+/// `target/tmp`, not the system temp: verified loading refuses a copy
+/// directory another account can write to, and the system temp may grant that.
+inline std::filesystem::path scratch_root() {
+  auto root = std::filesystem::path(GUATIAO_REPO) / "target" / "tmp" / "cpp-tests";
+  std::filesystem::create_directories(root);
+  return root;
 }
 
 inline std::string hex_of(const std::vector<std::uint8_t>& b) {
