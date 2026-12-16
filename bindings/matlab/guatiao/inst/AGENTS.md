@@ -283,6 +283,13 @@ the original stays in its own allocator: build it in `wiping_alloc` or answer
 with M data. `Value.wipe()` overwrites every
 owned byte in any allocator and frees the tree, leaving it closed.
 
+A sensitive slot's refusal is wiped unread: the error keeps the status and
+its message is `[sensitive]` (an answer the slot wrote first is wiped too).
+Text, bytes, value, map and list arguments built from MATLAB data for a
+sensitive slot are built in the wiping allocator; a held `guatiao.Value` is
+passed as it is. An M provider's refusal of a sensitive slot is built in the
+wiping allocator.
+
 `guatiao.redact(schema, value, placeholder, 'Alloc', a)`: a new
 `guatiao.Value` with every field the schema marks (`x-sensitive` or
 `writeOnly`) replaced by `placeholder` (default `'[redacted]'`) at any

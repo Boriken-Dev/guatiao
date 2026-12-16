@@ -203,6 +203,15 @@ A `guatiao.Value` it answers is copied into the wiping allocator: answer
 with M data, or with a `Value` built in `guatiao.wiping_alloc()`, since the
 original stays in the allocator it was built in until closed or wiped.
 
+A refusal of a sensitive slot is never read: its message is overwritten and
+freed unread, and the error keeps the status with `[sensitive]` as its
+message; an answer the slot wrote before refusing is wiped. What the call
+builds from MATLAB data for a sensitive slot (text, bytes, `'value'`,
+`'map'` and `'list'` arguments) is built in the wiping allocator; a
+`guatiao.Value` already held is passed as it is. A provider in M refuses a
+sensitive slot with its words built in the wiping allocator, and the
+gateway overwrites its own copies of them.
+
 ## Threads
 
 M code runs only on the interpreter's thread. A slot an M provider or
