@@ -14,8 +14,8 @@ ships no native code of its own.
 
 | import | what |
 | --- | --- |
-| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `useLibrary`, the errors |
-| `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer` |
+| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `wipingAlloc`, `RevealedBytes`, `useLibrary`, the errors |
+| `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer`, `SensitiveText` |
 | `guatiao/describe` | `describeInterfaces`, `floorHashOf`, `DescribeError`: a kind written as TypeScript interfaces, read into its description (needs `typescript` 7.0 or newer, and the library for the floor hash) |
 | `guatiao-kind` (bin) | writes `<base>.js` and `<base>.d.ts` from a kinds description, or from TypeScript interfaces |
 | `guatiao/provide` | `Provider`, `library`, `libraryOf`, `Library`, `s` (configuration schemas) |
@@ -90,8 +90,9 @@ cast. `ref.boolOr`,
 `intOr(fallback: bigint)` (a signed 64-bit integer; a fraction, an
 exponent, another kind or out of range falls back, never truncates),
 `numberOr`, `stringOr` read one field. Also `ref.tag` (a `Tag`),
-`isAbsent()`, `isNull()`, `asMap()` / `asList()` (`TypeError` for another
-kind), `clone()` (a deep, independent `Value`).
+`isAbsent()`, `isNull()`, `isSensitive`, `reveal(fn)` (see Secrets),
+`toString()`, `asMap()` / `asList()` (`TypeError` for another kind),
+`clone()` (a deep, independent `Value`), and `value.wipe()`.
 
 **`MapRef`**: `size`, `has(k)`, `get(k)` (a `Ref`, or `undefined`),
 `set(k, v)` (returns the map), `delete(k)` (whether there was one),
@@ -261,10 +262,10 @@ export class Hello extends Provider implements Greeter {
 `Kind` whose static fields describe it: `kind` (its name; default the
 class name in snake_case), `floorHash`, `object` (an object kind), `doc`,
 and `slots`, a `slot(...args)` per slot in table order, refined by
-`.returns(answer)`, `.required()`, `.fallible()`, `.doc(text)` and
-`.named(...argNames)` (the arguments' names in the description, one per
-argument or a `TypeError` when the kind is described; default `arg0`,
-`arg1`). The class itself is
+`.returns(answer)`, `.required()`, `.fallible()`, `.sensitive()`,
+`.doc(text)` and `.named(...argNames)` (the arguments' names in the
+description, one per argument or a `TypeError` when the kind is described;
+default `arg0`, `arg1`). The class itself is
 the kind wherever one is asked for; it is described on first use, which
 must be at module level like `kind()`. `Implementation<typeof Echo>` and
 `Remote<typeof Echo>` read its statics.
@@ -304,7 +305,8 @@ is), else the nearest one above each file.
   otherwise); `extends ObjectKind` makes it an object kind, and extending
   anything else is refused. A doc comment is the kind's `doc`.
 - A method is a slot, in order: `name?(...)` an optional one, a plain one
-  required, in any order. `@throws` marks it fallible;
+  required, in any order. `@throws` marks it fallible; `@sensitive` (or
+  `SensitiveText` as its answer) marks it sensitive;
   its doc comment is the slot's. A name must come back from its snake_case
   (`methodName(slotName(m)) === m`). No type parameters, optional or rest
   arguments; an answer is always written (`: void` for none).
@@ -321,7 +323,7 @@ is), else the nearest one above each file.
 | `Taken<Ref>`, `Taken<MapRef>`, `Taken<ListRef>` | the tree handed over | -- |
 | `Lent<Ref>`, `Lent<MapRef>`, `Lent<ListRef>` | the tree lent | -- |
 | `Taken<K>`, `Lent<K>`; `K`, an object kind | `object` taken, lent | `object` of `K` |
-| `ValueAnswer`, `MapAnswer`, `ListAnswer` | -- | `value`, `map`, `list` |
+| `ValueAnswer`, `MapAnswer`, `ListAnswer`, `SensitiveText` | -- | `value`, `map`, `list`, sensitive `text` |
 
   A bare `number` or `bigint`, a union (but `Ref | null`), a bare object
   kind as an argument, a bare list, or anything else is refused. The
@@ -364,8 +366,10 @@ export type Greeter = Implementation<typeof Greeter>;
 
 `kind(name, { floorHash, object?, methods })`: `required` marks a slot
 every table fills, wherever it is, `fallible` one ending in
-`guatiao_provider_error *err`, `object: true` an object kind (`destroy`
-first). A slot is found by position, so a method's name is free; it may
+`guatiao_provider_error *err`, `sensitive` one whose answer is a secret
+(not part of the floor hash; text answers a `Value` kept in
+`wipingAlloc()`, `SensitiveText` on the implementation), `object: true` an
+object kind (`destroy` first). A slot is found by position, so a method's name is free; it may
 not be `has`, `close`, `closed`, `kind`, `ctx`, `size`, `table`, `then`
 or a name `Object.prototype` has. A description that is not one throws
 `TypeError` naming the method. `Implementation<typeof K>` is what a
@@ -428,7 +432,8 @@ It is held until its holder destroys it (handed over), when its
 BadValue('nobody to greet')`) and the caller reads that status and
 message; any other error crosses as `GUATIAO_ERR_INTERNAL` with `"Name:
 message"`. A slot that cannot fail has no `err`: the error is reported as
-a `GuatiaoWarning` (`process.emitWarning`) and the status crosses alone.
+a `GuatiaoWarning` (`process.emitWarning`) and the status crosses alone
+(a sensitive slot's warning says `[sensitive]` in place of the message).
 A method answers before it returns: a promise is refused as `Internal`.
 
 **Describe kinds and build libraries at module level.** koffi cannot
@@ -652,6 +657,44 @@ using shown = redact(schema, value, '[redacted]');
 Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced at
 any depth, and whatever the schema does not describe is hidden too.
 Local `$ref`s are followed. `WrongKind` for a schema that is not a map.
+
+**Where a secret lives.** `wipingAlloc()` is the library's wiping
+allocator: every block freed through it is overwritten with zeros first,
+the one a growing string or list leaves included.
+
+```ts
+using secret = new Value({ token: 't0ken' }, { alloc: wipingAlloc() });
+secret.isSensitive;                 // true: some part lives there
+secret.toString();                  // 'Value [sensitive]' (inspect too)
+secret.asMap().get('token')!.reveal((bytes) => use(bytes));
+// secret.close() overwrites, then frees; other.wipe() overwrites any Value and frees it
+```
+
+- `Ref.reveal(fn)`: passes a read-only `RevealedBytes` view over a
+  string's, number's or bytes' own memory (no copy made), released when
+  `fn` returns (`TypeError` for any other node or after `fn` returns); a
+  node no `Value` owns (`Registry.providerConfig`) is revealed through a
+  private copy in the wiping allocator, wiped when `fn` returns; the view
+  hands itself, never the raw array or its buffer, to `valueOf` and every
+  iteration callback; while `fn` runs, `close()`, `wipe()`, handing over (`t.taken`), lending
+  (`t.lent`) and changes to it throw `TypeError`; a reveal through
+  `borrow(v, ..)` counts against `v`. While a value is lent to a call,
+  `reveal(fn)`, changes, `close()`, `wipe()`, a second lend and borrowing
+  it throw `TypeError`; while borrowed by a call, changes, `close()`,
+  `wipe()` and lending it do, so one call never has one value lent and
+  borrowed, or lent twice.
+- `Ref.isSensitive`; `inspect` and `toString()` show `[sensitive]` when
+  true (`Value <closed>` once closed). `Value.wipe()` overwrites every
+  byte a tree holds, in any allocator, and frees it, leaving it null.
+- **A slot marked sensitive** (`slot().sensitive()`, `@sensitive` or
+  `SensitiveText` in interfaces, `"sensitive": true` in a description;
+  not hashed): names `wipingAlloc()` in its carrier and answers a `Value`
+  kept there, text included (`SensitiveText` on the provider interface,
+  `Value` on the remote), never a JS `string`; a Node provider builds its
+  answer and refusal message there.
+- **What cannot be wiped**: a JS `string` (`toJS()`, `stringOr()`,
+  `GuatiaoError.message`) or copied `Uint8Array` (`bytes.slice()`), and
+  a provider's own `string`.
 
 ## ffi: for a package over another guatiao library
 

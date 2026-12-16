@@ -304,6 +304,10 @@ const TEXT_FORMS = ['date', 'time', 'datetime', 'timestamp', 'span'] as const;
 
 const CORE: readonly Declared[] = [
   ['uint32_t guatiao_alloc_default(void *out)'],
+  ['uint32_t guatiao_alloc_wiping(void *out)'],
+  ['bool guatiao_alloc_is_wiping(void *alloc)'],
+  ['bool guatiao_value_is_sensitive(void *value)'],
+  ['uint32_t guatiao_value_wipe(void *value)'],
   ['uint32_t guatiao_value_free(void *value)'],
   ['uint32_t guatiao_value_clone(void *alloc, void *src, void *out)'],
   ['uint32_t guatiao_value_make_local(void *value, void *alloc)'],
@@ -398,6 +402,7 @@ export class Surface {
   readonly fn: Readonly<Record<string, NativeFn>>;
   readonly missing: ReadonlySet<string>;
   private allocPtr: bigint | undefined;
+  private wipingPtr: bigint | undefined;
 
   constructor(file: string, exports: readonly Declared[]) {
     const k = koffi();
@@ -432,6 +437,20 @@ export class Surface {
       this.allocPtr = ptr;
     }
     return this.allocPtr;
+  }
+
+  /**
+   * The address of this library's wiping allocator, filled by
+   * `guatiao_alloc_wiping` once and kept for the process: every block
+   * freed through it is overwritten with zeros first.
+   */
+  get wipingAlloc(): bigint {
+    if (this.wipingPtr === undefined) {
+      const ptr = alloc(SIZE.alloc);
+      raiseForStatus(this.fn.guatiao_alloc_wiping!(ptr) as number, 'guatiao_alloc_wiping failed');
+      this.wipingPtr = ptr;
+    }
+    return this.wipingPtr;
   }
 }
 

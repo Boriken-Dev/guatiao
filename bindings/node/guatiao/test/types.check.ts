@@ -6,8 +6,21 @@
 // error, or the type check fails. Compiled by `npm run typecheck`, never
 // run.
 
-import type { ListRef, MapRef, Value } from '../src/index.js';
-import { type Implementation, Kind, type Lent, type Remote, type Taken, type i32, type i64, type u32, type u64, slot, t } from '../src/kinds.js';
+import type { ListRef, MapRef, RevealedBytes, Value } from '../src/index.js';
+import {
+  type Implementation,
+  Kind,
+  type Lent,
+  type Remote,
+  type SensitiveText,
+  type Taken,
+  type i32,
+  type i64,
+  type u32,
+  type u64,
+  slot,
+  t,
+} from '../src/kinds.js';
 import type { Tally as TallyInterface, Watcher as WatcherInterface } from '../../../../examples/tally_kind/tally_kind.ts';
 import { Provider } from '../src/provide.js';
 import { Conversation, Counter, Greeter, Listener } from '../../../../examples/greeter_kind/node/greeter_kind.js';
@@ -185,4 +198,49 @@ export class WrongTotal implements TallyInterface {
   total(name: string): string {
     return name;
   }
+}
+
+// ---- secrets and sensitive slots -------------------------------------------------------
+
+class Vault extends Kind {
+  static readonly floorHash = 9;
+  static readonly slots = {
+    pin: slot().returns(t.text).required().sensitive(),
+    label: slot().returns(t.text).required(),
+  };
+}
+
+export class VaultProvider extends Provider implements Implementation<typeof Vault> {
+  static override readonly kinds = [Vault];
+  pin(): SensitiveText {
+    return '1234';
+  }
+  label(): string {
+    return 'vault';
+  }
+}
+
+export class BadVaultProvider extends Provider implements Implementation<typeof Vault> {
+  static override readonly kinds = [Vault];
+  // @ts-expect-error -- `pin` answers text (string or Ref)
+  pin(): number {
+    return 1234;
+  }
+  label(): string {
+    return 'vault';
+  }
+}
+
+export function readVault(vault: Remote<typeof Vault>): Value {
+  // @ts-expect-error -- a sensitive text slot answers a Value, never a string
+  const leaked: string = vault.pin();
+  void leaked;
+  const label: string = vault.label();
+  void label;
+  const pin: Value = vault.pin();
+  pin.reveal((bytes: RevealedBytes) => {
+    // @ts-expect-error -- revealed bytes are read-only
+    bytes[0] = 0;
+  });
+  return pin;
 }

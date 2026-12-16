@@ -101,3 +101,12 @@ export type Lent<T extends Passable> = T & { readonly [mark]?: 'lent' };
 
 /** What a slot answering a value may return (`value`). @guatiaoType answer_value */
 export type ValueAnswer = unknown;
+
+/**
+ * What a sensitive slot answering text may return (`text`): a provider may
+ * return a `string` or a `Ref`, and a caller gets a `Value` kept in the
+ * wiping allocator, never a `string`.
+ *
+ * @guatiaoType sensitive_text
+ */
+export type SensitiveText = string | Ref;

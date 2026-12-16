@@ -129,7 +129,12 @@ function spellArg(arg: TypeDescription, names: ReadonlyMap<string, string>, wher
   }
 }
 
-function spellAnswer(answer: TypeDescription | undefined, names: ReadonlyMap<string, string>, where: string): Spelled {
+function spellAnswer(
+  answer: TypeDescription | undefined,
+  names: ReadonlyMap<string, string>,
+  where: string,
+  sensitive = false,
+): Spelled {
   if (answer === undefined) return { caller: 'void', method: 'void' };
   const type = answer.type;
   if (type === 'bool') return { caller: 'boolean', method: 'boolean' };
@@ -137,6 +142,7 @@ function spellAnswer(answer: TypeDescription | undefined, names: ReadonlyMap<str
   if (WIDE.has(type)) return { caller: 'bigint', method: 'number | bigint' };
   switch (type) {
     case 'text':
+      if (sensitive) return { caller: 'g.Value', method: 'k.SensitiveText' };
       return { caller: 'string', method: 'string' };
     case 'value':
       return { caller: 'g.Value', method: 'unknown' };
@@ -195,7 +201,7 @@ function declareKind(kind: KindDescription, names: ReadonlyMap<string, string>):
     const method = methodName(slot.name);
     const named = argNames(slot.args ?? [], where);
     const args = (slot.args ?? []).map((arg, i) => ({ name: named[i]!, ...spellArg(arg, names, `${where} argument ${i}`) }));
-    const answer = spellAnswer(slot.answer, names, `${where} answer`);
+    const answer = spellAnswer(slot.answer, names, `${where} answer`, slot.sensitive === true);
     impl.push(...docComment(slot.doc, '  '));
     impl.push(`  ${method}${slot.required ? '' : '?'}(${args.map((a) => `${a.name}: ${a.method}`).join(', ')}): ${answer.method};`);
     const lacking = slot.required ? [] : ['Throws `Unsupported` when the table lacks it: `has()` asks first.'];

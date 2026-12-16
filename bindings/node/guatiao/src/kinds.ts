@@ -37,13 +37,30 @@
 import { ALLOC, KIND_HEADER, OBJECT, OWNED, PROVIDER_ERROR, SIZE, Status, Tag, VALUE, WORD } from './abi.js';
 import { BadValue, FloorMismatch, GuatiaoError, Internal, NullArgument, Unsupported, errorFor } from './errors.js';
 import * as n from './native.js';
-import { ListRef, MapRef, Ref, Value, adopt, writeJS, type Owner } from './value.js';
+import {
+  type Owner,
+  ListRef,
+  MapRef,
+  Ref,
+  Value,
+  adopt,
+  checkUnrevealed,
+  markBorrowed,
+  markLent,
+  unmarkBorrowed,
+  unmarkLent,
+  wipingAlloc,
+  writeJS,
+} from './value.js';
+
+import type { SensitiveText } from './markers.js';
 
 export type {
   Borrowed,
   BytesMut,
   Lent,
   ObjectKind,
+  SensitiveText,
   Taken,
   ValueAnswer,
   f32,
@@ -85,6 +102,12 @@ export interface MethodSpec {
   readonly required?: boolean;
   /** A slot ending in `guatiao_provider_error *err`: it can refuse. */
   readonly fallible?: boolean;
+  /**
+   * A slot whose answer is a secret: a caller names the wiping allocator
+   * for it, and gets a tree or text back as a `Value` kept there. Not
+   * part of the floor hash.
+   */
+  readonly sensitive?: boolean;
   /** What the slot does, for the description. */
   readonly doc?: string;
   /** The arguments' names, for the description (default `arg0`, `arg1`, ...). */
@@ -158,6 +181,11 @@ export interface Slot<S extends MethodSpec = MethodSpec> {
   required(): Slot<Omit<S, 'required'> & { readonly required: true }>;
   /** A slot ending in `guatiao_provider_error *err`: it can refuse. */
   fallible(): Slot<Omit<S, 'fallible'> & { readonly fallible: true }>;
+  /**
+   * A slot whose answer is a secret: a caller names the wiping allocator
+   * for it, and gets a tree or text back as a `Value` kept there.
+   */
+  sensitive(): Slot<Omit<S, 'sensitive'> & { readonly sensitive: true }>;
   /** What the slot does, for the description. */
   doc(text: string): Slot<S>;
   /** The arguments' names, in order, for the description. */
@@ -197,12 +225,26 @@ type CallArgs<S extends MethodSpec> = S['args'] extends infer A extends readonly
 type ImplArgs<S extends MethodSpec> = S['args'] extends infer A extends readonly unknown[]
   ? { -readonly [I in keyof A]: A[I] extends Shape<any, infer X, any, any> ? X : never }
   : [];
-type CallAnswer<A> =
-  A extends ObjectKindLike ? ObjectHandle<A> : A extends Shape<any, any, infer X, any> ? X : void;
-type ImplAnswer<A> =
-  A extends ObjectKindLike ? Implementation<A> | ObjectHandle<A> : A extends Shape<any, any, any, infer X> ? X : void;
-type CallMethod<S extends MethodSpec> = (...args: CallArgs<S>) => CallAnswer<S['answer']>;
-type ImplMethod<S extends MethodSpec> = (...args: ImplArgs<S>) => ImplAnswer<S['answer']>;
+type CallAnswer<A, Sensitive = false> = A extends ObjectKindLike
+  ? ObjectHandle<A>
+  : A extends Shape<any, any, infer X, any>
+    ? Sensitive extends true
+      ? X extends string
+        ? Value
+        : X
+      : X
+    : void;
+type ImplAnswer<A, Sensitive = false> = A extends ObjectKindLike
+  ? Implementation<A> | ObjectHandle<A>
+  : A extends Shape<any, any, any, infer X>
+    ? Sensitive extends true
+      ? X extends string
+        ? SensitiveText
+        : X
+      : X
+    : void;
+type CallMethod<S extends MethodSpec> = (...args: CallArgs<S>) => CallAnswer<S['answer'], S['sensitive']>;
+type ImplMethod<S extends MethodSpec> = (...args: ImplArgs<S>) => ImplAnswer<S['answer'], S['sensitive']>;
 
 type ImplOf<M> = M extends Methods
   ? { [N in keyof M as M[N]['required'] extends true ? N : never]: ImplMethod<M[N]> } & {
@@ -363,6 +405,7 @@ class CallView implements Owner {
   checkWritable(): void {
     this.#scope.checkOpen();
     if (this.#alloc === undefined) throw new TypeError('a borrowed value is read-only');
+    checkUnrevealed(this);
   }
 
   buildAlloc(): bigint {
@@ -435,29 +478,39 @@ function makeLocal(node: bigint, alloc: bigint): number {
 }
 
 /**
+ * The root at `node`, from `n.alloc`, moved into `alloc` (this binding's or
+ * the wiping allocator) so it outlives the library that built it. Freed,
+ * and the refusal thrown, when the move fails.
+ */
+function homedIn(node: bigint, what: string, alloc: bigint): bigint {
+  const status = makeLocal(node, alloc);
+  if (status !== Status.OK) {
+    n.freeNode(node);
+    n.release(node);
+    const where = alloc === wipingAlloc() ? 'the wiping allocator' : "this binding's allocator";
+    throw errorFor(status, `moving ${what} into ${where}`);
+  }
+  return node;
+}
+
+/**
  * The root at `node`, from `n.alloc`, moved into this binding's allocator
  * so it outlives the library that built it: a slot's answer, or a tree a
  * caller handed over. Freed, and the refusal thrown, when the move fails.
  */
 function homed(node: bigint, what: string): bigint {
-  const status = makeLocal(node, binding());
-  if (status !== Status.OK) {
-    n.freeNode(node);
-    n.release(node);
-    throw errorFor(status, `moving ${what} into this binding's allocator`);
-  }
-  return node;
+  return homedIn(node, what, binding());
 }
 
 /** Fills a `guatiao_provider_error *` with `status` and owned `message`. */
-function writeErr(err: bigint | null, status: number, message: string): void {
+function writeErr(err: bigint | null, status: number, message: string, alloc?: bigint): void {
   if (!err) return;
   n.setU32(err, PROVIDER_ERROR.status, status);
   const at = err + BigInt(PROVIDER_ERROR.message);
   n.zero(at, SIZE.string);
   if (!message) return;
   try {
-    const text = new Value(message);
+    const text = new Value(message, alloc === undefined ? {} : { alloc });
     const moved = text.moveOut();
     text.close();
     n.copy(at, moved + BigInt(VALUE.payload), SIZE.string);
@@ -704,10 +757,19 @@ class BytesMutShape extends ShapeImpl {
   }
 }
 
-/** Owned text as an answer (`guatiao_string *out`). */
+/**
+ * Owned text as an answer (`guatiao_string *out`).
+ *
+ * Sensitive, the caller gets it as a `Value` holding the string in the
+ * wiping allocator, never as a `string`, and a Node callee's answer is
+ * built there.
+ */
 class Text extends ShapeImpl {
   readonly name = 'text';
   override readonly answers = true;
+  constructor(readonly sensitive = false) {
+    super();
+  }
   override describe(): TypeDescription {
     return { type: 'text' };
   }
@@ -715,6 +777,13 @@ class Text extends ShapeImpl {
     return scope.block(SIZE.string);
   }
   override answer(out: bigint): unknown {
+    if (this.sensitive) {
+      const node = n.alloc(SIZE.value);
+      n.setU32(node, VALUE.tag, Tag.STRING);
+      n.copy(node + BigInt(VALUE.payload), out, SIZE.string);
+      const wiping = wipingAlloc();
+      return adopt(homedIn(node, 'the answer', wiping), wiping);
+    }
     try {
       return n.textAt(n.ptrAt(out, OWNED.ptr), n.size(out, OWNED.len));
     } catch {
@@ -727,6 +796,30 @@ class Text extends ShapeImpl {
     n.freeString(out);
   }
   override write(out: bigint, result: unknown): void {
+    if (this.sensitive) {
+      const wiping = wipingAlloc();
+      if (result instanceof Ref) {
+        const node = ownedTree(result, Tag.STRING, wiping);
+        try {
+          const status = makeLocal(node, wiping);
+          if (status !== Status.OK) {
+            n.freeNode(node);
+            throw errorFor(status, 'moving the answer into the wiping allocator');
+          }
+          n.copy(out, node + BigInt(VALUE.payload), SIZE.string);
+        } finally {
+          n.release(node);
+        }
+        return;
+      }
+      if (typeof result !== 'string') throw new TypeError(`a sensitive text answer is a string or a Ref, not ${typeof result}`);
+      const text = new Value(result, { alloc: wiping });
+      const moved = text.moveOut();
+      text.close();
+      n.copy(out, moved + BigInt(VALUE.payload), SIZE.string);
+      n.release(moved);
+      return;
+    }
     if (typeof result !== 'string') throw new TypeError(`a text answer is a string, not ${typeof result}`);
     const text = new Value(result);
     const moved = text.moveOut();
@@ -746,11 +839,16 @@ class Tree extends ShapeImpl {
     readonly name: string,
     readonly tag: number | undefined,
     readonly mode: Mode,
+    readonly sensitive = false,
   ) {
     super();
     this.answers = mode === 'answer';
     this.takes = mode === 'take';
     this.cArg = mode === 'answer' ? undefined : 'void *';
+  }
+
+  #home(): bigint {
+    return this.sensitive ? wipingAlloc() : binding();
   }
 
   override describe(): TypeDescription {
@@ -789,8 +887,11 @@ class Tree extends ShapeImpl {
     if (this.mode === 'borrow') {
       if ((value === null || value === undefined) && this.tag === undefined) return null;
       let ref: Ref;
-      if (value instanceof Ref) ref = value;
-      else {
+      if (value instanceof Ref) {
+        markBorrowed(value.owner);
+        scope.after(() => unmarkBorrowed(value.owner));
+        ref = value;
+      } else {
         const built = scope.keep(new Value(value));
         scope.after(() => built.close());
         ref = built;
@@ -802,6 +903,8 @@ class Tree extends ShapeImpl {
         throw new TypeError(`${this.toString()} takes a Value or a Ref, so what the callee changes has somewhere to go`);
       }
       value.owner.checkWritable();
+      markLent(value.owner);
+      scope.after(() => unmarkLent(value.owner));
       const node = value.requireNode();
       // What the callee grew it with may be in its library's allocator:
       // moved into the one the tree records now, which a callee writing a
@@ -817,18 +920,20 @@ class Tree extends ShapeImpl {
 
   override outSlot(scope: Scope): bigint {
     // The carrier: owns nothing, and names the allocator to build in.
+    const home = this.#home();
     if (this.tag === undefined) {
       const out = scope.block(SIZE.value);
-      n.setPtr(out, VALUE.payload + OWNED.alloc, binding());
+      n.setPtr(out, VALUE.payload + OWNED.alloc, home);
       return out;
     }
     const out = scope.block(SIZE.map);
-    n.setPtr(out, OWNED.alloc, binding());
+    n.setPtr(out, OWNED.alloc, home);
     return out;
   }
 
   override answer(out: bigint): unknown {
-    return adopt(homed(this.#nodeOver(out, n.alloc(SIZE.value)), 'the answer'), binding());
+    const home = this.#home();
+    return adopt(homedIn(this.#nodeOver(out, n.alloc(SIZE.value)), 'the answer', home), home);
   }
 
   override drop(out: bigint): void {
@@ -869,9 +974,17 @@ class Tree extends ShapeImpl {
 
   override write(out: bigint, result: unknown): void {
     const named = n.ptrAt(out, this.tag === undefined ? VALUE.payload + OWNED.alloc : OWNED.alloc);
-    const alloc = complete(named) ? named : binding();
+    const alloc = complete(named) ? named : this.#home();
     let node = ownedTree(result, this.tag, alloc);
-    if (alloc === named && recordedAlloc(node) !== named) {
+    if (this.sensitive) {
+      const status = makeLocal(node, alloc);
+      if (status !== Status.OK) {
+        n.freeNode(node);
+        n.release(node);
+        const where = alloc === wipingAlloc() ? 'the wiping allocator' : 'the carrier allocator';
+        throw errorFor(status, `moving the answer into ${where}`);
+      }
+    } else if (alloc === named && recordedAlloc(node) !== named) {
       // A tree moved in from elsewhere: copied into the allocator the
       // caller asked for, so nothing it keeps needs another one.
       const copy = n.alloc(SIZE.value);
@@ -1109,6 +1222,15 @@ function objectKind(what: unknown): KindImpl | undefined {
 
 // ---- a kind ------------------------------------------------------------------------
 
+/** The answer `shape` takes in a slot its kind marks sensitive. */
+function sensitiveAnswer(shape: ShapeImpl): ShapeImpl {
+  if (shape instanceof Tree && shape.mode === 'answer') {
+    return new Tree(shape.name, shape.tag, 'answer', true);
+  }
+  if (shape instanceof Text) return new Text(true);
+  return shape;
+}
+
 /** One slot, resolved. @internal */
 interface ResolvedSlot {
   readonly name: string;
@@ -1118,6 +1240,7 @@ interface ResolvedSlot {
   readonly answer: ShapeImpl | undefined;
   readonly required: boolean;
   readonly fallible: boolean;
+  readonly sensitive: boolean;
   /** The slot's C argument types, `ctx` first, for its koffi prototype. */
   readonly cTypes: readonly string[];
 }
@@ -1217,6 +1340,8 @@ export class KindImpl implements Kind<Methods, boolean> {
         if (object >= 0) throw new TypeError(`${name}.${methodName}: argument ${object}, an object, crosses on a fallible slot only`);
         if (answer instanceof ObjectShape) throw new TypeError(`${name}.${methodName}: an object answer crosses on a fallible slot only`);
       }
+      const sensitive = method.sensitive === true;
+      if (sensitive && answer !== undefined) answer = sensitiveAnswer(answer);
       const cTypes = ['void *', ...args.map((a) => a.cArg!), ...(answer ? ['void *'] : []), ...(method.fallible ? ['void *'] : [])];
       const slot: ResolvedSlot = {
         name: methodName,
@@ -1226,6 +1351,7 @@ export class KindImpl implements Kind<Methods, boolean> {
         answer,
         required: method.required === true,
         fallible: method.fallible === true,
+        sensitive,
         cTypes,
       };
       slots.push(slot);
@@ -1318,6 +1444,7 @@ function slotOf(spec: MethodSpec): Slot {
     returns: (answer: MethodSpec['answer']) => slotOf({ ...spec, answer }),
     required: () => slotOf({ ...spec, required: true }),
     fallible: () => slotOf({ ...spec, fallible: true }),
+    sensitive: () => slotOf({ ...spec, sensitive: true }),
     doc: (text: string) => slotOf({ ...spec, doc: text }),
     named: (...names: string[]) => slotOf({ ...spec, argNames: names }),
   };
@@ -1326,13 +1453,13 @@ function slotOf(spec: MethodSpec): Slot {
 
 /**
  * One slot of a kind defined as a class: its arguments after `ctx`, in
- * the table's order. `.returns(answer)`, `.required()` and `.fallible()`
- * say the rest.
+ * the table's order. `.returns(answer)`, `.required()`, `.fallible()`
+ * and `.sensitive()` say the rest.
  */
 export function slot<const A extends readonly Shape<any, any, any, any>[]>(
   ...args: A
-): Slot<{ readonly args: A; readonly required: false; readonly fallible: false }> {
-  return slotOf({ args, required: false, fallible: false }) as never;
+): Slot<{ readonly args: A; readonly required: false; readonly fallible: false; readonly sensitive: false }> {
+  return slotOf({ args, required: false, fallible: false, sensitive: false }) as never;
 }
 
 function isSlot(value: unknown): value is SlotImpl {
@@ -1384,6 +1511,7 @@ export interface KindDescription {
     readonly name: string;
     readonly required?: boolean;
     readonly fallible?: boolean;
+    readonly sensitive?: boolean;
     readonly args?: readonly TypeDescription[];
     readonly answer?: TypeDescription;
     readonly doc?: string;
@@ -1490,6 +1618,7 @@ function fromDescription(description: KindDescription, kindNamed: (name: string)
       args,
       required: slot.required === true,
       fallible: slot.fallible === true,
+      ...(slot.sensitive === true ? { sensitive: true } : {}),
       ...(slot.answer === undefined ? {} : { answer: shapeOf(slot.answer, `${where} answer`, true, kindNamed) }),
       ...(slot.doc === undefined ? {} : { doc: slot.doc }),
       argNames: (slot.args ?? []).map((a: TypeDescription, i: number) => a.name ?? `arg${i}`),
@@ -1605,6 +1734,7 @@ export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
         fallible: slot.fallible,
         args: slot.args.map((shape, j) => ({ name: spec.argNames?.[j] ?? `arg${j}`, ...shape.describe() })),
         ...(slot.answer === undefined ? {} : { answer: slot.answer.describe() }),
+        ...(slot.sensitive ? { sensitive: true } : {}),
         ...(spec.doc === undefined ? {} : { doc: spec.doc }),
       };
     });
@@ -1863,12 +1993,14 @@ export function statusOf(e: unknown): [number, string] {
   return [Status.ERR_INTERNAL, String(e)];
 }
 
-function refuse(e: unknown, err: bigint | null | undefined, where: string): number {
+function refuse(e: unknown, err: bigint | null | undefined, where: string, alloc?: bigint): number {
   const [status, message] = statusOf(e);
   if (err === undefined) {
-    process.emitWarning(`${where} cannot fail, and threw ${message}`, { type: 'GuatiaoWarning' });
+    process.emitWarning(`${where} cannot fail, and threw ${alloc !== undefined ? '[sensitive]' : message}`, {
+      type: 'GuatiaoWarning',
+    });
   } else {
-    writeErr(err, status, message);
+    writeErr(err, status, message, alloc);
   }
   return status;
 }
@@ -1883,6 +2015,7 @@ function shim(kind: KindImpl, slot: ResolvedSlot): (...args: unknown[]) => numbe
   function serveCall(ctx: unknown, rest: unknown[]): number {
     const scope = new Scope();
     const err = slot.fallible ? ((rest[rest.length - 1] as bigint | null) ?? null) : undefined;
+    const errAlloc = slot.sensitive ? wipingAlloc() : undefined;
     let status: number = Status.OK;
     const values: unknown[] = new Array(slot.args.length);
     const received: [ShapeImpl, unknown][] = [];
@@ -1912,12 +2045,12 @@ function shim(kind: KindImpl, slot: ResolvedSlot): (...args: unknown[]) => numbe
       if (slot.answer !== undefined) slot.answer.write(rest[slot.args.length] as bigint, result);
     } catch (e) {
       if (!ran) for (const [shape, value] of received) shape.unused(value);
-      status = refuse(e, err, where);
+      status = refuse(e, err, where, errAlloc);
     }
     try {
       scope.close();
     } catch (e) {
-      if (status === Status.OK) status = refuse(e, err, where);
+      if (status === Status.OK) status = refuse(e, err, where, errAlloc);
     }
     return status;
   }
