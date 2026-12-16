@@ -560,6 +560,16 @@ fn call_object(
         }
         let answer = Prepared::with_args(&mut prepared, |args| held.call(caller, slot, args));
         drop(prepared);
+        // A sensitive slot's words are never copied out to the guest; the
+        // error is dropped here, which wipes them.
+        let answer = answer.map_err(|e| {
+            let wiped = e.message.alloc().is_ok_and(|a| a.is_wiping());
+            if !e.message().is_empty() && (described.sensitive() || wiped) {
+                ProviderError::new(e.status, "[sensitive]")
+            } else {
+                e
+            }
+        });
         answered(state, described.answer(), answer?)
     })();
     state.handles.get_mut().insert(handle, object);
