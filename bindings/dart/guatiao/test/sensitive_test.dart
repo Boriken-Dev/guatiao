@@ -18,11 +18,20 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:guatiao/ffi.dart'
+    show
+        guatiao_kind_header,
+        guatiao_list,
+        guatiao_map,
+        guatiao_provider_error,
+        guatiao_str;
 import 'package:guatiao/guatiao.dart';
+import 'package:guatiao/kind_glue.dart';
 import 'package:guatiao/src/kind_describer.dart';
 import 'package:guatiao/src/kind_generator.dart';
 import 'package:guatiao/src/kind_runtime.dart' show hold, release;
 import 'package:guatiao/src/library.dart' as native;
+import 'package:guatiao/src/value.dart' show moveOutOf;
 import 'package:test/test.dart';
 
 import 'fixtures/vault_kind.dart';
@@ -41,12 +50,14 @@ bool _livesInWiping(Pointer<guatiao_value> node) {
 
 /// Blocks [_watching] freed while they still held the secret.
 int _held = 0;
+final _freed = <int>{};
 
 Pointer<Void> _watchAlloc(Pointer<Void> ctx, int size, int align) =>
     malloc<Uint8>(size).cast();
 
 void _watchFree(Pointer<Void> ctx, Pointer<Void> ptr, int size, int align) {
   if (ptr != nullptr) {
+    _freed.add(ptr.address);
     final text = latin1.decode(ptr.cast<Uint8>().asTypedList(size));
     if (text.contains(_secret)) _held++;
   }
@@ -63,6 +74,9 @@ final Pointer<guatiao_alloc> _watching = () {
 }();
 
 final class Keeper implements DartVault {
+  bool refuses = false;
+  Object? pinError;
+
   /// A value of the caller's that [touch] tries to read and change while
   /// the caller has lent it, and what each attempt came to.
   Value? captured;
@@ -70,16 +84,26 @@ final class Keeper implements DartVault {
   String? changed;
 
   @override
-  Object? read(String key) => {'key': key, 'secret': _secret};
+  Object? read(String key) {
+    if (refuses) throw NotFound(Status.notFound.code, _secret);
+    return {'key': key, 'secret': _secret};
+  }
 
   @override
   Object every() => {'one': _secret};
 
   @override
-  Object pin() => _secret;
+  Object pin() {
+    final error = pinError;
+    if (error != null) throw error;
+    return _secret;
+  }
 
   @override
-  String label() => 'keeper';
+  String label() {
+    if (refuses) throw NotFound(Status.notFound.code, _secret);
+    return 'keeper';
+  }
 
   @override
   void touch(MapRef map) {
@@ -101,6 +125,53 @@ final class Keeper implements DartVault {
 
   @override
   void keep(Value value) => value.close();
+
+  @override
+  bool inspect(MapRef map, ListRef list, Ref value, Value owned, Ref existing) {
+    try {
+      return map.isSensitive &&
+          list.isSensitive &&
+          value.isSensitive &&
+          owned.isSensitive &&
+          !existing.isSensitive;
+    } finally {
+      owned.close();
+    }
+  }
+
+  @override
+  Object history() => [_secret];
+}
+
+typedef _ReadC =
+    Uint32 Function(
+      Pointer<Void>,
+      guatiao_str,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_provider_error>,
+    );
+typedef _ReadDart =
+    int Function(
+      Pointer<Void>,
+      guatiao_str,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_provider_error>,
+    );
+typedef _ReadCollectionC =
+    Uint32 Function(
+      Pointer<Void>,
+      Pointer<Void>,
+      Pointer<guatiao_provider_error>,
+    );
+
+final class _PrivateFailure {
+  bool formatted = false;
+
+  @override
+  String toString() {
+    formatted = true;
+    return _secret;
+  }
 }
 
 /// The bytes a [ref] holds, read through its view and compared there.
@@ -317,6 +388,138 @@ void main() {
       expect(_holds(pin, _secret), isTrue);
       expect(vault.label(), 'keeper');
     });
+
+    test('redacts a sensitive refusal and keeps an ordinary refusal', () {
+      keeper.refuses = true;
+      for (final (call, message) in [
+        (() => vault.read('key'), '[sensitive]'),
+        (vault.label, _secret),
+      ]) {
+        expect(
+          call,
+          throwsA(
+            isA<NotFound>()
+                .having((e) => e.code, 'code', Status.notFound.code)
+                .having((e) => e.message, 'message', message)
+                .having(
+                  (e) => e.toString(),
+                  'toString',
+                  'GuatiaoException: notFound: $message',
+                ),
+          ),
+        );
+      }
+    });
+
+    test('the provider builds its refusal in the wiping allocator', () {
+      keeper.refuses = true;
+      final c = CallScope();
+      addTearDown(c.close);
+      final err = c.errorOut();
+      final call = vault
+          .slot(0)
+          .cast<NativeFunction<_ReadC>>()
+          .asFunction<_ReadDart>();
+      try {
+        expect(
+          call(vault.ctx, c.str('key'), c.valueOut(), err),
+          Status.notFound.code,
+        );
+        expect(err.ref.message.len, _secret.length);
+        expect(
+          native.core().bindings.guatiao_alloc_is_wiping(err.ref.message.alloc),
+          isTrue,
+        );
+      } finally {
+        final message = c.arena<guatiao_value>();
+        message.ref.tag = Tag.string.code;
+        message.ref.payload.text = err.ref.message;
+        native.core().bindings.guatiao_value_wipe(message);
+      }
+    });
+
+    test('builds converted arguments in the wiping allocator', () {
+      final existing = Value(_secret);
+      addTearDown(existing.close);
+      expect(
+        vault.inspect({'key': _secret}, [_secret], _secret, _secret, existing),
+        isTrue,
+      );
+    });
+
+    test('an infallible sensitive slot fails without formatting the error', () {
+      final failure = _PrivateFailure();
+      keeper.pinError = failure;
+      expect(vault.pin, throwsA(isA<InternalError>()));
+      expect(failure.formatted, isFalse);
+    });
+
+    for (final (name, data) in [
+      ('every', {'key': _secret}),
+      ('history', [_secret]),
+    ]) {
+      test('wipes the refused $name answer and a foreign message', () {
+        final kind = DartVault.kind;
+        final table = calloc<Uint8>(kind.tableSize);
+        addTearDown(() => calloc.free(table));
+        table
+            .asTypedList(kind.tableSize)
+            .setAll(
+              0,
+              kind.tableFor(keeper).cast<Uint8>().asTypedList(kind.tableSize),
+            );
+        final built = Value.fromDart(data, alloc: _watching);
+        final node = moveOutOf(built);
+        built.close();
+        final words = Value.fromDart(_secret, alloc: _watching);
+        final message = moveOutOf(words);
+        words.close();
+        final isMap = data is Map;
+        final collectionBlock = isMap
+            ? node.ref.payload.map.ptr.address
+            : node.ref.payload.list.ptr.address;
+        final messageBlock = message.ref.payload.text.ptr.address;
+        final refuse = NativeCallable<_ReadCollectionC>.isolateLocal((
+          Pointer<Void> ctx,
+          Pointer<Void> out,
+          Pointer<guatiao_provider_error> err,
+        ) {
+          if (isMap) {
+            out.cast<guatiao_map>().ref = node.ref.payload.map;
+          } else {
+            out.cast<guatiao_list>().ref = node.ref.payload.list;
+          }
+          err.ref.status = Status.notFound.code;
+          err.ref.message = message.ref.payload.text;
+          return Status.notFound.code;
+        }, exceptionalReturn: 100);
+        addTearDown(refuse.close);
+        final index = kind.slots.indexWhere((slot) => slot.name == name);
+        final slots = (table + sizeOf<guatiao_kind_header>())
+            .cast<Pointer<Void>>();
+        slots[index] = refuse.nativeFunction.cast();
+        final remote = kind.remote(table.cast(), kind.tableSize, vault.ctx);
+        _held = 0;
+        _freed.clear();
+        try {
+          expect(
+            isMap ? remote.every : remote.history,
+            throwsA(isA<NotFound>()),
+          );
+          expect(_freed, containsAll([collectionBlock, messageBlock]));
+          expect(_held, 0);
+        } finally {
+          if (!_freed.contains(collectionBlock)) {
+            native.core().bindings.guatiao_value_wipe(node);
+          }
+          if (!_freed.contains(messageBlock)) {
+            native.core().bindings.guatiao_value_wipe(message);
+          }
+          calloc.free(node);
+          calloc.free(message);
+        }
+      });
+    }
   });
 
   test('the description marks the sensitive slots, and the hash does not', () {
@@ -349,7 +552,7 @@ void main() {
     final slots = ((committed['kinds']! as List).first as Map)['slots'] as List;
     expect(
       [for (final s in slots) (s as Map)['sensitive'] == true],
-      [true, true, true, false, false, false],
+      [true, true, true, false, false, false, true, true],
     );
     final unmarked = declarations.replaceAll('  @sensitive\n', '');
     final plain = describeDeclarations(unmarked);

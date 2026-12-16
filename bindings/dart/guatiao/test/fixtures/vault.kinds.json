@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "dart_vault",
-      "floor_hash": 1835814789,
+      "floor_hash": 272723698,
       "object": false,
       "doc": "A store of secrets.",
       "slots": [
@@ -47,7 +47,7 @@
         {
           "name": "label",
           "required": true,
-          "fallible": false,
+          "fallible": true,
           "args": [],
           "answer": {
             "type": "text"
@@ -79,6 +79,54 @@
             }
           ],
           "doc": "Handed a value, which it frees."
+        },
+        {
+          "name": "inspect",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "map",
+              "type": "map",
+              "pass": "borrowed"
+            },
+            {
+              "name": "list",
+              "type": "list",
+              "pass": "borrowed"
+            },
+            {
+              "name": "value",
+              "type": "value",
+              "pass": "borrowed"
+            },
+            {
+              "name": "owned",
+              "type": "value",
+              "pass": "taken"
+            },
+            {
+              "name": "existing",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "bool"
+          },
+          "sensitive": true,
+          "doc": "Checks the allocator of the arguments."
+        },
+        {
+          "name": "history",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "list"
+          },
+          "sensitive": true,
+          "doc": "Older secrets."
         }
       ]
     }
