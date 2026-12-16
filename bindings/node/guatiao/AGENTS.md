@@ -432,7 +432,8 @@ It is held until its holder destroys it (handed over), when its
 BadValue('nobody to greet')`) and the caller reads that status and
 message; any other error crosses as `GUATIAO_ERR_INTERNAL` with `"Name:
 message"`. A slot that cannot fail has no `err`: the error is reported as
-a `GuatiaoWarning` (`process.emitWarning`) and the status crosses alone.
+a `GuatiaoWarning` (`process.emitWarning`) and the status crosses alone
+(a sensitive slot's warning says `[sensitive]` in place of the message).
 A method answers before it returns: a promise is refused as `Internal`.
 
 **Describe kinds and build libraries at module level.** koffi cannot
@@ -671,8 +672,11 @@ secret.asMap().get('token')!.reveal((bytes) => use(bytes));
 
 - `Ref.reveal(fn)`: passes a read-only `RevealedBytes` view over a
   string's, number's or bytes' own memory (no copy made), released when
-  `fn` returns (`TypeError` for any other node or after `fn` returns);
-  while `fn` runs, `close()`, `wipe()`, handing over (`t.taken`), lending
+  `fn` returns (`TypeError` for any other node or after `fn` returns); a
+  node no `Value` owns (`Registry.providerConfig`) is revealed through a
+  private copy in the wiping allocator, wiped when `fn` returns; the view
+  hands itself, never the raw array or its buffer, to `valueOf` and every
+  iteration callback; while `fn` runs, `close()`, `wipe()`, handing over (`t.taken`), lending
   (`t.lent`) and changes to it throw `TypeError`; a reveal through
   `borrow(v, ..)` counts against `v`. While a value is lent to a call,
   `reveal(fn)`, changes, `close()`, `wipe()`, a second lend and borrowing

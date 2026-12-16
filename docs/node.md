@@ -430,7 +430,9 @@ token.asMap().get('token')!.reveal((bytes) => {
 - `ref.reveal(fn)` hands `fn` a read-only `RevealedBytes` view over a
   string's, number's or bytes' own memory (no copy made), released as
   soon as `fn` returns (`TypeError` for any other node or after `fn`
-  returns). While `fn` runs, `close()`, `wipe()`, handing the value to a
+  returns). A node no `Value` owns, such as `Registry.providerConfig`'s, is
+  revealed through a private copy in the wiping allocator, wiped when `fn`
+  returns. While `fn` runs, `close()`, `wipe()`, handing the value to a
   slot, lending it and every change to it throw `TypeError`.
 - While a value is lent to a call (`t.lent`), `reveal(fn)`, changes,
   `close()`, `wipe()`, a second lend and borrowing it throw `TypeError`;
