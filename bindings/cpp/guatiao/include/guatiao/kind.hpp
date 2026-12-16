@@ -480,6 +480,7 @@ template <>
 struct send<std::string_view> {
   std::string_view v;
   value held;
+  send(std::string_view view) noexcept : v(view) {}
   /// A sensitive slot reads a copy in the wiping allocator, wiped when the
   /// call is over.
   guatiao_status hold() noexcept {
@@ -505,6 +506,7 @@ template <>
 struct send<bytes_view> {
   bytes_view v;
   value held;
+  send(bytes_view view) noexcept : v(view) {}
   guatiao_status hold() noexcept {
     if (v.empty()) return GUATIAO_OK;
     guatiao_value n = blank();
