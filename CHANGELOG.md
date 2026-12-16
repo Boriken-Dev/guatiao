@@ -21,6 +21,9 @@ write now.
   `guatiao.write_kinds`) names the wiping allocator and answers a
   `guatiao.Value` kept there (including `'string'` answers, never a
   `char` array), and an M provider builds answers and errors there.
+  A revealed view's `length()` and `at(idx)` copy none or one byte of the
+  secret, the gateway overwrites its UTF-8 scratch copy of converted text,
+  and `guatiao.Allocator.counting()` gains `zeroed()`.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

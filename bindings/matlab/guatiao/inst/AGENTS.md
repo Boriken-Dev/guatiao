@@ -160,7 +160,8 @@ directions stop past 128 nested containers. Text crosses as UTF-8.
 
 `guatiao.Number(text)`: `Text`, `double(n)`, `char(n)`, `==`.
 `guatiao.Allocator.counting()`: an allocator counting live blocks
-(`live()`, `records(node)`, `refuse(on)` refusing every allocation while
+(`live()`, `zeroed()` (blocks given back holding only zero bytes: what a
+wipe leaves), `records(node)`, `refuse(on)` refusing every allocation while
 `on`), kept for the session. `guatiao.wiping_alloc()`: the core library's
 wiping allocator (`records(node)` matches any wiping allocator).
 
@@ -273,8 +274,13 @@ subtrees there. `v.reveal(fn)` exposes a string, number or bytes leaf's
 bytes to `fn(bytes)` as a `guatiao.RevealedBytes` view (`length()`,
 `at(idx)`, `bytes()`, `uint8()`, `char()`, `is_open()`) valid only until
 `fn` returns or errors, blocking `close()`, `wipe()`, writes and lending
-with `guatiao:Busy` while active; `char` or `uint8` arrays read into M
-variables cannot be wiped from M code. `Value.wipe()` overwrites every
+with `guatiao:Busy` while active; `length()` copies nothing and `at(idx)`
+one byte, while `bytes()`, `uint8()` and `char()` (and any `char` a secret
+was made from) leave arrays in M that cannot be wiped from M code; the
+gateway's UTF-8 scratch copy of text it converts is overwritten on release.
+A `guatiao.Value` a provider answers to a sensitive slot is copied, so
+the original stays in its own allocator: build it in `wiping_alloc` or answer
+with M data. `Value.wipe()` overwrites every
 owned byte in any allocator and frees the tree, leaving it closed.
 
 `guatiao.redact(schema, value, placeholder, 'Alloc', a)`: a new

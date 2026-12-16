@@ -187,9 +187,11 @@ token.wipe();                                  % overwrites and closes now
 (`length()`, `at(idx)`, `bytes()`, `uint8()`, `char()`, `is_open()`) over
 a string, number or bytes leaf, released as soon as `fn` returns or
 raises; writes, `close()`, `wipe()` and lending raise `guatiao:Busy`
-while revealed. A `char` or `uint8` array read out of it into M cannot
-be reliably wiped from M code: arrays are copied on write, so earlier
-copies stay. `Value.wipe()` overwrites every owned byte of a tree in any
+while revealed. `length()` copies nothing and `at(idx)` copies one byte;
+`bytes()`, `uint8()` and `char()` copy the whole leaf into an M array,
+which cannot be reliably wiped from M code (arrays are copied on write, so
+earlier copies stay). The `char` a secret is made from stays in M the same
+way; the gateway's own UTF-8 copy of it is overwritten when the call ends. `Value.wipe()` overwrites every owned byte of a tree in any
 allocator sooner than closing or freeing it.
 
 A slot marked `'Sensitive', true` (what `guatiao.write_kinds` emits from
@@ -197,6 +199,9 @@ A slot marked `'Sensitive', true` (what `guatiao.write_kinds` emits from
 the wiping allocator in its carrier and answers a `guatiao.Value` kept
 there, a `'string'` slot included (never a `char` array); a provider in M
 builds its answers (and errors) there or in the carrier its caller gave.
+A `guatiao.Value` it answers is copied into the wiping allocator: answer
+with M data, or with a `Value` built in `guatiao.wiping_alloc()`, since the
+original stays in the allocator it was built in until closed or wiped.
 
 ## Threads
 
