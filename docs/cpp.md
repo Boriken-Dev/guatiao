@@ -113,9 +113,10 @@ GUATIAO_KIND(greeter, greeter_vtable,
     (optional, check, bool(guatiao::map_ref)));
 ```
 
-Each line is a slot: whether a table must carry it, its C field, and its
-C++ signature. **A signature that does not stand for its C field does
-not compile.** A `std::string_view` is a `guatiao_str`; `view`,
+Each line is a slot: whether a table must carry it (and whether its
+answer is sensitive: `required_sensitive`, `optional_sensitive`), its C
+field, and its C++ signature. **A signature that does not stand for its
+C field does not compile.** A `std::string_view` is a `guatiao_str`; `view`,
 `map_view` and `list_view` are trees borrowed read-only; `map_ref`,
 `list_ref` and `node` are trees **lent** for the call and changed in
 place; `map`, `list` and `value` are trees **handed over**, the callee's
@@ -204,16 +205,41 @@ and on `PATH` only when the host sets `import_search::path`
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it, every growth included. A
-`std::string` copied out of it reallocates as it grows and frees its old
-blocks unwiped: read a secret through the tree's own bytes instead, and
-`guatiao_value_wipe` overwrites a tree you hold in another allocator.
+A secret lives in `guatiao::wiping_alloc()`, which overwrites every
+block with zeros before releasing it, growth and moves included:
 
-C++ reads a kind description's `"sensitive": true` and does nothing with
-it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+```cpp
+guatiao::value token = guatiao::make(
+    guatiao::item::map({{"user", "alice"}, {"token", "t0ken"}}),
+    guatiao::wiping_alloc());
+std::ostringstream out;
+out << token;                                // "[sensitive]"
+auto secret = token["token"].reveal();       // scoped read-only span, no copy
+use(secret.data(), secret.size());
+```
+
+- `is_sensitive()` says whether any part of a tree lives in the wiping
+  allocator; `operator<<` prints `[sensitive]` for every node or map key
+  there. `wipe()` on `value`, `map` or `list` overwrites every owned
+  byte in any allocator and frees the tree.
+- `reveal()` / `try_reveal()` returns a move-only `revealed` span over a
+  string's, number's or bytes' own bytes without copying, and refuses a
+  temporary `value`, `map` or `list` at compile time (`WRONG_KIND` for
+  containers, booleans, null and absent). Like `view`, it is valid while
+  its owner lives and until a write moves the buffer it reads.
+- A slot declared `required_sensitive` or `optional_sensitive` (matching
+  `"sensitive": true` in `guatiao_check_kinds`) names `wiping_alloc()`
+  in its carrier and keeps tree answers there; a sensitive `std::string`
+  slot returns a `guatiao::value` kept there instead of a `std::string`.
+  A C++ provider serving a sensitive `std::string` slot may return a
+  `guatiao::value` holding a string built in `wiping_alloc()` directly, or
+  a `std::string` (which the wrapper copies into `wiping_alloc()` and
+  overwrites).
+- **What C++ cannot wipe**: a `std::string`, a `std::vector<uint8_t>`,
+  copies made out of `revealed` (`std::string(secret.string_view())`,
+  `secret.bytes().to_vector()`), and a provider's own `std::string`
+  temporaries before the slot returns. Keep a secret in a `guatiao::value`
+  and read it through `reveal()`.
 
 ## What C++ cannot do that Rust can
 

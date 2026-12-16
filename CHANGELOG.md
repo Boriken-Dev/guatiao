@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **C++ keeps secrets in the wiping allocator.** `guatiao::wiping_alloc()`
+  returns the library's wiping allocator; `is_sensitive()` checks whether
+  a tree has buffers there; `operator<<` prints `guatiao_value_display`
+  (showing `[sensitive]` for nodes and keys in the wiping allocator);
+  `try_reveal()`/`reveal()` returns a scoped read-only `revealed` span
+  over a string, number or bytes with no copy made; `wipe()` on `value`,
+  `map` and `list` overwrites owned bytes in any allocator and frees the
+  tree; `GUATIAO_KIND`, `GUATIAO_OBJECT_KIND` and `guatiao_check_kinds`
+  support `required_sensitive` and `optional_sensitive` slots, keeping
+  answers (including `std::string` slots, answered as `guatiao::value`)
+  and error messages in `wiping_alloc()`.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

@@ -59,6 +59,7 @@ otherwise. `enum class status : uint32_t` is `ok`, `bad_value`, `alloc`,
 | `map`, `list` | an owned value that is always a map / a list |
 | `view` | a borrowed read-only node (`const guatiao_value *`; null reads ABSENT) |
 | `map_view`, `list_view` | a borrowed map / list container, iterable |
+| `revealed` | a scoped read-only span over a string's, number's or bytes' own memory (`reveal()`), move-only |
 | `node` | a writable place inside a tree (`guatiao_value *`), valid until its parent container changes, like an iterator |
 | `map_ref`, `list_ref` | a writable map / list inside a tree |
 | `item` | a description of a tree to build |
@@ -91,8 +92,13 @@ for (guatiao::entry e : v.as_map()) { e.key; e.value; }
 
 **Reading** (on every handle): `tag()`, `is_absent()`, `is_null()`,
 `is_bool()`, `is_number()`, `is_string()`, `is_bytes()`, `is_list()`,
-`is_map()`; `boolean()`, `string()`, `number_text()`, `bytes()`
+`is_map()`, `is_sensitive()` (whether any buffer in the tree lives in
+the wiping allocator); `boolean()`, `string()`, `number_text()`, `bytes()`
 (`std::optional`, empty for another kind; a NUMBER is not a STRING);
+`try_reveal()` / `reveal()` (a scoped read-only `revealed` span over a
+string's, number's or bytes' own memory, no copy made; `WRONG_KIND` for
+another kind; refused at compile time on a temporary `value`, `map` or
+`list`);
 `as<T>()` (`std::optional<T>` for `bool`, every integer type — exactly,
 from the number's text, never truncated: a fraction, an exponent or out
 of range is empty — `float`/`double` (nearest), `std::string_view`,
@@ -104,7 +110,9 @@ there); `contains(key)`; `size()` (entries or elements, else 0);
 `as_map()`, `as_list()` (a view, empty for another kind; asked of a
 temporary `value`, `map` or `list` it is a compile error, since the view
 would outlive the tree); `clone(alloc)`. Any view of an owner is valid
-while the owner lives and until a write moves the array it reads. The
+while the owner lives and until a write moves the array it reads. `operator<<`
+writes `guatiao_value_display`, showing `[sensitive]` for any node or
+map key in the wiping allocator. The
 iterators answer proxies (`entry {key, value}`, `view`), with `->`: an
 input iterator by the C++17 categories, random access by C++20's. `operator==` is deep: same kinds, text,
 bytes, booleans, maps holding the same pairs in the same order; numbers
@@ -115,7 +123,9 @@ position), `erase(key)` (false when absent), `push(x)`, `erase_at(i)`,
 `clear()`, `update(view)` (copies a map's entries in), `append(text)` /
 `append(bytes)` (a STRING / BYTES), `assign(value&&)` and `take()` (moves
 the node out, leaving null). `value` has `set`, `erase`, `push`,
-`erase_at`, `clear` and `ref()` (its root as a `node`); `map`/`map_ref`
+`erase_at`, `clear` and `ref()` (its root as a `node`); `value`, `map`
+and `list` also have `wipe()` (overwrites every owned byte with zeros and
+frees, leaving `value` null or the container empty). `map`/`map_ref`
 the map's, `list`/`list_ref` the list's. `x` is a `value&&`, moved in and
 left ABSENT (a refusal leaves it as it was), or an `item`, built through
 the allocator the node records. A write the kind does not take is
@@ -130,6 +140,8 @@ value moved in is never the tree holding the node it moves into.
 **Allocators**: a tree records the `guatiao_alloc` that built each of its
 buffers, so whoever frees it needs nothing else. `system_alloc()` is one
 over the C heap, one per binary, alive for the process;
+`wiping_alloc()` is the library's wiping allocator, overwriting every
+block it frees with zeros first, one per binary, alive for the process;
 `default_alloc()` is the one a call builds in when given none:
 `system_alloc()`, unless every file of a program defines
 `GUATIAO_CPP_DEFAULT_ALLOC` as the name of a function answering another
@@ -291,9 +303,13 @@ GUATIAO_KIND(greeter, greeter_vtable,
 listed) declare a struct `name` (`kind_name`, `floor_hash` from
 `<table>_FLOOR_HASH`, `floor_size()`, the whole table); `GUATIAO_KIND_NAMED(name,
 "kind-name", ...)` names the kind otherwise. A slot is `(required |
-optional, <C field>, <C++ signature>)`. **A signature that does not stand
-for its C field is a compile error.** The C++ types and the C types they
-stand for:
+optional | required_sensitive | optional_sensitive, <C field>, <C++
+signature>)`. A sensitive slot marks a secret answer (not hashed): its
+caller names `wiping_alloc()` in the carrier and keeps tree answers
+there, and a sensitive `std::string` slot answers a `guatiao::value`
+kept in `wiping_alloc()` rather than a `std::string`. **A signature that
+does not stand for its C field is a compile error.** The C++ types and
+the C types they stand for:
 
 | C++ parameter | C | |
 | --- | --- | --- |
@@ -310,7 +326,7 @@ stand for:
 | --- | --- |
 | `void` | none |
 | `value`, `map`, `list` | `guatiao_value/map/list *out`, built where the carrier says |
-| `std::string` | `guatiao_string *out` |
+| `std::string` | `guatiao_string *out` (the caller gets `guatiao::value` in `wiping_alloc()` when sensitive) |
 | a scalar `T` | `T *out` |
 | `guatiao::object<K>` | `guatiao_object *out` |
 
@@ -325,7 +341,7 @@ is checked, not compiled, by `guatiao_check_kinds(<test name> HEADER
 function `find_package(guatiao)` defines (`cmake/GuatiaoKindCheck.cmake`).
 It adds a test failing on any declared kind that is not described, or of
 the other sort (object or not), and any slot missing, undescribed,
-required or optional against its description, or whose signature is not
+required, optional or sensitive against its description, or whose signature is not
 the one the description spells: lent `node`/`map_ref`/`list_ref`/`lent<K>`,
 handed over `value`/`map`/`list`/`object<K>`, borrowed
 `view`/`map_view`/`list_view`, and the scalar types as `std::int64_t`,
@@ -346,10 +362,12 @@ WRONG_KIND; a slot the provider left empty answers UNSUPPORTED (C++
 cannot run the kind's default body, as Rust does). A refusal is the
 status's `error` with the provider's words. What a call hands over is
 moved in (`std::move`); when the call never happens (no slot) it is freed
-here. An answer arrives in the remote's allocator (the registry's), moved
+here. An answer arrives in the remote's allocator (the registry's, or
+`wiping_alloc()` for a sensitive slot), moved
 there if built elsewhere; a lent tree is settled once the call returns,
 answered or refused, into the allocator it recorded when it was lent,
-whatever the callee grew it with or wrote over it; a lent map also loses
+whatever the callee grew it with or wrote over it (nodes in the wiping
+allocator stay there); a lent map also loses
 any key the callee wrote that is not UTF-8 (`status::bad_value`). A
 refused settle is the call's `error` (`status::alloc`, or
 `status::bad_value` for a removed key) when the slot itself answered, what
@@ -376,7 +394,11 @@ handle goes.
 A provider is a C++ class whose methods are the slots of the kinds it
 serves, by the slot's name. A method fits its slot when it can be called
 with the slot's parameters and answers its answer — the answer type, one
-convertible to it, or a `result<answer>`. **A method that does not fit,
+convertible to it, or a `result<answer>`; a sensitive `std::string` slot
+also accepts a method returning `guatiao::value` (a string, built in
+`wiping_alloc()` without creating a `std::string`, and a `std::string`
+returned there is wiped once copied into `wiping_alloc()`). **A method
+that does not fit,
 or a required slot left out, is a compile error**; an optional slot the
 class has no method for is left empty (an overloaded or template method
 counts as none). A method refuses by throwing: a `guatiao::error` crosses
