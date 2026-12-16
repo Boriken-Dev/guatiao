@@ -405,19 +405,31 @@ static void *tree_pointer(int shape, guatiao_value *v, const char **why) {
 
 /* Reads a status a callee answered with its words, freeing them, and
  * signals marking that the call happened. */
-static void raise_called(guatiao_status st, guatiao_provider_error *err) {
+static void raise_called(guatiao_status st, guatiao_provider_error *err, int sensitive) {
   char buf[2048];
   size_t n = 0;
-  if (err->message.len && err->message.ptr) {
+  if (sensitive) {
+    /* A secret's refusal is wiped unread: the error names the status alone. */
+    guatiao_value w;
+    set_absent(&w);
+    w.tag = GUATIAO_STRING;
+    w.payload.text = err->message;
+    if (err->message.cap && gt_core.guatiao_value_wipe) gt_core.guatiao_value_wipe(&w);
+    memset(&err->message, 0, sizeof err->message);
+    memcpy(buf, "[sensitive]", 12);
+    n = 11;
+  } else if (err->message.len && err->message.ptr) {
     n = err->message.len < sizeof buf - 1 ? err->message.len : sizeof buf - 1;
     memcpy(buf, err->message.ptr, n);
   }
   buf[n] = '\0';
-  guatiao_value m;
-  set_absent(&m);
-  m.tag = GUATIAO_STRING;
-  m.payload.text = err->message;
-  if (err->message.cap) gt_free(&m);
+  if (!sensitive) {
+    guatiao_value m;
+    set_absent(&m);
+    m.tag = GUATIAO_STRING;
+    m.payload.text = err->message;
+    if (err->message.cap) gt_free(&m);
+  }
   SEXP s = PROTECT(Rf_ScalarReal((double)st));
   SEXP msg = PROTECT(Rf_allocVector(STRSXP, 1));
   SET_STRING_ELT(msg, 0, Rf_mkCharCE(buf, CE_UTF8));
@@ -450,16 +462,26 @@ static const guatiao_alloc *recorded_alloc(const guatiao_value *node, const guat
   return fallback;
 }
 
-/* What a slot answered and nobody will read, freed: a refused settle
- * makes the call fail after the slot answered. */
+/* Frees `v`; `wipe` overwrites every byte its tree owns first. */
+static void release_tree(guatiao_value *v, int wipe) {
+  if (wipe && gt_core.guatiao_value_wipe && v->tag != GUATIAO_ABSENT && v->tag != GUATIAO_NULL && v->tag != GUATIAO_BOOL) {
+    gt_core.guatiao_value_wipe(v);
+    return;
+  }
+  gt_free(v);
+}
+
+/* What a slot answered and nobody will read, freed (wiped for a secret):
+ * a refused settle or a refusal makes the call fail after the slot answered. */
 static void drop_answer(const gt_slot *sl, out_store *out) {
+  int wipe = sl->sensitive;
   guatiao_value v;
   switch (sl->ret) {
   case S_STRING:
     set_absent(&v);
     v.tag = GUATIAO_STRING;
     v.payload.text = out->s;
-    gt_free(&v);
+    release_tree(&v, wipe);
     break;
   case S_VALUE:
   case S_MAP:
@@ -467,7 +489,7 @@ static void drop_answer(const gt_slot *sl, out_store *out) {
     v = out->v;
     if (sl->ret == S_MAP) v.tag = GUATIAO_MAP;
     if (sl->ret == S_LIST) v.tag = GUATIAO_LIST;
-    gt_free(&v);
+    release_tree(&v, wipe);
     break;
   case R_OBJECT:
     if (out->o.table) destroy_object(out->o.table, out->o.size, out->o.ctx);
@@ -556,6 +578,8 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   if (XLENGTH(args) != sl->nargs)
     gt_raise(GUATIAO_ERR_BAD_VALUE, "%s.%s takes %d arguments", k->name, sl->name, sl->nargs);
 
+  /* What is built from R data for a secret's slot goes in the wiping allocator. */
+  const guatiao_alloc *home = sl->sensitive ? gt_wiping_alloc() : &gt_binding_alloc;
   arg_store store[GT_MAX_ARGS];
   guatiao_value tmp[GT_MAX_ARGS];
   int built[GT_MAX_ARGS];
@@ -589,15 +613,46 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
         arg_refused(msg, sizeof msg, sl, j, "want one string");
         break;
       }
-      const char *p = Rf_translateCharUTF8(STRING_ELT(x, 0));
-      store[j].s = guatiao_str_from(p, strlen(p));
+      if (sl->sensitive) {
+        char why[512];
+        SEXP one = PROTECT(Rf_ScalarString(STRING_ELT(x, 0)));
+        fail = gt_build(one, home, &tmp[j], why, sizeof why);
+        UNPROTECT(1);
+        if (fail || tmp[j].tag != GUATIAO_STRING) {
+          if (!fail) fail = GUATIAO_ERR_BAD_VALUE;
+          arg_refused(msg, sizeof msg, sl, j, fail ? why : "want one string");
+          break;
+        }
+        built[j] = 1;
+        store[j].s = guatiao_str_from((const char *)tmp[j].payload.text.ptr, tmp[j].payload.text.len);
+      } else {
+        const char *p = Rf_translateCharUTF8(STRING_ELT(x, 0));
+        store[j].s = guatiao_str_from(p, strlen(p));
+      }
     } else if (s == S_BYTES) {
       if (TYPEOF(x) != RAWSXP) {
         fail = GUATIAO_ERR_BAD_VALUE;
         arg_refused(msg, sizeof msg, sl, j, "want a raw vector");
         break;
       }
-      store[j].b = guatiao_bytes_from(XLENGTH(x) ? RAW(x) : NULL, (size_t)XLENGTH(x));
+      if (sl->sensitive) {
+        char why[512];
+        fail = gt_build(x, home, &tmp[j], why, sizeof why);
+        if (fail || tmp[j].tag != GUATIAO_BYTES) {
+          if (!fail) {
+            gt_free(&tmp[j]);
+            set_absent(&tmp[j]);
+            fail = GUATIAO_ERR_BAD_VALUE;
+            snprintf(why, sizeof why, "want a raw vector");
+          }
+          arg_refused(msg, sizeof msg, sl, j, why);
+          break;
+        }
+        built[j] = 1;
+        store[j].b = guatiao_bytes_from(tmp[j].payload.bytes.len ? tmp[j].payload.bytes.ptr : NULL, tmp[j].payload.bytes.len);
+      } else {
+        store[j].b = guatiao_bytes_from(XLENGTH(x) ? RAW(x) : NULL, (size_t)XLENGTH(x));
+      }
     } else if (s == S_LENT_BYTES) {
       /* The buffer's bytes, copied: the copy is written and handed back. */
       if (TYPEOF(x) != RAWSXP) {
@@ -639,7 +694,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
       }
     } else if (!Rf_inherits(x, "guatiao_node")) {
       char why[512];
-      fail = gt_build(x, &gt_binding_alloc, &tmp[j], why, sizeof why);
+      fail = gt_build(x, home, &tmp[j], why, sizeof why);
       if (fail) {
         arg_refused(msg, sizeof msg, sl, j, why);
         break;
@@ -703,7 +758,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
           moving_owners[j] = o;
         } else {
           /* A view is handed over as a copy; its value stays the caller's. */
-          guatiao_status st = gt_core.guatiao_value_clone(&gt_binding_alloc, node, &tmp[j]);
+          guatiao_status st = gt_core.guatiao_value_clone(home, node, &tmp[j]);
           if (st) {
             fail = st;
             arg_refused(msg, sizeof msg, sl, j, "the copy was refused");
@@ -746,7 +801,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     UNPROTECT(1);
     gt_raise(fail, "%s", msg);
   }
-  const guatiao_alloc *carrier = sl->sensitive ? gt_wiping_alloc() : &gt_binding_alloc;
+  const guatiao_alloc *carrier = home;
   /* Nothing below fails: what is handed over crosses now. */
   guatiao_object lent_objects[GT_MAX_ARGS];
   for (int j = 0; j < sl->nargs; j++) {
@@ -829,7 +884,10 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     int s = sl->args[j];
     if (s < S_TAKEN_VALUE && built[j]) gt_free(&tmp[j]); /* what was handed over is the callee's */
   }
-  if (st) raise_called(st, &err);
+  if (st) {
+    if (sl->sensitive) drop_answer(sl, &out);
+    raise_called(st, &err, sl->sensitive);
+  }
   if (err.message.cap) {
     guatiao_value m;
     set_absent(&m);
@@ -911,6 +969,28 @@ void gt_write_err(guatiao_provider_error *err, guatiao_status st, const char *ms
   err->message.len = n;
   err->message.cap = n;
   err->message.alloc = &gt_binding_alloc;
+}
+
+/* A secret slot's refusal: its words built in the wiping allocator. */
+static void write_err_wiping(guatiao_provider_error *err, guatiao_status st, const char *msg) {
+  const guatiao_alloc *a = gt_wiping_alloc();
+  err->status = st;
+  memset(&err->message, 0, sizeof err->message);
+  size_t n = msg ? strlen(msg) : 0;
+  if (!n) return;
+  uint8_t *p = (uint8_t *)a->alloc(a->ctx, n, 1);
+  if (!p) return;
+  memcpy(p, msg, n);
+  err->message.ptr = p;
+  err->message.len = n;
+  err->message.cap = n;
+  err->message.alloc = a;
+}
+
+/* Overwrites a buffer that held a secret's words, in a way the compiler keeps. */
+static void scrub(void *p, size_t n) {
+  volatile unsigned char *q = (volatile unsigned char *)p;
+  while (n--) *q++ = 0;
 }
 
 const char *const GT_WRONG_THREAD = "R code runs only on R's main thread";
@@ -1218,8 +1298,13 @@ static void served_slot(ffi_cif *cif, void *ret, void **args, void *user) {
   }
   served_settle(j);
   guatiao_status st = j->status;
-  if (st && err) gt_write_err(err, st, j->msg);
-  else if (st) gt_warn_unfallible(sl, j->msg);
+  if (st && err) {
+    if (sl->sensitive) write_err_wiping(err, st, j->msg);
+    else gt_write_err(err, st, j->msg);
+  } else if (st) {
+    gt_warn_unfallible(sl, sl->sensitive ? "[sensitive]" : j->msg);
+  }
+  if (sl->sensitive) scrub(j->msg, sizeof j->msg);
   free(j);
   *(ffi_arg *)ret = st;
 }

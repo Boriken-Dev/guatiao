@@ -563,3 +563,192 @@ SEXP fx_vault_read_bare_carrier(SEXP lib, SEXP table, SEXP ctx, SEXP key) {
   }
   return Rf_ScalarLogical(wiping ? 1 : 0);
 }
+
+/* ---- a refusing sensitive provider and an argument probe ------------------ */
+
+typedef guatiao_status (*clone_fn)(const guatiao_alloc *alloc, const guatiao_value *src, guatiao_value *out);
+
+typedef struct fx_refuser {
+  clone_fn clone;
+  fx_watching *watching;
+  const guatiao_value *tmpl_map;
+  const guatiao_value *tmpl_list;
+  const guatiao_value *tmpl_text;
+} fx_refuser;
+
+typedef struct fx_refuser_table {
+  guatiao_kind_header header;
+  void *slots[4];
+} fx_refuser_table;
+
+/* The words a refusal carries, built in the watching allocator. */
+static guatiao_status fx_refuse(fx_refuser *r, guatiao_provider_error *err) {
+  const guatiao_alloc *a = &r->watching->alloc;
+  size_t n = r->watching->needle_len;
+  uint8_t *p = (uint8_t *)a->alloc(a->ctx, n, 1);
+  if (!p) return GUATIAO_ERR_ALLOC;
+  memcpy(p, r->watching->needle, n);
+  err->message.ptr = p;
+  err->message.len = n;
+  err->message.cap = n;
+  err->message.alloc = a;
+  err->status = GUATIAO_ERR_BAD_VALUE;
+  return GUATIAO_ERR_BAD_VALUE;
+}
+
+static guatiao_status fx_refuse_with(fx_refuser *r, const guatiao_value *tmpl, guatiao_value *answer,
+                                     guatiao_provider_error *err) {
+  memset(answer, 0, sizeof *answer);
+  if (r->clone(&r->watching->alloc, tmpl, answer) != GUATIAO_OK) memset(answer, 0, sizeof *answer);
+  return fx_refuse(r, err);
+}
+
+static guatiao_status fx_refuser_map(void *ctx, guatiao_str key, guatiao_map *out, guatiao_provider_error *err) {
+  (void)key;
+  fx_refuser *r = (fx_refuser *)ctx;
+  guatiao_value v;
+  guatiao_status st = fx_refuse_with(r, r->tmpl_map, &v, err);
+  if (v.tag == GUATIAO_MAP) *out = v.payload.map;
+  return st;
+}
+
+static guatiao_status fx_refuser_list(void *ctx, guatiao_str key, guatiao_list *out, guatiao_provider_error *err) {
+  (void)key;
+  fx_refuser *r = (fx_refuser *)ctx;
+  guatiao_value v;
+  guatiao_status st = fx_refuse_with(r, r->tmpl_list, &v, err);
+  if (v.tag == GUATIAO_LIST) *out = v.payload.list;
+  return st;
+}
+
+static guatiao_status fx_refuser_text(void *ctx, guatiao_str key, guatiao_string *out, guatiao_provider_error *err) {
+  (void)key;
+  fx_refuser *r = (fx_refuser *)ctx;
+  guatiao_value v;
+  guatiao_status st = fx_refuse_with(r, r->tmpl_text, &v, err);
+  if (v.tag == GUATIAO_STRING) *out = v.payload.text;
+  return st;
+}
+
+static guatiao_status fx_refuser_value(void *ctx, guatiao_str key, guatiao_value *out, guatiao_provider_error *err) {
+  (void)key;
+  fx_refuser *r = (fx_refuser *)ctx;
+  return fx_refuse_with(r, r->tmpl_map, out, err);
+}
+
+/* A provider table whose four slots (map, list, text and value answers)
+ * each write an answer and a message holding the watching needle, then
+ * refuse. list(table, size, ctx). */
+SEXP fx_refuser_new(SEXP lib, SEXP watching, SEXP tmpl_map, SEXP tmpl_list, SEXP tmpl_text) {
+  void *p = open_symbol(lib, "guatiao_value_clone");
+  if (!p) Rf_error("guatiao_value_clone not found");
+  fx_refuser *r = (fx_refuser *)calloc(1, sizeof(fx_refuser));
+  fx_refuser_table *t = (fx_refuser_table *)calloc(1, sizeof(fx_refuser_table));
+  if (!r || !t) Rf_error("out of memory");
+  memcpy(&r->clone, &p, sizeof r->clone);
+  r->watching = (fx_watching *)R_ExternalPtrAddr(watching);
+  r->tmpl_map = (const guatiao_value *)R_ExternalPtrAddr(tmpl_map);
+  r->tmpl_list = (const guatiao_value *)R_ExternalPtrAddr(tmpl_list);
+  r->tmpl_text = (const guatiao_value *)R_ExternalPtrAddr(tmpl_text);
+  t->header.struct_size = (uint32_t)sizeof *t;
+  t->slots[0] = (void *)fx_refuser_map;
+  t->slots[1] = (void *)fx_refuser_list;
+  t->slots[2] = (void *)fx_refuser_text;
+  t->slots[3] = (void *)fx_refuser_value;
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, R_MakeExternalPtr(t, R_NilValue, R_NilValue));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarReal((double)sizeof *t));
+  SET_VECTOR_ELT(out, 2, R_MakeExternalPtr(r, R_NilValue, R_NilValue));
+  UNPROTECT(1);
+  return out;
+}
+
+/* What a served slot's refusal looks like to its caller: whether the
+ * message is in the wiping allocator, and whether it holds any words. */
+SEXP fx_refusal_in_wiping(SEXP lib, SEXP table, SEXP ctx, SEXP key) {
+  void *p = open_symbol(lib, "guatiao_alloc_is_wiping");
+  if (!p) Rf_error("guatiao_alloc_is_wiping not found");
+  alloc_is_wiping_fn fn;
+  memcpy(&fn, &p, sizeof fn);
+  value_free_fn free_value = free_of(lib);
+  typedef guatiao_status (*read_fn)(void *ctx, guatiao_str key, guatiao_map *out, guatiao_provider_error *err);
+  read_fn read;
+  memcpy(&read, (const char *)R_ExternalPtrAddr(table) + sizeof(guatiao_kind_header), sizeof read);
+  const char *k = CHAR(STRING_ELT(key, 0));
+  guatiao_map out;
+  memset(&out, 0, sizeof out);
+  guatiao_provider_error err;
+  memset(&err, 0, sizeof err);
+  guatiao_status st = read(R_ExternalPtrAddr(ctx), guatiao_str_from(k, strlen(k)), &out, &err);
+  int in_wiping = st != GUATIAO_OK && err.message.len > 0 && fn(err.message.alloc);
+  if (err.message.cap) {
+    guatiao_value m;
+    memset(&m, 0, sizeof m);
+    m.tag = GUATIAO_STRING;
+    m.payload.text = err.message;
+    free_value(&m);
+  }
+  return Rf_ScalarLogical(in_wiping ? 1 : 0);
+}
+
+/* A slot taking text and bytes that notes where each argument lives. */
+typedef struct fx_args {
+  const uint8_t *text;
+  size_t text_len;
+  const uint8_t *bytes;
+  size_t bytes_len;
+  int intact;
+  char needle[64];
+  size_t needle_len;
+} fx_args;
+
+typedef struct fx_args_table {
+  guatiao_kind_header header;
+  void *slots[1];
+} fx_args_table;
+
+static int fx_holds(const uint8_t *p, size_t len, const char *needle, size_t n) {
+  if (!p || n == 0 || len < n) return 0;
+  for (size_t i = 0; i + n <= len; i++)
+    if (memcmp(p + i, needle, n) == 0) return 1;
+  return 0;
+}
+
+static guatiao_status fx_args_probe(void *ctx, guatiao_str text, guatiao_bytes blob) {
+  fx_args *a = (fx_args *)ctx;
+  a->text = text.ptr;
+  a->text_len = text.len;
+  a->bytes = blob.ptr;
+  a->bytes_len = blob.len;
+  a->intact = fx_holds(text.ptr, text.len, a->needle, a->needle_len) && fx_holds(blob.ptr, blob.len, a->needle, a->needle_len);
+  return GUATIAO_OK;
+}
+
+SEXP fx_args_new(SEXP needle) {
+  fx_args *a = (fx_args *)calloc(1, sizeof(fx_args));
+  fx_args_table *t = (fx_args_table *)calloc(1, sizeof(fx_args_table));
+  if (!a || !t) Rf_error("out of memory");
+  const char *s = CHAR(STRING_ELT(needle, 0));
+  a->needle_len = strlen(s) < sizeof a->needle ? strlen(s) : sizeof a->needle - 1;
+  memcpy(a->needle, s, a->needle_len);
+  t->header.struct_size = (uint32_t)sizeof *t;
+  t->slots[0] = (void *)fx_args_probe;
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, R_MakeExternalPtr(t, R_NilValue, R_NilValue));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarReal((double)sizeof *t));
+  SET_VECTOR_ELT(out, 2, R_MakeExternalPtr(a, R_NilValue, R_NilValue));
+  UNPROTECT(1);
+  return out;
+}
+
+/* Whether the slot saw the secret, and whether either block still holds it
+ * now that the call is over: the wiping allocator zeroes what it frees. */
+SEXP fx_args_residue(SEXP ctx) {
+  fx_args *a = (fx_args *)R_ExternalPtrAddr(ctx);
+  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 3));
+  LOGICAL(out)[0] = a->intact;
+  LOGICAL(out)[1] = fx_holds(a->text, a->text_len, a->needle, a->needle_len);
+  LOGICAL(out)[2] = fx_holds(a->bytes, a->bytes_len, a->needle, a->needle_len);
+  UNPROTECT(1);
+  return out;
+}
