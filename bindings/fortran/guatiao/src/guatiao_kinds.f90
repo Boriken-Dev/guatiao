@@ -34,6 +34,7 @@ module guatiao_kinds
   public :: guatiao_call_error, guatiao_map_out, guatiao_settle_home, guatiao_string_in, &
             guatiao_lend_tree, guatiao_settle_lent, guatiao_lent_refusal, guatiao_hand_over, guatiao_object_arg, &
             guatiao_list_out, guatiao_value_out, guatiao_borrow_tree
+  public :: guatiao_wiped_text, guatiao_wiped_bytes, guatiao_wiped_back, guatiao_wiped_end, guatiao_wipe_text_out
 
   !> What every kind's abstract type extends. `destroy` runs when the side
   !> holding the object last lets it go (an instance its host destroys,
@@ -848,7 +849,7 @@ contains
   !> own heap (or the wiping allocator when `sensitive`). GUATIAO_OK when
   !> `error` is unallocated.
   recursive function guatiao_failed(error, err, sensitive) result(status)
-    type(guatiao_error), allocatable, intent(in) :: error
+    type(guatiao_error), allocatable, intent(inout) :: error
     type(c_ptr), intent(in) :: err
     logical, intent(in), optional :: sensitive
     integer(c_int32_t) :: status
@@ -874,19 +875,34 @@ contains
     end if
     st = gt_value_string(alloc, gt_view(words), c_loc(node))
     if (st == GUATIAO_OK) e%message = node%payload
+    if (present(sensitive)) then
+      ! The words of a sensitive slot's refusal are kept in no other copy.
+      if (sensitive) then
+        words = repeat(achar(0), len(words))
+        error%message = repeat(achar(0), len(error%message))
+      end if
+    end if
   end function
 
   !> The status a slot with no `err` answers for `error`, whose words go
   !> to standard error.
-  recursive function guatiao_warn(error, slot) result(status)
-    type(guatiao_error), allocatable, intent(in) :: error
+  recursive function guatiao_warn(error, slot, sensitive) result(status)
+    type(guatiao_error), allocatable, intent(inout) :: error
     character(*), intent(in) :: slot
+    logical, intent(in), optional :: sensitive
     integer(c_int32_t) :: status
+    logical :: quiet
     status = GUATIAO_OK
     if (.not. allocated(error)) return
     status = int(error%status, c_int32_t)
     if (status == GUATIAO_OK) status = GUATIAO_ERR_INTERNAL
-    if (allocated(error%message)) then
+    quiet = .false.
+    if (present(sensitive)) quiet = sensitive
+    if (quiet) then
+      ! A sensitive slot that cannot fail reports no words.
+      write (error_unit, '(a)') 'guatiao: ' // slot // ' failed: [sensitive]'
+      if (allocated(error%message)) error%message = repeat(achar(0), len(error%message))
+    else if (allocated(error%message)) then
       write (error_unit, '(a)') 'guatiao: ' // slot // ' failed: ' // error%message
     else
       write (error_unit, '(a)') 'guatiao: ' // slot // ' failed'
@@ -1036,13 +1052,27 @@ contains
 
   !> The error a remote slot answered: its status and the callee's words,
   !> whose string is freed through the allocator it records.
-  recursive subroutine guatiao_call_error(status, err, error)
+  recursive subroutine guatiao_call_error(status, err, error, sensitive)
     integer(c_int32_t), intent(in) :: status
     type(gt_provider_error), intent(inout), target :: err
     type(guatiao_error), allocatable, intent(out) :: error
+    logical, intent(in), optional :: sensitive
     type(gt_value), target :: node
     character(:), allocatable :: words
     integer(c_int32_t) :: ignored
+    if (present(sensitive)) then
+      if (sensitive) then
+        ! A sensitive slot's words are overwritten and freed unread.
+        if (err%message%cap > 0) then
+          node%tag = GUATIAO_TAG_STRING
+          node%payload = err%message
+          ignored = gt_value_wipe(c_loc(node))
+        end if
+        err%message = gt_owned()
+        if (status /= GUATIAO_OK) call guatiao_fail(error, int(status), '[sensitive]')
+        return
+      end if
+    end if
     call gt_text_of_owned(err%message, words)
     if (err%message%cap > 0) then
       node%tag = GUATIAO_TAG_STRING
@@ -1052,6 +1082,68 @@ contains
     err%message = gt_owned()
     if (status == GUATIAO_OK) return
     call guatiao_fail(error, int(status), words)
+  end subroutine
+
+  !> A copy of `text` built in the wiping allocator, as a sensitive slot's
+  !> argument: `node` holds it and `view` looks at it until
+  !> guatiao_wiped_end overwrites and frees it.
+  recursive subroutine guatiao_wiped_text(text, node, view, stat)
+    character(*), intent(in), target :: text
+    type(gt_value), intent(inout), target :: node
+    type(gt_str), intent(out) :: view
+    integer, intent(out) :: stat
+    type(gt_value) :: none
+    node = none
+    stat = int(gt_value_string(gt_wiping_alloc(), gt_view(text), c_loc(node)))
+    if (stat /= GUATIAO_OK) return
+    view%ptr = node%payload%ptr
+    view%len = node%payload%len
+  end subroutine
+
+  !> The same for bytes.
+  recursive subroutine guatiao_wiped_bytes(b, node, view, stat)
+    integer(int8), intent(in), contiguous, target :: b(:)
+    type(gt_value), intent(inout), target :: node
+    type(gt_bytes_mut), intent(out) :: view
+    integer, intent(out) :: stat
+    type(gt_value) :: none
+    node = none
+    stat = int(gt_value_bytes(gt_wiping_alloc(), gt_bytes_view(b), c_loc(node)))
+    if (stat /= GUATIAO_OK) return
+    view%ptr = node%payload%ptr
+    view%len = node%payload%len
+  end subroutine
+
+  !> What a callee wrote into a wiping copy of a writable buffer, back into `b`.
+  recursive subroutine guatiao_wiped_back(node, b)
+    type(gt_value), intent(in) :: node
+    integer(int8), intent(inout) :: b(:)
+    integer(int8), pointer :: p(:)
+    if (node%payload%len == 0) return
+    call c_f_pointer(node%payload%ptr, p, [int(node%payload%len)])
+    b = p
+  end subroutine
+
+  !> Overwrites and frees a wiping copy.
+  recursive subroutine guatiao_wiped_end(node)
+    type(gt_value), intent(inout), target :: node
+    type(gt_value) :: none
+    integer(c_int32_t) :: ignored
+    ignored = gt_value_wipe(c_loc(node))
+    node = none
+  end subroutine
+
+  !> A text answer nobody reads (a refused call's), overwritten and freed.
+  recursive subroutine guatiao_wipe_text_out(out)
+    type(gt_owned), intent(inout) :: out
+    type(gt_value), target :: node
+    integer(c_int32_t) :: ignored
+    if (out%cap > 0) then
+      node%tag = GUATIAO_TAG_STRING
+      node%payload = out
+      ignored = gt_value_wipe(c_loc(node))
+    end if
+    out = gt_owned()
   end subroutine
 
   !> A tree lent to a remote slot (`guatiao_map *`, lent): the address of

@@ -550,7 +550,7 @@ contains
     class is (vault)
       call impl%items(ans, error)
     end select
-    status = guatiao_warn(error, 'items')
+    status = guatiao_warn(error, 'items', .true.)
     call guatiao_settle_list(carrier, ans, out, st, failed=allocated(error))
     if (status == GUATIAO_OK) status = int(st, c_int32_t)
   end function
@@ -571,7 +571,7 @@ contains
     class is (vault)
       call impl%pin(ans, error)
     end select
-    status = guatiao_warn(error, 'pin')
+    status = guatiao_warn(error, 'pin', .true.)
     if (status /= GUATIAO_OK) return
     call guatiao_sensitive_string_out(ans, out, st)
     status = int(st, c_int32_t)
@@ -593,7 +593,7 @@ contains
     class is (vault)
       call impl%opt_pin(ans, error)
     end select
-    status = guatiao_warn(error, 'opt_pin')
+    status = guatiao_warn(error, 'opt_pin', .true.)
     if (status /= GUATIAO_OK) return
     call guatiao_sensitive_string_out(ans, out, st)
     status = int(st, c_int32_t)
@@ -878,17 +878,24 @@ contains
     type(gt_provider_error), target :: gk_err
     integer(c_int32_t) :: gk_st
     integer :: gk_ist
-    character(:), allocatable, target :: gk_t1
+    type(gt_value), target :: gk_w1
+    type(gt_str) :: gk_v1
     type(guatiao_value) :: gk_got
     type(c_ptr) :: gk_out
     type(guatiao_allocator) :: gk_alloc
     if (gk_lacks(self%r, 1, error)) return
     call c_f_procpointer(self%r%slot(1), gk_f)
-    gk_t1 = key
+    call guatiao_wiped_text(key, gk_w1, gk_v1, gk_ist)
+    if (gk_ist /= GUATIAO_OK) then
+      call guatiao_fail(error, gk_ist, 'a sensitive argument of read could not be copied')
+      return
+    end if
     gk_alloc = guatiao_wiping_alloc()
     call guatiao_value_out(gk_got, gk_out, gk_alloc%ptr)
-    gk_st = gk_f(self%r%ctx, guatiao_string_in(gk_t1), gk_out, c_loc(gk_err))
-    call guatiao_call_error(gk_st, gk_err, error)
+    gk_st = gk_f(self%r%ctx, gk_v1, gk_out, c_loc(gk_err))
+    call guatiao_wiped_end(gk_w1)
+    call guatiao_call_error(gk_st, gk_err, error, .true.)
+    if (gk_st /= GUATIAO_OK) call gk_got%wipe(stat=gk_ist)
     if (gk_st /= GUATIAO_OK) return
     call guatiao_settle_home(gk_got, gk_ist)
     if (gk_ist /= GUATIAO_OK) then
@@ -914,7 +921,8 @@ contains
     gk_alloc = guatiao_wiping_alloc()
     call guatiao_map_out(gk_got, gk_out, gk_alloc%ptr)
     gk_st = gk_f(self%r%ctx, gk_out, c_loc(gk_err))
-    call guatiao_call_error(gk_st, gk_err, error)
+    call guatiao_call_error(gk_st, gk_err, error, .true.)
+    if (gk_st /= GUATIAO_OK) call gk_got%wipe(stat=gk_ist)
     if (gk_st /= GUATIAO_OK) return
     call guatiao_settle_home(gk_got, gk_ist)
     if (gk_ist /= GUATIAO_OK) then
@@ -940,6 +948,7 @@ contains
     call guatiao_list_out(gk_got, gk_out, gk_alloc%ptr)
     gk_st = gk_f(self%r%ctx, gk_out)
     if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), 'items failed')
+    if (gk_st /= GUATIAO_OK) call gk_got%wipe(stat=gk_ist)
     if (gk_st /= GUATIAO_OK) return
     call guatiao_settle_home(gk_got, gk_ist)
     if (gk_ist /= GUATIAO_OK) then
@@ -963,6 +972,7 @@ contains
     call c_f_procpointer(self%r%slot(4), gk_f)
     gk_st = gk_f(self%r%ctx, c_loc(gk_out))
     if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), 'pin failed')
+    if (gk_st /= GUATIAO_OK) call guatiao_wipe_text_out(gk_out)
     if (gk_st /= GUATIAO_OK) return
     gk_node%tag = GUATIAO_TAG_STRING
     gk_node%payload = gk_out
@@ -989,6 +999,7 @@ contains
     call c_f_procpointer(self%r%slot(5), gk_f)
     gk_st = gk_f(self%r%ctx, c_loc(gk_out))
     if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), 'opt_pin failed')
+    if (gk_st /= GUATIAO_OK) call guatiao_wipe_text_out(gk_out)
     if (gk_st /= GUATIAO_OK) return
     gk_node%tag = GUATIAO_TAG_STRING
     gk_node%payload = gk_out

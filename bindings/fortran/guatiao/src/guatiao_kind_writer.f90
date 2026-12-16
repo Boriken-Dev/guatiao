@@ -1425,7 +1425,11 @@ contains
     logical :: by_address
     n = size(s%args)
     by_address = takes_object(s)
-    fail = 'guatiao_warn(error, ' // quoted(s%name) // ')'
+    if (s%sensitive) then
+      fail = 'guatiao_warn(error, ' // quoted(s%name) // ', .true.)'
+    else
+      fail = 'guatiao_warn(error, ' // quoted(s%name) // ')'
+    end if
     if (s%fallible) then
       if (s%sensitive) then
         fail = 'guatiao_failed(error, err, .true.)'
@@ -1727,7 +1731,7 @@ contains
     type(gk_kind), intent(in) :: k
     type(gk_slot), intent(in) :: s
     character(:), allocatable :: x, j, d, tag
-    integer :: m, n, cut
+    integer :: m, n, cut, k2
     logical :: by_address, split, lends
     n = size(s%args)
     by_address = takes_object(s)
@@ -1743,10 +1747,19 @@ contains
       associate (t => s%args(m))
         select case (t%type)
         case ('str')
-          call put(o, '    character(:), allocatable, target :: gk_t' // j)
-          if (m == cut) call put(o, '    type(gt_str) :: gk_v' // j)
+          if (s%sensitive) then
+            call put(o, '    type(gt_value), target :: gk_w' // j)
+            call put(o, '    type(gt_str) :: gk_v' // j)
+          else
+            call put(o, '    character(:), allocatable, target :: gk_t' // j)
+            if (m == cut) call put(o, '    type(gt_str) :: gk_v' // j)
+          end if
         case ('bytes', 'bytes_mut')
-          call put(o, '    integer(int8), allocatable, target :: gk_b' // j // '(:)')
+          if (s%sensitive) then
+            call put(o, '    type(gt_value), target :: gk_w' // j)
+          else
+            call put(o, '    integer(int8), allocatable, target :: gk_b' // j // '(:)')
+          end if
           call put(o, '    type(gt_bytes_mut) :: gk_v' // j)
         case ('object')
           call put(o, '    type(gt_object), target :: gk_o' // j)
@@ -1799,12 +1812,16 @@ contains
       associate (t => s%args(m))
         select case (t%type)
         case ('str')
-          call put(o, '    gk_t' // j // ' = ' // x)
-          if (m == cut) call put(o, '    gk_v' // j // ' = guatiao_string_in(gk_t' // j // ')')
+          if (.not. s%sensitive) then
+            call put(o, '    gk_t' // j // ' = ' // x)
+            if (m == cut) call put(o, '    gk_v' // j // ' = guatiao_string_in(gk_t' // j // ')')
+          end if
         case ('bytes', 'bytes_mut')
-          call put(o, '    gk_b' // j // ' = ' // x)
-          call put(o, '    gk_v' // j // '%len = size(gk_b' // j // ', kind=c_size_t)')
-          call put(o, '    if (gk_v' // j // '%len > 0) gk_v' // j // '%ptr = c_loc(gk_b' // j // ')')
+          if (.not. s%sensitive) then
+            call put(o, '    gk_b' // j // ' = ' // x)
+            call put(o, '    gk_v' // j // '%len = size(gk_b' // j // ', kind=c_size_t)')
+            call put(o, '    if (gk_v' // j // '%len > 0) gk_v' // j // '%ptr = c_loc(gk_b' // j // ')')
+          end if
         case ('map', 'list', 'value')
           tag = tag_of(t%type)
           if (t%pass == 'borrowed') then
@@ -1888,6 +1905,31 @@ contains
         end if
       end associate
     end do
+    ! A sensitive slot's text and bytes are copied into the wiping allocator now, past every refusal.
+    if (s%sensitive) then
+      do m = 1, n
+        j = itoa(m)
+        x = s%args(m)%name
+        select case (s%args(m)%type)
+        case ('str', 'bytes', 'bytes_mut')
+          if (s%args(m)%type == 'str') then
+            call put(o, '    call guatiao_wiped_text(' // x // ', gk_w' // j // ', gk_v' // j // ', gk_ist)')
+          else
+            call put(o, '    call guatiao_wiped_bytes(' // x // ', gk_w' // j // ', gk_v' // j // ', gk_ist)')
+          end if
+          call put(o, '    if (gk_ist /= GUATIAO_OK) then')
+          do k2 = 1, m - 1
+            select case (s%args(k2)%type)
+            case ('str', 'bytes', 'bytes_mut')
+              call put(o, '      call guatiao_wiped_end(gk_w' // itoa(k2) // ')')
+            end select
+          end do
+          call put(o, "      call guatiao_fail(error, gk_ist, 'a sensitive argument of " // s%name // " could not be copied')")
+          call put(o, '      return')
+          call put(o, '    end if')
+        end select
+      end do
+    end if
     if (s%answers) then
       associate (t => s%answer)
         if (t%type == 'map' .or. t%type == 'list' .or. t%type == 'value') then
@@ -1930,14 +1972,34 @@ contains
         else if (t%type == 'object' .and. t%pass == 'lent') then
           call put(o, '    if (gk_w' // j // ') call guatiao_destroy_served(gk_o' // j // '%ctx, close=.false.)')
         else if (t%type == 'bytes_mut') then
-          call put(o, '    ' // x // ' = gk_b' // j)
+          if (s%sensitive) then
+            call put(o, '    call guatiao_wiped_back(gk_w' // j // ', ' // x // ')')
+          else
+            call put(o, '    ' // x // ' = gk_b' // j)
+          end if
         end if
+        if (s%sensitive .and. (t%type == 'str' .or. t%type == 'bytes' .or. t%type == 'bytes_mut')) &
+          call put(o, '    call guatiao_wiped_end(gk_w' // j // ')')
       end associate
     end do
     if (s%fallible) then
-      call put(o, '    call guatiao_call_error(gk_st, gk_err, error)')
+      if (s%sensitive) then
+        call put(o, '    call guatiao_call_error(gk_st, gk_err, error, .true.)')
+      else
+        call put(o, '    call guatiao_call_error(gk_st, gk_err, error)')
+      end if
     else
       call put(o, "    if (gk_st /= GUATIAO_OK) call guatiao_fail(error, int(gk_st), '" // s%name // " failed')")
+    end if
+    if (s%sensitive .and. s%answers) then
+      ! What a refusing slot wrote before it refused is overwritten unread.
+      associate (t => s%answer)
+        if (t%type == 'text') then
+          call put(o, '    if (gk_st /= GUATIAO_OK) call guatiao_wipe_text_out(gk_out)')
+        else if (t%type == 'map' .or. t%type == 'list' .or. t%type == 'value') then
+          call put(o, '    if (gk_st /= GUATIAO_OK) call gk_got%wipe(stat=gk_ist)')
+        end if
+      end associate
     end if
     if (lends .or. s%answers) call put(o, '    if (gk_st /= GUATIAO_OK) return')
     do m = 1, n
@@ -2022,7 +2084,11 @@ contains
               at = at + 1
               actual(at) = 'gk_v' // j2 // '%len'
             else
-              actual(at) = 'guatiao_string_in(gk_t' // j2 // ')'
+              if (s%sensitive) then
+                actual(at) = 'gk_v' // j2
+              else
+                actual(at) = 'guatiao_string_in(gk_t' // j2 // ')'
+              end if
             end if
           case ('bytes', 'bytes_mut')
             if (how == 2 .and. i2 == cut) then
