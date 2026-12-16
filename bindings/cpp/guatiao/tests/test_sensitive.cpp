@@ -13,6 +13,28 @@
 
 #include "kind_check/vault_kind.hpp"
 
+extern "C" {
+typedef struct gate_vtable {
+  guatiao_kind_header header;
+  guatiao_status (*open)(void* ctx, guatiao_str key, guatiao_value* out, guatiao_provider_error* err);
+  guatiao_status (*unlock)(void* ctx, guatiao_str pass, guatiao_bytes salt, guatiao_value* out,
+                           guatiao_provider_error* err);
+  guatiao_status (*dump)(void* ctx, guatiao_map* out, guatiao_provider_error* err);
+  guatiao_status (*lines)(void* ctx, guatiao_list* out, guatiao_provider_error* err);
+} gate_vtable;
+}
+#define gate_vtable_FLOOR_HASH 987654321u
+
+namespace gt_gate {
+
+GUATIAO_KIND(gate, gate_vtable,
+             (required, open, guatiao::value(std::string_view)),
+             (required_sensitive, unlock, guatiao::value(std::string_view, guatiao::bytes_view)),
+             (required_sensitive, dump, guatiao::map()),
+             (required_sensitive, lines, guatiao::list()));
+
+}  // namespace gt_gate
+
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -222,6 +244,141 @@ guatiao_status careless_touch(void*, guatiao_map*) { return GUATIAO_OK; }
 guatiao_status careless_keep(void*, guatiao_value* v) {
   guatiao_value_free(v);
   return GUATIAO_OK;
+}
+
+// What a sensitive slot's arguments looked like to the provider that read them.
+const std::uint8_t* g_seen_text = nullptr;
+const std::uint8_t* g_seen_bytes = nullptr;
+std::string g_seen_pass;
+std::string g_seen_salt;
+
+std::string refusal_words(std::string_view slot) { return std::string(slot) + " refused: " + std::string(kSecret); }
+
+struct gatekeeper {
+  guatiao::result<guatiao::value> open(std::string_view) {
+    return guatiao::error(guatiao::status::bad_value, refusal_words("open"));
+  }
+  guatiao::result<guatiao::value> unlock(std::string_view pass, guatiao::bytes_view salt) {
+    g_seen_text = reinterpret_cast<const std::uint8_t*>(pass.data());
+    g_seen_bytes = salt.data();
+    g_seen_pass = std::string(pass);
+    g_seen_salt.assign(reinterpret_cast<const char*>(salt.data()), salt.size());
+    return guatiao::error(guatiao::status::bad_value, refusal_words("unlock"));
+  }
+  guatiao::result<guatiao::map> dump() { return guatiao::error(guatiao::status::bad_value, refusal_words("dump")); }
+  guatiao::result<guatiao::list> lines() { return guatiao::error(guatiao::status::bad_value, refusal_words("lines")); }
+};
+
+guatiao::library gate_lib() {
+  guatiao::library lib("cpp_gate", "1.0.0");
+  lib.single<gatekeeper, gt_gate::gate>("gatekeeper");
+  return lib;
+}
+
+/// A foreign table's words and trees, built in `watching` and refused.
+watching& foreign_watch() {
+  static watching w;
+  return w;
+}
+guatiao_status foreign_words(guatiao_status s, std::string_view slot, guatiao_provider_error* err,
+                             bool with_secret = true) {
+  std::string words = with_secret ? refusal_words(slot) : std::string(slot) + " refused";
+  guatiao_value v{};
+  guatiao_status made = guatiao_value_string(
+      foreign_watch().get(), {reinterpret_cast<const std::uint8_t*>(words.data()), words.size()}, &v);
+  if (made != GUATIAO_OK) return made;
+  err->message = v.payload.text;
+  return s;
+}
+guatiao_status foreign_open(void*, guatiao_str, guatiao_value*, guatiao_provider_error* err) {
+  return foreign_words(GUATIAO_ERR_BAD_VALUE, "open", err);
+}
+guatiao_status foreign_unlock(void*, guatiao_str, guatiao_bytes, guatiao_value*, guatiao_provider_error* err) {
+  return foreign_words(GUATIAO_ERR_BAD_VALUE, "unlock", err);
+}
+guatiao_status foreign_dump(void*, guatiao_map* out, guatiao_provider_error* err) {
+  guatiao::value v = MUST(guatiao::try_make(item::map({{"k", kSecret}}), foreign_watch().get()));
+  *out = v.release().payload.map;
+  return foreign_words(GUATIAO_ERR_BAD_VALUE, "dump", err, false);
+}
+guatiao_status foreign_lines(void*, guatiao_list* out, guatiao_provider_error* err) {
+  guatiao::value v = MUST(guatiao::try_make(item::list({kSecret}), foreign_watch().get()));
+  *out = v.release().payload.list;
+  return foreign_words(GUATIAO_ERR_BAD_VALUE, "lines", err, false);
+}
+
+/// The refusals of a sensitive slot carry `[sensitive]`, never the words; a
+/// plain slot's keep theirs. The caller's copy of the words is never made,
+/// and a foreign provider's blocks are overwritten before they are freed.
+void sensitive_refusals_are_not_read() {
+  guatiao::registry reg = MUST(guatiao::registry::try_open("cpp-gate", "0.1", counted().get()));
+  MUST(reg.try_register_library<&gate_lib>("cpp_gate"));
+  auto g = MUST(gt_gate::gate::try_bind(reg, "cpp_gate_gatekeeper"));
+
+  auto plain = g.try_open("k");
+  CHECK(plain.code() == guatiao::status::bad_value);
+  CHECK(plain.error().message() == refusal_words("open"));
+
+  const std::string pass = "pass-" + std::string(kSecret);
+  const std::string salt = "salt-" + std::string(kSecret);
+  auto check_hidden = [&](const auto& r) {
+    CHECK(r.code() == guatiao::status::bad_value);
+    CHECK(r.error().message() == "[sensitive]");
+    CHECK(std::string(r.error().what()) == "[sensitive]");
+  };
+  check_hidden(g.try_unlock(pass, guatiao::bytes_view::of(salt)));
+  check_hidden(g.try_dump());
+  check_hidden(g.try_lines());
+
+#if GUATIAO_EXCEPTIONS
+  bool threw = false;
+  try {
+    (void)g.dump();
+  } catch (const guatiao::error& e) {
+    threw = e.code() == guatiao::status::bad_value && std::string(e.what()) == "[sensitive]";
+  }
+  CHECK(threw);
+  threw = false;
+  try {
+    (void)g.open("k");
+  } catch (const guatiao::error& e) {
+    threw = std::string(e.what()) == refusal_words("open");
+  }
+  CHECK(threw);
+#endif
+
+  // The arguments reach a sensitive slot as copies in the wiping allocator,
+  // equal to what the caller lent.
+  CHECK(g_seen_text != nullptr && g_seen_bytes != nullptr);
+  CHECK(g_seen_text != reinterpret_cast<const std::uint8_t*>(pass.data()));
+  CHECK(g_seen_bytes != reinterpret_cast<const std::uint8_t*>(salt.data()));
+  CHECK(g_seen_pass == pass);
+  CHECK(g_seen_salt == salt);
+
+  // A foreign table: its words and trees built in a watching allocator are
+  // overwritten before they are freed (the map and list refusals carry no
+  // secret in their words, so only the refused tree is watched).
+  gate_vtable table{};
+  table.header.struct_size = static_cast<std::uint32_t>(sizeof(gate_vtable));
+  table.header.floor_hash = gate_vtable_FLOOR_HASH;
+  table.open = &foreign_open;
+  table.unlock = &foreign_unlock;
+  table.dump = &foreign_dump;
+  table.lines = &foreign_lines;
+  auto fg = MUST(guatiao::try_bind_table<gt_gate::gate>(&table, sizeof table, nullptr, counted().get()));
+
+  foreign_watch().reset_held();
+  auto fplain = fg.try_open("k");
+  CHECK(fplain.error().message() == refusal_words("open"));
+  CHECK_MSG(foreign_watch().held() >= 1, "the control sees a plain slot's words freed unwiped");
+
+  foreign_watch().reset_held();
+  check_hidden(fg.try_unlock(pass, guatiao::bytes_view::of(salt)));
+  CHECK(foreign_watch().held() == 0);
+  check_hidden(fg.try_dump());
+  CHECK(foreign_watch().held() == 0);
+  check_hidden(fg.try_lines());
+  CHECK(foreign_watch().held() == 0);
 }
 
 void wiping_allocator_and_is_sensitive() {
@@ -727,6 +884,7 @@ int main() {
   item_buffers_are_zeroed();
   wipe_overwrites_non_wiping_trees();
   sensitive_slots_keep_answers_in_wiping_alloc();
+  sensitive_refusals_are_not_read();
   schemas_and_settle_with_secrets();
   CHECK_MSG(counted().live() == 0, std::to_string(counted().live()) + " blocks left");
   return gt_test::finish("sensitive");

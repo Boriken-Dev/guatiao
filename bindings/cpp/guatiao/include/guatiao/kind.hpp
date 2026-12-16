@@ -457,6 +457,16 @@ inline void write_words(guatiao_provider_error* err, guatiao_status s, std::stri
   if (!make_string(sensitive ? wiping_alloc() : default_alloc(), why, err->message)) err->message = guatiao_string{};
 }
 
+/// A sensitive slot's refusal words, never read: wiped, then freed
+/// through the allocator they record, whatever built them.
+inline void discard_words(guatiao_provider_error& err) noexcept {
+  guatiao_value v = blank();
+  v.tag = GUATIAO_STRING;
+  v.payload.text = err.message;
+  err.message = guatiao_string{};
+  (void)guatiao_value_wipe(&v);
+}
+
 // ---- calling a slot: C++ arguments to C ---------------------------------------
 
 /// The parameter types through which a callee may free or rewrite a tree.
@@ -469,13 +479,49 @@ struct send;
 template <>
 struct send<std::string_view> {
   std::string_view v;
-  guatiao_str arg() const noexcept { return str(v); }
+  value held;
+  /// A sensitive slot reads a copy in the wiping allocator, wiped when the
+  /// call is over.
+  guatiao_status hold() noexcept {
+    if (v.empty()) return GUATIAO_OK;
+    guatiao_value n = blank();
+    guatiao_status s = guatiao_value_string(wiping_alloc(), str(v), &n);
+    if (s == GUATIAO_OK) held = value::adopt(n);
+    return s;
+  }
+  guatiao_str arg() const noexcept {
+    const guatiao_value* n = held.raw();
+    if (n && n->tag == GUATIAO_STRING) {
+      guatiao_str out;
+      out.ptr = n->payload.text.ptr;
+      out.len = n->payload.text.len;
+      return out;
+    }
+    return str(v);
+  }
   guatiao_status after(const guatiao_alloc*) noexcept { return GUATIAO_OK; }
 };
 template <>
 struct send<bytes_view> {
   bytes_view v;
-  guatiao_bytes arg() const noexcept { return v.raw(); }
+  value held;
+  guatiao_status hold() noexcept {
+    if (v.empty()) return GUATIAO_OK;
+    guatiao_value n = blank();
+    guatiao_status s = guatiao_value_bytes(wiping_alloc(), v.raw(), &n);
+    if (s == GUATIAO_OK) held = value::adopt(n);
+    return s;
+  }
+  guatiao_bytes arg() const noexcept {
+    const guatiao_value* n = held.raw();
+    if (n && n->tag == GUATIAO_BYTES) {
+      guatiao_bytes out;
+      out.ptr = n->payload.bytes.ptr;
+      out.len = n->payload.bytes.len;
+      return out;
+    }
+    return v.raw();
+  }
   guatiao_status after(const guatiao_alloc*) noexcept { return GUATIAO_OK; }
 };
 template <>
@@ -634,14 +680,25 @@ struct receive<map, Sensitive> {
   guatiao_map c{};
   explicit receive(const guatiao_alloc* home) noexcept { c.alloc = home; }
   guatiao_map* arg() noexcept { return &c; }
-  void drop() noexcept { map::adopt(c); }
+  void drop() noexcept {
+    if constexpr (Sensitive) {
+      guatiao_value v = blank();
+      v.tag = GUATIAO_MAP;
+      v.payload.map = c;
+      c = guatiao_map{};
+      (void)guatiao_value_wipe(&v);
+    } else {
+      map::adopt(c);
+    }
+  }
   result<map> take(const guatiao_alloc* home) {
     guatiao_value v = blank();
     v.tag = GUATIAO_MAP;
     v.payload.map = c;
     guatiao_status s = settle(v, home);
     if (s != GUATIAO_OK) {
-      guatiao_value_free(&v);
+      if constexpr (Sensitive) (void)guatiao_value_wipe(&v);
+      else guatiao_value_free(&v);
       return error_of(s, "the answer could not be moved into its allocator");
     }
     return map::adopt(v.payload.map);
@@ -652,14 +709,25 @@ struct receive<list, Sensitive> {
   guatiao_list c{};
   explicit receive(const guatiao_alloc* home) noexcept { c.alloc = home; }
   guatiao_list* arg() noexcept { return &c; }
-  void drop() noexcept { list::adopt(c); }
+  void drop() noexcept {
+    if constexpr (Sensitive) {
+      guatiao_value v = blank();
+      v.tag = GUATIAO_LIST;
+      v.payload.list = c;
+      c = guatiao_list{};
+      (void)guatiao_value_wipe(&v);
+    } else {
+      list::adopt(c);
+    }
+  }
   result<list> take(const guatiao_alloc* home) {
     guatiao_value v = blank();
     v.tag = GUATIAO_LIST;
     v.payload.list = c;
     guatiao_status s = settle(v, home);
     if (s != GUATIAO_OK) {
-      guatiao_value_free(&v);
+      if constexpr (Sensitive) (void)guatiao_value_wipe(&v);
+      else guatiao_value_free(&v);
       return error_of(s, "the answer could not be moved into its allocator");
     }
     return list::adopt(v.payload.list);
@@ -700,7 +768,7 @@ struct receive<std::string, true> {
     c = guatiao_string{};
     guatiao_status s = settle(v, home);
     if (s != GUATIAO_OK) {
-      guatiao_value_free(&v);
+      (void)guatiao_value_wipe(&v);
       return error_of(s, "the answer could not be moved into its allocator");
     }
     return value::adopt(v);
@@ -734,6 +802,16 @@ guatiao_status invoke_c(Fn fn, void* ctx, receive<R, Sensitive>& out, guatiao_pr
   }
 }
 
+template <class S, class = void>
+struct holds_text : std::false_type {};
+template <class S>
+struct holds_text<S, std::void_t<decltype(std::declval<S&>().hold())>> : std::true_type {};
+template <class S>
+guatiao_status hold_for_sensitive(S& s) noexcept {
+  if constexpr (holds_text<S>::value) return s.hold();
+  else return GUATIAO_OK;
+}
+
 template <class Slot, class Self, class R, class... P, class... Args>
 result<typename shape<Slot>::call_answer> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
   static_assert(sizeof...(Args) == sizeof...(P), "guatiao: a slot called with the wrong number of arguments");
@@ -748,6 +826,11 @@ result<typename shape<Slot>::call_answer> call_with(const Self& self, sig_tag<R(
   // happens, the callee's once it does.
   std::tuple<send<P>...> sends{send<P>{P(std::forward<Args>(args))}...};
   if (!self.usable()) return error_of(GUATIAO_ERR_WRONG_KIND, "the table is not one of this kind");
+  if constexpr (Slot::sensitive) {
+    guatiao_status held = GUATIAO_OK;
+    std::apply([&](auto&... x) { ((held = held != GUATIAO_OK ? held : hold_for_sensitive(x)), ...); }, sends);
+    if (held != GUATIAO_OK) return error_of(held, "a sensitive argument could not be copied into the wiping allocator");
+  }
   auto fn = slot_fn<Slot>(self);
   if (!fn) return error_of(GUATIAO_ERR_UNSUPPORTED, std::string("the table has no ") + Slot::name);
   const guatiao_alloc* home = self.answer_alloc();
@@ -773,7 +856,14 @@ result<typename shape<Slot>::call_answer> call_with(const Self& self, sig_tag<R(
       receive<R, Slot::sensitive>& o;
       ~drop_guard() { o.drop(); }
     } dropped{out};
-    if (s != GUATIAO_OK) return error_of(s, std::string(text(err.message)));
+    if (s != GUATIAO_OK) {
+      if constexpr (Slot::sensitive) {
+        discard_words(err);
+        return error_of(s, "[sensitive]");
+      } else {
+        return error_of(s, std::string(text(err.message)));
+      }
+    }
     if (settled == GUATIAO_ERR_BAD_VALUE)
       return error_of(settled, std::string(Slot::name) +
                                    " wrote a key that is not UTF-8 into the map it was lent; the entry was removed");
