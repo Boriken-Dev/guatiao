@@ -13,6 +13,10 @@ function cases = t_sensitive()
     'wipe overwrites before freeing and refuses borrowed or revealed trees', @wipe_overwrites_and_closes
     'sensitive flag stays out of floor hash and round-trips through write_kinds', @kind_description_and_write_kinds
     'sensitive slots keep answers in wiping_alloc across M and C', @sensitive_slots_cross_boundary
+    'a sensitive slot refuses with [sensitive], a plain one with its words', @sensitive_refusal_carries_no_words
+    'a sensitive slot takes the arguments built from MATLAB data in the wiping allocator', @sensitive_arguments_are_wiping
+    'a C provider refusing a sensitive slot has its answer and words wiped', @sensitive_refused_answers_are_wiped
+    'an M provider refuses a sensitive slot with words built in the wiping allocator', @sensitive_provider_builds_wiping_message
   };
 end
 
@@ -360,6 +364,102 @@ function sensitive_slots_cross_boundary()
   expect_equal(double(flags_with), [1, 1], 'M provider builds in wiping carrier');
   flags_without = guatiao.serving(@() gtfixture('call_vault_m', core, pt.table, pt.ctx, 'plain', 0));
   expect_equal(double(flags_without), [1, 1], 'M provider falls back to wiping_alloc with NULL carrier');
+  reg.close();
+end
+
+function [reg, k] = sealed_keeper(name)
+  reg = guatiao.Registry(name, '0.1');
+  reg.register_library(guatiao.Library('m_sealed', '0.1.0', {'gtt.SealedKeeper'}));
+  k = reg.bind('m_sealed_sealed_keeper', 'gtt.SealedKind');
+end
+
+function err = refusal_of(fn)
+  err = [];
+  try
+    fn();
+  catch e
+    err = e;
+  end
+  expect_true(~isempty(err), 'the call was refused');
+end
+
+function sensitive_refusal_carries_no_words()
+  [reg, k] = sealed_keeper('m-sealed-refusal');
+  args = {uint8([1 2 3]), struct('x', 'y'), struct('p', 'q'), {1, 'two'}};
+  err = refusal_of(@() k.seal('refuse', args{:}));
+  expect_true(~isempty(strfind(err.identifier, 'guatiao:NotFound')), 'the status survives'); %#ok<STREMP>
+  expect_true(~isempty(strfind(err.identifier, ':provider')), 'it is still a provider refusal'); %#ok<STREMP>
+  expect_equal(regexprep(err.message, '^guatiao_mex: ', ''), '[sensitive]');
+  printed = evalc('disp(err.message)');
+  expect_true(isempty(strfind(printed, 'the-vault-words')), 'the printed form holds no words'); %#ok<STREMP>
+  expect_true(isempty(strfind(err.identifier, 'the-vault-words')));
+
+  plain = refusal_of(@() k.open('refuse', args{:}));
+  expect_true(~isempty(strfind(plain.message, 'the-vault-words')), 'a plain slot keeps its words'); %#ok<STREMP>
+  expect_true(~isempty(strfind(plain.identifier, 'guatiao:NotFound')), 'plain status'); %#ok<STREMP>
+  reg.close();
+end
+
+function sensitive_arguments_are_wiping()
+  [reg, k] = sealed_keeper('m-sealed-args');
+  w = guatiao.wiping_alloc();
+  c = guatiao.Allocator.counting();
+  args = {uint8([1 2 3]), struct('x', 'y'), struct('p', 'q'), {1, 'two'}};
+  r = k.seal('fine', args{:});
+  expect_true(r.is_sensitive() && w.records(r));
+  expect_equal(r.reveal(@(b) b.char()), 'sealed');
+  r.close();
+  expect_equal(k.seen(), '111', 'value, map and list arguments built from data are in the wiping allocator');
+
+  k.open('fine', args{:});
+  expect_equal(k.seen(), '000', 'a plain slot builds them in the binding''s allocator');
+
+  % A value the caller already holds is passed as it is.
+  held = guatiao.Value(struct('x', 'y'), 'Alloc', c);
+  r = k.seal('fine', args{1}, held, args{3:4});
+  r.close();
+  expect_equal(k.seen(), '011', 'a held value keeps its own allocator');
+  held.close();
+  expect_equal(c.live(), 0);
+
+  % The bytes the provider read were whole, and a refused call left nothing behind.
+  err = refusal_of(@() k.seal('refuse', args{:}));
+  expect_equal(regexprep(err.message, '^guatiao_mex: ', ''), '[sensitive]');
+  expect_equal(k.seen(), '111');
+  reg.close();
+end
+
+function sensitive_refused_answers_are_wiped()
+  gt_env('fixture');
+  core = gt_env('core');
+  [tbl, sz, ctx] = gtfixture('vault_c_table', core, 1835814789, 1);
+  ci = guatiao.internal.bind_table('gtt.VaultKind', struct('table', tbl, 'size', sz, 'ctx', ctx), [], []);
+  gtfixture('vault_c_refuse', 1);
+  cleanup = onCleanup(@() gtfixture('vault_c_refuse', 0)); %#ok<NASGU>
+
+  err = refusal_of(@() ci.read('c-secret'));
+  expect_true(~isempty(strfind(err.identifier, 'guatiao:NotFound')), 'the status survives'); %#ok<STREMP>
+  expect_equal(regexprep(err.message, '^guatiao_mex: ', ''), '[sensitive]');
+  err = refusal_of(@() ci.every());
+  expect_equal(regexprep(err.message, '^guatiao_mex: ', ''), '[sensitive]');
+  expect_equal(gtfixture('vault_c_live'), 0, 'the refused answers and the words were freed');
+  freed = gtfixture('vault_c_wiped');
+  expect_true(freed(1) >= 4, 'two answers and two messages were given back');
+  expect_equal(freed(2), 0, 'each was overwritten before it was freed');
+  clear cleanup;
+end
+
+function sensitive_provider_builds_wiping_message()
+  gt_env('fixture');
+  core = gt_env('core');
+  reg = guatiao.Registry('m-vault-refused', '0.1');
+  reg.register_library(guatiao.Library('m_vault_r', '0.1.0', {'gtt.VaultKeeper', 'gtt.PlainVaultKeeper'}));
+  pt = reg.provider_table('m_vault_r_vault_keeper', 'matlab_vault');
+  st = guatiao.statuses();
+  r = guatiao.serving(@() gtfixture('call_vault_refused', core, pt.table, pt.ctx, 'missing'));
+  expect_equal(double(r(1)), double(st.NotFound), 'the status is the refusal''s');
+  expect_equal(double(r(2)), 1, 'the message is built in the wiping allocator');
+  expect_equal(double(r(3)), 1, 'and carries the words');
   reg.close();
 end
 

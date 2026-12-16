@@ -61,6 +61,29 @@ int gt_fail_err(gt_call *c, guatiao_status st, guatiao_provider_error *err, cons
   return gt_fail(c, st, "%s", buf);
 }
 
+/* A node whose bytes are overwritten before they are given back. */
+void gt_wipe(guatiao_value *v) {
+  if (v && v->tag != GUATIAO_ABSENT && v->tag != GUATIAO_NULL && v->tag != GUATIAO_BOOL && gt_core.guatiao_value_wipe) {
+    gt_core.guatiao_value_wipe(v);
+    return;
+  }
+  gt_free(v);
+}
+
+/* A sensitive slot's refusal: its words are overwritten and freed unread, and
+ * the error carries the status and "[sensitive]" alone. */
+int gt_fail_sensitive(gt_call *c, guatiao_status st, guatiao_provider_error *err) {
+  if (err && err->message.cap) {
+    guatiao_value m;
+    memset(&m, 0, sizeof m);
+    m.tag = GUATIAO_STRING;
+    m.payload.text = err->message;
+    gt_wipe(&m);
+    memset(&err->message, 0, sizeof err->message);
+  }
+  return gt_fail(c, st, "[sensitive]");
+}
+
 const char *gt_status_name(guatiao_status st) {
   switch (st) {
   case GUATIAO_OK: return "OK";

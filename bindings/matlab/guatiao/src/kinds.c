@@ -25,6 +25,12 @@ int gt_gateway_depth(void);
 
 static void set_absent(guatiao_value *v) { memset(v, 0, sizeof *v); }
 
+/* Overwrites what a refusal's words were copied into, however the compiler sees it. */
+static void secure_zero(void *p, size_t n) {
+  volatile unsigned char *b = (volatile unsigned char *)p;
+  while (n--) *b++ = 0;
+}
+
 /* ---- ffi types ------------------------------------------------------------ */
 
 static ffi_type *view_elements[3];
@@ -512,7 +518,8 @@ static void drop_answer(const gt_slot *sl, out_store *out) {
     set_absent(&v);
     v.tag = GUATIAO_STRING;
     v.payload.text = out->s;
-    gt_free(&v);
+    if (sl->sensitive) gt_wipe(&v);
+    else gt_free(&v);
     break;
   case S_VALUE:
   case S_MAP:
@@ -520,7 +527,8 @@ static void drop_answer(const gt_slot *sl, out_store *out) {
     v = out->v;
     if (sl->ret == S_MAP) v.tag = GUATIAO_MAP;
     if (sl->ret == S_LIST) v.tag = GUATIAO_LIST;
-    gt_free(&v);
+    if (sl->sensitive) gt_wipe(&v);
+    else gt_free(&v);
     break;
   case R_OBJECT:
     if (out->o.table) gt_destroy_object(out->o.table, out->o.size, out->o.ctx);
@@ -542,12 +550,14 @@ static int remote_answer(gt_call *c, const gt_slot *sl, const guatiao_alloc *hom
     if (sl->sensitive) {
       guatiao_status moved = into_alloc(&v, home);
       if (moved != GUATIAO_OK) {
-        gt_free(&v);
+        if (sl->sensitive) gt_wipe(&v);
+        else gt_free(&v);
         return gt_fail(c, moved, "moving the answer into the wiping allocator");
       }
       uint64_t id = gt_owner_new(&v, home);
       if (!id) {
-        gt_free(&v);
+        if (sl->sensitive) gt_wipe(&v);
+        else gt_free(&v);
         return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
       }
       x = mxCreateDoubleScalar((double)id);
@@ -566,12 +576,14 @@ static int remote_answer(gt_call *c, const gt_slot *sl, const guatiao_alloc *hom
     if (sl->ret == S_LIST) v.tag = GUATIAO_LIST;
     guatiao_status moved = into_alloc(&v, home);
     if (moved != GUATIAO_OK) {
-      gt_free(&v);
+      if (sl->sensitive) gt_wipe(&v);
+      else gt_free(&v);
       return gt_fail(c, moved, sl->sensitive ? "moving the answer into the wiping allocator" : "moving the answer into this binding's allocator");
     }
     uint64_t id = gt_owner_new(&v, home);
     if (!id) {
-      gt_free(&v);
+      if (sl->sensitive) gt_wipe(&v);
+      else gt_free(&v);
       return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
     }
     x = mxCreateDoubleScalar((double)id);
@@ -624,6 +636,30 @@ static int object_arg(gt_call *c, const mxArray *x, int j, int taken, guatiao_ob
   return 1;
 }
 
+/* A copy of `n` bytes in the wiping allocator for a sensitive slot's argument,
+ * overwritten when the call is over (`blk` records it). Without `w` the
+ * bytes stay where they are. */
+static int arg_copy(gt_call *c, const guatiao_alloc *w, const uint8_t *src, size_t n, uint8_t **dst, void **blk,
+                    size_t *blen) {
+  *dst = (uint8_t *)src;
+  if (!w || !n) return 1;
+  uint8_t *p = (uint8_t *)w->alloc(w->ctx, n, 1);
+  if (!p) return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
+  memcpy(p, src, n);
+  *blk = p;
+  *blen = n;
+  *dst = p;
+  return 1;
+}
+
+static void arg_copy_free(const guatiao_alloc *w, void **blk, size_t *blen, int n) {
+  for (int j = 0; w && j < n; j++)
+    if (blk[j]) {
+      w->free(w->ctx, blk[j], blen[j], 1);
+      blk[j] = NULL;
+    }
+}
+
 /* remote_call(remote, slot, args) -> [answer, buffers]. A refusal before
  * the call leaves everything as it was; a status the callee answered has
  * the detail "provider". */
@@ -650,6 +686,12 @@ int cmd_remote_call(gt_call *c) {
     if (!wiping) return 0;
   }
   const guatiao_alloc *answer_home = wiping ? wiping : &gt_binding_alloc;
+  /* What is built from host data for a sensitive slot lives in the wiping allocator. */
+  const guatiao_alloc *arg_home = answer_home;
+  void *wblk[GT_MAX_ARGS];
+  size_t wlen[GT_MAX_ARGS];
+  memset(wblk, 0, sizeof wblk);
+  memset(wlen, 0, sizeof wlen);
 
   arg_store store[GT_MAX_ARGS];
   guatiao_value tmp[GT_MAX_ARGS];
@@ -681,16 +723,29 @@ int cmd_remote_call(gt_call *c) {
     if (s == S_STRING) {
       guatiao_str t;
       if (!x || !gt_mx_utf8(c, x, "a text argument", &t)) ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "argument %d: want text", j + 1);
-      else store[j].s = t;
+      else {
+        uint8_t *p = NULL;
+        if (arg_copy(c, wiping, t.ptr, t.len, &p, &wblk[j], &wlen[j])) {
+          store[j].s = t;
+          store[j].s.ptr = p;
+        } else ok = 0;
+      }
     } else if (s == S_BYTES || s == S_LENT_BYTES) {
       if (!x || mxGetClassID(x) != mxUINT8_CLASS) {
         ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "argument %d: want %s", j + 1, s == S_BYTES ? "uint8 bytes" : "a guatiao.Buffer");
       } else {
         size_t n = mxGetNumberOfElements(x);
-        uint8_t *p = (uint8_t *)gt_scratch(c, n ? n : 1);
+        uint8_t *p = NULL;
+        if (s == S_BYTES && wiping) {
+          /* Handed in from the wiping allocator, overwritten when the call is over. */
+          if (!arg_copy(c, wiping, (const uint8_t *)mxGetData(x), n, &p, &wblk[j], &wlen[j])) p = NULL;
+          else if (!n) p = (uint8_t *)gt_scratch(c, 1);
+        } else {
+          p = (uint8_t *)gt_scratch(c, n ? n : 1);
+          if (p && n) memcpy(p, mxGetData(x), n);
+        }
         if (!p) ok = 0;
         else {
-          if (n) memcpy(p, mxGetData(x), n);
           if (s == S_BYTES) store[j].b = guatiao_bytes_from(n ? p : NULL, n);
           else {
             /* A copy of the buffer's bytes, written and handed back. */
@@ -709,7 +764,7 @@ int cmd_remote_call(gt_call *c) {
       if (!x) ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "argument %d is missing", j + 1);
       else if (!gt_node_ref(c, x, &refs[j])) ok = 0;
       else if (!refs[j]) {
-        if (!gt_build(c, x, &gt_binding_alloc, &tmp[j])) ok = 0;
+        if (!gt_build(c, x, arg_home, &tmp[j])) ok = 0;
         else built[j] = 1;
       }
     }
@@ -759,7 +814,7 @@ int cmd_remote_call(gt_call *c) {
           }
         } else {
           /* A view is handed over as a copy; its value stays the caller's. */
-          guatiao_status st = gt_core.guatiao_value_clone(&gt_binding_alloc, node, &tmp[j]);
+          guatiao_status st = gt_core.guatiao_value_clone(arg_home, node, &tmp[j]);
           if (st) {
             ok = gt_fail(c, st, "argument %d: the copy was refused", j + 1);
             break;
@@ -800,9 +855,11 @@ int cmd_remote_call(gt_call *c) {
       if (lent_owners[j]) lent_owners[j]->lent--;
       if (taken_owners[j]) taken_owners[j]->lent--;
       if (borrowed_owners[j]) borrowed_owners[j]->borrowing--;
-      gt_free(&tmp[j]);
+      if (wiping) gt_wipe(&tmp[j]);
+      else gt_free(&tmp[j]);
       if (refs[j]) mxDestroyArray(refs[j]);
     }
+    arg_copy_free(wiping, wblk, wlen, sl->nargs);
     return 0;
   }
   /* Nothing below fails before the call: what is handed over crosses now. */
@@ -876,8 +933,15 @@ int cmd_remote_call(gt_call *c) {
     if (borrowed_owners[j]) borrowed_owners[j]->borrowing--;
     if (s < S_TAKEN_VALUE && built[j]) gt_free(&tmp[j]); /* what was handed over is the callee's */
   }
+  arg_copy_free(wiping, wblk, wlen, sl->nargs);
   if (st) {
-    gt_fail_err(c, st, &err, NULL);
+    if (sl->sensitive) {
+      /* The words stay unread, and an answer the slot wrote before refusing is wiped. */
+      drop_answer(sl, &out);
+      gt_fail_sensitive(c, st, &err);
+    } else {
+      gt_fail_err(c, st, &err, NULL);
+    }
     snprintf(c->detail, sizeof c->detail, "provider");
     return 0;
   }
@@ -1217,6 +1281,7 @@ static void served_body(served_job *j) {
     release_handed(j);
     j->status = GUATIAO_ERR_INTERNAL;
     snprintf(j->msg, sizeof j->msg, "%s", msg);
+    secure_zero(msg, sizeof msg);
     return;
   }
   if (!res || !mxIsCell(res) || mxGetNumberOfElements(res) < 4) {
@@ -1310,7 +1375,8 @@ static void served_slot(ffi_cif *cif, void *ret, void **args, void *user) {
   served_settle(j);
   guatiao_status st = j->status;
   if (st && err) gt_write_err_in(err, st, j->msg, sl->sensitive ? &gt_wiping_alloc_buf : &gt_binding_alloc);
-  else if (st) fprintf(stderr, "guatiao: a slot that cannot fail failed: %s\n", j->msg);
+  else if (st) fprintf(stderr, "guatiao: a slot that cannot fail failed: %s\n", sl->sensitive ? "[sensitive]" : j->msg);
+  if (sl->sensitive) secure_zero(j->msg, sizeof j->msg);
   free(j);
   *(ffi_arg *)ret = st;
 }
@@ -1407,6 +1473,12 @@ static int write_scalar(gt_call *c, int shape, const mxArray *x, void *out) {
   return 1;
 }
 
+/* A refused answer, freed; a sensitive slot's overwritten first. */
+static void drop_built(int sensitive, guatiao_value *v) {
+  if (sensitive) gt_wipe(v);
+  else gt_free(v);
+}
+
 /* answer(id, result): writes a method's answer into the slot's out
  * parameter, in the allocator the carrier names. Called by the dispatcher
  * during the served call. */
@@ -1448,13 +1520,13 @@ int cmd_answer(gt_call *c) {
   guatiao_value tmp;
   if (!gt_build(c, result, a, &tmp)) return 0;
   if (!ans->live) { /* building ran M code, which may have answered already */
-    gt_free(&tmp);
+    drop_built(ans->sensitive, &tmp);
     return gt_fail(c, GUATIAO_ERR_GONE, "the call has an answer");
   }
   switch (ans->ret) {
   case S_STRING:
     if (tmp.tag != GUATIAO_STRING) {
-      gt_free(&tmp);
+      drop_built(ans->sensitive, &tmp);
       return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "the answer is text");
     }
     *(guatiao_string *)out = tmp.payload.text;
@@ -1468,19 +1540,19 @@ int cmd_answer(gt_call *c) {
                 (other == GUATIAO_LIST ? guatiao_list_items(&tmp).len == 0 : guatiao_map_entries(&tmp).len == 0);
     if (empty || tmp.tag == GUATIAO_NULL) {
       /* [] or {} or struct(): the empty container the slot wants. */
-      gt_free(&tmp);
+      drop_built(ans->sensitive, &tmp);
       guatiao_status st = want == GUATIAO_MAP ? gt_core.guatiao_value_map(a, &tmp) : gt_core.guatiao_value_list(a, &tmp);
       if (st) return gt_fail(c, st, "the allocator refused");
     }
     if (tmp.tag != (uint32_t)want) {
-      gt_free(&tmp);
+      drop_built(ans->sensitive, &tmp);
       return gt_fail(c, GUATIAO_ERR_BAD_VALUE, "%s", want == GUATIAO_MAP ? "the answer is a map (a struct)" : "the answer is a list (a cell)");
     }
     if (want == GUATIAO_MAP) *(guatiao_map *)out = tmp.payload.map;
     else *(guatiao_list *)out = tmp.payload.list;
     break;
   }
-  default: gt_free(&tmp); return gt_fail(c, GUATIAO_ERR_INTERNAL, "an unknown answer shape");
+  default: drop_built(ans->sensitive, &tmp); return gt_fail(c, GUATIAO_ERR_INTERNAL, "an unknown answer shape");
   }
   ans->live = 0; /* one answer per call */
   return 1;

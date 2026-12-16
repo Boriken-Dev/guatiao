@@ -5,6 +5,7 @@ module test_sensitive_mod
   use guatiao
   use guatiao_c
   use guatiao_kinds
+  use guatiao_native, only: gt_view
   use guatiao_serde
   use guatiao_wire
   use harness, only: check, check_text, check_status
@@ -17,6 +18,7 @@ module test_sensitive_mod
   public :: ts_all_c, ts_pin_c, zero_owned, zero_value, zero_provider_error
   public :: seen, probe_map, probe_lent, probe_remote, ptr_bytes
   public :: capture_text, check_zero_copy, check_claims_during_reveal, lend_during_reveal
+  public :: ts_all_refusing, refuse_watch
 
   ! What the reveal callbacks below read and write: an internal procedure
   ! cannot be an actual argument under flang on Windows ARM64.
@@ -26,6 +28,7 @@ module test_sensitive_mod
   character(kind=c_char), pointer :: ptr_bytes(:) => null()
 
   character(*), parameter, public :: SECRET_LITERAL = 'hunter2-SECRET'
+  character(*), parameter :: REFUSAL_WORDS = 'refused for hunter2-SECRET'
 
   abstract interface
     function ts_all_c(ctx, out, err) bind(c) result(st)
@@ -60,6 +63,8 @@ module test_sensitive_mod
     integer :: saw_secret = 0
     type(gt_alloc) :: table = gt_alloc()
   end type
+
+  type(watch_state), target, save :: refuse_watch
 
   type, extends(vault) :: memory_vault
     integer :: calls = 0
@@ -196,6 +201,29 @@ contains
     end if
     if (c_associated(ptr)) call ts_free(ptr)
   end subroutine
+
+  ! A C provider of `all` that writes a map and then refuses, both built in an
+  ! allocator of its own that notices a secret freed unwiped.
+  function ts_all_refusing(ctx, out, err) bind(c) result(st)
+    type(c_ptr), value :: ctx, out, err
+    integer(c_int32_t) :: st
+    type(gt_owned), pointer :: o
+    type(gt_provider_error), pointer :: e
+    type(gt_value), target :: map_node, leaf, words
+    type(guatiao_allocator) :: home
+    integer(c_int32_t) :: ignored
+    home = watching_allocator(refuse_watch)
+    ignored = gt_value_map(home%ptr, c_loc(map_node))
+    ignored = gt_value_string(home%ptr, gt_view(SECRET_LITERAL), c_loc(leaf))
+    ignored = gt_map_set(home%ptr, c_loc(map_node), gt_view('api_key'), c_loc(leaf))
+    call c_f_pointer(out, o)
+    o = map_node%payload
+    ignored = gt_value_string(home%ptr, gt_view(REFUSAL_WORDS), c_loc(words))
+    call c_f_pointer(err, e)
+    e%status = GUATIAO_ERR_NOT_FOUND
+    e%message = words%payload
+    st = GUATIAO_ERR_NOT_FOUND
+  end function
 
   subroutine watch_release(ctx) bind(c)
     type(c_ptr), value :: ctx
@@ -349,6 +377,10 @@ contains
     character(*), intent(in) :: key
     type(guatiao_value), intent(inout) :: answer
     type(guatiao_error), allocatable, intent(out) :: error
+    if (key == 'missing') then
+      call guatiao_fail(error, GUATIAO_ERR_NOT_FOUND, 'missing plain secret ' // key)
+      return
+    end if
     answer = guatiao_map()
     call set_text(answer, 'secret', 'plain-' // key)
   end subroutine
@@ -506,6 +538,7 @@ program test_sensitive
   use guatiao
   use guatiao_c
   use guatiao_kinds
+  use guatiao_native, only: gt_view
   use guatiao_serde
   use guatiao_wire
   use vaults
@@ -731,7 +764,16 @@ contains
     call check(allocated(err), 'vault read failing case returns error')
     if (allocated(err)) then
       call check_status(err%status, GUATIAO_ERR_NOT_FOUND, 'vault read failure status')
+      call check_text(err%message, '[sensitive]', 'a sensitive slot refuses with [sensitive], not its words')
     end if
+    call plain_remote%read('missing', ans, err)
+    call check(allocated(err), 'plain vault read failing case returns error')
+    if (allocated(err)) then
+      call check_status(err%status, GUATIAO_ERR_NOT_FOUND, 'plain vault read failure status')
+      call check_text(err%message, 'missing plain secret missing', 'a plain slot keeps its words')
+    end if
+
+    call check_refused_answers_and_arguments(remote)
 
     ! Sensitive fallible map slot (`all`).
     call remote%all(ans, err)
@@ -889,6 +931,57 @@ contains
     call b%close()
     call empty%close()
     call m%close()
+  end subroutine
+
+  subroutine check_refused_answers_and_arguments(remote)
+    type(vault_remote), intent(inout) :: remote
+    type(guatiao_error), allocatable :: err
+    type(guatiao_value) :: ans
+    type(c_funptr), pointer :: slots(:)
+    type(c_funptr) :: kept
+    type(gt_value), target :: node
+    type(gt_str) :: view
+    type(gt_bytes_mut) :: bview
+    integer(int8) :: raw(3) = [1_int8, 2_int8, 3_int8]
+    integer(int8), pointer :: back(:)
+    integer :: st, header, n
+
+    ! A refusal that came after an answer: the words and the answer, each
+    ! built outside the wiping allocator, are overwritten before they are freed.
+    header = int(8 / c_sizeof(c_null_funptr))
+    n = int(remote%r%size / c_sizeof(c_null_funptr))
+    call c_f_pointer(remote%r%table, slots, [n])
+    kept = slots(header + 2)
+    slots(header + 2) = c_funloc(ts_all_refusing)
+    refuse_watch = watch_state()
+    call remote%all(ans, err)
+    slots(header + 2) = kept
+    call check(allocated(err), 'a refusing C provider of all returns an error')
+    if (allocated(err)) then
+      call check_status(err%status, GUATIAO_ERR_NOT_FOUND, 'the refusal keeps its status')
+      call check_text(err%message, '[sensitive]', 'the refusal of a sensitive slot carries no words')
+    end if
+    call check(ans%is_closed() .or. ans%is_absent(), 'a refused answer is not handed to the caller')
+    call check(refuse_watch%allocs > 0 .and. refuse_watch%frees == refuse_watch%allocs, &
+               'the refused answer and its words were freed')
+    call check(refuse_watch%saw_secret == 0, 'the refused answer and its words were overwritten before they were freed')
+
+    ! What is built from text and bytes for a sensitive slot's arguments lives in the wiping allocator.
+    call guatiao_wiped_text('arg-' // SECRET_LITERAL, node, view, st)
+    call check_status(st, GUATIAO_OK, 'a sensitive text argument was copied')
+    call check(gt_alloc_is_wiping(node%payload%alloc) == GUATIAO_C_TRUE, 'the text argument is in the wiping allocator')
+    call check(view%len == len('arg-' // SECRET_LITERAL), 'the view names the whole copy')
+    call guatiao_wiped_end(node)
+    call check(node%tag == GUATIAO_TAG_ABSENT, 'the copy is gone once the call is over')
+    call guatiao_wiped_bytes(raw, node, bview, st)
+    call check_status(st, GUATIAO_OK, 'a sensitive bytes argument was copied')
+    call check(gt_alloc_is_wiping(node%payload%alloc) == GUATIAO_C_TRUE, 'the bytes argument is in the wiping allocator')
+    call c_f_pointer(bview%ptr, back, [3])
+    back(2) = 9_int8
+    raw = 0_int8
+    call guatiao_wiped_back(node, raw)
+    call check(raw(2) == 9_int8 .and. raw(1) == 1_int8, 'what the callee wrote into a lent buffer comes back')
+    call guatiao_wiped_end(node)
   end subroutine
 
   subroutine check_replaced_answers_and_claims(remote, mv)

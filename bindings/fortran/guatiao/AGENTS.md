@@ -153,10 +153,17 @@ and a hand-over meanwhile, and while lent to a call, `GUATIAO_ERR_BUSY`;
 an internal procedure as `proc` crashes under flang on Windows ARM64).
 `get` and `string_or` copy the text into a compiler-owned variable or
 temporary, freed unwiped: not for a secret. Out of the wiping
-allocator's reach: a sensitive slot's error message (`guatiao_call_error`
-copies it into `error%message`), text arguments (`guatiao_text_in`, a
-remote's glue copy them into allocatables), compiler temporaries of
+allocator's reach: a text argument a served slot receives
+(`guatiao_text_in` copies it into an allocatable), the text and bytes
+a remote passes to a slot that is not sensitive, compiler temporaries of
 allocatable results, and an answer another handle shares (copied). A
+sensitive slot's refusal is wiped unread (`guatiao_call_error(..., .true.)`
+leaves `error%message` as `[sensitive]`, and an answer written before the
+refusal is wiped too); a remote passes a sensitive slot's text and bytes
+arguments from wiping-allocator copies (`guatiao_wiped_text`,
+`guatiao_wiped_bytes`, `guatiao_wiped_end`); a provider's refusal of one
+is written in the wiping allocator and `guatiao_failed(error, err, .true.)`
+overwrites its Fortran copies. A
 container grows through the allocator it records, so
 what is added to a tree another side lent lands in its allocator. A
 read-only handle answers `GUATIAO_STAT_READ_ONLY` from every write and

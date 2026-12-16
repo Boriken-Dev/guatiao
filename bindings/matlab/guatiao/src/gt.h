@@ -191,6 +191,10 @@ const guatiao_alloc *gt_wiping_alloc(gt_call *c);
 
 /* Frees a value this gateway built or received, leaving it null-tagged. */
 void gt_free(guatiao_value *v);
+/* A node overwritten, then freed through its allocator. */
+void gt_wipe(guatiao_value *v);
+/* A sensitive slot's refusal: the message is wiped unread and "[sensitive]" raised. */
+int gt_fail_sensitive(gt_call *c, guatiao_status st, guatiao_provider_error *err);
 
 /* ---- conversions ------------------------------------------------------------------ */
 
