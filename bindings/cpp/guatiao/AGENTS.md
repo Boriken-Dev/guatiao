@@ -314,7 +314,11 @@ optional | required_sensitive | optional_sensitive, <C field>, <C++
 signature>)`. A sensitive slot marks a secret answer (not hashed): its
 caller names `wiping_alloc()` in the carrier and keeps tree answers
 there, and a sensitive `std::string` slot answers a `guatiao::value`
-kept in `wiping_alloc()` rather than a `std::string`. **A signature that
+kept in `wiping_alloc()` rather than a `std::string`. A sensitive slot's
+refusal is never read: its words and any answer written are wiped and freed
+unread, the `error` carries `[sensitive]`, and `std::string_view` and
+`bytes_view` arguments are copied into `wiping_alloc()` for the call.
+**A signature that
 does not stand for its C field is a compile error.** The C++ types and
 the C types they stand for:
 

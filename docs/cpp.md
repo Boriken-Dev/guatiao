@@ -248,14 +248,17 @@ token["token"].reveal([](const guatiao::revealed& secret) {   // read-only span,
   a `std::string` (which the wrapper copies into `wiping_alloc()` and
   overwrites).
 - The words of a refusal of a sensitive slot are written in
-  `wiping_alloc()` by a C++ provider, but the caller's `error` holds them
-  as a plain `std::string`.
+  `wiping_alloc()` by a C++ provider. A caller never reads them: they are
+  overwritten and freed unread whatever allocator built them, and the
+  `error` (and the exception's `what()`) carries `[sensitive]`. Refused
+  answers (text, tree, map, list) are wiped the same way, and text and bytes
+  lent to a sensitive slot are copied into `wiping_alloc()` for the call.
 - **What C++ cannot wipe**: a `std::string`, a `std::vector<uint8_t>`,
   copies made out of `revealed` (`std::string(secret.string_view())`,
   `secret.bytes().to_vector()`), the secret the caller passes to `item`
   (its own `std::string` or buffer), copies on the stack or in registers
   (a few bytes of an integer's text while it is built), the caller's copy
-  of a sensitive slot's error words (a `std::string`), and a provider's own `std::string` temporaries before the slot returns.
+  of text or bytes lent to a sensitive slot (the original stays the caller's), and a provider's own `std::string` temporaries before the slot returns.
   Keep a secret in a `guatiao::value` and read it through `reveal`.
 
 ## What C++ cannot do that Rust can
