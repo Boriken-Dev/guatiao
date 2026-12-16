@@ -26,6 +26,17 @@ func decodeInto(node unsafe.Pointer, dst any, at string) error {
 	return decode(node, rv.Elem(), at, 0)
 }
 
+// shownNumber is a number's text for an error, or its tag for a value
+// holding secret bytes.
+func shownNumber(node unsafe.Pointer, text string) string {
+	if native.ValueIsSensitive(node) {
+		return "a number"
+	}
+	return text
+}
+
+func shownText(node unsafe.Pointer) string { return shownNumber(node, native.TextOf(node)) }
+
 func decodeError(at string, node unsafe.Pointer, want string) error {
 	msg := fmt.Sprintf("want %s, got %s", want, Tag(native.Tag(node)))
 	if at != "" {
@@ -70,7 +81,7 @@ func decode(node unsafe.Pointer, v reflect.Value, at string, depth int) error {
 		}
 		b, ok := new(big.Int).SetString(native.TextOf(node), 10)
 		if !ok {
-			return decodeFailed(at, "%s is not an integer", native.TextOf(node))
+			return decodeFailed(at, "%s is not an integer", shownText(node))
 		}
 		v.Set(reflect.ValueOf(*b))
 		return nil
@@ -146,7 +157,7 @@ func decode(node unsafe.Pointer, v reflect.Value, at string, depth int) error {
 		text := native.TextOf(node)
 		i, err := strconv.ParseInt(text, 10, t.Bits())
 		if err != nil {
-			return decodeFailed(at, "%s is not a %s", text, t)
+			return decodeFailed(at, "%s is not a %s", shownNumber(node, text), t)
 		}
 		v.SetInt(i)
 		return nil
@@ -157,7 +168,7 @@ func decode(node unsafe.Pointer, v reflect.Value, at string, depth int) error {
 		text := native.TextOf(node)
 		u, err := strconv.ParseUint(text, 10, t.Bits())
 		if err != nil {
-			return decodeFailed(at, "%s is not a %s", text, t)
+			return decodeFailed(at, "%s is not a %s", shownNumber(node, text), t)
 		}
 		v.SetUint(u)
 		return nil
@@ -168,7 +179,7 @@ func decode(node unsafe.Pointer, v reflect.Value, at string, depth int) error {
 		text := native.TextOf(node)
 		f, err := strconv.ParseFloat(text, t.Bits())
 		if err != nil || math.IsInf(f, 0) {
-			return decodeFailed(at, "%s does not fit a %s", text, t)
+			return decodeFailed(at, "%s does not fit a %s", shownNumber(node, text), t)
 		}
 		v.SetFloat(f)
 		return nil
@@ -234,10 +245,17 @@ func decode(node unsafe.Pointer, v reflect.Value, at string, depth int) error {
 			key := native.EntryKey(e)
 			kv := reflect.New(t.Key()).Elem()
 			if err := decodeKey(key, kv); err != nil {
+				if native.ValueIsSensitive(node) {
+					return decodeFailed(at, "a key of a sensitive map: %v", err)
+				}
 				return decodeFailed(at, "the key %q: %v", key, err)
 			}
 			ev := reflect.New(t.Elem()).Elem()
-			if err := decode(native.EntryValue(e), ev, joinKey(at, key), depth+1); err != nil {
+			where := at + "[...]"
+			if !native.ValueIsSensitive(node) {
+				where = joinKey(at, key)
+			}
+			if err := decode(native.EntryValue(e), ev, where, depth+1); err != nil {
 				return err
 			}
 			v.SetMapIndex(kv, ev)

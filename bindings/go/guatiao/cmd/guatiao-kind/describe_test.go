@@ -449,3 +449,19 @@ func TestAHeaderTableWithNoSlotOrAnArgumentNamedTwiceIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDescriptionWritesASlotsKeysInTheCoreOrder(t *testing.T) {
+	text, err := json.Marshal(outSlot{Name: "n", Required: true, Fallible: true, Sensitive: true,
+		Args: []outType{}, Answer: &outType{Type: "text"}, Doc: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := -1
+	for _, key := range []string{"name", "required", "fallible", "args", "answer", "sensitive", "doc"} {
+		next := strings.Index(string(text), `"`+key+`":`)
+		if next <= at {
+			t.Fatalf("%q is out of order in %s", key, text)
+		}
+		at = next
+	}
+}

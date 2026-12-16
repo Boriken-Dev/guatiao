@@ -9,7 +9,6 @@
           "name": "read",
           "required": true,
           "fallible": true,
-          "sensitive": true,
           "args": [
             {
               "name": "key",
@@ -18,47 +17,48 @@
           ],
           "answer": {
             "type": "value"
-          }
+          },
+          "sensitive": true
         },
         {
           "name": "every",
           "required": true,
           "fallible": true,
-          "sensitive": true,
           "args": [],
           "answer": {
             "type": "map"
-          }
+          },
+          "sensitive": true
         },
         {
           "name": "history",
           "required": true,
           "fallible": true,
-          "sensitive": true,
           "args": [],
           "answer": {
             "type": "list"
-          }
+          },
+          "sensitive": true
         },
         {
           "name": "pin",
           "required": true,
           "fallible": false,
-          "sensitive": true,
           "args": [],
           "answer": {
             "type": "text"
-          }
+          },
+          "sensitive": true
         },
         {
           "name": "count",
           "required": true,
           "fallible": true,
-          "sensitive": true,
           "args": [],
           "answer": {
             "type": "u32"
-          }
+          },
+          "sensitive": true
         },
         {
           "name": "label",

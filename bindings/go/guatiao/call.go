@@ -190,17 +190,30 @@ func (c *Call) Borrow(x any, class TreeClass) (unsafe.Pointer, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.keep(r.o)
 		access := r.o.access()
+		if access.lender != nil {
+			return nil, &Error{Status: Busy, Message: "the value is lent for a call"}
+		}
+		c.keep(r.o)
 		access.reading.Add(1)
 		c.after = append(c.after, func() { access.reading.Add(-1) })
 		return p, nil
 	}
-	v, err := NewValue(x)
+	alloc, err := c.allocator()
 	if err != nil {
 		return nil, err
 	}
-	c.after = append(c.after, func() { v.Close() })
+	v, err := NewValue(x, InAllocator(alloc))
+	if err != nil {
+		return nil, err
+	}
+	c.after = append(c.after, func() {
+		if c.home != nil {
+			v.Wipe()
+		} else {
+			v.Close()
+		}
+	})
 	return arm(v.o.node, class)
 }
 
@@ -211,7 +224,7 @@ func (c *Call) Lend(x any, class TreeClass) (unsafe.Pointer, error) {
 	if !ok {
 		return nil, &Error{Status: WrongKind, Message: fmt.Sprintf("a lent %s is a *guatiao.Value or a view, so what the callee changes has somewhere to go; not a %T", class, x)}
 	}
-	node, alloc, err := r.writableFor(c)
+	node, alloc, err := r.writable()
 	if err != nil {
 		return nil, err
 	}
@@ -228,10 +241,8 @@ func (c *Call) Lend(x any, class TreeClass) (unsafe.Pointer, error) {
 	}
 	c.keep(r.o) // the owner outlives the settle, which Status or End runs
 	access := r.o.access()
-	if access.lender == nil {
-		access.lender = c
-		c.after = append(c.after, func() { access.lender = nil })
-	}
+	access.lender = c
+	c.after = append(c.after, func() { access.lender = nil })
 	c.lent = append(c.lent, lentTree{node, home, class == MapClass})
 	return p, nil
 }

@@ -51,9 +51,9 @@ type outSlot struct {
 	Name      string    `json:"name"`
 	Required  bool      `json:"required"`
 	Fallible  bool      `json:"fallible"`
-	Sensitive bool      `json:"sensitive,omitempty"`
 	Args      []outType `json:"args"`
 	Answer    *outType  `json:"answer,omitempty"`
+	Sensitive bool      `json:"sensitive,omitempty"`
 	Doc       string    `json:"doc,omitempty"`
 }
 

@@ -445,10 +445,6 @@ func (r Ref) Clone() (*Value, error) {
 
 // writable is the node and the allocator a write builds in.
 func (r Ref) writable() (unsafe.Pointer, unsafe.Pointer, error) {
-	return r.writableFor(nil)
-}
-
-func (r Ref) writableFor(lender *Call) (unsafe.Pointer, unsafe.Pointer, error) {
 	if r.o == nil {
 		return nil, nil, ErrReadOnly
 	}
@@ -456,7 +452,7 @@ func (r Ref) writableFor(lender *Call) (unsafe.Pointer, unsafe.Pointer, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := r.o.access().checkWrite(lender); err != nil {
+	if err := r.o.access().checkWrite(); err != nil {
 		return nil, nil, err
 	}
 	node, err := r.requireNode()
@@ -836,7 +832,7 @@ func (v *Value) Close() error {
 	if v == nil || v.o == nil || v.o.closed {
 		return nil
 	}
-	if err := v.o.access().checkWrite(nil); err != nil {
+	if err := v.o.access().checkWrite(); err != nil {
 		return err
 	}
 	v.o.closed = true
@@ -854,7 +850,7 @@ func (v *Value) takeRoot() (unsafe.Pointer, error) {
 	if v.Closed() {
 		return nil, ErrClosed
 	}
-	if err := v.o.access().checkWrite(nil); err != nil {
+	if err := v.o.access().checkWrite(); err != nil {
 		return nil, err
 	}
 	moved := native.Calloc(native.SizeValue)

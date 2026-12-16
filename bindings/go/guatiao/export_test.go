@@ -4,6 +4,11 @@
 
 package guatiao
 
+import "unsafe"
+
+// RevealedPtr is the address a revealed view reads.
+func RevealedPtr(b *RevealedBytes) unsafe.Pointer { return b.ptr }
+
 // VerifyStatesLive is how many verified-loading settings still hold their
 // callback state: a registry's setting is one until it is released.
 func VerifyStatesLive() int { return int(live.Load()) }

@@ -5,6 +5,7 @@
 package guatiao
 
 import (
+	"bytes"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -39,11 +40,11 @@ type valueAccess struct {
 	lender  *Call
 }
 
-func (a *valueAccess) checkWrite(lender *Call) error {
+func (a *valueAccess) checkWrite() error {
 	if a.reading.Load() != 0 {
 		return &Error{Status: Busy, Message: "the value has an active read"}
 	}
-	if a.lender != nil && a.lender != lender {
+	if a.lender != nil {
 		return &Error{Status: Busy, Message: "the value is lent for a call"}
 	}
 	return nil
@@ -86,11 +87,49 @@ func (r Ref) String() string {
 // GoString uses the same display for Go-syntax formatting.
 func (r Ref) GoString() string { return r.String() }
 
-// Reveal calls read with a view of a string, number or byte node's own
-// memory. Read must neither modify the slice nor use it after returning.
-// Other tags return ErrWrongKind. A tree lent out by this owner returns ErrBusy.
-// The source of a borrowed view must stay valid throughout read.
-func (r Ref) Reveal(read func([]byte)) error {
+// RevealedBytes is a read-only view of a string, number or byte node's own
+// memory, valid only inside the Reveal callback that received it. It has
+// no method that returns or writes the underlying slice, so nothing can
+// keep the memory or change it. Any method called after the callback has
+// returned panics.
+type RevealedBytes struct {
+	ptr  unsafe.Pointer
+	n    int
+	live atomic.Bool
+}
+
+func (b *RevealedBytes) view() []byte {
+	if !b.live.Load() {
+		panic("guatiao: a RevealedBytes was used after its Reveal callback returned")
+	}
+	if b.n == 0 {
+		return nil
+	}
+	return unsafe.Slice((*byte)(b.ptr), b.n)
+}
+
+// Len is the number of bytes.
+func (b *RevealedBytes) Len() int {
+	b.view()
+	return b.n
+}
+
+// At is the byte at index i; it panics for an index out of range.
+func (b *RevealedBytes) At(i int) byte { return b.view()[i] }
+
+// CopyTo copies the leading bytes into dst and returns how many it copied,
+// as the built-in copy does.
+func (b *RevealedBytes) CopyTo(dst []byte) int { return copy(dst, b.view()) }
+
+// Equal reports whether the bytes equal other, without copying them.
+func (b *RevealedBytes) Equal(other []byte) bool { return bytes.Equal(b.view(), other) }
+
+// Reveal calls read with a read-only view of a string, number or byte
+// node's own memory. The view is valid until read returns, even if read
+// panics; using it later panics. Other tags return ErrWrongKind. A tree
+// lent out by this owner returns ErrBusy. The source of a borrowed view
+// must stay valid throughout read.
+func (r Ref) Reveal(read func(*RevealedBytes)) error {
 	defer runtime.KeepAlive(r.o)
 	node, err := r.requireNode()
 	if err != nil {
@@ -108,11 +147,10 @@ func (r Ref) Reveal(read func([]byte)) error {
 	access.reading.Add(1)
 	defer access.reading.Add(-1)
 	payload := native.Payload(node)
-	if n := native.OwnedLen(payload); n != 0 {
-		read(unsafe.Slice((*byte)(native.OwnedPtr(payload)), n))
-	} else {
-		read(nil)
-	}
+	view := &RevealedBytes{ptr: native.OwnedPtr(payload), n: int(native.OwnedLen(payload))}
+	view.live.Store(true)
+	defer view.live.Store(false)
+	read(view)
 	return nil
 }
 
@@ -123,7 +161,7 @@ func (v *Value) Wipe() error {
 	if v.Closed() {
 		return nil
 	}
-	if err := v.o.access().checkWrite(nil); err != nil {
+	if err := v.o.access().checkWrite(); err != nil {
 		return err
 	}
 	if err := check(native.ValueWipe(v.o.node), "wiping the value"); err != nil {
