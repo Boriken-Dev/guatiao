@@ -284,7 +284,13 @@ func (c *Call) Take(x any, class TreeClass) (unsafe.Pointer, error) {
 		}
 	}
 	c.blocks = append(c.blocks, node)
-	c.given = append(c.given, func() { native.ValueFree(node) })
+	c.given = append(c.given, func() {
+		if c.slot.Sensitive {
+			native.ValueWipe(node)
+		} else {
+			native.ValueFree(node)
+		}
+	})
 	return arm(node, class)
 }
 
@@ -397,10 +403,11 @@ func (c *Call) Status(st uint32) error {
 		return &Error{Status: Status(settled), Message: "moving what " + c.slot.Name + " put into a lent tree into that tree's allocator"}
 	}
 	if c.slot.Sensitive {
+		// The words are never read into a string: the message is
+		// overwritten and freed, and whatever the slot answered with it.
 		c.dropAnswer()
-		if native.WipeProviderError(c.err) {
-			return &Error{Status: Status(st), Message: sensitiveDisplay}
-		}
+		native.WipeProviderError(c.err)
+		return &Error{Status: Status(st), Message: sensitiveDisplay}
 	}
 	if c.err != nil {
 		return &Error{Status: Status(st), Message: native.TakeProviderError(c.err)}

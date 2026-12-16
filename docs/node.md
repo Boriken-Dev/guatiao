@@ -446,7 +446,11 @@ token.asMap().get('token')!.reveal((bytes) => {
   allocator in its carrier and answers a `Value` kept there, a text
   answer included (`SensitiveText` on the provider interface, `Value` on
   the remote), never a JavaScript `string`; a Node provider builds its
-  answer and refusal message there.
+  answer and refusal message there. A refusal the caller gets holds the
+  status and `[sensitive]`, never the words: the message is overwritten
+  and freed unread, as is any answer the slot wrote. Arguments built from
+  JavaScript data for such a slot go into the wiping allocator; a `Value`
+  you already hold is passed as it is.
 - **What Node cannot wipe**: a JavaScript `string` (`toJS()`,
   `stringOr()`, `GuatiaoError.message`) or copied `Uint8Array`
   (`bytes.slice()`). JavaScript strings are immutable and V8 keeps them

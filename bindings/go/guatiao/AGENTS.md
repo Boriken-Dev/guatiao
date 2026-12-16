@@ -595,7 +595,10 @@ Sensitive slots (`"sensitive": true` in a description) name the wiping
 allocator in tree carriers. Their value, map, list and text answers are
 `*Value`s that the caller closes. The Go provider hands the value over
 and the binding moves it into wiping storage. The status of a refusal
-crosses with its message hidden. On an interface method,
+crosses with its message hidden: the caller's `*Error` holds the status
+and `[sensitive]`, the message is overwritten and freed unread, as is any
+answer the slot wrote, and a handed-over argument of a call that never
+happens is wiped. On an interface method,
 `//guatiao:sensitive` writes the mark with `-document` or supplies it with
 `-header`. A `*Value` result is a `value` on the C surface by default.
 `//guatiao:sensitive text`, `map` or `list` specifies that answer shape.

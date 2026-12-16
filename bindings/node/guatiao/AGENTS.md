@@ -691,7 +691,11 @@ secret.asMap().get('token')!.reveal((bytes) => use(bytes));
   not hashed): names `wipingAlloc()` in its carrier and answers a `Value`
   kept there, text included (`SensitiveText` on the provider interface,
   `Value` on the remote), never a JS `string`; a Node provider builds its
-  answer and refusal message there.
+  answer and refusal message there. A refusal the caller gets holds the
+  status and `[sensitive]`, never the words: the message is overwritten
+  and freed unread, as is any answer the slot wrote; text, bytes, map,
+  list and value arguments built from JS data go into the wiping
+  allocator, and a `Value` you already hold is passed as it is.
 - **What cannot be wiped**: a JS `string` (`toJS()`, `stringOr()`,
   `GuatiaoError.message`) or copied `Uint8Array` (`bytes.slice()`), and
   a provider's own `string`.
