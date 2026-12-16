@@ -225,6 +225,13 @@ close(token)                            # overwritten, then freed
   text answer (`::String`) included, never a Julia `String`; a Julia
   provider builds its answer there (and may return a `String` or a
   `Value` holding a string for a sensitive text slot).
+  A refusal of a sensitive slot is freed unread and wiped, with any
+  answer it wrote, and raises a `GuatiaoError` whose message is
+  `[sensitive]` (the status is kept); a Julia provider builds its
+  refusal in the wiping allocator, and a sensitive slot that cannot fail
+  logs `[sensitive]`, never the words. Text, bytes, map, list and value
+  arguments the caller builds from Julia data for a sensitive slot are
+  made in the wiping allocator; a `Value` you hold is passed as it is.
 - **What Julia cannot wipe**: a Julia `String` (`n[]`, `decode(String,
   n)`, `String(collect(bytes))`) is immutable and kept until collected,
   and a Julia provider's own `String`. Keep a secret in a `Value` and
