@@ -64,7 +64,7 @@ func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHolds(t *testing.T) {
 		}
 		err = reg.SetVerify(&guatiao.Verify{
 			Placement: guatiao.PlacementCopy,
-			Dir:       filepath.Join(t.TempDir(), "copies"),
+			Dir:       filepath.Join(mappedDir(t), "copies"),
 			Check: func(c guatiao.Checked) error {
 				name := filepath.Base(c.Path)
 				mu.Lock()
