@@ -528,3 +528,38 @@ SEXP fx_vault_pin_is_wiping(SEXP lib, SEXP table, SEXP ctx) {
   }
   return Rf_ScalarLogical(wiping ? 1 : 0);
 }
+
+/* The vault's read_secret called with a carrier that names no allocator:
+ * whether the map it answers records the wiping allocator. */
+SEXP fx_vault_read_bare_carrier(SEXP lib, SEXP table, SEXP ctx, SEXP key) {
+  void *p = open_symbol(lib, "guatiao_alloc_is_wiping");
+  if (!p) Rf_error("guatiao_alloc_is_wiping not found");
+  alloc_is_wiping_fn fn;
+  memcpy(&fn, &p, sizeof fn);
+  value_free_fn free_value = free_of(lib);
+  typedef guatiao_status (*read_fn)(void *ctx, guatiao_str key, guatiao_map *out, guatiao_provider_error *err);
+  read_fn read;
+  memcpy(&read, (const char *)R_ExternalPtrAddr(table) + sizeof(guatiao_kind_header), sizeof read);
+  const char *k = CHAR(STRING_ELT(key, 0));
+  guatiao_map out;
+  memset(&out, 0, sizeof out);
+  guatiao_provider_error err;
+  memset(&err, 0, sizeof err);
+  guatiao_status st = read(R_ExternalPtrAddr(ctx), guatiao_str_from(k, strlen(k)), &out, &err);
+  int wiping = st == GUATIAO_OK && fn(out.alloc);
+  if (st == GUATIAO_OK) {
+    guatiao_value v;
+    memset(&v, 0, sizeof v);
+    v.tag = GUATIAO_MAP;
+    v.payload.map = out;
+    free_value(&v);
+  }
+  if (err.message.cap) {
+    guatiao_value m;
+    memset(&m, 0, sizeof m);
+    m.tag = GUATIAO_STRING;
+    m.payload.text = err.message;
+    free_value(&m);
+  }
+  return Rf_ScalarLogical(wiping ? 1 : 0);
+}

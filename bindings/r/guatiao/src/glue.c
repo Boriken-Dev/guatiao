@@ -198,6 +198,13 @@ void gt_owner_clear(SEXP owner) {
   R_ClearExternalPtr(owner);
 }
 
+const char *gt_owner_busy(const gt_owner *o) {
+  if (o->reveals > 0) return "being revealed";
+  if (o->lent > 0) return "lent to a call";
+  if (o->borrowed > 0) return "borrowed by a call";
+  return NULL;
+}
+
 gt_owner *gt_owner_of(SEXP owner) {
   if (TYPEOF(owner) != EXTPTRSXP) gt_raise(GUATIAO_ERR_WRONG_KIND, "not a guatiao value");
   gt_owner *o = (gt_owner *)R_ExternalPtrAddr(owner);

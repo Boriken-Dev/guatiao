@@ -239,3 +239,80 @@ case("kinds_of carries the sensitive mark from a description document", with_lib
   expect_equal(ks$show_label(v), "desc")
   reg$close()
 }))
+
+case("a borrowed argument holds the caller's value for the call, and reveal reads what stays", with_examples({
+  watching <- if (!is.null(fixture())) fx("fx_watching_new", core_library(), SECRET) else wiping_alloc()
+  secret <- value(list(t = SECRET, n = 1L), alloc = watching)
+  ve <- new.env(parent = globalenv())
+  look <- kind("borrow_look", floor_hash = 77,
+    see = method(cfg = "map", returns = "bool", required = TRUE),
+    lend = method(cfg = lent("map"), returns = "bool", required = TRUE),
+    both = method(a = "map", b = lent("map"), returns = "bool", required = TRUE),
+    both_rev = method(a = lent("map"), b = "map", returns = "bool", required = TRUE),
+    two = method(a = "map", b = "map", returns = "bool", required = TRUE),
+    where = ve)
+  methods::setClass("GtBorrowLook", contains = "BorrowLook", where = ve)
+  seen <- list()
+  remote <- NULL
+  methods::setMethod("see", "GtBorrowLook", function(self, cfg) {
+    seen$read <<- reveal(cfg$t, function(b) {
+      seen$close <<- tryCatch(close(secret), error = function(e) e)
+      seen$wipe <<- tryCatch(wipe(secret), error = function(e) e)
+      seen$write <<- tryCatch({ secret$n <- 2L; NULL }, error = function(e) e)
+      seen$delete <<- tryCatch(delete(secret, "n"), error = function(e) e)
+      seen$lend <<- tryCatch(ve$lend(remote, secret), error = function(e) e)
+      seen$still <<- as.raw(b)
+      b[1]
+    })
+    seen$after_reveal <<- tryCatch(close(secret), error = function(e) e)
+    TRUE
+  }, where = ve)
+  methods::setMethod("lend", "GtBorrowLook", function(self, cfg) TRUE, where = ve)
+  methods::setMethod("both", "GtBorrowLook", function(self, a, b) TRUE, where = ve)
+  methods::setMethod("both_rev", "GtBorrowLook", function(self, a, b) TRUE, where = ve)
+  methods::setMethod("two", "GtBorrowLook", function(self, a, b) TRUE, where = ve)
+  reg <- registry("r-borrow-look", "0.1")
+  reg$register_library(guatiao_library("r_borrow_look", "0.1.0", providers = list(provider("GtBorrowLook", where = NULL))))
+  remote <- reg$bind("r_borrow_look_gt_borrow_look", look)
+
+  expect_true(isTRUE(ve$see(remote, secret)))
+  expect_true(inherits(seen$close, "guatiao_error"))
+  expect_true(inherits(seen$wipe, "guatiao_error"))
+  expect_true(inherits(seen$write, "guatiao_error"))
+  expect_true(inherits(seen$delete, "guatiao_error"))
+  expect_true(inherits(seen$lend, "guatiao_error"))
+  expect_true(inherits(seen$after_reveal, "guatiao_error"))
+  expect_equal(seen$still, charToRaw(SECRET))
+  expect_equal(seen$read, charToRaw(SECRET)[1])
+
+  # The same value both borrowed and lent in one call is refused, in either order.
+  expect_error(ve$both(remote, secret, secret), "guatiao_error")
+  expect_error(ve$both_rev(remote, secret, secret), "guatiao_error")
+  # Two borrows of one value are fine, and every hold is released after.
+  expect_true(isTRUE(ve$two(remote, secret, secret)))
+  secret$n <- 3L
+  expect_equal(value_data(secret$n), 3L)
+  wipe(secret)
+  if (!is.null(fixture())) expect_equal(fx("fx_watching_hits", watching), 0L)
+  close(secret)
+  reg$close()
+}))
+
+case("a sensitive tree answer whose carrier names no allocator is built in the wiping allocator", with_examples({
+  if (is.null(fixture())) {
+    skip_case("no C compiler: the fixture is not built")
+  } else {
+    ve <- new.env(parent = globalenv())
+    Vault <- kind("r_bare_vault", floor_hash = 4243,
+      read_secret = method(key = "string", returns = "map", required = TRUE, fallible = TRUE, sensitive = TRUE),
+      where = ve)
+    methods::setClass("GtBareKeeper", contains = "RBareVault", where = ve)
+    methods::setMethod("read_secret", "GtBareKeeper", function(self, key) list(key = key, secret = SECRET), where = ve)
+    reg <- registry("r-bare-vault", "0.1")
+    reg$register_library(guatiao_library("r_bare_vault_lib", "0.1.0",
+      providers = list(provider("GtBareKeeper", serves = list(Vault), where = NULL))))
+    t <- reg$provider_table("r_bare_vault_lib_gt_bare_keeper", "r_bare_vault")
+    expect_true(fx("fx_vault_read_bare_carrier", core_library(), t$table, t$ctx, "k"))
+    reg$close()
+  }
+}))

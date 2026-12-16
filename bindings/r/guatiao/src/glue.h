@@ -83,7 +83,12 @@ typedef struct gt_owner {
   int flags;
   int reveals; /* active reveal() views reading this tree */
   int lent;    /* active lent() calls borrowing this tree */
+  int borrowed; /* active calls reading this tree as a borrowed argument */
 } gt_owner;
+
+/* Why this tree cannot be closed, wiped, changed or handed over now, as
+ * text for "this value is %s", or NULL when nothing holds it. */
+const char *gt_owner_busy(const gt_owner *o);
 
 /* A new owner of a fresh root node holding `v` (moved), as an external
  * pointer with a finalizer; `keep` is kept alive with it. */

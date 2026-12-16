@@ -795,9 +795,8 @@ SEXP C_value_close(SEXP owner) {
     gt_owner *o = (gt_owner *)R_ExternalPtrAddr(owner);
     if (o) {
       if (!(o->flags & GT_OWNED)) return R_NilValue; /* a borrowed view is not closed by its reader */
-      if (o->reveals > 0 || o->lent > 0)
-        gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be closed now",
-                 o->reveals > 0 ? "being revealed" : "lent to a call");
+      const char *busy = gt_owner_busy(o);
+      if (busy) gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be closed now", busy);
     }
     gt_owner_clear(owner);
   }
@@ -808,9 +807,8 @@ SEXP C_value_wipe(SEXP owner) {
   gt_need(GT_LIB_CORE);
   gt_owner *o = gt_owner_of(owner);
   if (!(o->flags & GT_OWNED)) gt_raise(GUATIAO_ERR_UNSUPPORTED, "only an owned value can be wiped");
-  if (o->reveals > 0 || o->lent > 0)
-    gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be wiped now",
-             o->reveals > 0 ? "being revealed" : "lent to a call");
+  const char *busy = gt_owner_busy(o);
+  if (busy) gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be wiped now", busy);
   guatiao_status st = GT_CORE_FN(guatiao_value_wipe)(o->root);
   if (st) gt_raise(st, "the wipe was refused");
   return R_NilValue;
@@ -923,9 +921,8 @@ SEXP C_node_child(SEXP node, SEXP sel) {
 static guatiao_value *writable(SEXP node, gt_owner **o) {
   guatiao_value *v = gt_node_ptr(node, o);
   if ((*o)->flags & GT_READONLY) gt_raise(GUATIAO_ERR_UNSUPPORTED, "this view is read-only");
-  if ((*o)->reveals > 0 || (*o)->lent > 0)
-    gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be changed now",
-             (*o)->reveals > 0 ? "being revealed" : "lent to a call");
+  const char *busy = gt_owner_busy(*o);
+  if (busy) gt_raise(GUATIAO_ERR_BUSY, "this value is %s: it cannot be changed now", busy);
   return v;
 }
 
@@ -1202,20 +1199,23 @@ SEXP C_node_reveal(SEXP node, SEXP fun) {
     break;
   default: gt_raise(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
   }
+  /* The external pointer exists first, empty, so a failure below leaves
+   * nothing allocated that its finalizer does not own. */
+  SEXP xp = PROTECT(R_MakeExternalPtr(NULL, Rf_install("guatiao_revealed"), VECTOR_ELT(node, 0)));
+  R_RegisterCFinalizerEx(xp, revealed_finalize, TRUE);
   gt_revealed *rev = (gt_revealed *)calloc(1, sizeof(gt_revealed));
   if (!rev) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
   rev->ptr = ptr;
   rev->len = len;
   rev->live = 1;
   rev->owner = o;
-  SEXP xp = PROTECT(R_MakeExternalPtr(rev, Rf_install("guatiao_revealed"), VECTOR_ELT(node, 0)));
-  R_RegisterCFinalizerEx(xp, revealed_finalize, TRUE);
+  R_SetExternalPtrAddr(xp, rev);
   SEXP view = PROTECT(Rf_allocVector(VECSXP, 1));
   SET_VECTOR_ELT(view, 0, xp);
   Rf_setAttrib(view, R_ClassSymbol, Rf_mkString("guatiao_revealed"));
-  o->reveals++;
   SEXP token = PROTECT(R_MakeUnwindCont());
   reveal_job job = {fun, view, rev};
+  o->reveals++; /* undone by reveal_clean, which R_UnwindProtect always runs */
   SEXP out = R_UnwindProtect(reveal_run, &job, reveal_clean, &job, token);
   UNPROTECT(3);
   return out;

@@ -536,6 +536,10 @@ static void arg_refused(char *msg, size_t n, const gt_slot *sl, int j, const cha
   snprintf(msg, n, "%s.%s(%s): %s", sl->kind->name, sl->name, sl->arg_names[j], why);
 }
 
+static void arg_refused_busy(char *msg, size_t n, const gt_slot *sl, int j, const char *busy) {
+  snprintf(msg, n, "%s.%s(%s): this value is %s", sl->kind->name, sl->name, sl->arg_names[j], busy);
+}
+
 SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   gt_need(GT_LIB_CORE);
   gt_remote *r = remote_of(handle);
@@ -559,12 +563,14 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   const guatiao_alloc *lent_home[GT_MAX_ARGS];
   gt_owner *lent_owners[GT_MAX_ARGS];
   gt_owner *moving_owners[GT_MAX_ARGS];
+  gt_owner *borrow_owners[GT_MAX_ARGS]; /* a borrowed tree of the caller's, held for the call */
   void *values[GT_MAX_ARGS + 3];
   memset(store, 0, sizeof store);
   memset(built, 0, sizeof built);
   memset(lent, 0, sizeof lent);
   memset(lent_owners, 0, sizeof lent_owners);
   memset(moving_owners, 0, sizeof moving_owners);
+  memset(borrow_owners, 0, sizeof borrow_owners);
   for (int j = 0; j < sl->nargs; j++) set_absent(&tmp[j]);
   char msg[1024];
   msg[0] = '\0';
@@ -662,14 +668,14 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
         break;
       }
       if (s >= S_LENT_VALUE && s <= S_LENT_LIST) {
-        if (o->reveals > 0 || o->lent > 0) {
+        const char *busy = gt_owner_busy(o);
+        if (busy) {
           fail = GUATIAO_ERR_BUSY;
-          arg_refused(msg, sizeof msg, sl, j,
-                      o->reveals > 0 ? "this value is being revealed" : "this value is already lent to a call");
+          arg_refused_busy(msg, sizeof msg, sl, j, busy);
           break;
         }
         for (int k = 0; k < j; k++) {
-          if (lent_owners[k] == o || moving_owners[k] == o) {
+          if (lent_owners[k] == o || moving_owners[k] == o || borrow_owners[k] == o) {
             fail = GUATIAO_ERR_BUSY;
             arg_refused(msg, sizeof msg, sl, j, "this value is already used in this call");
             break;
@@ -680,14 +686,14 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
       if (s >= S_TAKEN_VALUE) {
         int moving = (o->flags & GT_OWNED) && XLENGTH(VECTOR_ELT(x, 1)) == 0;
         if (moving) {
-          if (o->reveals > 0 || o->lent > 0) {
+          const char *busy = gt_owner_busy(o);
+          if (busy) {
             fail = GUATIAO_ERR_BUSY;
-            arg_refused(msg, sizeof msg, sl, j,
-                        o->reveals > 0 ? "this value is being revealed" : "this value is lent to a call");
+            arg_refused_busy(msg, sizeof msg, sl, j, busy);
             break;
           }
           for (int k = 0; k < j; k++) {
-            if (lent_owners[k] == o || moving_owners[k] == o) {
+            if (lent_owners[k] == o || moving_owners[k] == o || borrow_owners[k] == o) {
               fail = GUATIAO_ERR_BUSY;
               arg_refused(msg, sizeof msg, sl, j, "this value is already used in this call");
               break;
@@ -716,6 +722,19 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
       break;
     }
     store[j].p = p;
+    if (s >= S_VALUE && s <= S_LIST && !built[j]) {
+      /* A borrowed argument is read for the whole call: the caller's
+       * value cannot be closed, wiped or changed meanwhile, nor lent. */
+      for (int k = 0; k < j; k++) {
+        if (lent_owners[k] == o || moving_owners[k] == o) {
+          fail = GUATIAO_ERR_BUSY;
+          arg_refused(msg, sizeof msg, sl, j, "this value is already used in this call");
+          break;
+        }
+      }
+      if (fail) break;
+      borrow_owners[j] = o;
+    }
     if (s >= S_LENT_VALUE && s <= S_LENT_LIST && !built[j]) {
       lent[j] = node;
       lent_home[j] = recorded_alloc(node, o->alloc);
@@ -771,6 +790,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
 
   for (int j = 0; j < sl->nargs; j++) {
     if (lent_owners[j]) lent_owners[j]->lent++;
+    if (borrow_owners[j]) borrow_owners[j]->borrowed++;
   }
 
   void *ctx = r->ctx;
@@ -805,6 +825,7 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     }
   for (int j = 0; j < sl->nargs; j++) {
     if (lent_owners[j] && lent_owners[j]->lent > 0) lent_owners[j]->lent--;
+    if (borrow_owners[j] && borrow_owners[j]->borrowed > 0) borrow_owners[j]->borrowed--;
     int s = sl->args[j];
     if (s < S_TAKEN_VALUE && built[j]) gt_free(&tmp[j]); /* what was handed over is the callee's */
   }
