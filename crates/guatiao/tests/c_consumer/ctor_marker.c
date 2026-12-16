@@ -34,7 +34,21 @@
 #define MARKER_ID "ctor_marker"
 #endif
 
+#if defined(_MSC_VER) && !defined(__clang__)
+static void mark(void);
+/* The CRT runs every pointer in .CRT$XCU at startup; /include (which needs a
+ * non-static symbol) keeps the linker from dropping it; x86 prefixes names with _. */
+#pragma section(".CRT$XCU", read)
+__declspec(allocate(".CRT$XCU")) void (*const mark_init)(void) = mark;
+#if defined(_M_IX86)
+#pragma comment(linker, "/include:_mark_init")
+#else
+#pragma comment(linker, "/include:mark_init")
+#endif
+static void mark(void) {
+#else
 __attribute__((constructor)) static void mark(void) {
+#endif
   FILE *f = fopen(MARKER_FILE, "a");
   if (f) {
     fputs(MARKER_ID "\n", f);
