@@ -245,10 +245,10 @@ call token%close()  ! overwritten, then freed
   function result of `string_or` (a temporary) is freed that way too, so
   use them for text that is not secret. `v%raw()` is the node's address
   with no scope: it can be written, and it is not a way to read a secret.
-- What stays out of reach of the wiping allocator: a sensitive slot's
-  error message, which `guatiao_call_error` copies into `error%message`;
-  text arguments passed to a slot, which `guatiao_text_in` and a remote's
-  generated glue copy into `character(:), allocatable` variables; the
+- What stays out of reach of the wiping allocator: a text argument a
+  served slot receives, which `guatiao_text_in` copies into a
+  `character(:), allocatable` variable; the text and bytes a remote passes
+  to a slot that is not sensitive; the
   compiler's temporaries for allocatable function results; and a sensitive
   answer shared with another handle (kept by the provider, say), which is
   copied rather than moved, leaving the provider's own tree to the
@@ -261,6 +261,16 @@ call token%close()  ! overwritten, then freed
   provider replaced (`answer = guatiao_of(...)`) is moved into the wiping
   allocator, overwriting every block it leaves, when that handle is the
   tree's only one; one another handle also holds is copied.
+- A sensitive slot's refusal is never read: a remote overwrites and frees
+  the callee's message unread, and `error%message` is `[sensitive]` beside
+  the status; an answer the slot wrote before refusing is overwritten and
+  freed too. A remote passes the text and bytes arguments of a sensitive
+  slot from copies in the wiping allocator, overwritten when the call
+  returns (trees are `guatiao_value`s the caller already holds, passed as
+  they are). A provider's refusal of a sensitive slot is written in the
+  wiping allocator, and the Fortran copies of its words are overwritten;
+  a sensitive slot that cannot fail and fails anyway reports
+  `[sensitive]` on standard error.
 
 ## Threads
 
