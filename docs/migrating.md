@@ -667,6 +667,16 @@ arguments whose names snake-case alike, `fooBar` and `foo_bar`, as one
 name): mark such a method `@throws`,
 `@fallible` or fallible (no `//guatiao:infallible`).
 
+### A sensitive slot's refusal reads `[sensitive]`
+
+A caller of a slot its kind marks `sensitive`, in any binding but Rust and
+C, or a script or WebAssembly guest calling one, gets the refusal's status
+with `[sensitive]` as its message; the provider's words are freed unread.
+Code that read a reason from such a refusal branches on the status
+instead, or the provider moves the reason to a slot that is not marked.
+Rust's `ProviderError::message()` and C's `guatiao_provider_error` still
+carry the words.
+
 ## Loader and handles
 
 ### `unload` is safe, and refuses while something holds the library

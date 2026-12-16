@@ -935,7 +935,11 @@ a file beside the header (`include/<crate>.kinds.json`):
   every binding honours it: Rust, C, the tables built at run time (so the
   Lua, JavaScript, Rhai, WebAssembly and Python sources), Python, Dart,
   Node, Go, Julia, R, MATLAB and Octave, Fortran and C++, each as its page
-  says), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
+  says; a refusal of such a slot carries its message in the wiping
+  allocator, and every caller but Rust and C frees those words unread and
+  reports the status with `[sensitive]` in their place, a script or
+  WebAssembly guest included; what a caller builds from its own data for
+  such a slot's arguments is built there too), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
   changes which allocator a caller names, not the table, so a kind keeps
   its hash whether or not a slot is marked.
 - **An argument** is `name`, `type`, and for a tree or an object

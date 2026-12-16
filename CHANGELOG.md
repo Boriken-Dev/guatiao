@@ -2019,6 +2019,16 @@ write now.
 
 ### Changed
 
+- **Breaking: a sensitive slot's refusal reaches a caller in Python, Dart,
+  Node, Go, Julia, R, MATLAB and Octave, Fortran or C++, or a script or
+  WebAssembly guest, as its status and `[sensitive]`.** The provider's words
+  are freed through the wiping allocator unread, and so is any answer the
+  slot wrote before refusing; before, every binding but Go copied the words
+  into its own string. A provider in any binding builds such a refusal's
+  message in the wiping allocator and logs `[sensitive]` when a slot that
+  cannot fail fails, and a caller builds the arguments it converts from its
+  own data for a sensitive slot there. Rust's `ProviderError::message()`
+  still reads the words.
 - **`guatiao-kind --import KIND=MODULE` (Node) and `dart run guatiao:kind
   --import KIND=URI` import a kind even when the document embeds a copy.**
   The kind is declared where the import says and not again in the generated
