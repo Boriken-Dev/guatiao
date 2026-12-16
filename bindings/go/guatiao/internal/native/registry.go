@@ -251,15 +251,19 @@ func TakeProviderError(err unsafe.Pointer) string {
 }
 
 // WipeProviderError discards the message without copying it into Go.
-func WipeProviderError(err unsafe.Pointer) bool {
+func WipeProviderError(err unsafe.Pointer) {
 	if err == nil {
-		return false
+		return
 	}
 	msg := unsafe.Pointer(&(*C.guatiao_provider_error)(err).message)
-	present := OwnedLen(msg) != 0
 	WipeString(msg)
 	Zero(msg, SizeString)
-	return present
+}
+
+// ProviderErrorAlloc is the allocator the message of a guatiao_provider_error
+// records, nil for one with no message.
+func ProviderErrorAlloc(err unsafe.Pointer) unsafe.Pointer {
+	return OwnedAlloc(unsafe.Pointer(&(*C.guatiao_provider_error)(err).message))
 }
 
 // WriteProviderError fills a guatiao_provider_error with status and an
