@@ -1,0 +1,193 @@
+{
+  "kinds": [
+    {
+      "name": "vault",
+      "floor_hash": 1898459045,
+      "object": false,
+      "doc": "A store of secrets.",
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "key",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "sensitive": true,
+          "doc": "A secret, as a value."
+        },
+        {
+          "name": "all",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "sensitive": true,
+          "doc": "Secrets by name."
+        },
+        {
+          "name": "items",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "list"
+          },
+          "sensitive": true,
+          "doc": "Secrets in a list."
+        },
+        {
+          "name": "pin",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true,
+          "doc": "A secret, as text."
+        },
+        {
+          "name": "opt_pin",
+          "required": false,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true,
+          "doc": "Optional secret text."
+        },
+        {
+          "name": "label",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Not a secret."
+        },
+        {
+          "name": "plain_map",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "doc": "Not a secret."
+        },
+        {
+          "name": "touch",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "map",
+              "type": "map",
+              "pass": "lent"
+            }
+          ],
+          "doc": "Lent a map, and changes nothing."
+        }
+      ]
+    },
+    {
+      "name": "vault_plain",
+      "floor_hash": 1898459045,
+      "object": false,
+      "doc": "The same slots, none marked sensitive.",
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "key",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "all",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          }
+        },
+        {
+          "name": "items",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "list"
+          }
+        },
+        {
+          "name": "pin",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "opt_pin",
+          "required": false,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "label",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "plain_map",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "map"
+          }
+        },
+        {
+          "name": "touch",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "map",
+              "type": "map",
+              "pass": "lent"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

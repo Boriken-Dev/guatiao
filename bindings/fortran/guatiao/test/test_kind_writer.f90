@@ -29,6 +29,8 @@ contains
     call check(st == GUATIAO_OK, 'the greeter kinds are what their document writes: ' // msg)
     call guatiao_write_kinds('test/shape_kind.kinds.json', 'test/shape_kinds.F90', check=.true., stat=st, errmsg=msg)
     call check(st == GUATIAO_OK, 'the shape kinds are what their document writes: ' // msg)
+    call guatiao_write_kinds('test/vault.kinds.json', 'test/vault_kinds.F90', check=.true., stat=st, errmsg=msg)
+    call check(st == GUATIAO_OK, 'the vault kinds are what their document writes: ' // msg)
     call written('examples/tally_kind/include/tally_kind.kinds.json', 'tally_kinds')
   end subroutine
 

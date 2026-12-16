@@ -76,7 +76,9 @@ module guatiao_values
     generic :: assignment(=) => assign
     final :: finalize
     procedure :: close => value_close
+    procedure :: wipe => value_wipe
     procedure :: is_closed => value_is_closed
+    procedure :: is_sensitive => value_is_sensitive
     procedure :: key => value_key
     procedure :: item => value_item
     procedure :: at => value_at
@@ -173,11 +175,51 @@ contains
     if (associated(self%box)) call close_box(self%box)
   end subroutine
 
+  !> Overwrites with zeros every byte this tree owns (its texts, numbers,
+  !> bytes and map keys, at any depth, in whatever allocator each lives),
+  !> frees it, and leaves this value null. GUATIAO_STAT_CLOSED once closed;
+  !> GUATIAO_STAT_READ_ONLY for a borrowed view or sub-path.
+  recursive subroutine value_wipe(self, stat, errmsg)
+    class(guatiao_value), intent(inout) :: self
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    integer :: st
+    character(:), allocatable :: msg
+    msg = ''
+    if (self%is_closed()) then
+      st = GUATIAO_STAT_CLOSED
+      msg = 'guatiao: the tree is closed'
+    else if (.not. self%box%frees .or. self%box%read_only .or. self%view_only .or. &
+             (allocated(self%path) .and. size(self%path) > 0)) then
+      st = GUATIAO_STAT_READ_ONLY
+      msg = 'guatiao: only an owned root value can be wiped'
+    else
+      call gt_need(GT_CORE, st, msg)
+      if (st == GUATIAO_OK) then
+        st = int(gt_value_wipe(self%box%root))
+        if (st /= GUATIAO_OK) msg = 'guatiao: wiping the value failed'
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
   !> Whether the tree was closed (or this handle names none).
   recursive logical function value_is_closed(self)
     class(guatiao_value), intent(in) :: self
     value_is_closed = .true.
     if (associated(self%box)) value_is_closed = self%box%closed
+  end function
+
+  !> Whether any buffer of this node's tree lives in the wiping
+  !> allocator. False when closed or absent.
+  recursive logical function value_is_sensitive(self)
+    class(guatiao_value), intent(in) :: self
+    type(c_ptr) :: p
+    value_is_sensitive = .false.
+    if (self%is_closed()) return
+    p = gt_node(self)
+    if (.not. c_associated(p)) return
+    if (associated(gt_value_is_sensitive)) value_is_sensitive = gt_value_is_sensitive(p) /= 0
   end function
 
   recursive logical function gt_is_closed(v)

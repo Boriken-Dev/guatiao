@@ -34,7 +34,7 @@ module guatiao_kind_writer
 
   type :: gk_slot
     character(:), allocatable :: name, doc
-    logical :: required = .false., fallible = .false., answers = .false.
+    logical :: required = .false., fallible = .false., sensitive = .false., answers = .false.
     type(gk_type), allocatable :: args(:)
     type(gk_type) :: answer
     integer :: index = 0       ! the remote's slot number: from 1, destroy first for an object
@@ -242,6 +242,7 @@ contains
         kinds(i)%slots(j)%doc = text_at(s, 'doc')
         kinds(i)%slots(j)%required = bool_at(s, 'required')
         kinds(i)%slots(j)%fallible = bool_at(s, 'fallible')
+        kinds(i)%slots(j)%sensitive = bool_at(s, 'sensitive')
         kinds(i)%slots(j)%index = j
         if (kinds(i)%object) kinds(i)%slots(j)%index = j + 1
         args = s%key('args')
@@ -721,13 +722,18 @@ contains
   end function
 
   ! A method's declaration of its answer.
-  recursive function answer_decl(t) result(r)
+  recursive function answer_decl(t, sensitive) result(r)
     type(gk_type), intent(in) :: t
+    logical, intent(in) :: sensitive
     character(:), allocatable :: r
     if (is_scalar(t%type)) then
       r = fortran_scalar(t%type) // ', intent(out) :: answer'
     else if (t%type == 'text') then
-      r = 'character(:), allocatable, intent(out) :: answer'
+      if (sensitive) then
+        r = 'type(guatiao_value), intent(inout) :: answer'
+      else
+        r = 'character(:), allocatable, intent(out) :: answer'
+      end if
     else if (t%type == 'object') then
       r = 'class(' // t%kind // '), allocatable, intent(out) :: answer'
     else
@@ -736,11 +742,12 @@ contains
   end function
 
   ! The statement setting a scalar or text answer before anything else.
-  recursive function answer_default(t) result(r)
+  recursive function answer_default(t, sensitive) result(r)
     type(gk_type), intent(in) :: t
+    logical, intent(in) :: sensitive
     character(:), allocatable :: r
     r = ''
-    if (t%type == 'text') then
+    if (t%type == 'text' .and. .not. sensitive) then
       r = "answer = ''"
     else if (t%type == 'bool') then
       r = 'answer = .false.'
@@ -1341,7 +1348,7 @@ contains
       do m = 1, n
         call put(o, '      ' // method_decl(s%args(m)))
       end do
-      if (s%answers) call put(o, '      ' // answer_decl(s%answer))
+      if (s%answers) call put(o, '      ' // answer_decl(s%answer, s%sensitive))
       call put(o, '      type(guatiao_error), allocatable, intent(out) :: error')
       call put(o, '    end subroutine')
       return
@@ -1359,11 +1366,11 @@ contains
     do m = 1, n
       call put(o, '    ' // method_decl(s%args(m)))
     end do
-    if (s%answers) call put(o, '    ' // answer_decl(s%answer))
+    if (s%answers) call put(o, '    ' // answer_decl(s%answer, s%sensitive))
     call put(o, '    type(guatiao_error), allocatable, intent(out) :: error')
     if (what == 'default') then
       d = ''
-      if (s%answers) d = answer_default(s%answer)
+      if (s%answers) d = answer_default(s%answer, s%sensitive)
       if (len(d) > 0) call put(o, '    ' // d)
       call put(o, '    call guatiao_fail(error, GUATIAO_ERR_UNSUPPORTED, ''no ' // s%name // ' here'')')
       call put(o, '  end subroutine')
@@ -1419,7 +1426,13 @@ contains
     n = size(s%args)
     by_address = takes_object(s)
     fail = 'guatiao_warn(error, ' // quoted(s%name) // ')'
-    if (s%fallible) fail = 'guatiao_failed(error, err)'
+    if (s%fallible) then
+      if (s%sensitive) then
+        fail = 'guatiao_failed(error, err, .true.)'
+      else
+        fail = 'guatiao_failed(error, err)'
+      end if
+    end if
     call put(o, '')
     if (by_address) then
       call put(o, OBJ_BY_ADDRESS)
@@ -1460,7 +1473,11 @@ contains
           call put(o, '    ' // fortran_scalar(t%type) // ' :: ans')
           call put(o, '    ' // c_scalar(t%type) // ', pointer :: ap')
         else if (t%type == 'text') then
-          call put(o, '    character(:), allocatable :: ans')
+          if (s%sensitive) then
+            call put(o, '    type(guatiao_value) :: ans')
+          else
+            call put(o, '    character(:), allocatable :: ans')
+          end if
         else if (t%type == 'object') then
           call put(o, '    class(' // t%kind // '), allocatable :: ans')
           call put(o, '    class(guatiao_impl), allocatable :: moved')
@@ -1586,10 +1603,20 @@ contains
     if (s%answers) then
       associate (t => s%answer)
         if (t%type == 'map' .or. t%type == 'list') then
-          call put(o, '    carrier = guatiao_' // t%type // '_carrier(out)')
+          if (s%sensitive) then
+            call put(o, '    carrier = guatiao_' // t%type // '_carrier(out, .true.)')
+          else
+            call put(o, '    carrier = guatiao_' // t%type // '_carrier(out)')
+          end if
           call put(o, '    ans = carrier')
         else if (t%type == 'value') then
-          call put(o, '    ans = guatiao_value_carrier(out)')
+          if (s%sensitive) then
+            call put(o, '    ans = guatiao_value_carrier(out, .true.)')
+          else
+            call put(o, '    ans = guatiao_value_carrier(out)')
+          end if
+        else if (t%type == 'text' .and. s%sensitive) then
+          call put(o, '    ans = guatiao_sensitive_text_carrier()')
         else if (t%type == 'bool') then
           call put(o, '    ans = .false.')
         else if (is_scalar(t%type)) then
@@ -1641,12 +1668,20 @@ contains
           call put(o, '    if (status == GUATIAO_OK) status = int(st, c_int32_t)')
         else if (t%type == 'value') then
           call put(o, '    if (status /= GUATIAO_OK) return')
-          call put(o, '    call guatiao_settle_value(ans, out, st)')
+          if (s%sensitive) then
+            call put(o, '    call guatiao_settle_value(ans, out, st, .true.)')
+          else
+            call put(o, '    call guatiao_settle_value(ans, out, st)')
+          end if
           call put(o, '    status = int(st, c_int32_t)')
         else if (t%type == 'text') then
           call put(o, '    if (status /= GUATIAO_OK) return')
-          call put(o, "    if (.not. allocated(ans)) ans = ''")
-          call put(o, '    call guatiao_string_out(ans, out, st)')
+          if (s%sensitive) then
+            call put(o, '    call guatiao_sensitive_string_out(ans, out, st)')
+          else
+            call put(o, "    if (.not. allocated(ans)) ans = ''")
+            call put(o, '    call guatiao_string_out(ans, out, st)')
+          end if
           call put(o, '    status = int(st, c_int32_t)')
         else if (t%type == 'object') then
           call put(o, '    if (status /= GUATIAO_OK) return')
@@ -1749,8 +1784,9 @@ contains
         else
           call put(o, '    type(guatiao_value) :: gk_got')
           call put(o, '    type(c_ptr) :: gk_out')
+          if (s%sensitive) call put(o, '    type(guatiao_allocator) :: gk_alloc')
         end if
-        d = answer_default(t)
+        d = answer_default(t, s%sensitive)
         if (len(d) > 0) call put(o, '    ' // d)
       end associate
     end if
@@ -1855,7 +1891,12 @@ contains
     if (s%answers) then
       associate (t => s%answer)
         if (t%type == 'map' .or. t%type == 'list' .or. t%type == 'value') then
-          call put(o, '    call guatiao_' // t%type // '_out(gk_got, gk_out, self%r%alloc)')
+          if (s%sensitive) then
+            call put(o, '    gk_alloc = guatiao_wiping_alloc()')
+            call put(o, '    call guatiao_' // t%type // '_out(gk_got, gk_out, gk_alloc%ptr)')
+          else
+            call put(o, '    call guatiao_' // t%type // '_out(gk_got, gk_out, self%r%alloc)')
+          end if
         else if (is_scalar(t%type)) then
           if (t%type == 'bool') then
             call put(o, '    gk_out = GUATIAO_C_FALSE')
@@ -1925,8 +1966,19 @@ contains
         if (t%type == 'text') then
           call put(o, '    gk_node%tag = GUATIAO_TAG_STRING')
           call put(o, '    gk_node%payload = gk_out')
-          call put(o, '    gk_said = guatiao_value_from_raw(c_loc(gk_node))')
-          call put(o, "    answer = gk_said%string_or('')")
+          if (s%sensitive) then
+            call put(o, '    gk_said = guatiao_value_from_raw(c_loc(gk_node), guatiao_wiping_alloc())')
+            call put(o, '    call guatiao_settle_home(gk_said, gk_ist)')
+            call put(o, '    if (gk_ist /= GUATIAO_OK) then')
+            call put(o, "      call guatiao_fail(error, gk_ist, 'the answer of " // s%name // &
+                     " could not be moved into the allocator of this side')")
+            call put(o, '      return')
+            call put(o, '    end if')
+            call put(o, '    answer = gk_said')
+          else
+            call put(o, '    gk_said = guatiao_value_from_raw(c_loc(gk_node))')
+            call put(o, "    answer = gk_said%string_or('')")
+          end if
         else if (t%type == 'bool') then
           call put(o, '    answer = gk_out /= GUATIAO_C_FALSE')
         else if (is_scalar(t%type)) then

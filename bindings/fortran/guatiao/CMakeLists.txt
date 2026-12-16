@@ -56,6 +56,10 @@ if(GUATIAO_FORTRAN_TESTS)
       # The kind module guatiao-kind writes from test/shape_kind.kinds.json.
       target_sources(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test/shape_kinds.F90)
       set_target_properties(${name} PROPERTIES Fortran_PREPROCESS ON)
+    elseif(name STREQUAL "test_sensitive")
+      # The kind module guatiao-kind writes from test/vault.kinds.json.
+      target_sources(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test/vault_kinds.F90)
+      set_target_properties(${name} PROPERTIES Fortran_PREPROCESS ON)
     endif()
     target_link_libraries(${name} PRIVATE guatiao_fortran_harness guatiao_fortran)
     set_target_properties(${name} PROPERTIES Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-modules/${name})
