@@ -152,23 +152,30 @@ function settle_lent!(s::Scope)
 end
 
 "A refused settle after a call that answered: what it answered into `out` freed unread, and the refusal thrown."
-function settled!(status::UInt32, out, where::String)
+function settled!(status::UInt32, out, where::String, sensitive::Bool = false)
     status == 0 && return nothing
-    drop_answer(out)
+    drop_answer(out, sensitive)
     status == UInt32(BadValue) &&
         throw(GuatiaoError(status, "$where wrote a key that is not UTF-8 into the map it was lent; the entry was removed"))
     throw(GuatiaoError(status, "moving what $where put into a lent tree into that tree's allocator"))
 end
-drop_answer(_) = nothing
-drop_answer(out::Ref{GValue}) = drop_root(out[])
-drop_answer(out::Ref{GMap}) = drop_root(node_of(TAG_MAP, out[]))
-drop_answer(out::Ref{GList}) = drop_root(node_of(TAG_LIST, out[]))
-drop_answer(out::Ref{GString}) = drop_root(node_of(TAG_STRING, out[]))
-drop_answer(out::Ref{GObject}) = destroy_object(out[])
-function drop_root(node::GValue)
+drop_answer(_, ::Bool = false) = nothing
+drop_answer(out::Ref{GValue}, wipe::Bool = false) = drop_root(out[], wipe)
+drop_answer(out::Ref{GMap}, wipe::Bool = false) = drop_root(node_of(TAG_MAP, out[]), wipe)
+drop_answer(out::Ref{GList}, wipe::Bool = false) = drop_root(node_of(TAG_LIST, out[]), wipe)
+drop_answer(out::Ref{GString}, wipe::Bool = false) = drop_root(node_of(TAG_STRING, out[]), wipe)
+drop_answer(out::Ref{GObject}, ::Bool = false) = destroy_object(out[])
+"Frees the tree `node` holds; `wipe` overwrites every byte it owns first, in whatever allocator it lives."
+function drop_root(node::GValue, wipe::Bool = false)
     root = new_root()
     unsafe_store!(root, node)
-    free_root(root)
+    if wipe
+        guatiao_value_wipe(root)
+        Libc.free(root)
+    else
+        free_root(root)
+    end
+    return nothing
 end
 
 function close_scope(s::Scope)
@@ -318,7 +325,7 @@ function refuse(e, where, err, fallible, sensitive::Bool = false)
         write_err(err, s, message; alloc = home_alloc(sensitive))
     else
         try
-            WARN[]("$where cannot fail and failed: $message")
+            WARN[]("$where cannot fail and failed: $(sensitive ? "[sensitive]" : message)")
         catch
         end
     end
@@ -327,11 +334,29 @@ end
 
 # ---- the caller's side: passing arguments ------------------------------------------------
 
-function pass_str(x, scope::Scope)
+"The bytes of `x` in the wiping allocator, held by `scope` for the call: the pointer and the length."
+function wiping_argument(x, scope::Scope)
+    v = keep!(scope, Value(x; alloc = wiping_alloc()))
+    after!(() -> close(v), scope)
+    GC.@preserve v begin
+        arm = unsafe_load(payload_ptr(GString, root_node(v)))
+        return arm.ptr, Int(arm.len)
+    end
+end
+
+function pass_str(x, scope::Scope, sensitive::Bool = false)
+    if sensitive
+        ptr, len = wiping_argument(String(x), scope)
+        return GStr(ptr, len)
+    end
     s = keep!(scope, String(x))
     return gstr(s)
 end
-function pass_bytes(x, scope::Scope)
+function pass_bytes(x, scope::Scope, sensitive::Bool = false)
+    if sensitive
+        ptr, len = wiping_argument(Vector{UInt8}(x), scope)
+        return GBytes(ptr, len)
+    end
     b = keep!(scope, Vector{UInt8}(x))
     return GBytes(isempty(b) ? Ptr{UInt8}(C_NULL) : pointer(b), length(b))
 end
@@ -351,7 +376,7 @@ function arm_ptr(node::Ptr{GValue}, kind::Symbol, where)
     return node + PAYLOAD
 end
 
-function pass_borrow(x, scope::Scope, kind::Symbol)
+function pass_borrow(x, scope::Scope, kind::Symbol, sensitive::Bool = false)
     kind === :value && x === nothing && return Ptr{GValue}(C_NULL)
     if x isa Node
         owner = owner_of(x)
@@ -360,7 +385,7 @@ function pass_borrow(x, scope::Scope, kind::Symbol)
         keep!(scope, owner)
         return arm_ptr(require_node(x), kind, "a borrowed argument")
     end
-    v = keep!(scope, Value(x))
+    v = keep!(scope, Value(x; alloc = home_alloc(sensitive)))
     after!(() -> close(v), scope)
     return arm_ptr(root_node(v), kind, "a borrowed argument")
 end
@@ -381,7 +406,7 @@ function pass_lent(x, scope::Scope, kind::Symbol)
 end
 
 "A root holding `x`'s tree, given up by whoever held it: a Value is moved, a view copied, other data built."
-function owned_tree(x, kind::Symbol)
+function owned_tree(x, kind::Symbol, sensitive::Bool = false)
     if x isa ValueRef && isempty(x.path) && x.owner isa Value
         x = x.owner
     end
@@ -392,7 +417,7 @@ function owned_tree(x, kind::Symbol)
         end
         take_root!(x)
     else
-        v = x isa Node ? copy(x) : Value(x)
+        v = sensitive ? Value(x; alloc = wiping_alloc()) : x isa Node ? copy(x) : Value(x)
         GC.@preserve v begin
             t = load_tag(root_node(v))
             if !(kind === :value || t == TREE_TAG[kind])
@@ -405,9 +430,9 @@ function owned_tree(x, kind::Symbol)
     return root
 end
 
-function pass_taken(x, scope::Scope, kind::Symbol)
+function pass_taken(x, scope::Scope, kind::Symbol, sensitive::Bool = false)
     # The root struct is ours on every path; what it holds is the callee's once called.
-    root = own!(scope, owned_tree(x, kind))
+    root = own!(scope, owned_tree(x, kind, sensitive))
     given!(() -> guatiao_value_free(root), scope)
     return arm_ptr(root, kind, "a handed-over argument")
 end
@@ -456,8 +481,15 @@ function answer_text(out::Ref{GString}, sensitive::Bool = false)
     end
 end
 
-function finish_call(status::UInt32, err::Ref{GProviderError}, fallible::Bool, where::String)
+function finish_call(status::UInt32, err::Ref{GProviderError}, fallible::Bool, where::String,
+                     sensitive::Bool = false, out = nothing)
     status == 0 && return nothing
+    if sensitive
+        # The provider's words and any answer it wrote are wiped unread; the error names neither.
+        fallible && drop_root(node_of(TAG_STRING, err[].message), true)
+        drop_answer(out, true)
+        throw(GuatiaoError(status, "[sensitive]"))
+    end
     message = ""
     if fallible
         e = err[]
@@ -1043,15 +1075,15 @@ macro kind(name::Symbol, args...)
         for j in order
             sh = s.shapes[j]
             a = s.argnames[j]
-            rhs = sh[1] === :str ? :($G.pass_str($a, $scope_)) :
-                  sh[1] === :bytes ? :($G.pass_bytes($a, $scope_)) :
+            rhs = sh[1] === :str ? :($G.pass_str($a, $scope_, $(s.sensitive))) :
+                  sh[1] === :bytes ? :($G.pass_bytes($a, $scope_, $(s.sensitive))) :
                   sh[1] === :bytes_mut ? :($G.pass_bytes_mut($a, $scope_)) :
                   sh[1] === :scalar ? :($G.pass_scalar($(sh[3]), $a)) :
                   sh[1] === :object ? (sh[2] === :take ? :($G.pass_object_taken($(sh[3]), $a, $scope_)) :
                                        :($G.pass_object_lent($(sh[3]), $a, $scope_))) :
-                  sh[2] === :borrow ? :($G.pass_borrow($a, $scope_, $(QuoteNode(sh[1])))) :
+                  sh[2] === :borrow ? :($G.pass_borrow($a, $scope_, $(QuoteNode(sh[1])), $(s.sensitive))) :
                   sh[2] === :lend ? :($G.pass_lent($a, $scope_, $(QuoteNode(sh[1])))) :
-                  :($G.pass_taken($a, $scope_, $(QuoteNode(sh[1]))))
+                  :($G.pass_taken($a, $scope_, $(QuoteNode(sh[1])), $(s.sensitive)))
             push!(conv, :($(cvals[j]) = $rhs))
         end
         ans = s.answer
@@ -1093,8 +1125,8 @@ macro kind(name::Symbol, args...)
                     $G.called!($scope_)
                     # Answered or refused; the slot's own refusal wins over the settle's.
                     local __gq_settled = $G.settle_lent!($scope_)
-                    $G.finish_call($st_, $err_, $(s.fallible), $where)
-                    $G.settled!(__gq_settled, $out_, $where)
+                    $G.finish_call($st_, $err_, $(s.fallible), $where, $(s.sensitive), $(ans !== nothing && ans[1] in (:text, :value, :map, :list) ? out_ : :nothing))
+                    $G.settled!(__gq_settled, $out_, $where, $(s.sensitive))
                     return $answer_expr
                 finally
                     $G.close_scope($scope_)
