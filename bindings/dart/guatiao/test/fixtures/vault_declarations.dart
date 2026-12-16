@@ -7,7 +7,7 @@
 // that document writes.
 
 import 'package:guatiao/describe.dart';
-import 'package:guatiao/guatiao.dart' show MapRef, Ref;
+import 'package:guatiao/guatiao.dart' show ListRef, MapRef, Ref;
 
 /// A store of secrets.
 @KindName('dart_vault')
@@ -27,6 +27,7 @@ abstract interface class Vault {
   String pin();
 
   /// Not a secret.
+  @fallible
   String label();
 
   /// Lent a map, and changes nothing.
@@ -34,4 +35,19 @@ abstract interface class Vault {
 
   /// Handed a value, which it frees.
   void keep(Taken<Ref> value);
+
+  /// Checks the allocator of the arguments.
+  @sensitive
+  bool inspect(
+    MapRef map,
+    ListRef list,
+    Ref value,
+    Taken<Ref> owned,
+    Ref existing,
+  );
+
+  /// Older secrets.
+  @fallible
+  @sensitive
+  ListAnswer history();
 }

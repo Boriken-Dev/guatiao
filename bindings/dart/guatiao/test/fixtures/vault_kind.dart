@@ -8,12 +8,13 @@ import 'dart:ffi';
 
 import 'package:guatiao/ffi.dart'
     show
+        guatiao_list,
         guatiao_map,
         guatiao_provider_error,
         guatiao_str,
         guatiao_string,
         guatiao_value;
-import 'package:guatiao/guatiao.dart' show MapRef, Ref, Value;
+import 'package:guatiao/guatiao.dart' show ListRef, MapRef, Ref, Value;
 import 'package:guatiao/kind_glue.dart';
 import 'package:guatiao/kinds.dart';
 
@@ -41,6 +42,12 @@ abstract interface class DartVault {
 
   /// Handed a value, which it frees.
   void keep(Value value);
+
+  /// Checks the allocator of the arguments.
+  bool inspect(MapRef map, ListRef list, Ref value, Value owned, Ref existing);
+
+  /// Older secrets.
+  Object history();
 }
 
 /// A caller's handle on a `dart_vault` table: a method per slot.
@@ -57,7 +64,7 @@ final class DartVaultRemote extends KindRemote implements DartVault {
   /// A secret, as a tree.
   @override
   Value read(String key) {
-    final c = CallScope();
+    final c = CallScope(sensitive: true);
     try {
       final key$ = c.str(key);
       final out = c.valueOut(sensitive: true);
@@ -75,7 +82,7 @@ final class DartVaultRemote extends KindRemote implements DartVault {
   /// Secrets by name.
   @override
   Value every() {
-    final c = CallScope();
+    final c = CallScope(sensitive: true);
     try {
       final out = c.mapOut(sensitive: true);
       final err = c.errorOut();
@@ -92,7 +99,7 @@ final class DartVaultRemote extends KindRemote implements DartVault {
   /// A secret, as text.
   @override
   Value pin() {
-    final c = CallScope();
+    final c = CallScope(sensitive: true);
     try {
       final out = c.textOut();
       final status = slot(2)
@@ -111,10 +118,11 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     final c = CallScope();
     try {
       final out = c.textOut();
+      final err = c.errorOut();
       final status = slot(3)
           .cast<NativeFunction<_DartVaultLabelC>>()
-          .asFunction<_DartVaultLabelD>()(ctx, out);
-      c.check(status, null, 'label');
+          .asFunction<_DartVaultLabelD>()(ctx, out, err);
+      c.check(status, err, 'label');
       return c.textAnswer(out);
     } finally {
       c.close();
@@ -150,6 +158,59 @@ final class DartVaultRemote extends KindRemote implements DartVault {
       c.close();
     }
   }
+
+  /// Checks the allocator of the arguments.
+  @override
+  bool inspect(
+    Object map,
+    Object list,
+    Object? value,
+    Object? owned,
+    Object? existing,
+  ) {
+    final c = CallScope(sensitive: true);
+    try {
+      final map$ = c.borrowMap(map);
+      final list$ = c.borrowList(list);
+      final value$ = c.borrowValue(value);
+      final existing$ = c.borrowValue(existing);
+      final owned$ = c.takeValue(owned);
+      final out = c.arena<Bool>();
+      final status =
+          slot(6)
+              .cast<NativeFunction<_DartVaultInspectC>>()
+              .asFunction<_DartVaultInspectD>()(
+            ctx,
+            map$,
+            list$,
+            value$,
+            owned$,
+            existing$,
+            out,
+          );
+      c.check(status, null, 'inspect');
+      return out.value;
+    } finally {
+      c.close();
+    }
+  }
+
+  /// Older secrets.
+  @override
+  Value history() {
+    final c = CallScope(sensitive: true);
+    try {
+      final out = c.listOut(sensitive: true);
+      final err = c.errorOut();
+      final status = slot(7)
+          .cast<NativeFunction<_DartVaultHistoryC>>()
+          .asFunction<_DartVaultHistoryD>()(ctx, out, err);
+      c.check(status, err, 'history');
+      return c.listAnswer(out, sensitive: true);
+    } finally {
+      c.close();
+    }
+  }
 }
 
 /// The `dart_vault` kind as data: its slots, and the glue that calls and serves them.
@@ -157,15 +218,17 @@ final class DartVaultKind extends Kind<DartVaultRemote> {
   DartVaultKind._()
     : super(
         name: 'dart_vault',
-        floorHash: 1835814789,
+        floorHash: 272723698,
         isObject: false,
         slots: const [
           KindSlot('read', required: true, fallible: true, sensitive: true),
           KindSlot('every', required: true, fallible: true, sensitive: true),
           KindSlot('pin', required: true, sensitive: true),
-          KindSlot('label', required: true),
+          KindSlot('label', required: true, fallible: true),
           KindSlot('touch', required: true),
           KindSlot('keep', required: true),
+          KindSlot('inspect', required: true, sensitive: true),
+          KindSlot('history', required: true, fallible: true, sensitive: true),
         ],
       );
 
@@ -186,6 +249,8 @@ final class DartVaultKind extends Kind<DartVaultRemote> {
     3 => target is DartVault,
     4 => target is DartVault,
     5 => target is DartVault,
+    6 => target is DartVault,
+    7 => target is DartVault,
     _ => false,
   };
 
@@ -197,6 +262,8 @@ final class DartVaultKind extends Kind<DartVaultRemote> {
     3 => <T>[] is List<DartVault>,
     4 => <T>[] is List<DartVault>,
     5 => <T>[] is List<DartVault>,
+    6 => <T>[] is List<DartVault>,
+    7 => <T>[] is List<DartVault>,
     _ => false,
   };
 
@@ -208,6 +275,8 @@ final class DartVaultKind extends Kind<DartVaultRemote> {
     3 => _serve_DartVaultLabel.cast(),
     4 => _serve_DartVaultTouch.cast(),
     5 => _serve_DartVaultKeep.cast(),
+    6 => _serve_DartVaultInspect.cast(),
+    7 => _serve_DartVaultHistory.cast(),
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -242,13 +311,54 @@ typedef _DartVaultPinC =
     Uint32 Function(Pointer<Void>, Pointer<guatiao_string>);
 typedef _DartVaultPinD = int Function(Pointer<Void>, Pointer<guatiao_string>);
 typedef _DartVaultLabelC =
-    Uint32 Function(Pointer<Void>, Pointer<guatiao_string>);
-typedef _DartVaultLabelD = int Function(Pointer<Void>, Pointer<guatiao_string>);
+    Uint32 Function(
+      Pointer<Void>,
+      Pointer<guatiao_string>,
+      Pointer<guatiao_provider_error>,
+    );
+typedef _DartVaultLabelD =
+    int Function(
+      Pointer<Void>,
+      Pointer<guatiao_string>,
+      Pointer<guatiao_provider_error>,
+    );
 typedef _DartVaultTouchC = Uint32 Function(Pointer<Void>, Pointer<guatiao_map>);
 typedef _DartVaultTouchD = int Function(Pointer<Void>, Pointer<guatiao_map>);
 typedef _DartVaultKeepC =
     Uint32 Function(Pointer<Void>, Pointer<guatiao_value>);
 typedef _DartVaultKeepD = int Function(Pointer<Void>, Pointer<guatiao_value>);
+typedef _DartVaultInspectC =
+    Uint32 Function(
+      Pointer<Void>,
+      Pointer<guatiao_map>,
+      Pointer<guatiao_list>,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_value>,
+      Pointer<Bool>,
+    );
+typedef _DartVaultInspectD =
+    int Function(
+      Pointer<Void>,
+      Pointer<guatiao_map>,
+      Pointer<guatiao_list>,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_value>,
+      Pointer<guatiao_value>,
+      Pointer<Bool>,
+    );
+typedef _DartVaultHistoryC =
+    Uint32 Function(
+      Pointer<Void>,
+      Pointer<guatiao_list>,
+      Pointer<guatiao_provider_error>,
+    );
+typedef _DartVaultHistoryD =
+    int Function(
+      Pointer<Void>,
+      Pointer<guatiao_list>,
+      Pointer<guatiao_provider_error>,
+    );
 
 final Pointer<NativeFunction<_DartVaultReadC>> _serve_DartVaultRead =
     Pointer.fromFunction<_DartVaultReadC>(_serve_DartVaultReadBody, 100);
@@ -259,7 +369,7 @@ int _serve_DartVaultReadBody(
   Pointer<guatiao_value> out,
   Pointer<guatiao_provider_error> err,
 ) {
-  final s = ServeScope('dart_vault.read', err);
+  final s = ServeScope('dart_vault.read', err, sensitive: true);
   try {
     final target = s.held<DartVault>(ctx);
     final key$ = s.str(key);
@@ -280,7 +390,7 @@ int _serve_DartVaultEveryBody(
   Pointer<guatiao_map> out,
   Pointer<guatiao_provider_error> err,
 ) {
-  final s = ServeScope('dart_vault.every', err);
+  final s = ServeScope('dart_vault.every', err, sensitive: true);
   try {
     final target = s.held<DartVault>(ctx);
     s.running();
@@ -296,7 +406,7 @@ final Pointer<NativeFunction<_DartVaultPinC>> _serve_DartVaultPin =
     Pointer.fromFunction<_DartVaultPinC>(_serve_DartVaultPinBody, 100);
 
 int _serve_DartVaultPinBody(Pointer<Void> ctx, Pointer<guatiao_string> out) {
-  final s = ServeScope('dart_vault.pin', null);
+  final s = ServeScope('dart_vault.pin', null, sensitive: true);
   try {
     final target = s.held<DartVault>(ctx);
     s.running();
@@ -311,8 +421,12 @@ int _serve_DartVaultPinBody(Pointer<Void> ctx, Pointer<guatiao_string> out) {
 final Pointer<NativeFunction<_DartVaultLabelC>> _serve_DartVaultLabel =
     Pointer.fromFunction<_DartVaultLabelC>(_serve_DartVaultLabelBody, 100);
 
-int _serve_DartVaultLabelBody(Pointer<Void> ctx, Pointer<guatiao_string> out) {
-  final s = ServeScope('dart_vault.label', null);
+int _serve_DartVaultLabelBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_string> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('dart_vault.label', err);
   try {
     final target = s.held<DartVault>(ctx);
     s.running();
@@ -350,6 +464,55 @@ int _serve_DartVaultKeepBody(Pointer<Void> ctx, Pointer<guatiao_value> value) {
     final target = s.held<DartVault>(ctx);
     s.running();
     target.keep(value$);
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_DartVaultInspectC>> _serve_DartVaultInspect =
+    Pointer.fromFunction<_DartVaultInspectC>(_serve_DartVaultInspectBody, 100);
+
+int _serve_DartVaultInspectBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_map> map,
+  Pointer<guatiao_list> list,
+  Pointer<guatiao_value> value,
+  Pointer<guatiao_value> owned,
+  Pointer<guatiao_value> existing,
+  Pointer<Bool> out,
+) {
+  final s = ServeScope('dart_vault.inspect', null, sensitive: true);
+  try {
+    final owned$ = s.takenValue(owned);
+    final target = s.held<DartVault>(ctx);
+    final map$ = s.borrowedMap(map);
+    final list$ = s.borrowedList(list);
+    final value$ = s.borrowedValue(value)!;
+    final existing$ = s.borrowedValue(existing)!;
+    s.running();
+    final result = target.inspect(map$, list$, value$, owned$, existing$);
+    out.value = result;
+  } on Object catch (e) {
+    s.fail(e);
+  }
+  return s.close();
+}
+
+final Pointer<NativeFunction<_DartVaultHistoryC>> _serve_DartVaultHistory =
+    Pointer.fromFunction<_DartVaultHistoryC>(_serve_DartVaultHistoryBody, 100);
+
+int _serve_DartVaultHistoryBody(
+  Pointer<Void> ctx,
+  Pointer<guatiao_list> out,
+  Pointer<guatiao_provider_error> err,
+) {
+  final s = ServeScope('dart_vault.history', err, sensitive: true);
+  try {
+    final target = s.held<DartVault>(ctx);
+    s.running();
+    final result = target.history();
+    s.listAnswer(out, result, sensitive: true);
   } on Object catch (e) {
     s.fail(e);
   }

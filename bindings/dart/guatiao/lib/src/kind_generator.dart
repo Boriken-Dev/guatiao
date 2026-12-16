@@ -685,7 +685,7 @@ final class _Generator {
         ..add(
           '  ${ans.caller} $m(${args.map((a) => '${a.caller} ${a.name}').join(', ')}) {',
         )
-        ..add('    final c = CallScope();')
+        ..add('    final c = CallScope(${sensitive ? 'sensitive: true' : ''});')
         ..add('    try {')
         ..addAll([
           for (final a in ordered) '      final ${a.name}\$ = ${a.toC};',
@@ -729,7 +729,10 @@ final class _Generator {
         ..add(');')
         ..add('')
         ..add('int _serve${c}Body(${cParams.join(', ')}) {')
-        ..add("  final s = ServeScope('$where', ${fallible ? 'err' : 'null'});")
+        ..add(
+          "  final s = ServeScope('$where', ${fallible ? 'err' : 'null'}"
+          "${sensitive ? ', sensitive: true' : ''});",
+        )
         ..add('  try {')
         ..addAll([for (final a in taken) '    final ${a.name}\$ = ${a.fromC};'])
         ..add('    final target = s.held<$iface>(ctx);')

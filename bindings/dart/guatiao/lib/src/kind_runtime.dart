@@ -433,9 +433,43 @@ void _copy(Pointer<NativeType> to, Pointer<NativeType> from, int size) {
       .setAll(0, from.cast<Uint8>().asTypedList(size));
 }
 
-void _free(Pointer<guatiao_value> node) {
-  native.core().bindings.guatiao_value_free(node);
+void _free(Pointer<guatiao_value> node, {bool wipe = false}) {
+  final bindings = native.core().bindings;
+  if (wipe) {
+    bindings.guatiao_value_wipe(node);
+  } else {
+    bindings.guatiao_value_free(node);
+  }
   calloc.free(node);
+}
+
+/// A tree handed to this binding is kept where it already lives when that
+/// is the wiping allocator, else in this binding's.
+bool _inWiping(Pointer<guatiao_value> node) =>
+    native.core().bindings.guatiao_alloc_is_wiping(_recorded(node));
+
+/// The message a refusal carried, overwritten and freed unread: freed
+/// through the wiping allocator when it was built there, else overwritten
+/// first and then freed through the allocator its string records.
+void _discardProviderError(Pointer<guatiao_provider_error> err) {
+  final message = err.ref.message;
+  if (message.cap != 0 && message.alloc != nullptr) {
+    final node = calloc<guatiao_value>();
+    node.ref.tag = Tag.string.code;
+    node.ref.payload.text
+      ..ptr = message.ptr
+      ..len = message.len
+      ..cap = message.cap
+      ..alloc = message.alloc;
+    _free(
+      node,
+      wipe: !native.core().bindings.guatiao_alloc_is_wiping(message.alloc),
+    );
+  }
+  err.ref.message
+    ..ptr = nullptr
+    ..len = 0
+    ..cap = 0;
 }
 
 /// [node] moved into this binding's allocator so it outlives the library
@@ -591,25 +625,33 @@ void _writeString(
 void writeProviderError(
   Pointer<guatiao_provider_error> err,
   int status,
-  String message,
-) {
+  String message, {
+  bool sensitive = false,
+}) {
   err.ref.status = status;
   _writeString(
     (err.cast<Uint8>() + _messageOffset).cast<guatiao_string>(),
     message,
+    sensitive: sensitive,
   );
 }
 
 /// The status and words a refusal crosses with: a [GuatiaoException]'s
 /// own, anything else `GUATIAO_ERR_INTERNAL` with its type and text.
-(int, String) statusOf(Object error) {
+///
+/// [includeMessage] false leaves the words out and never formats [error]:
+/// for a slot that keeps its words secret and has nowhere to send them.
+(int, String) statusOf(Object error, {bool includeMessage = true}) {
   if (error is GuatiaoException) {
     final code = error.code == Status.ok.code
         ? Status.internalError.code
         : error.code;
-    return (code, error.message);
+    return (code, includeMessage ? error.message : '');
   }
-  return (Status.internalError.code, '${error.runtimeType}: $error');
+  return (
+    Status.internalError.code,
+    includeMessage ? '${error.runtimeType}: $error' : '',
+  );
 }
 
 // ---- one call's lifetime ------------------------------------------------
@@ -681,6 +723,11 @@ Ref _borrowedView(Pointer<guatiao_value> node, SlotCall call) =>
 /// One call a remote makes: arguments built for it, out slots, the check,
 /// and the answer. For generated code; [close] it in a `finally`.
 final class CallScope extends SlotCall {
+  /// [sensitive] is a secret's slot: what the call converts or builds for
+  /// it is built in the wiping allocator, and a refusal is redacted.
+  CallScope({this.sensitive = false});
+
+  final bool sensitive;
   final List<void Function()> _given = <void Function()>[];
   bool _called = false;
 
@@ -714,19 +761,43 @@ final class CallScope extends SlotCall {
         final node = calloc<guatiao_value>();
         node.ref.tag = Tag.string.code;
         _copy(_armOf(node), out, sizeOf<guatiao_string>());
-        _free(node);
+        _free(node, wipe: sensitive);
       case 'object':
         final o = out.cast<guatiao_object>().ref;
         _destroy(o.table, o.size, o.ctx);
       case final Tag? tag:
-        _free(_nodeOver(out, tag));
+        _free(_nodeOver(out, tag), wipe: sensitive);
     }
     _out = null;
   }
 
-  guatiao_str str(String text) => strOf(arena, text).ref;
+  /// A secret's text or bytes, held by a node in the wiping allocator
+  /// until the call ends.
+  Pointer<guatiao_value> _secret(Object data) {
+    final built = Value.fromDart(data, alloc: _wiping);
+    after(built.close);
+    return built.requireNode();
+  }
+
+  guatiao_str str(String text) {
+    if (!sensitive) return strOf(arena, text).ref;
+    final held = _secret(text).ref.payload.text;
+    final out = arena<guatiao_str>();
+    out.ref
+      ..ptr = held.ptr
+      ..len = held.len;
+    return out.ref;
+  }
 
   guatiao_bytes bytes(List<int> data) {
+    if (sensitive) {
+      final held = _secret(Uint8List.fromList(data)).ref.payload.bytes;
+      final out = arena<guatiao_bytes>();
+      out.ref
+        ..ptr = held.ptr
+        ..len = held.len;
+      return out.ref;
+    }
     final out = arena<guatiao_bytes>();
     if (data.isNotEmpty) {
       final buffer = arena<Uint8>(data.length);
@@ -777,7 +848,7 @@ final class CallScope extends SlotCall {
       markBorrowed(owner);
       after(() => unmarkBorrowed(owner));
     } else {
-      final built = Value.fromDart(value);
+      final built = Value.fromDart(value, alloc: _home(sensitive));
       after(built.close);
       ref = built;
     }
@@ -831,7 +902,7 @@ final class CallScope extends SlotCall {
       _armOf(_taken(value, Tag.list)).cast();
 
   Pointer<guatiao_value> _taken(Object? value, Tag? tag) {
-    final node = _ownedTree(value, tag, _binding);
+    final node = _ownedTree(value, tag, _home(sensitive));
     _given.add(() => native.core().bindings.guatiao_value_free(node));
     after(() => calloc.free(node));
     return node;
@@ -920,7 +991,9 @@ final class CallScope extends SlotCall {
   /// The call happened: what was handed over is the callee's, and every
   /// lent tree is settled. Throws the refusal [status] names, with the
   /// provider's words from [err], or, for a [slot] that cannot fail,
-  /// saying so; else a refused settle, the answer freed unread.
+  /// saying so; else a refused settle, the answer freed unread. A
+  /// sensitive call's refusal never reads the words: the message and any
+  /// answer are wiped unread and the exception says `[sensitive]`.
   void check(int status, Pointer<guatiao_provider_error>? err, String slot) {
     _called = true;
     _given.clear();
@@ -936,6 +1009,11 @@ final class CallScope extends SlotCall {
             : "moving what $slot put into a lent tree into that tree's "
                   'allocator',
       );
+    }
+    if (sensitive) {
+      if (err != null) _discardProviderError(err);
+      _dropAnswer();
+      throw statusException(status, '[sensitive]');
     }
     if (err != null) checkProviderStatus(native.core().bindings, status, err);
     throw statusException(
@@ -1023,7 +1101,11 @@ final class CallScope extends SlotCall {
 /// One call into a served object: arguments read for the method, the
 /// answer written, a refusal reported. For generated code.
 final class ServeScope extends SlotCall {
-  ServeScope(this.where, this._err);
+  ServeScope(this.where, this._err, {this.sensitive = false});
+
+  /// A secret's slot: a refusal's words are built in the wiping allocator,
+  /// and a failure with nowhere to go is logged as `[sensitive]`.
+  final bool sensitive;
 
   /// `kind.slot`, for a message.
   final String where;
@@ -1093,24 +1175,23 @@ final class ServeScope extends SlotCall {
 
   /// A tree handed over, which the method owns and may keep: moved out of
   /// the caller's allocators, which may go with the caller's library.
-  Value takenValue(Pointer<guatiao_value> p) => _taking(
-    () =>
-        Value.adopt(_homed(_nodeOver(_nonNull(p, 'value'), null), _handedOver)),
-  );
+  Value takenValue(Pointer<guatiao_value> p) =>
+      _taking(() => _adopted(_nodeOver(_nonNull(p, 'value'), null)));
 
-  Value takenMap(Pointer<guatiao_map> p) => _taking(
-    () => Value.adopt(
-      _homed(_nodeOver(_nonNull(p, 'map'), Tag.map), _handedOver),
-    ),
-  );
+  Value takenMap(Pointer<guatiao_map> p) =>
+      _taking(() => _adopted(_nodeOver(_nonNull(p, 'map'), Tag.map)));
 
-  Value takenList(Pointer<guatiao_list> p) => _taking(
-    () => Value.adopt(
-      _homed(_nodeOver(_nonNull(p, 'list'), Tag.list), _handedOver),
-    ),
-  );
+  Value takenList(Pointer<guatiao_list> p) =>
+      _taking(() => _adopted(_nodeOver(_nonNull(p, 'list'), Tag.list)));
 
   static const _handedOver = 'a tree handed over';
+
+  /// A tree handed over, kept in the wiping allocator when it was built
+  /// there, else moved into this binding's.
+  Value _adopted(Pointer<guatiao_value> node) {
+    final wiping = _inWiping(node);
+    return Value.adopt(_homed(node, _handedOver, wiping), alloc: _home(wiping));
+  }
 
   /// The first refusal met while taking a handed-over tree, kept until
   /// [held] so the trees handed over after it are still taken, and freed.
@@ -1254,13 +1335,16 @@ final class ServeScope extends SlotCall {
   /// The method threw: its status and words cross, or, for a slot that
   /// cannot fail, its status alone, the error printed.
   void fail(Object error) {
-    final (status, message) = statusOf(error);
-    _status = status;
     final err = _err;
+    final (status, message) = statusOf(error, includeMessage: err != null);
+    _status = status;
     if (err == null) {
-      stderr.writeln('guatiao: $where cannot fail, and threw $message');
+      stderr.writeln(
+        'guatiao: $where cannot fail, and threw '
+        '${sensitive ? '[sensitive]' : statusOf(error).$2}',
+      );
     } else {
-      writeProviderError(err, status, message);
+      writeProviderError(err, status, message, sensitive: sensitive);
     }
   }
 
