@@ -429,7 +429,9 @@ wherever it is declared, `@fallible` a slot ending in
 `guatiao_provider_error *err`, and `@sensitive` a slot whose answer is a
 secret (a caller names `wiping_alloc()` in its carrier and receives a
 `Value` kept there, a text answer included, never a Julia `String`; not
-part of the floor hash). An object kind's `destroy` is `close` on
+part of the floor hash; its refusal is wiped unread and raised as a
+`GuatiaoError` with message `[sensitive]`, a provider's refusal is built
+in `wiping_alloc()`, and arguments built from Julia data go there too). An object kind's `destroy` is `close` on
 its remote. Object kinds a slot names are declared before it. `@kind`
 refuses, as `#[guatiao::kind]` and the library's reader do, a kind with
 no slot, two arguments of one slot with one name, a slot named

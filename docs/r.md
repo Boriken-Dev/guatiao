@@ -204,7 +204,13 @@ description `kinds_of()` reads, not part of the floor hash) marks a
 slot whose answer is a secret: the caller names `wiping_alloc()` in its
 carrier and gets the answer back as a `guatiao_value` kept there, a
 `"string"` answer included (never an R character string), and an R
-provider's answer is built there.
+provider's answer is built there. A refusal of a sensitive slot is
+wiped unread, with any answer it wrote, and signals a `guatiao_error`
+whose message is `[sensitive]` (the status is kept); an R provider's
+refusal is built in the wiping allocator, and a sensitive slot that
+cannot fail logs `[sensitive]`, never the words. Text, bytes, map, list
+and value arguments built from R data for a sensitive slot are made in
+the wiping allocator; a value you hold is passed as it is.
 
 What R cannot wipe: any character string read into R (R interns every
 string in its global `CHARSXP` cache, shared and kept), copies made by

@@ -468,7 +468,9 @@ slot every table fills, wherever it is, `fallible` a slot ending in
 secret: the caller names `wiping_alloc()` in its carrier and receives a
 tree or `"string"` answer as a `guatiao_value` kept there (never an R
 string), and an R provider's answer is built there (not part of the
-floor hash). An object kind's own end is `destroy()`
+floor hash); its refusal is wiped unread and signalled as a
+`guatiao_error` with message `[sensitive]`, an R provider's refusal is
+built in `wiping_alloc()`, and arguments built from R data go there too. An object kind's own end is `destroy()`
 on its remote (`destroy` is an exported S3 generic; a class an R object of the kind has defines its own method, S3 or S4, to hear it destroyed). Refused, as the kind attribute and the library's reader
 refuse them: a kind with no slot, an object kind's slot named `destroy` (`close` is an ordinary name), two arguments of one slot with one name,
 a slot named `header`, a `"list"` argument (a list is lent

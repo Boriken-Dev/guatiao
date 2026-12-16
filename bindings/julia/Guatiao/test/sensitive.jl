@@ -49,7 +49,7 @@ end
 # ---- kinds and providers for sensitive slots -----------------------------------
 
 module SensitiveKinds
-using Guatiao: @kind, @required, @fallible, @sensitive, ValueRef, MapRef, Lent
+using Guatiao: @kind, @required, @fallible, @sensitive, ValueRef, MapRef, ListRef, Lent, Taken
 
 @kind SensitiveVault floor_hash = 3988188681 name = "vault" begin
     @required @fallible @sensitive read_secret(key::String)::ValueRef
@@ -65,13 +65,18 @@ end
     @required vault_name()::String
 end
 
+@kind SensitiveProbe floor_hash = 5151 name = "sensitive_probe" begin
+    @required @fallible @sensitive probe(key::String, blob::Vector{UInt8}, tree::ValueRef, handed::Taken{MapRef}, items::Taken{ListRef})::Bool
+    @required @sensitive quiet()::String
+end
+
 @kind BorrowAndLend floor_hash = 77 name = "borrow_and_lend" begin
     @required @fallible inspect_and_mark(borrowed::ValueRef, lent::Lent{MapRef})::Bool
 end
 end
 
-using .SensitiveKinds: SensitiveVault, PlainSensitiveVault, BorrowAndLend,
-    read_secret, all_secrets, secret_pin, vault_name, inspect_and_mark
+using .SensitiveKinds: SensitiveVault, PlainSensitiveVault, BorrowAndLend, SensitiveProbe,
+    read_secret, all_secrets, secret_pin, vault_name, inspect_and_mark, probe, quiet
 
 struct VaultKeeper <: SensitiveVault end
 function SensitiveKinds.read_secret(::VaultKeeper, key::String)
@@ -83,7 +88,10 @@ SensitiveKinds.secret_pin(::VaultKeeper) = SENSITIVE_SECRET
 SensitiveKinds.vault_name(::VaultKeeper) = "keeper"
 
 struct PlainVaultKeeper <: PlainSensitiveVault end
-SensitiveKinds.read_secret(::PlainVaultKeeper, key::String) = Dict("key" => key, "secret" => SENSITIVE_SECRET)
+function SensitiveKinds.read_secret(::PlainVaultKeeper, key::String)
+    isempty(key) && throw(GuatiaoError(Guatiao.BadValue, "nobody's secret"))
+    return Dict("key" => key, "secret" => SENSITIVE_SECRET)
+end
 SensitiveKinds.all_secrets(::PlainVaultKeeper) = Dict("secret" => SENSITIVE_SECRET)
 SensitiveKinds.secret_pin(::PlainVaultKeeper) = SENSITIVE_SECRET
 SensitiveKinds.vault_name(::PlainVaultKeeper) = "keeper"
@@ -96,6 +104,15 @@ end
 SensitiveKinds.all_secrets(::NativeVaultKeeper) = Value(Dict("secret" => SENSITIVE_SECRET); alloc = wiping_alloc())
 SensitiveKinds.secret_pin(::NativeVaultKeeper) = Value(SENSITIVE_SECRET; alloc = wiping_alloc())
 SensitiveKinds.vault_name(::NativeVaultKeeper) = "native"
+
+struct Prober <: SensitiveProbe
+    check_fn::Function
+end
+function SensitiveKinds.probe(p::Prober, key::String, blob::Vector{UInt8}, tree, handed, items)
+    p.check_fn(key, blob, tree, handed, items)
+    return true
+end
+SensitiveKinds.quiet(::Prober) = throw(GuatiaoError(Guatiao.BadValue, SENSITIVE_SECRET))
 
 struct LendProber <: BorrowAndLend
     check_fn::Function
@@ -340,11 +357,15 @@ end
         lbl = vault_name(vault)
         @test lbl isa String && lbl in ("keeper", "native")
 
+        # A sensitive slot's refusal keeps its status and never its words.
         e = try read_secret(vault, "") catch e; e end
-        @test e isa GuatiaoError && e.status == Guatiao.BadValue && occursin("nobody's secret", e.message)
+        @test e isa GuatiaoError && e.status == Guatiao.BadValue && e.message == "[sensitive]"
+        @test !occursin("nobody", sprint(showerror, e)) && !occursin("nobody", sprint(show, e))
     end
 
     plain = Guatiao.bind(reg, "julia_vault_plain_vault_keeper", PlainSensitiveVault)
+    e = try read_secret(plain, "") catch e; e end
+    @test e isa GuatiaoError && e.status == Guatiao.BadValue && occursin("nobody's secret", e.message)
     plain_pin = secret_pin(plain)
     @test plain_pin isa String && plain_pin == SENSITIVE_SECRET
     plain_read = read_secret(plain, "k")
@@ -501,6 +522,125 @@ end
         @test lock(() -> WATCH_HELD[], WATCH_LOCK) == 0
         Guatiao.adopt(root, in_w ? w : Guatiao.recorded_alloc(root)) |> close
         @test !in_w || lock(() -> WATCH_HELD[], WATCH_LOCK) >= 1   # the watcher does see a freed secret
+        Libc.free(w)
+    end
+end
+
+# ---- refusals, arguments and refused answers of a sensitive slot ----------------
+
+@testset "a provider builds a sensitive slot's refusal in the wiping allocator" begin
+    for T in (VaultKeeper, NativeVaultKeeper)
+        table = Guatiao.table_for(SensitiveVault, T)
+        f = unsafe_load(Ptr{Ptr{Cvoid}}(table + Guatiao.slot_offset(Guatiao.kind(SensitiveVault), 1)))
+        ctx = Guatiao.hold(T())
+        root = Guatiao.new_root()
+        unsafe_store!(root, Guatiao.node_of(Guatiao.TAG_ABSENT, Guatiao.GMap(C_NULL, 0, 0, Guatiao.wiping_alloc())))
+        err = Ref(Guatiao.GProviderError(0, Guatiao.NO_STRING))
+        status = GC.@preserve err ccall(f, UInt32, (Ptr{Cvoid}, Guatiao.GStr, Ptr{Cvoid}, Ref{Guatiao.GProviderError}),
+            ctx, Guatiao.gstr(""), root, err)
+        Guatiao.release(ctx)
+        @test status == UInt32(Guatiao.BadValue)
+        msg = err[].message
+        @test msg.len > 0 && Guatiao.guatiao_alloc_is_wiping(msg.alloc)
+        Guatiao.drop_root(Guatiao.node_of(Guatiao.TAG_STRING, msg), true)
+        Guatiao.free_root(root)
+    end
+end
+
+@testset "a sensitive slot that cannot fail reports [sensitive], never the words" begin
+    warned = String[]
+    old = Guatiao.WARN[]
+    Guatiao.WARN[] = msg -> push!(warned, string(msg))
+    table = Guatiao.table_for(SensitiveProbe, Prober)
+    ctx = Guatiao.hold(Prober((a...) -> nothing))
+    remote = Guatiao.bind(SensitiveProbe, table, Guatiao.kind(SensitiveProbe).size, ctx)
+    try
+        e = try quiet(remote) catch e; e end
+        @test e isa GuatiaoError && e.message == "[sensitive]"
+        @test length(warned) == 1 && occursin("[sensitive]", warned[1])
+        @test !any(w -> occursin(SENSITIVE_SECRET, w), warned)
+    finally
+        Guatiao.WARN[] = old
+        Guatiao.release(ctx)
+    end
+end
+
+@testset "a sensitive slot's arguments built from host data arrive in the wiping allocator" begin
+    seen = Dict{Symbol,Any}()
+    prober = Prober() do key, blob, tree, handed, items
+        seen[:key] = key
+        seen[:blob] = copy(blob)
+        seen[:tree] = is_sensitive(tree)
+        seen[:handed] = is_sensitive(handed)
+        seen[:items] = is_sensitive(items)
+    end
+    table = Guatiao.table_for(SensitiveProbe, Prober)
+    ctx = Guatiao.hold(prober)
+    remote = Guatiao.bind(SensitiveProbe, table, Guatiao.kind(SensitiveProbe).size, ctx)
+    try
+        @test probe(remote, SENSITIVE_SECRET, UInt8[1, 2, 3], Dict("k" => SENSITIVE_SECRET),
+            Dict("a" => SENSITIVE_SECRET), [SENSITIVE_SECRET])
+        @test seen[:key] == SENSITIVE_SECRET && seen[:blob] == UInt8[1, 2, 3]
+        @test seen[:tree] && seen[:handed] && seen[:items]
+
+        # A view the caller holds is copied in for a handed-over slot; the host's own Value is passed as it is.
+        plain = Value(Dict("k" => "v"))
+        @test probe(remote, "k", UInt8[], plain, Value(Dict("a" => 1)), Value([1]))
+        @test !seen[:tree] && !seen[:handed] && !seen[:items]
+        close(plain)
+    finally
+        Guatiao.release(ctx)
+    end
+
+    scope = Guatiao.Scope()
+    s = Guatiao.pass_str(SENSITIVE_SECRET, scope, true)
+    b = Guatiao.pass_bytes(codeunits(SENSITIVE_SECRET), scope, true)
+    @test s.len == length(SENSITIVE_SECRET) && b.len == length(SENSITIVE_SECRET)
+    held = [x for x in scope.keep if x isa Value]
+    @test length(held) == 2 && all(x -> Guatiao.guatiao_alloc_is_wiping(x.alloc), held)
+    @test unsafe_string(s.ptr, Int(s.len)) == SENSITIVE_SECRET
+    Guatiao.close_scope(scope)
+    @test all(x -> !isopen(x), held)
+end
+
+# A tree or text in an allocator that records any secret still in a block when it is freed.
+function watched_answer(kind::Symbol)
+    w = watching_alloc()
+    v = Value(kind === :list ? [SENSITIVE_SECRET] : kind === :text ? SENSITIVE_SECRET : Dict("secret" => SENSITIVE_SECRET); alloc = w)
+    root = Guatiao.take_root!(v)
+    out = if kind === :map
+        Ref(unsafe_load(Ptr{Guatiao.GMap}(root + Guatiao.PAYLOAD)))
+    elseif kind === :list
+        Ref(unsafe_load(Ptr{Guatiao.GList}(root + Guatiao.PAYLOAD)))
+    elseif kind === :text
+        Ref(Guatiao.arm_of(Guatiao.GString, unsafe_load(root)))
+    else
+        Ref(unsafe_load(root))
+    end
+    Libc.free(root)
+    return out, w
+end
+
+@testset "a refusal frees the provider's message and answer unread, wiped" begin
+    for kind in (:value, :map, :list, :text), sensitive in (true, false)
+        out, w = watched_answer(kind)
+        lock(() -> (WATCH_HELD[] = 0), WATCH_LOCK)
+        mv = Value(SENSITIVE_SECRET; alloc = w)
+        mroot = Guatiao.take_root!(mv)
+        err = Ref(Guatiao.GProviderError(UInt32(Guatiao.BadValue), Guatiao.arm_of(Guatiao.GString, unsafe_load(mroot))))
+        Libc.free(mroot)
+        e = try Guatiao.finish_call(UInt32(Guatiao.BadValue), err, true, "vault.read", sensitive, out) catch e; e end
+        @test e isa GuatiaoError && e.status == Guatiao.BadValue
+        held = lock(() -> WATCH_HELD[], WATCH_LOCK)
+        if sensitive
+            @test e.message == "[sensitive]"
+            @test held == 0
+        else
+            @test e.message == SENSITIVE_SECRET
+            # Only the message is freed for a plain slot: the answer is the caller's to read.
+            @test held >= 1
+        end
+        sensitive || Guatiao.drop_answer(out, false)
         Libc.free(w)
     end
 end

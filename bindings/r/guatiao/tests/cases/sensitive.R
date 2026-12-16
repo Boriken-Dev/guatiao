@@ -316,3 +316,158 @@ case("a sensitive tree answer whose carrier names no allocator is built in the w
     reg$close()
   }
 }))
+
+# ---- a sensitive slot's refusal, arguments and refused answers ---------------------
+
+case("a sensitive slot's refusal keeps its status and never its words; a plain slot's keeps them", with_examples({
+  ve <- new.env(parent = globalenv())
+  Vault <- kind("r_refusing_vault", floor_hash = 4244,
+    read_secret = method(key = "string", returns = "map", required = TRUE, fallible = TRUE, sensitive = TRUE),
+    pin_secret = method(returns = "string", required = TRUE, sensitive = TRUE),
+    where = ve)
+  Plain <- kind("r_refusing_plain", floor_hash = 4244,
+    read_secret = method(key = "string", returns = "map", required = TRUE, fallible = TRUE),
+    pin_secret = method(returns = "string", required = TRUE),
+    where = ve)
+  methods::setClass("GtRefuser", contains = c("RRefusingVault", "RRefusingPlain"), where = ve)
+  methods::setMethod("read_secret", "GtRefuser", function(self, key) stop(guatiao_error("BadValue", SECRET)), where = ve)
+  methods::setMethod("pin_secret", "GtRefuser", function(self) stop(guatiao_error("BadValue", SECRET)), where = ve)
+  reg <- registry("r-refusing-vault", "0.1")
+  reg$register_library(guatiao_library("r_refusing_lib", "0.1.0",
+    providers = list(provider("GtRefuser", serves = list(Vault, Plain), where = NULL))))
+
+  vault <- reg$bind("r_refusing_lib_gt_refuser", Vault)
+  e <- expect_error(ve$read_secret(vault, "k"), "guatiao_error")
+  expect_equal(e$status, "BadValue")
+  expect_equal(e$message, "[sensitive]")
+  expect_true(!grepl(SECRET, conditionMessage(e), fixed = TRUE))
+  expect_true(!grepl(SECRET, paste(capture.output(print(e)), collapse = "\n"), fixed = TRUE))
+
+  # A slot that cannot fail and fails anyway names no words either, in the error or the log.
+  logged <- capture.output(e <- expect_error(ve$pin_secret(vault), "guatiao_error"), type = "message")
+  expect_equal(e$message, "[sensitive]")
+  expect_true(any(grepl("[sensitive]", logged, fixed = TRUE)))
+  expect_true(!any(grepl(SECRET, logged, fixed = TRUE)))
+
+  plain <- reg$bind("r_refusing_lib_gt_refuser", Plain)
+  e <- expect_error(ve$read_secret(plain, "k"), "guatiao_error")
+  expect_equal(e$status, "BadValue")
+  expect_true(grepl(SECRET, e$message, fixed = TRUE))
+  reg$close()
+}))
+
+case("a provider written in R builds a sensitive slot's refusal in the wiping allocator", with_examples({
+  if (is.null(fixture())) {
+    skip_case("no C compiler: the fixture is not built")
+  } else {
+    ve <- new.env(parent = globalenv())
+    Vault <- kind("r_refusal_alloc", floor_hash = 4245,
+      read_secret = method(key = "string", returns = "map", required = TRUE, fallible = TRUE, sensitive = TRUE),
+      where = ve)
+    Plain <- kind("r_refusal_plain", floor_hash = 4245,
+      read_secret = method(key = "string", returns = "map", required = TRUE, fallible = TRUE),
+      where = ve)
+    methods::setClass("GtAllocRefuser", contains = c("RRefusalAlloc", "RRefusalPlain"), where = ve)
+    methods::setMethod("read_secret", "GtAllocRefuser", function(self, key) stop(guatiao_error("BadValue", SECRET)), where = ve)
+    reg <- registry("r-refusal-alloc", "0.1")
+    reg$register_library(guatiao_library("r_refusal_alloc_lib", "0.1.0",
+      providers = list(provider("GtAllocRefuser", serves = list(Vault, Plain), where = NULL))))
+    t <- reg$provider_table("r_refusal_alloc_lib_gt_alloc_refuser", "r_refusal_alloc")
+    expect_true(fx("fx_refusal_in_wiping", core_library(), t$table, t$ctx, "k"))
+    p <- reg$provider_table("r_refusal_alloc_lib_gt_alloc_refuser", "r_refusal_plain")
+    expect_true(!fx("fx_refusal_in_wiping", core_library(), p$table, p$ctx, "k"))
+    reg$close()
+  }
+}))
+
+case("a refusal wipes the provider's message and its map, list, text and value answers unread", with_examples({
+  if (is.null(fixture())) {
+    skip_case("no C compiler: the fixture is not built")
+  } else {
+    ve <- new.env(parent = globalenv())
+    refusals <- function(sensitive, name) {
+      kind(name, floor_hash = 4246,
+        read_map = method(key = "string", returns = "map", required = TRUE, fallible = TRUE, sensitive = sensitive),
+        read_list = method(key = "string", returns = "list", required = TRUE, fallible = TRUE, sensitive = sensitive),
+        read_text = method(key = "string", returns = "string", required = TRUE, fallible = TRUE, sensitive = sensitive),
+        read_value = method(key = "string", returns = "value", required = TRUE, fallible = TRUE, sensitive = sensitive),
+        where = ve)
+    }
+    node_of <- function(v) .Call(gt$C_node_pointer, v)
+    tm <- value(list(secret = SECRET))
+    tl <- value(list(SECRET))
+    tt <- value(SECRET)
+    for (sensitive in c(TRUE, FALSE)) {
+      K <- refusals(sensitive, if (sensitive) "r_refuser_wiped" else "r_refuser_plain")
+      watching <- fx("fx_watching_new", core_library(), SECRET)
+      t <- fx("fx_refuser_new", core_library(), watching, node_of(tm), node_of(tl), node_of(tt))
+      remote <- bind_table(K, t[[1L]], t[[2L]], t[[3L]])
+      for (slot in c("read_map", "read_list", "read_text", "read_value")) {
+        e <- expect_error(get(slot, envir = ve)(remote, "k"), "guatiao_error")
+        expect_equal(e$status, "BadValue")
+        if (sensitive) {
+          expect_equal(e$message, "[sensitive]")
+        } else {
+          expect_equal(e$message, SECRET)
+        }
+      }
+      if (sensitive) {
+        # Every answer and message was overwritten before it was freed.
+        expect_equal(fx("fx_watching_hits", watching), 0L)
+      } else {
+        expect_true(fx("fx_watching_hits", watching) >= 4L)
+      }
+    }
+    close(tm)
+    close(tl)
+    close(tt)
+  }
+}))
+
+case("a sensitive slot's trees and values built from R data arrive in the wiping allocator", with_examples({
+  ve <- new.env(parent = globalenv())
+  Probe <- kind("r_arg_probe", floor_hash = 4247,
+    probe = method(tree = "value", cfg = "map", items = "list", handed = taken("map"), moved = taken("list"),
+      returns = "bool", required = TRUE, fallible = TRUE, sensitive = TRUE),
+    where = ve)
+  methods::setClass("GtArgProbe", contains = "RArgProbe", where = ve)
+  seen <- list()
+  methods::setMethod("probe", "GtArgProbe", function(self, tree, cfg, items, handed, moved) {
+    seen <<- list(tree = is_sensitive(tree), cfg = is_sensitive(cfg), items = is_sensitive(items),
+      handed = is_sensitive(handed), moved = is_sensitive(moved))
+    TRUE
+  }, where = ve)
+  reg <- registry("r-arg-probe", "0.1")
+  reg$register_library(guatiao_library("r_arg_probe_lib", "0.1.0", providers = list(provider("GtArgProbe", where = NULL))))
+  remote <- reg$bind("r_arg_probe_lib_gt_arg_probe", Probe)
+
+  expect_true(isTRUE(ve$probe(remote, list(a = SECRET), list(b = SECRET), list(SECRET), list(c = SECRET), list(SECRET))))
+  expect_true(seen$tree && seen$cfg && seen$items && seen$handed && seen$moved)
+
+  # A value the caller holds is passed as it is.
+  mine <- value(list(a = "plain"))
+  expect_true(isTRUE(ve$probe(remote, mine, mine, list("x"), value(list(c = 1L)), value(list(1L)))))
+  expect_true(!seen$tree && !seen$cfg)
+  close(mine)
+  reg$close()
+}))
+
+case("a sensitive slot's text and bytes arguments arrive intact as copies apart from R's own", with_examples({
+  if (is.null(fixture())) {
+    skip_case("no C compiler: the fixture is not built")
+  } else {
+    ve <- new.env(parent = globalenv())
+    Args <- kind("r_arg_buffers", floor_hash = 4248,
+      probe = method(text = "string", blob = "bytes", required = TRUE, sensitive = TRUE),
+      where = ve)
+    t <- fx("fx_args_new", SECRET)
+    remote <- bind_table(Args, t[[1L]], t[[2L]], t[[3L]])
+    text <- SECRET
+    blob <- charToRaw(SECRET)
+    fx("fx_args_note", t[[3L]], text, blob)
+    ve$probe(remote, text, blob)
+    got <- fx("fx_args_seen", t[[3L]])
+    expect_true(got[[1L]])
+    expect_true(got[[2L]])
+  }
+}))
