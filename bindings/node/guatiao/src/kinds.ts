@@ -487,7 +487,8 @@ function homedIn(node: bigint, what: string, alloc: bigint): bigint {
   if (status !== Status.OK) {
     n.freeNode(node);
     n.release(node);
-    throw errorFor(status, `moving ${what} into this binding's allocator`);
+    const where = alloc === wipingAlloc() ? 'the wiping allocator' : "this binding's allocator";
+    throw errorFor(status, `moving ${what} into ${where}`);
   }
   return node;
 }
@@ -975,12 +976,13 @@ class Tree extends ShapeImpl {
     const named = n.ptrAt(out, this.tag === undefined ? VALUE.payload + OWNED.alloc : OWNED.alloc);
     const alloc = complete(named) ? named : this.#home();
     let node = ownedTree(result, this.tag, alloc);
-    if (this.sensitive && alloc === wipingAlloc()) {
+    if (this.sensitive) {
       const status = makeLocal(node, alloc);
       if (status !== Status.OK) {
         n.freeNode(node);
         n.release(node);
-        throw errorFor(status, 'moving the answer into the wiping allocator');
+        const where = alloc === wipingAlloc() ? 'the wiping allocator' : 'the carrier allocator';
+        throw errorFor(status, `moving the answer into ${where}`);
       }
     } else if (alloc === named && recordedAlloc(node) !== named) {
       // A tree moved in from elsewhere: copied into the allocator the
@@ -1730,9 +1732,9 @@ export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
         name,
         required: slot.required,
         fallible: slot.fallible,
-        ...(slot.sensitive ? { sensitive: true } : {}),
         args: slot.args.map((shape, j) => ({ name: spec.argNames?.[j] ?? `arg${j}`, ...shape.describe() })),
         ...(slot.answer === undefined ? {} : { answer: slot.answer.describe() }),
+        ...(slot.sensitive ? { sensitive: true } : {}),
         ...(spec.doc === undefined ? {} : { doc: spec.doc }),
       };
     });
@@ -1994,7 +1996,9 @@ export function statusOf(e: unknown): [number, string] {
 function refuse(e: unknown, err: bigint | null | undefined, where: string, alloc?: bigint): number {
   const [status, message] = statusOf(e);
   if (err === undefined) {
-    process.emitWarning(`${where} cannot fail, and threw ${message}`, { type: 'GuatiaoWarning' });
+    process.emitWarning(`${where} cannot fail, and threw ${alloc !== undefined ? '[sensitive]' : message}`, {
+      type: 'GuatiaoWarning',
+    });
   } else {
     writeErr(err, status, message, alloc);
   }

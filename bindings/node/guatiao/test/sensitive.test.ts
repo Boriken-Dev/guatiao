@@ -36,7 +36,7 @@ import {
   t,
 } from '../src/kinds.js';
 import * as n from '../src/native.js';
-import { Provider, library } from '../src/provide.js';
+import { Provider, library, s } from '../src/provide.js';
 import { REPO } from './helpers.js';
 
 const SECRET = 'hunter2-SECRET';
@@ -90,6 +90,36 @@ class Watching implements Disposable {
         const bytes = n.bytesAt(p, size);
         if (Buffer.from(bytes).includes(secretBytes)) this.held += 1;
       }
+      baseFree(ctx, p ?? 0n, size, align);
+    }, k.pointer(freeProto as never));
+    this.#callbacks = [onAlloc, onFree];
+    this.alloc = n.alloc(SIZE.alloc);
+    n.setU32(this.alloc, ALLOC.structSize, SIZE.alloc);
+    n.setPtr(this.alloc, ALLOC.alloc, onAlloc);
+    n.setPtr(this.alloc, ALLOC.free, onFree);
+  }
+
+  [Symbol.dispose](): void {
+    const k = n.koffi();
+    for (const cb of this.#callbacks) k.unregister(cb);
+    n.release(this.alloc);
+  }
+}
+
+class PoisonOnFree implements Disposable {
+  readonly alloc: bigint;
+  readonly #callbacks: bigint[];
+
+  constructor(fill = 0xdd) {
+    const k = n.koffi();
+    const base = n.core().alloc;
+    const { alloc: allocProto, free: freeProto } = getWatchProtos();
+    const ctx = n.ptrAt(base, ALLOC.ctx);
+    const baseAlloc = k.decode(n.ptrAt(base, ALLOC.alloc), allocProto as never) as (c: bigint, s: number, a: number) => bigint | null;
+    const baseFree = k.decode(n.ptrAt(base, ALLOC.free), freeProto as never) as (c: bigint, p: bigint, s: number, a: number) => void;
+    const onAlloc = k.register((_c: unknown, size: number, align: number) => baseAlloc(ctx, size, align), k.pointer(allocProto as never));
+    const onFree = k.register((_c: unknown, p: bigint | null, size: number, align: number) => {
+      if (p && size > 0) n.withView(p, size, (bytes) => bytes.fill(fill));
       baseFree(ctx, p ?? 0n, size, align);
     }, k.pointer(freeProto as never));
     this.#callbacks = [onAlloc, onFree];
@@ -191,6 +221,84 @@ describe('wipingAlloc and Value', () => {
     expect(() => map.reveal(() => 0)).toThrow(TypeError);
   });
 
+  it('refuses write escapes through valueOf and iteration callbacks on revealed bytes', () => {
+    using secret = new Value(SECRET, { alloc: wipingAlloc() });
+    let savedValueOf!: () => unknown;
+    let savedForEach!: (fn: (v: number, i: number, a: RevealedBytes) => void) => void;
+    let savedSlice!: () => Uint8Array;
+
+    secret.reveal((bytes) => {
+      savedValueOf = bytes.valueOf;
+      savedForEach = bytes.forEach;
+      savedSlice = bytes.slice;
+
+      const raw = bytes.valueOf() as unknown as Uint8Array;
+      expect(raw).toBe(bytes);
+      expect(() => {
+        raw[0] = 0x58;
+      }).toThrow(TypeError);
+      expect(() => raw.fill(0)).toThrow(TypeError);
+      expect(() => raw.buffer).toThrow(TypeError);
+
+      const refuseWrite = (arr: unknown): void => {
+        expect(arr).toBe(bytes);
+        expect(() => {
+          (arr as Uint8Array)[0] = 0x58;
+        }).toThrow(TypeError);
+        expect(() => (arr as Uint8Array).fill(0)).toThrow(TypeError);
+        expect(() => (arr as Uint8Array).buffer).toThrow(TypeError);
+        expect(() => (arr as Uint8Array).valueOf().buffer).toThrow(TypeError);
+      };
+
+      bytes.forEach((_v, _i, arr) => refuseWrite(arr));
+      (bytes as unknown as Uint8Array).map((v, _i, arr) => {
+        refuseWrite(arr);
+        return v;
+      });
+      bytes.every((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      bytes.some((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).find((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).filter((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).findIndex((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).findLast((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).findLastIndex((_v, _i, arr) => {
+        refuseWrite(arr);
+        return true;
+      });
+      (bytes as unknown as Uint8Array).reduce((acc, _v, _i, arr) => {
+        refuseWrite(arr);
+        return acc;
+      }, 0);
+      (bytes as unknown as Uint8Array).reduceRight((acc, _v, _i, arr) => {
+        refuseWrite(arr);
+        return acc;
+      }, 0);
+    });
+
+    expect(() => savedValueOf()).toThrow(TypeError);
+    expect(() => savedForEach(() => {})).toThrow(TypeError);
+    expect(() => savedSlice()).toThrow(TypeError);
+    expect(holdsText(secret, SECRET)).toBe(true);
+  });
+
   it('refuses changing, wiping or closing while a reveal runs', () => {
     const v = new Value({ token: SECRET, user: 'alice' }, { alloc: wipingAlloc() });
     v.asMap()
@@ -223,6 +331,63 @@ describe('wipingAlloc and Value', () => {
     ).toThrow(TypeError);
     expect(v.closed).toBe(false);
     expect(holdsText(borrowed, SECRET)).toBe(true);
+  });
+
+  it('reveals a private copy in the wiping allocator when borrowed from a registry', () => {
+    const Cfg = s.object({ token: s.string({ default: SECRET }) });
+    class CfgProvider extends Provider {
+      static override readonly kinds = [Vault];
+      static override readonly config = Cfg;
+      read(): unknown {
+        return {};
+      }
+      every(): MapAnswer {
+        return {};
+      }
+      pin(): SensitiveText {
+        return SECRET;
+      }
+      name(): string {
+        return 'cfg';
+      }
+    }
+    const lib = library('cfg_reveal_lib', '1.0', { providers: [CfgProvider] });
+
+    using poison = new PoisonOnFree();
+    using reg = new Registry('cfg-reveal', '0.1', { alloc: poison.alloc });
+    reg.registerLibrary(lib);
+    const cfg = reg.providerConfig('cfg_reveal_lib_cfg_provider')!;
+    const tokenDefault = cfg.asMap().get('properties')!.asMap().get('token')!.asMap().get('default')!;
+    const sourcePtr = n.ptrAt(tokenDefault.requireNode(), VALUE.payload + OWNED.ptr);
+
+    const k = n.koffi();
+    const realView = k.view;
+    const viewedPtrs: unknown[] = [];
+    k.view = (p: unknown, len: number): ArrayBuffer => {
+      viewedPtrs.push(p);
+      return realView(p, len);
+    };
+    try {
+      const read = tokenDefault.reveal((bytes) => {
+        expect(viewedPtrs.some((p) => p === sourcePtr)).toBe(false);
+        reg.close();
+        return Buffer.from(bytes.slice()).toString('utf8');
+      });
+      expect(read).toBe(SECRET);
+    } finally {
+      k.view = realView;
+    }
+    expect(() => tokenDefault.reveal(() => 0)).toThrow(RangeError);
+
+    using reg2 = new Registry('cfg-reveal-2', '0.1', { alloc: poison.alloc });
+    reg2.registerLibrary(lib);
+    const cfg2 = reg2.providerConfig('cfg_reveal_lib_cfg_provider')!;
+    const borrowed = borrow(cfg2, () => cfg2.asMap().get('properties')!.asMap().get('token')!.asMap().get('default')!.node());
+    const readBorrowed = borrowed.reveal((bytes) => {
+      reg2.close();
+      return Buffer.from(bytes.slice()).toString('utf8');
+    });
+    expect(readBorrowed).toBe(SECRET);
   });
 
   it('wipe overwrites a tree in an allocator that does not', () => {
@@ -414,17 +579,117 @@ describe('a slot marked sensitive', () => {
       const errAlloc = n.ptrAt(err, PROVIDER_ERROR.message + OWNED.alloc);
       expect(Boolean(n.core().fn.guatiao_alloc_is_wiping!(errAlloc))).toBe(true);
       n.check(Status.OK, err);
+
+      n.zero(carrier, SIZE.value);
+      expect(read(ctx, n.str('k'), carrier, err)).toBe(Status.OK);
+      expect(livesInWiping(carrier)).toBe(true);
+      n.freeNode(carrier);
     } finally {
+      n.freeNode(carrier);
       n.release(carrier);
       n.release(err);
     }
   });
 
+  it('moves a sensitive slot answer into another wiping allocator, overwriting the provider blocks', () => {
+    const CrossKind = kind('cross_secret', {
+      floorHash: 0x43524f53,
+      methods: {
+        tree: { answer: t.value, required: true, sensitive: true },
+        map: { answer: t.map, required: true, sensitive: true },
+      },
+    });
+    using watching = new Watching();
+    class CrossProvider extends Provider {
+      static override readonly kinds = [CrossKind];
+      tree(): Value {
+        return new Value({ secret: SECRET }, { alloc: watching.alloc });
+      }
+      map(): Value {
+        return new Value({ secret: SECRET }, { alloc: watching.alloc });
+      }
+    }
+    const otherWiping = n.alloc(SIZE.alloc);
+    try {
+      expect(n.core().fn.guatiao_alloc_wiping!(otherWiping)).toBe(Status.OK);
+      expect(otherWiping).not.toBe(wipingAlloc());
+      using reg = new Registry('cross-secret', '0.1');
+      reg.registerLibrary(library('cross_lib', '1.0', { providers: [CrossProvider] }));
+      const { table, ctx } = reg.providerTable('cross_lib_cross_provider', 'cross_secret');
+      const proto = n.koffi().proto('uint32_t', ['void *', 'void *']);
+      const callTree = n.koffi().decode(n.ptrAt(table, 8), proto) as (c: bigint, out: bigint) => number;
+      const callMap = n.koffi().decode(n.ptrAt(table, 16), proto) as (c: bigint, out: bigint) => number;
+
+      const valueCarrier = n.alloc(SIZE.value);
+      n.setPtr(valueCarrier, VALUE.payload + OWNED.alloc, otherWiping);
+      try {
+        expect(callTree(ctx, valueCarrier)).toBe(Status.OK);
+        expect(watching.held).toBe(0);
+        expect(livesInWiping(valueCarrier)).toBe(true);
+      } finally {
+        n.freeNode(valueCarrier);
+        n.release(valueCarrier);
+      }
+
+      const mapCarrier = n.alloc(SIZE.map);
+      n.setPtr(mapCarrier, OWNED.alloc, otherWiping);
+      try {
+        expect(callMap(ctx, mapCarrier)).toBe(Status.OK);
+        expect(watching.held).toBe(0);
+        expect(Boolean(n.core().fn.guatiao_alloc_is_wiping!(n.ptrAt(mapCarrier, OWNED.alloc)))).toBe(true);
+      } finally {
+        const node = n.alloc(SIZE.value);
+        n.setU32(node, VALUE.tag, Tag.MAP);
+        n.copy(node + BigInt(VALUE.payload), mapCarrier, SIZE.map);
+        n.freeNode(node);
+        n.release(node);
+        n.release(mapCarrier);
+      }
+    } finally {
+      n.release(otherWiping);
+    }
+  });
+
+  it('logs [sensitive] rather than the refusal text when an infallible sensitive slot throws', () => {
+    class FailingKeeper extends Provider implements Implementation<typeof Vault> {
+      static override readonly kinds = [Vault];
+      read(): unknown {
+        return {};
+      }
+      every(): MapAnswer {
+        return {};
+      }
+      pin(): SensitiveText {
+        throw new BadValue(SECRET);
+      }
+      name(): string {
+        throw new BadValue('plain-reason');
+      }
+    }
+    using reg = new Registry('warn-vault', '0.1');
+    reg.registerLibrary(library('warn_lib', '1.0', { providers: [FailingKeeper] }));
+    const vault = reg.bind('warn_lib_failing_keeper', Vault);
+
+    const warnings: { warning: string | Error; options: unknown }[] = [];
+    const realEmit = process.emitWarning;
+    process.emitWarning = ((warning: string | Error, options?: unknown) => {
+      warnings.push({ warning, options });
+    }) as typeof process.emitWarning;
+    try {
+      expect(() => vault.pin()).toThrow(BadValue);
+      expect(() => vault.name()).toThrow(BadValue);
+    } finally {
+      process.emitWarning = realEmit;
+    }
+    expect(warnings).toHaveLength(2);
+    expect(String(warnings[0]!.warning)).toContain('[sensitive]');
+    expect(String(warnings[0]!.warning)).not.toContain('hunter2');
+    expect(String(warnings[1]!.warning)).toContain('plain-reason');
+  });
+
   it('refuses handing over, lending, or borrowing a value inside a reveal, or while lent', () => {
     using reg = new Registry('vault-guards', '0.1');
-    const keeper = new Keeper();
     reg.registerLibrary(library('guard_lib', '1.0', { providers: [Keeper] }));
-    // Bind through a direct instance by registering a provider class whose instance we hold via tableFor:
     const vault = reg.bind('guard_lib_keeper', Vault);
 
     using secret = new Value(SECRET, { alloc: wipingAlloc() });
@@ -492,7 +757,78 @@ describe('a slot marked sensitive', () => {
 
     vault.keep(secret);
     expect(secret.isAbsent()).toBe(true);
-    void keeper;
+  });
+
+  it('writes sensitive slot keys in Rust order: name, required, fallible, args, answer, sensitive, doc', async () => {
+    class OrderedVault extends Kind {
+      static readonly kind = 'ordered_vault';
+      static readonly floorHash = 0x4f524456;
+      static readonly doc = 'Ordered secret slots.';
+      static readonly slots = {
+        read: slot(t.str).named('key').returns(t.value).required().fallible().sensitive().doc('A secret, as a tree.'),
+      };
+    }
+    const tsDir = mkdtempSync(path.join(tmpdir(), 'guatiao-ordered-vault-'));
+    scratchDirs.push(tsDir);
+    const tsFile = path.join(tsDir, 'ordered_vault.ts');
+    writeFileSync(
+      tsFile,
+      `import type { ValueAnswer } from 'guatiao/kinds';
+/**
+ * Ordered secret slots.
+ * @floorHash 1330791510
+ */
+export interface OrderedVault {
+  /**
+   * A secret, as a tree.
+   * @throws
+   * @sensitive
+   */
+  read(key: string): ValueAnswer;
+}
+`,
+    );
+    writeFileSync(
+      path.join(tsDir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          target: 'es2024',
+          module: 'nodenext',
+          moduleResolution: 'nodenext',
+          strict: true,
+          noEmit: true,
+          paths: { guatiao: [path.join(SRC, 'index.ts')], 'guatiao/*': [path.join(SRC, '*.ts')] },
+        },
+        include: ['*.ts'],
+      }),
+    );
+    const expected = JSON.stringify(
+      {
+        kinds: [
+          {
+            name: 'ordered_vault',
+            floor_hash: 0x4f524456,
+            object: false,
+            doc: 'Ordered secret slots.',
+            slots: [
+              {
+                name: 'read',
+                required: true,
+                fallible: true,
+                args: [{ name: 'key', type: 'str' }],
+                answer: { type: 'value' },
+                sensitive: true,
+                doc: 'A secret, as a tree.',
+              },
+            ],
+          },
+        ],
+      },
+      null,
+      2,
+    );
+    expect(JSON.stringify(describeKinds([OrderedVault]), null, 2)).toBe(expected);
+    expect(JSON.stringify(await describeInterfaces(tsFile), null, 2)).toBe(expected);
   });
 
   it('describes, generates, and loads sensitive slots from interfaces and documents', async () => {

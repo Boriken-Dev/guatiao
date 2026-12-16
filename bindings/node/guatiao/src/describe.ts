@@ -359,9 +359,9 @@ class Reader {
       name: slot,
       required: !optional,
       fallible: this.tag(m, 'throws') !== undefined,
-      ...(sensitive ? { sensitive: true } : {}),
       args,
       ...(answer.desc === 'void' ? {} : { answer: answer.desc }),
+      ...(sensitive ? { sensitive: true } : {}),
       ...(docText === undefined ? {} : { doc: docText }),
     };
   }

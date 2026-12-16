@@ -69,6 +69,17 @@ export interface RevealedBytes extends ArrayLike<number>, Iterable<number> {
   every(predicate: (value: number, index: number, array: RevealedBytes) => unknown): boolean;
   some(predicate: (value: number, index: number, array: RevealedBytes) => unknown): boolean;
   forEach(callbackfn: (value: number, index: number, array: RevealedBytes) => void): void;
+  map(callbackfn: (value: number, index: number, array: RevealedBytes) => number): Uint8Array;
+  filter(predicate: (value: number, index: number, array: RevealedBytes) => unknown): Uint8Array;
+  find(predicate: (value: number, index: number, array: RevealedBytes) => unknown): number | undefined;
+  findIndex(predicate: (value: number, index: number, array: RevealedBytes) => unknown): number;
+  findLast(predicate: (value: number, index: number, array: RevealedBytes) => unknown): number | undefined;
+  findLastIndex(predicate: (value: number, index: number, array: RevealedBytes) => unknown): number;
+  reduce(callbackfn: (previousValue: number, currentValue: number, currentIndex: number, array: RevealedBytes) => number): number;
+  reduce<U>(callbackfn: (previousValue: U, currentValue: number, currentIndex: number, array: RevealedBytes) => U, initialValue: U): U;
+  reduceRight(callbackfn: (previousValue: number, currentValue: number, currentIndex: number, array: RevealedBytes) => number): number;
+  reduceRight<U>(callbackfn: (previousValue: U, currentValue: number, currentIndex: number, array: RevealedBytes) => U, initialValue: U): U;
+  valueOf(): RevealedBytes;
   entries(): IterableIterator<[number, number]>;
   keys(): IterableIterator<number>;
   values(): IterableIterator<number>;
@@ -130,7 +141,27 @@ export function unmarkBorrowed(owner: Owner): void {
   else borrowing.set(target, left);
 }
 
-const READ_ONLY_MUTATORS = new Set<string | symbol>(['set', 'fill', 'copyWithin', 'reverse', 'sort']);
+const READ_ONLY_MUTATORS = new Set<string | symbol>([
+  'set',
+  'fill',
+  'copyWithin',
+  'reverse',
+  'sort',
+  'setFromBase64',
+  'setFromHex',
+]);
+const CALLBACK_ARRAY_ARG_3 = new Set<string | symbol>([
+  'every',
+  'some',
+  'forEach',
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+]);
+const CALLBACK_ARRAY_ARG_4 = new Set<string | symbol>(['reduce', 'reduceRight']);
 
 function wrapIter<T>(iter: IterableIterator<T>, check: () => void): IterableIterator<T> {
   return {
@@ -148,13 +179,51 @@ function wrapRevealed(raw: Uint8Array, isOpen: () => boolean): RevealedBytes {
   const check = (): void => {
     if (!isOpen()) throw new TypeError('revealed bytes are read only during the call that lent them');
   };
-  return new Proxy(raw, {
+  const proxy: RevealedBytes = new Proxy(raw, {
     get(target, prop) {
       check();
       if (prop === 'buffer') throw new TypeError('revealed bytes cannot expose a writable buffer');
+      if (prop === 'valueOf') {
+        return (): RevealedBytes => {
+          check();
+          return proxy;
+        };
+      }
       if (READ_ONLY_MUTATORS.has(prop)) {
         return () => {
           throw new TypeError('revealed bytes cannot be written');
+        };
+      }
+      if (CALLBACK_ARRAY_ARG_3.has(prop)) {
+        const method = Reflect.get(target, prop, target) as (fn: unknown, ...rest: unknown[]) => unknown;
+        return (fn: unknown, ...rest: unknown[]): unknown => {
+          check();
+          if (typeof fn !== 'function') return method.call(target, fn, ...rest);
+          return method.call(
+            target,
+            function (this: unknown, value: unknown, index: number): unknown {
+              return (fn as (this: unknown, v: unknown, i: number, a: RevealedBytes) => unknown).call(
+                this,
+                value,
+                index,
+                proxy,
+              );
+            },
+            ...rest,
+          );
+        };
+      }
+      if (CALLBACK_ARRAY_ARG_4.has(prop)) {
+        const method = Reflect.get(target, prop, target) as (fn: unknown, ...rest: unknown[]) => unknown;
+        return (fn: unknown, ...rest: unknown[]): unknown => {
+          check();
+          if (typeof fn !== 'function') return method.call(target, fn, ...rest);
+          return method.call(
+            target,
+            (acc: unknown, value: unknown, index: number): unknown =>
+              (fn as (acc: unknown, v: unknown, i: number, a: RevealedBytes) => unknown)(acc, value, index, proxy),
+            ...rest,
+          );
         };
       }
       if (prop === 'subarray') {
@@ -171,7 +240,12 @@ function wrapRevealed(raw: Uint8Array, isOpen: () => boolean): RevealedBytes {
         };
       }
       const value = Reflect.get(target, prop, target) as unknown;
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      return typeof value === 'function'
+        ? (...args: unknown[]): unknown => {
+            check();
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          }
+        : value;
     },
     set() {
       throw new TypeError('revealed bytes cannot be written');
@@ -186,6 +260,7 @@ function wrapRevealed(raw: Uint8Array, isOpen: () => boolean): RevealedBytes {
       throw new TypeError('revealed bytes cannot be written');
     },
   }) as unknown as RevealedBytes;
+  return proxy;
 }
 
 function revealBytes<T>(owner: Owner, raw: Uint8Array, fn: (bytes: RevealedBytes) => T): T {
@@ -468,11 +543,13 @@ export class Ref {
 
   /**
    * Runs `fn` with a read-only byte view over this string, number or bytes
-   * node where it lives, with no copy made. The view is released when `fn`
-   * returns, and changing or freeing the tree inside `fn` throws. Copying
-   * out of the view (`bytes.slice()`) makes a JavaScript buffer guatiao
-   * cannot wipe. `TypeError` for any other node kind, or while the tree is
-   * lent to a call.
+   * node where it lives, with no copy made. Of a node a call lends or borrows
+   * without an owning `Value` (such as `Registry.providerConfig`), the view
+   * reads a private copy in the wiping allocator, wiped and freed when `fn`
+   * returns. The view is released when `fn` returns, and changing or freeing
+   * the tree inside `fn` throws. Copying out of the view (`bytes.slice()`)
+   * makes a JavaScript buffer guatiao cannot wipe. `TypeError` for any other
+   * node kind, or while the tree is lent to a call.
    */
   reveal<T>(fn: (bytes: RevealedBytes) => T): T {
     const target = markedOwner(this.owner);
@@ -483,6 +560,18 @@ export class Ref {
     const tag = tagOf(node);
     if (tag !== Tag.STRING && tag !== Tag.NUMBER && tag !== Tag.BYTES) {
       throw new TypeError('only a string, a number or bytes can be revealed');
+    }
+    if (!(target instanceof Value)) {
+      const wiping = wipingAlloc();
+      const out = n.alloc(SIZE.value);
+      try {
+        raiseForStatus(n.core().fn.guatiao_value_clone!(wiping, node, out));
+      } catch (e) {
+        n.release(out);
+        throw e;
+      }
+      using copy = adopt(out, wiping);
+      return copy.reveal(fn);
     }
     const at = payload(node);
     const ptr = n.ptrAt(at, OWNED.ptr);
