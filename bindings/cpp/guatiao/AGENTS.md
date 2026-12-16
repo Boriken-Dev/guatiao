@@ -59,7 +59,7 @@ otherwise. `enum class status : uint32_t` is `ok`, `bad_value`, `alloc`,
 | `map`, `list` | an owned value that is always a map / a list |
 | `view` | a borrowed read-only node (`const guatiao_value *`; null reads ABSENT) |
 | `map_view`, `list_view` | a borrowed map / list container, iterable |
-| `revealed` | a scoped read-only span over a string's, number's or bytes' own memory (`reveal()`), move-only |
+| `revealed` | a read-only span over a string's, number's or bytes' own memory, handed to the callback of `reveal(f)`; neither copyable nor movable, made only by the binding |
 | `node` | a writable place inside a tree (`guatiao_value *`), valid until its parent container changes, like an iterator |
 | `map_ref`, `list_ref` | a writable map / list inside a tree |
 | `item` | a description of a tree to build |
@@ -95,10 +95,16 @@ for (guatiao::entry e : v.as_map()) { e.key; e.value; }
 `is_map()`, `is_sensitive()` (whether any buffer in the tree lives in
 the wiping allocator); `boolean()`, `string()`, `number_text()`, `bytes()`
 (`std::optional`, empty for another kind; a NUMBER is not a STRING);
-`try_reveal()` / `reveal()` (a scoped read-only `revealed` span over a
-string's, number's or bytes' own memory, no copy made; `WRONG_KIND` for
-another kind; refused at compile time on a temporary `value`, `map` or
-`list`);
+`try_reveal(f)` / `reveal(f)` (calls `f(const revealed&)` with a span over
+a string's, number's or bytes' own memory, no copy made, and answers what
+`f` answers; `WRONG_KIND` for another kind, `f` not called; `f` may not
+answer anything that points into the span, a compile error; `try_reveal` is
+`noexcept` when `f` is and allocates nothing; while `f` runs on this
+thread, `wipe()` answers false and every write, `assign` and a call that
+hands a tree to a slot answers `busy`, the argument left as it was;
+destroying or moving over the owner inside `f` is undefined, like any
+`std::string_view`). `string()` is an unscoped view that dangles when the
+tree changes: to read a secret, use `reveal`;
 `as<T>()` (`std::optional<T>` for `bool`, every integer type — exactly,
 from the number's text, never truncated: a fraction, an exponent or out
 of range is empty — `float`/`double` (nearest), `std::string_view`,
@@ -125,7 +131,8 @@ position), `erase(key)` (false when absent), `push(x)`, `erase_at(i)`,
 the node out, leaving null). `value` has `set`, `erase`, `push`,
 `erase_at`, `clear` and `ref()` (its root as a `node`); `value`, `map`
 and `list` also have `wipe()` (overwrites every owned byte with zeros and
-frees, leaving `value` null or the container empty). `map`/`map_ref`
+frees, leaving `value` null or the container empty; false and nothing done
+while a `reveal` callback runs). `map`/`map_ref`
 the map's, `list`/`list_ref` the list's. `x` is a `value&&`, moved in and
 left ABSENT (a refusal leaves it as it was), or an `item`, built through
 the allocator the node records. A write the kind does not take is
