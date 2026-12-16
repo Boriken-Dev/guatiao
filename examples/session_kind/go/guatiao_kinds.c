@@ -17,14 +17,47 @@ typedef struct guatiao_object { const void *table; size_t size; void *ctx; } gua
 typedef struct guatiao_value guatiao_value;
 typedef struct guatiao_map guatiao_map;
 typedef struct guatiao_list guatiao_list;
-typedef struct guatiao_string guatiao_string;
-typedef struct guatiao_provider_error guatiao_provider_error;
+typedef struct guatiao_string { uint8_t *ptr; size_t len; size_t cap; const void *alloc; } guatiao_string;
+typedef struct guatiao_provider_error { uint32_t status; guatiao_string message; } guatiao_provider_error;
+
+#ifdef _WIN32
+#include <windows.h>
+
+/* Go's runtime aborts a callback entered on a thread it did not start when
+ * more than 64 MiB of that thread's stack lie below the call (needm reads
+ * the bounds in os_windows.go). A script engine reserves far more for its
+ * own thread, so a slot called there is refused, with a message, rather
+ * than reaching the abort. The margin covers the frames Go adds first. */
+static bool gt_stack_too_deep(void) {
+  MEMORY_BASIC_INFORMATION mbi;
+  char here;
+  if (!VirtualQuery(&here, &mbi, sizeof mbi)) return false;
+  return (uintptr_t)&here - (uintptr_t)mbi.AllocationBase > (((uintptr_t)64 << 20) - ((uintptr_t)32 << 10));
+}
+#else
+static bool gt_stack_too_deep(void) { return false; }
+#endif
+
+static guatiao_status gt_refuse_stack(guatiao_provider_error *err) {
+  static const char text[] =
+      "a Go callback cannot run on this thread: it reserves more than 64 MiB of stack, "
+      "which Go's runtime refuses to enter on Windows";
+  if (err) {
+    err->status = 13; /* GUATIAO_ERR_UNSUPPORTED */
+    err->message.ptr = (uint8_t *)text;
+    err->message.len = sizeof text - 1;
+    err->message.cap = 0;
+    err->message.alloc = NULL;
+  }
+  return 13;
+}
 
 /* session_vtable.session_id */
 uint32_t gk039519b2_call_session_session_id(void *fn, uintptr_t ctx, void *out, void *err) {
   return ((guatiao_status (*)(void * ctx, guatiao_string * out, guatiao_provider_error * err))fn)((void *)ctx, (guatiao_string *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk039519b2_tramp_session_session_id(void * ctx, guatiao_string * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk039519b2_session_session_id((uintptr_t)ctx, (void *)out, (void *)err);
 }
 void *gk039519b2_serve_session_session_id(void) { return (void *)gk039519b2_tramp_session_session_id; }
@@ -35,6 +68,7 @@ uint32_t gk039519b2_call_session_close(void *fn, uintptr_t ctx, const void *a0, 
   return ((guatiao_status (*)(void * ctx, guatiao_str reason, bool * out, guatiao_provider_error * err))fn)((void *)ctx, s0, (bool *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk039519b2_tramp_session_close(void * ctx, guatiao_str reason, bool * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk039519b2_session_close((uintptr_t)ctx, (void *)reason.ptr, reason.len, (void *)out, (void *)err);
 }
 void *gk039519b2_serve_session_close(void) { return (void *)gk039519b2_tramp_session_close; }
@@ -44,6 +78,7 @@ uint32_t gk039519b2_call_session_closed(void *fn, uintptr_t ctx, void *out) {
   return ((guatiao_status (*)(void * ctx, bool * out))fn)((void *)ctx, (bool *)out);
 }
 static guatiao_status gk039519b2_tramp_session_closed(void * ctx, bool * out) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(NULL);
   return gk039519b2_session_closed((uintptr_t)ctx, (void *)out);
 }
 void *gk039519b2_serve_session_closed(void) { return (void *)gk039519b2_tramp_session_closed; }
@@ -54,6 +89,7 @@ uint32_t gk039519b2_call_opener_open(void *fn, uintptr_t ctx, const void *a0, si
   return ((guatiao_status (*)(void * ctx, guatiao_str name, guatiao_object * out, guatiao_provider_error * err))fn)((void *)ctx, s0, (guatiao_object *)out, (guatiao_provider_error *)err);
 }
 static guatiao_status gk039519b2_tramp_opener_open(void * ctx, guatiao_str name, guatiao_object * out, guatiao_provider_error * err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gk039519b2_opener_open((uintptr_t)ctx, (void *)name.ptr, name.len, (void *)out, (void *)err);
 }
 void *gk039519b2_serve_opener_open(void) { return (void *)gk039519b2_tramp_opener_open; }

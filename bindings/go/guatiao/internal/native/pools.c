@@ -16,6 +16,40 @@
 #include "guatiao.h"
 #include "_cgo_export.h"
 
+#ifdef _WIN32
+#include <windows.h>
+
+/* Go's runtime aborts a callback entered on a thread it did not start when
+ * more than 64 MiB of that thread's stack lie below the call (needm reads
+ * the bounds in os_windows.go). A script engine reserves far more for its
+ * own thread, so a slot called there is refused here, with a message, rather
+ * than reaching the abort. The margin covers the frames Go adds first. */
+#define GT_GO_STACK_LIMIT (((uintptr_t)64 << 20) - ((uintptr_t)32 << 10))
+
+static bool gt_stack_too_deep(void) {
+  MEMORY_BASIC_INFORMATION mbi;
+  char here;
+  if (!VirtualQuery(&here, &mbi, sizeof mbi)) return false;
+  return (uintptr_t)&here - (uintptr_t)mbi.AllocationBase > (((uintptr_t)64 << 20) - ((uintptr_t)32 << 10));
+}
+#else
+static bool gt_stack_too_deep(void) { return false; }
+#endif
+
+static guatiao_status gt_refuse_stack(guatiao_provider_error *err) {
+  static const char text[] =
+      "a Go callback cannot run on this thread: it reserves more than 64 MiB of stack, "
+      "which Go's runtime refuses to enter on Windows";
+  if (err) {
+    err->status = GUATIAO_ERR_UNSUPPORTED;
+    err->message.ptr = (uint8_t *)text;
+    err->message.len = sizeof text - 1;
+    err->message.cap = 0;
+    err->message.alloc = NULL;
+  }
+  return GUATIAO_ERR_UNSUPPORTED;
+}
+
 #define GT_LIBS(X) \
   X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
   X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) \
@@ -42,24 +76,28 @@
 
 #define GT_ENTRY(i)                                                                     \
   static const guatiao_library_info *gt_entry_##i(const guatiao_host_info *host) {      \
+    if (gt_stack_too_deep()) return NULL;                                                \
     return (const guatiao_library_info *)gtGoEntry(i, (void *)host);                    \
   }                                                                                      \
-  static guatiao_status gt_unload_##i(void) { return gtGoUnload(i); }
+  static guatiao_status gt_unload_##i(void) {                                            \
+    return gt_stack_too_deep() ? GUATIAO_ERR_BUSY : gtGoUnload(i);                       \
+  }
 GT_LIBS(GT_ENTRY)
 
 #define GT_PROVIDER(i)                                                                  \
   static guatiao_status gt_create_##i(void *ctx, const guatiao_value *config, void **out, \
                                       guatiao_provider_error *err) {                     \
     uintptr_t made = 0;                                                                  \
+    if (gt_stack_too_deep()) return gt_refuse_stack(err);                                \
     guatiao_status st = gtGoCreate(i, (uintptr_t)ctx, (void *)config, &made, (void *)err); \
     if (out) *out = (void *)made;                                                        \
     return st;                                                                           \
   }                                                                                      \
   static void gt_destroy_##i(void *ctx, void *instance) {                                \
-    gtGoDestroy(i, (uintptr_t)ctx, (uintptr_t)instance);                                 \
+    if (!gt_stack_too_deep()) gtGoDestroy(i, (uintptr_t)ctx, (uintptr_t)instance);       \
   }                                                                                      \
   static bool gt_available_##i(void *ctx, guatiao_str *reason) {                         \
-    return gtGoAvailable(i, (uintptr_t)ctx, (void *)reason);                             \
+    return gt_stack_too_deep() ? false : gtGoAvailable(i, (uintptr_t)ctx, (void *)reason); \
   }
 GT_PROVIDERS(GT_PROVIDER)
 
@@ -85,14 +123,19 @@ void *gt_pool_destroy(int i) { return gt_destroys[i]; }
 void *gt_pool_available(int i) { return gt_availables[i]; }
 
 /* The `destroy` slot of every object kind table this binding serves. */
-static void gt_object_destroy(void *ctx) { gtGoDestroyObject((uintptr_t)ctx); }
+static void gt_object_destroy(void *ctx) {
+  if (!gt_stack_too_deep()) gtGoDestroyObject((uintptr_t)ctx);
+}
 void *gt_pool_object_destroy(void) { return (void *)gt_object_destroy; }
 
 /* A registry's verified loading: the context is the Go handle's number. */
 static guatiao_status gt_check_tramp(void *ctx, const guatiao_checked *checked,
                                      guatiao_provider_error *err) {
+  if (gt_stack_too_deep()) return gt_refuse_stack(err);
   return gtGoCheck((uintptr_t)ctx, (void *)checked, (void *)err);
 }
-static void gt_release_tramp(void *ctx) { gtGoRelease((uintptr_t)ctx); }
+static void gt_release_tramp(void *ctx) {
+  if (!gt_stack_too_deep()) gtGoRelease((uintptr_t)ctx);
+}
 void *gt_verify_check(void) { return (void *)gt_check_tramp; }
 void *gt_verify_release(void) { return (void *)gt_release_tramp; }
