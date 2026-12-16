@@ -30,6 +30,11 @@ classdef Allocator
       n = guatiao_mex('alloc_live', self.Id);
     end
 
+    function n = zeroed(self)
+    % Blocks given back holding only zero bytes: what a wipe leaves behind.
+      n = guatiao_mex('alloc_zeroed', self.Id);
+    end
+
     function refuse(self, on)
     % Whether every allocation is refused from now on, to walk a caller's
     % failure paths.

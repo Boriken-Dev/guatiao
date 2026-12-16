@@ -36,6 +36,8 @@
   X(alloc_counting)                                                            \
   X(alloc_wiping)                                                              \
   X(alloc_live)                                                                \
+  X(alloc_zeroed)                                                              \
+  X(stats)                                                                     \
   X(alloc_refuse)                                                              \
   X(node_alloc_is)                                                             \
   X(handles)                                                                   \

@@ -109,7 +109,23 @@ static void watch_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
 }
 
 static watch_ctx c_vault_watch = {NULL, 0, 0, 0, 0};
-static guatiao_alloc c_vault_alloc = {sizeof(guatiao_alloc), &c_vault_watch, watch_alloc_fn, watch_free_fn, NULL};
+static size_t c_vault_leaked; /* blocks given back still holding a secret the C provider wrote */
+
+static void vault_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
+  static const char *const secrets[] = {"c-secret", "c-map-secret", "c-pin-777"};
+  const uint8_t *b = (const uint8_t *)ptr;
+  for (size_t k = 0; ptr && k < sizeof secrets / sizeof *secrets; k++) {
+    size_t n = strlen(secrets[k]);
+    for (size_t i = 0; i + n <= size; i++)
+      if (memcmp(b + i, secrets[k], n) == 0) {
+        c_vault_leaked++;
+        break;
+      }
+  }
+  watch_free_fn(ctx, ptr, size, align);
+}
+
+static guatiao_alloc c_vault_alloc = {sizeof(guatiao_alloc), &c_vault_watch, watch_alloc_fn, vault_free_fn, NULL};
 static fx_value_string_fn c_vault_string = NULL;
 static fx_value_map_fn c_vault_map = NULL;
 static fx_map_set_fn c_vault_set = NULL;
@@ -715,6 +731,7 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
     int ignore_carrier = (int)mxGetScalar(prhs[3]);
     c_vault_watch.live = 0;
     c_vault_watch.freed = 0;
+    c_vault_leaked = 0;
     plhs[0] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
     *(uint64_t *)mxGetData(plhs[0]) = (uint64_t)(uintptr_t)&fx_vault_table;
     if (nlhs > 1) plhs[1] = mxCreateDoubleScalar((double)sizeof(fx_vault_table));
@@ -722,6 +739,14 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
       plhs[2] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
       *(uint64_t *)mxGetData(plhs[2]) = (uint64_t)(uintptr_t)(ignore_carrier ? &fx_vault_ctx_ignore : &fx_vault_ctx_respect);
     }
+    return 1;
+  }
+  if (!strcmp(cmd, "vault_c_wiped")) {
+    /* vault_c_wiped() -> [blocks freed, of them still holding a secret] */
+    mxArray *r = mxCreateDoubleMatrix(1, 2, mxREAL);
+    mxGetPr(r)[0] = (double)c_vault_watch.freed;
+    mxGetPr(r)[1] = (double)c_vault_leaked;
+    plhs[0] = r;
     return 1;
   }
   if (!strcmp(cmd, "vault_c_live")) {

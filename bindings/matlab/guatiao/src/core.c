@@ -88,13 +88,18 @@ void *gt_scratch(gt_call *c, size_t n) {
     return NULL;
   }
   b->next = c->scratch;
+  b->size = n;
   c->scratch = b;
   return (char *)b + 16;
 }
 
+/* Scratch may hold a secret's UTF-8 text: overwritten before it is freed. */
 void gt_scratch_release(gt_call *c) {
   while (c->scratch) {
     gt_block *next = c->scratch->next;
+    volatile unsigned char *p = (volatile unsigned char *)c->scratch + 16;
+    for (size_t i = 0; i < c->scratch->size; i++) p[i] = 0;
+    gt_stat_scratch_wiped += c->scratch->size;
     free(c->scratch);
     c->scratch = next;
   }
@@ -620,25 +625,9 @@ const guatiao_alloc *gt_alloc_for(const guatiao_value *node, const gt_owner *o) 
   return o && o->alloc ? o->alloc : &gt_binding_alloc;
 }
 
-static guatiao_alloc wiping_alloc_buf;
-
 const guatiao_alloc *gt_wiping_alloc(gt_call *c) {
   if (!GT_NEED_CORE(c, guatiao_alloc_wiping)) return NULL;
-  if (!wiping_alloc_buf.alloc) {
-    guatiao_status st = gt_core.guatiao_alloc_wiping(&wiping_alloc_buf);
-    if (st) {
-      gt_fail(c, st, "the wiping allocator was refused");
-      return NULL;
-    }
-  }
-  return &wiping_alloc_buf;
-}
-
-const guatiao_alloc *gt_wiping_alloc_or_binding(void) {
-  if (!gt_core.guatiao_alloc_wiping) return &gt_binding_alloc;
-  if (!wiping_alloc_buf.alloc && gt_core.guatiao_alloc_wiping(&wiping_alloc_buf) != GUATIAO_OK)
-    return &gt_binding_alloc;
-  return wiping_alloc_buf.alloc ? &wiping_alloc_buf : &gt_binding_alloc;
+  return &gt_wiping_alloc_buf;
 }
 
 int gt_arg_alloc(gt_call *c, int i, const guatiao_alloc **out) {

@@ -8,6 +8,8 @@ function cases = t_sensitive()
     'wiping_alloc builds sensitive trees and disp redacts them', @wiping_allocator_and_disp
     'copy, from_wire, redact and parse preserve or accept wiping_alloc', @transfers_into_wiping
     'reveal exposes leaf bytes read-only and blocks writes, close, wipe and lend', @reveal_and_claims
+    'reveal length, at and disp copy nothing of the secret beyond what they return', @reveal_copies_little
+    'text converted for a secret passes through scratch that is overwritten', @scratch_is_overwritten
     'wipe overwrites before freeing and refuses borrowed or revealed trees', @wipe_overwrites_and_closes
     'sensitive flag stays out of floor hash and round-trips through write_kinds', @kind_description_and_write_kinds
     'sensitive slots keep answers in wiping_alloc across M and C', @sensitive_slots_cross_boundary
@@ -177,6 +179,32 @@ function check_reveal_claims(b, m, vk)
   expect_equal(inner, 'pass');
 end
 
+function reveal_copies_little()
+  w = guatiao.wiping_alloc();
+  s = guatiao.Value(repmat('k', 1, 4096), 'Alloc', w);
+  before = guatiao_mex('stats');
+  n = s.reveal(@(b) b.length());
+  expect_equal(n, 4096);
+  s.reveal(@(b) evalc('disp(b);'));
+  expect_equal(copied_bytes() - before(1), 0, 'length and disp copy none of the secret');
+  one = s.reveal(@(b) b.at(4096));
+  expect_equal(one, uint8('k'));
+  expect_equal(copied_bytes() - before(1), 1, 'at copies the one byte');
+  expect_error(@() s.reveal(@(b) b.at(4097)), 'guatiao:BadValue');
+  s.reveal(@(b) b.bytes());
+  expect_equal(copied_bytes() - before(1), 1 + 4096, 'bytes copies the whole leaf');
+  s.close();
+end
+
+function scratch_is_overwritten()
+  w = guatiao.wiping_alloc();
+  before = guatiao_mex('stats');
+  s = guatiao.Value('hunter2', 'Alloc', w);
+  after = guatiao_mex('stats');
+  expect_true(after(2) - before(2) >= 8, 'the UTF-8 copy of the text was overwritten before it was freed');
+  s.close();
+end
+
 function wipe_overwrites_and_closes()
   gt_env('fixture');
   core = gt_env('core');
@@ -189,6 +217,7 @@ function wipe_overwrites_and_closes()
   v.wipe();
   expect_true(~v.is_open(), 'wipe closes Value');
   expect_equal(c.live(), 0, 'wipe frees every allocation in counting allocator');
+  expect_true(c.zeroed() >= 4, 'the binding overwrote every owned block before giving it back');
   v.wipe();  % second wipe is a no-op
   v.close(); % close after wipe is a no-op
   expect_error(@() v.data(), 'guatiao:Gone:closed');
@@ -321,6 +350,9 @@ function sensitive_slots_cross_boundary()
   expect_equal(ci_pin.reveal(@(b) b.char()), 'c-pin-777');
   ci_pin.close();
   expect_equal(gtfixture('vault_c_live'), 0, 'all C non-wiping blocks freed after moving into wiping_alloc');
+  moved = gtfixture('vault_c_wiped');
+  expect_true(moved(1) > 0, 'the C provider blocks were freed');
+  expect_equal(moved(2), 0, 'no freed C block still held a secret: each was overwritten first');
 
   % 3. C caller invoking M provider (with and without carrier)
   pt = reg.provider_table('m_vault_vault_keeper', 'matlab_vault');
@@ -329,4 +361,9 @@ function sensitive_slots_cross_boundary()
   flags_without = guatiao.serving(@() gtfixture('call_vault_m', core, pt.table, pt.ctx, 'plain', 0));
   expect_equal(double(flags_without), [1, 1], 'M provider falls back to wiping_alloc with NULL carrier');
   reg.close();
+end
+
+function n = copied_bytes()
+  s = guatiao_mex('stats');
+  n = s(1);
 end

@@ -31,6 +31,7 @@
 
 typedef struct gt_block {
   struct gt_block *next;
+  size_t size; /* the bytes after the 16-byte header */
 } gt_block;
 
 /* One call into the gateway: its arguments (after the command name), the
@@ -187,9 +188,6 @@ int gt_arg_alloc(gt_call *c, int i, const guatiao_alloc **out);
 
 /* This library's wiping allocator, filled once. NULL on refusal (recorded in `c`). */
 const guatiao_alloc *gt_wiping_alloc(gt_call *c);
-
-/* The wiping allocator if core is open and filled it, else &gt_binding_alloc. */
-const guatiao_alloc *gt_wiping_alloc_or_binding(void);
 
 /* Frees a value this gateway built or received, leaving it null-tagged. */
 void gt_free(guatiao_value *v);

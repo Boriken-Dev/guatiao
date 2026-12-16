@@ -70,8 +70,8 @@ classdef (Abstract) Tree < handle
         error('guatiao:BadValue', 'reveal expects a function handle');
       end
       n = max(nargout, 0);
-      guatiao_mex('reveal_begin', self.OwnerId, self.Steps);
-      view = guatiao.RevealedBytes(self.OwnerId, self.Steps);
+      len = guatiao_mex('reveal_begin', self.OwnerId, self.Steps);
+      view = guatiao.RevealedBytes(self.OwnerId, self.Steps, len);
       cleanup = onCleanup(@() end_reveal(view, self.OwnerId)); %#ok<NASGU>
       if n == 0
         fn(view);

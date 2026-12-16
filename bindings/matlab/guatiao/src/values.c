@@ -217,6 +217,7 @@ int cmd_reveal_read(gt_call *c) {
   if (!idx) {
     mxArray *out = mxCreateNumericMatrix(1, (mwSize)len, mxUINT8_CLASS, mxREAL);
     if (len && ptr) memcpy(mxGetData(out), ptr, len);
+    gt_stat_reveal_copied += len;
     gt_answer(c, 0, out);
     return 1;
   }
@@ -248,6 +249,7 @@ int cmd_reveal_read(gt_call *c) {
     }
     dst[i] = ptr[(size_t)d - 1];
   }
+  gt_stat_reveal_copied += n;
   gt_answer(c, 0, out);
   return 1;
 }
@@ -264,6 +266,7 @@ int cmd_reveal_text(gt_call *c) {
   if (!node_bytes(c, v, &ptr, &len)) return 0;
   mxArray *out = NULL;
   if (!gt_text_out(c, guatiao_str_from((const char *)ptr, len), &out)) return 0;
+  gt_stat_reveal_copied += len;
   gt_answer(c, 0, out);
   return 1;
 }
@@ -563,7 +566,11 @@ int cmd_node_copy(gt_call *c) {
   if ((!alloc_arg || mxIsEmpty(alloc_arg)) && gt_core.guatiao_value_is_sensitive &&
       gt_core.guatiao_value_is_sensitive(&out)) {
     const guatiao_alloc *w = gt_wiping_alloc(c);
-    if (w) owner_alloc = w;
+    if (!w) {
+      gt_free(&out);
+      return 0;
+    }
+    owner_alloc = w;
   }
   return answer_id(c, gt_owner_new(&out, owner_alloc), &out);
 }
@@ -620,6 +627,24 @@ int cmd_alloc_live(gt_call *c) {
   gt_counting *k = NULL;
   if (!gt_arg_handle(c, 0, GT_H_COUNTING, "allocator", (void **)&k)) return 0;
   gt_answer(c, 0, mxCreateDoubleScalar((double)gt_counting_live(k)));
+  return 1;
+}
+
+/* alloc_zeroed(id) -> blocks given back holding only zero bytes */
+int cmd_alloc_zeroed(gt_call *c) {
+  gt_counting *k = NULL;
+  if (!gt_arg_handle(c, 0, GT_H_COUNTING, "allocator", (void **)&k)) return 0;
+  gt_answer(c, 0, mxCreateDoubleScalar((double)gt_counting_zeroed(k)));
+  return 1;
+}
+
+/* stats() -> [bytes a reveal copied into arrays, bytes of scratch overwritten] */
+int cmd_stats(gt_call *c) {
+  mxArray *out = mxCreateDoubleMatrix(1, 2, mxREAL);
+  double *d = mxGetPr(out);
+  d[0] = (double)gt_stat_reveal_copied;
+  d[1] = (double)gt_stat_scratch_wiped;
+  gt_answer(c, 0, out);
   return 1;
 }
 

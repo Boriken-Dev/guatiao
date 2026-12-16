@@ -1309,7 +1309,7 @@ static void served_slot(ffi_cif *cif, void *ret, void **args, void *user) {
   served_body(j);
   served_settle(j);
   guatiao_status st = j->status;
-  if (st && err) gt_write_err_in(err, st, j->msg, sl->sensitive ? gt_wiping_alloc_or_binding() : &gt_binding_alloc);
+  if (st && err) gt_write_err_in(err, st, j->msg, sl->sensitive ? &gt_wiping_alloc_buf : &gt_binding_alloc);
   else if (st) fprintf(stderr, "guatiao: a slot that cannot fail failed: %s\n", j->msg);
   free(j);
   *(ffi_arg *)ret = st;

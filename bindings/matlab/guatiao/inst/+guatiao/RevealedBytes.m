@@ -13,13 +13,15 @@ classdef RevealedBytes < handle
     OwnerId = 0
     Open = false
     Path = {}
+    Len = 0
   end
 
   methods (Hidden)
-    function self = RevealedBytes(owner_id, path)
+    function self = RevealedBytes(owner_id, path, len)
       self.OwnerId = owner_id;
       self.Open = true;
       self.Path = path;
+      self.Len = double(len);
     end
 
     function release_view(self)
@@ -43,18 +45,19 @@ classdef RevealedBytes < handle
     end
 
     function n = length(self)
-    % Number of bytes in the revealed node.
-      n = double(numel(self.bytes()));
+    % Number of bytes in the revealed node; copies none of them.
+      self.check_open();
+      n = self.Len;
     end
 
     function b = at(self, idx)
-    % The idx-th byte (1-based) of the revealed node, as uint8.
-      u = self.bytes();
-      if ~isscalar(idx) || ~isnumeric(idx) || idx < 1 || idx > numel(u) || floor(idx) ~= idx
+    % The idx-th byte (1-based) of the revealed node, as uint8; copies only that byte.
+      self.check_open();
+      if ~isscalar(idx) || ~isnumeric(idx) || idx < 1 || idx > self.Len || floor(idx) ~= idx
         error('guatiao:BadValue', 'index %g out of range for revealed view of %d bytes', ...
-              double(idx), numel(u));
+              double(idx), self.Len);
       end
-      b = u(idx);
+      b = guatiao_mex('reveal_read', self.OwnerId, self.Path, double(idx));
     end
 
     function u = uint8(self)
