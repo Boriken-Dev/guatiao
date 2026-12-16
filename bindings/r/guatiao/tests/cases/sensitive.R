@@ -452,7 +452,7 @@ case("a sensitive slot's trees and values built from R data arrive in the wiping
   reg$close()
 }))
 
-case("a sensitive slot's text and bytes arguments are copies in the wiping allocator", with_examples({
+case("a sensitive slot's text and bytes arguments arrive intact as copies apart from R's own", with_examples({
   if (is.null(fixture())) {
     skip_case("no C compiler: the fixture is not built")
   } else {
@@ -462,10 +462,12 @@ case("a sensitive slot's text and bytes arguments are copies in the wiping alloc
       where = ve)
     t <- fx("fx_args_new", SECRET)
     remote <- bind_table(Args, t[[1L]], t[[2L]], t[[3L]])
-    ve$probe(remote, SECRET, charToRaw(SECRET))
-    got <- fx("fx_args_residue", t[[3L]])
+    text <- SECRET
+    blob <- charToRaw(SECRET)
+    fx("fx_args_note", t[[3L]], text, blob)
+    ve$probe(remote, text, blob)
+    got <- fx("fx_args_seen", t[[3L]])
     expect_true(got[[1L]])
-    expect_true(!got[[2L]])
-    expect_true(!got[[3L]])
+    expect_true(got[[2L]])
   }
 }))

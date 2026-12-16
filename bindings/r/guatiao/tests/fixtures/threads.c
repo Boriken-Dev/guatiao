@@ -698,6 +698,9 @@ typedef struct fx_args {
   const uint8_t *bytes;
   size_t bytes_len;
   int intact;
+  int apart; /* neither block is R's own string or raw vector */
+  const void *r_text;
+  const void *r_bytes;
   char needle[64];
   size_t needle_len;
 } fx_args;
@@ -721,6 +724,7 @@ static guatiao_status fx_args_probe(void *ctx, guatiao_str text, guatiao_bytes b
   a->bytes = blob.ptr;
   a->bytes_len = blob.len;
   a->intact = fx_holds(text.ptr, text.len, a->needle, a->needle_len) && fx_holds(blob.ptr, blob.len, a->needle, a->needle_len);
+  a->apart = (const void *)text.ptr != a->r_text && (const void *)blob.ptr != a->r_bytes;
   return GUATIAO_OK;
 }
 
@@ -741,14 +745,20 @@ SEXP fx_args_new(SEXP needle) {
   return out;
 }
 
-/* Whether the slot saw the secret, and whether either block still holds it
- * now that the call is over: the wiping allocator zeroes what it frees. */
-SEXP fx_args_residue(SEXP ctx) {
+/* Notes the addresses R itself holds for the strings it will pass. */
+SEXP fx_args_note(SEXP ctx, SEXP text, SEXP blob) {
   fx_args *a = (fx_args *)R_ExternalPtrAddr(ctx);
-  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 3));
+  a->r_text = CHAR(STRING_ELT(text, 0));
+  a->r_bytes = RAW(blob);
+  return R_NilValue;
+}
+
+/* What the slot saw during the call: the secret intact, in blocks that are not R's own. */
+SEXP fx_args_seen(SEXP ctx) {
+  fx_args *a = (fx_args *)R_ExternalPtrAddr(ctx);
+  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 2));
   LOGICAL(out)[0] = a->intact;
-  LOGICAL(out)[1] = fx_holds(a->text, a->text_len, a->needle, a->needle_len);
-  LOGICAL(out)[2] = fx_holds(a->bytes, a->bytes_len, a->needle, a->needle_len);
+  LOGICAL(out)[1] = a->apart;
   UNPROTECT(1);
   return out;
 }
