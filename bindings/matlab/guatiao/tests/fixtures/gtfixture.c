@@ -112,7 +112,7 @@ static watch_ctx c_vault_watch = {NULL, 0, 0, 0, 0};
 static size_t c_vault_leaked; /* blocks given back still holding a secret the C provider wrote */
 
 static void vault_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
-  static const char *const secrets[] = {"c-secret", "c-map-secret", "c-pin-777"};
+  static const char *const secrets[] = {"c-secret", "c-map-secret", "c-pin-777", "c-refusal-words"};
   const uint8_t *b = (const uint8_t *)ptr;
   for (size_t k = 0; ptr && k < sizeof secrets / sizeof *secrets; k++) {
     size_t n = strlen(secrets[k]);
@@ -142,15 +142,29 @@ typedef struct fx_vault_vtable {
   guatiao_status (*keep)(void *ctx, guatiao_value *value);
 } fx_vault_vtable;
 
+/* Whether read and every answer and then refuse, the words built in the C provider's own allocator. */
+static int fx_vault_refuse = 0;
+
+static guatiao_status fx_vault_refusal(guatiao_provider_error *err) {
+  guatiao_value m;
+  memset(&m, 0, sizeof m);
+  guatiao_str w = {(const uint8_t *)"c-refusal-words", 15};
+  if (err && c_vault_string(&c_vault_alloc, w, &m) == GUATIAO_OK) {
+    err->status = GUATIAO_ERR_NOT_FOUND;
+    err->message = m.payload.text;
+  }
+  return GUATIAO_ERR_NOT_FOUND;
+}
+
 static guatiao_status fx_vault_read(void *ctx, guatiao_str key, guatiao_value *out, guatiao_provider_error *err) {
-  (void)err;
   int ignore_carrier = *(int *)ctx;
   const guatiao_alloc *a = (!ignore_carrier && out->payload.map.alloc) ? out->payload.map.alloc : &c_vault_alloc;
-  return c_vault_string(a, key, out);
+  guatiao_status st = c_vault_string(a, key, out);
+  if (st == GUATIAO_OK && fx_vault_refuse) return fx_vault_refusal(err);
+  return st;
 }
 
 static guatiao_status fx_vault_every(void *ctx, guatiao_map *out, guatiao_provider_error *err) {
-  (void)err;
   int ignore_carrier = *(int *)ctx;
   const guatiao_alloc *a = (!ignore_carrier && out->alloc) ? out->alloc : &c_vault_alloc;
   guatiao_value m, v;
@@ -165,6 +179,7 @@ static guatiao_status fx_vault_every(void *ctx, guatiao_map *out, guatiao_provid
   st = c_vault_set(a, &m, k, &v);
   if (st) return st;
   *out = m.payload.map;
+  if (fx_vault_refuse) return fx_vault_refusal(err);
   return GUATIAO_OK;
 }
 
@@ -732,6 +747,7 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
     c_vault_watch.live = 0;
     c_vault_watch.freed = 0;
     c_vault_leaked = 0;
+    fx_vault_refuse = 0;
     plhs[0] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
     *(uint64_t *)mxGetData(plhs[0]) = (uint64_t)(uintptr_t)&fx_vault_table;
     if (nlhs > 1) plhs[1] = mxCreateDoubleScalar((double)sizeof(fx_vault_table));
@@ -739,6 +755,37 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
       plhs[2] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
       *(uint64_t *)mxGetData(plhs[2]) = (uint64_t)(uintptr_t)(ignore_carrier ? &fx_vault_ctx_ignore : &fx_vault_ctx_respect);
     }
+    return 1;
+  }
+  if (!strcmp(cmd, "vault_c_refuse")) {
+    /* vault_c_refuse(on): the C vault's read and every answer, then refuse with words of its own */
+    fx_vault_refuse = nrhs > 1 ? (int)mxGetScalar(prhs[1]) : 0;
+    return 1;
+  }
+  if (!strcmp(cmd, "call_vault_refused")) {
+    /* call_vault_refused(core_path, table, ctx, key) -> [status, message in the wiping allocator, words kept] */
+    if (nrhs < 5 || !addr(prhs[2]) || !addr(prhs[3]) || !mxIsChar(prhs[4])) return 0;
+    fx_alloc_is_wiping_fn is_wiping = NULL;
+    value_free_fn vfree = free_of(prhs[1]);
+    FX_SYM(prhs[1], "guatiao_alloc_is_wiping", is_wiping);
+    if (!is_wiping || !vfree) return 0;
+    const fx_vault_vtable *vt = (const fx_vault_vtable *)addr(prhs[2]);
+    char keybuf[128];
+    if (mxGetString(prhs[4], keybuf, sizeof keybuf)) return 0;
+    guatiao_value out_val;
+    memset(&out_val, 0, sizeof out_val);
+    guatiao_provider_error err;
+    memset(&err, 0, sizeof err);
+    guatiao_str k = {(const uint8_t *)keybuf, strlen(keybuf)};
+    guatiao_status st = vt->read(addr(prhs[3]), k, &out_val, &err);
+    mxArray *res = mxCreateDoubleMatrix(1, 3, mxREAL);
+    mxGetPr(res)[0] = (double)st;
+    mxGetPr(res)[1] = err.message.cap && err.message.alloc && is_wiping(err.message.alloc) ? 1 : 0;
+    mxGetPr(res)[2] = err.message.len ? 1 : 0;
+    if (err.message.cap && err.message.alloc && err.message.alloc->free)
+      err.message.alloc->free(err.message.alloc->ctx, (void *)err.message.ptr, err.message.cap, 1);
+    vfree(&out_val);
+    plhs[0] = res;
     return 1;
   }
   if (!strcmp(cmd, "vault_c_wiped")) {
