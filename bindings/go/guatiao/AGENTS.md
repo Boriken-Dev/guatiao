@@ -578,13 +578,18 @@ wiping allocator. `String()` and Go-syntax formatting show `[sensitive]`
 for that tree. `(Value).Wipe()` overwrites owned bytes in any allocator,
 then closes the value. Use `Close()` for regular release.
 
-`(Ref).Reveal(func([]byte)) error` lends a view over a string, number or
-byte node's memory for the callback. Keep the slice and any subslices
-read-only and within the callback. Keep the source of a borrowed node
-valid throughout. A reveal refuses other tags with `ErrWrongKind` and
+`(Ref).Reveal(func(*RevealedBytes)) error` lends a read-only view over a
+string, number or byte node's memory for the callback: `Len`, `At`,
+`CopyTo(dst) int` and `Equal([]byte) bool`, with no method returning the
+bytes; any use after the callback returns panics. Keep the source of a
+borrowed node valid throughout. A reveal refuses other tags with `ErrWrongKind` and
 trees lent to another call with `ErrBusy`. Changes, handovers, lending,
-close and wipe return `ErrBusy` while the value is revealed. Go strings
-and Go copies live outside the wiping allocator.
+close and wipe return `ErrBusy` while the value is revealed, and one
+value is not lent twice, or lent and borrowed, in one call (`ErrBusy`).
+Go strings, `CopyTo` copies and other Go copies live outside the wiping
+allocator. Decode errors for a sensitive value name the tag and no number
+text or key; a borrowed plain-data argument of a sensitive slot is built
+in the wiping allocator and wiped after the call.
 
 Sensitive slots (`"sensitive": true` in a description) name the wiping
 allocator in tree carriers. Their value, map, list and text answers are

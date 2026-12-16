@@ -357,16 +357,19 @@ if err != nil {
 	return err
 }
 defer secret.Close()
-return secret.Reveal(func(view []byte) {
+return secret.Reveal(func(view *guatiao.RevealedBytes) {
 	consume(view)
 })
 ```
 
-`Reveal` lends a slice over a string, number or byte node's own memory.
-Treat the slice and any subslices as read-only and use them only inside
-the callback. Keep any external owner of a borrowed node valid for the
-callback. The binding refuses writes, handovers, close and wipe on a
-value while its memory is revealed. Go strings, copies made by Go or
+`Reveal` lends a read-only `*guatiao.RevealedBytes` over a string, number
+or byte node's own memory: `Len`, `At`, `CopyTo` and `Equal`, and no method
+that returns the bytes. The view works only inside the callback; using a
+kept one panics. `CopyTo` makes a copy you must clear. Keep any external
+owner of a borrowed node valid for the callback. The binding refuses
+writes, handovers, close and wipe on a value while its memory is revealed.
+One value is not lent twice, nor lent and borrowed, in one call: the
+second use returns `ErrBusy`. Go strings, copies made by Go or
 its runtime, and data held by providers or other libraries stay outside
 the allocator's reach. Clear a Go byte buffer you own when finished with
 it. Use `Redact` for schema-driven redaction of data prepared for display.

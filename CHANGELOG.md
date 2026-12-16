@@ -14,7 +14,7 @@ write now.
 
 ### Added
 
-- Go supports the wiping allocator, scoped byte access with `Reveal`, explicit `Wipe`, and sensitive kind slots whose tree and text answers stay in wiping storage as `*Value`s.
+- Go supports the wiping allocator, scoped read-only byte access with `Reveal` (a `*RevealedBytes` that is valid only inside the callback), explicit `Wipe`, and sensitive kind slots whose tree and text answers stay in wiping storage as `*Value`s. `Close()` and `Wipe()` return `ErrBusy` while a value is revealed or in use by a call, and one value cannot be lent twice, or lent and borrowed, in one call.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a
