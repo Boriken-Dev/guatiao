@@ -14,56 +14,56 @@ write now.
 
 ### Added
 
-- **Node keeps a secret in the wiping allocator.** `wipingAlloc()` is the library's wiping allocator (`new Value(x, { alloc: wipingAlloc() })`), `Ref.isSensitive` asks whether any part of a tree lives there (shown as `[sensitive]` by `inspect` and `toString()`), `Ref.reveal(fn)` hands a read-only `RevealedBytes` view over a string's, number's or bytes' own memory released after `fn` (refusing changes, closes, wipes, hand-overs and lends meanwhile, and refused while lent), and `Value.wipe()` overwrites a tree in any allocator and frees it; a slot marked sensitive (`slot().sensitive()`, `@sensitive` or `SensitiveText` in interfaces, `sensitive: true` in `kind()` and descriptions; not hashed) names `wipingAlloc()` in its carrier and answers a `Value` kept there, text included (`SensitiveText` on the interface, `Value` on the remote), never a JS `string`, and a Node provider builds its answer and refusal message there.
-- Go supports the wiping allocator, scoped read-only byte access with `Reveal` (a `*RevealedBytes` that is valid only inside the callback), explicit `Wipe`, and sensitive kind slots whose tree and text answers stay in wiping storage as `*Value`s. `Close()` and `Wipe()` return `ErrBusy` while a value is revealed or in use by a call, and one value cannot be lent twice, or lent and borrowed, in one call.
-- **Julia keeps secrets in the wiping allocator.** `wiping_alloc()`, `is_sensitive`, `show` hiding `[sensitive]`, `reveal(f, n)`, `wipe!`, and `@sensitive` slots (returning a `Value` kept in `wiping_alloc()`, text answers included).
-- **R keeps a secret in the wiping allocator.** `bindings/r/guatiao` gains
-  `wiping_alloc()`, `is_sensitive()`, `reveal(x, f)` (a read-only
-  `guatiao_revealed` view of a string, number or bytes node that
-  expires when the call returns, whose element reads answer unwiped R raw
-  vectors; `close`, `wipe`, mutations, handing over and lending refuse
-  `Busy` while it runs and while a call borrows the value as an argument,
-  and `reveal` refuses while lent), `wipe()`, `[sensitive]` printing, and `sensitive = TRUE`
-  on `method()` (and `"sensitive": true` in `kinds_of()`), naming the
-  wiping allocator in the carrier, answering a `guatiao_value` kept
-  there (a `"string"` answer included, never an R string) and building an
-  R provider's answer there.
-
-- **MATLAB and Octave keep secrets in the wiping allocator.**
-  `guatiao.wiping_alloc()`, `Tree.is_sensitive()`, `[sensitive]` in
-  `disp`, `Tree.reveal(fn)` with `guatiao.RevealedBytes`, and
-  `Value.wipe()`; `guatiao.slot(..., 'Sensitive', true)` (kept by
-  `guatiao.write_kinds`) names the wiping allocator and answers a
-  `guatiao.Value` kept there (including `'string'` answers, never a
-  `char` array), and an M provider builds answers and errors there.
-  A revealed view's `length()` and `at(idx)` copy none or one byte of the
-  secret, the gateway overwrites its UTF-8 scratch copy of converted text,
-  and `guatiao.Allocator.counting()` gains `zeroed()`.
-- **Secrets in Fortran**: `guatiao_wiping_alloc()`, `is_sensitive()` and
-  `wipe()` on `guatiao_value`, and `"sensitive": true` support in
-  `guatiao-kind` (passing the wiping allocator in carriers, falling back
-  to it when uncarried, and answering sensitive `text` slots as a
-  `guatiao_value` rather than a language string), and `reveal(proc)`, a
-  read-only view of a secret's own bytes for the length of a call. A
-  sensitive answer a provider replaced is moved into the wiping allocator
-  when nothing else holds it, so no unwiped copy is left behind.
-- **C++ keeps secrets in the wiping allocator.** `guatiao::wiping_alloc()`
-  returns the library's wiping allocator; `is_sensitive()` checks whether
-  a tree has buffers there; `operator<<` prints `guatiao_value_display`
-  (showing `[sensitive]` for nodes and keys in the wiping allocator);
-  `reveal(f)`/`try_reveal(f)` call `f` with a read-only `revealed` span
-  over a string, number or bytes with no copy made; the span can be neither
-  copied, moved nor returned, and while `f` runs on a thread, writes,
-  `wipe()` and handing a tree to a slot answer `busy`; `wipe()` on
-  `value`, `map` and `list` overwrites owned bytes in any allocator and
-  frees the tree (and answers false while a `reveal` callback runs);
-  `item` zeroes its text and byte buffers, whole capacity included, when it
-  is destroyed, assigned over or moved from; `GUATIAO_KIND`,
-  `GUATIAO_OBJECT_KIND` and `guatiao_check_kinds` support
-  `required_sensitive` and `optional_sensitive` slots, keeping answers
-  (including `std::string` slots, answered as `guatiao::value`) in
-  `wiping_alloc()`, and the words a provider-side refusal of such a slot
-  writes. The caller's copy of those words is a plain `std::string`.
+- **Node, Go, Julia, R, MATLAB and Octave, Fortran and C++ keep secrets in
+  the wiping allocator and honour a slot's `"sensitive": true`.** Each
+  binding builds a secret in the library's wiping allocator, tells whether
+  a tree lives there, prints it as `[sensitive]`, reads it through a
+  read-only view of its own bytes, overwrites a tree on demand, and names
+  the wiping allocator in the carrier of a sensitive slot, answering a
+  value kept there (a text answer included, never a language string) and
+  building a provider's answer and refusal there. The mark is not hashed.
+  - Node: `wipingAlloc()`, `Ref.isSensitive`, `util.inspect` and
+    `toString()` showing `[sensitive]`, `Ref.reveal(fn)` (a `RevealedBytes`;
+    changes, closes, wipes, hand-overs and lends are refused while it runs,
+    and it is refused while the value is lent) and `Value.wipe()`; a slot is
+    marked with `slot().sensitive()`, `@sensitive` or `SensitiveText` in an
+    interface, or `sensitive: true` in `kind()` and descriptions, and its
+    answer is a `Value` (`SensitiveText` on the interface).
+  - Go: `WipingAlloc()`, `IsSensitive()`, `String()` and Go-syntax
+    formatting showing `[sensitive]`, `Value.Reveal(func(*RevealedBytes))`
+    (valid only inside the callback) and `Wipe()`; a slot is marked with
+    `//guatiao:sensitive` and its answer is a `*Value`. `Close()` and
+    `Wipe()` return `ErrBusy` while a value is revealed or in use by a
+    call, and one value cannot be lent twice, or lent and borrowed, in one
+    call.
+  - Julia: `wiping_alloc()`, `is_sensitive`, `show` printing `[sensitive]`,
+    `reveal(f, n)`, `wipe!` and `@sensitive` on a `@kind` slot.
+  - R: `wiping_alloc()`, `is_sensitive()`, `print`, `format` and `str`
+    showing `[sensitive]`, `reveal(x, f)` (a read-only `guatiao_revealed`;
+    every element read answers an unwiped R raw vector; `close`, `wipe`,
+    changes, hand-overs and lends refuse `Busy` while it runs and while a
+    call borrows the value), `wipe()` and `sensitive = TRUE` on `method()`
+    (`"sensitive": true` in `kinds_of()`).
+  - MATLAB and Octave: `guatiao.wiping_alloc()`, `Tree.is_sensitive()`,
+    `disp` showing `[sensitive]`, `Tree.reveal(fn)` with
+    `guatiao.RevealedBytes` (`length()` and `at(idx)` copy none or one
+    byte), `Value.wipe()`, `guatiao.slot(..., 'Sensitive', true)` (kept by
+    `guatiao.write_kinds`) and `guatiao.Allocator.counting().zeroed()`.
+  - Fortran: `guatiao_wiping_alloc()`, `is_sensitive()`, `wipe()` and
+    `reveal(proc)` on `guatiao_value`, and `"sensitive": true` in
+    `guatiao-kind` (the wiping allocator in carriers, and a sensitive `text`
+    answered as a `guatiao_value`). A sensitive answer a provider replaced
+    is moved into the wiping allocator when nothing else holds it.
+  - C++: `guatiao::wiping_alloc()`, `is_sensitive()`, `operator<<` printing
+    `[sensitive]`, `reveal(f)` and `try_reveal(f)` (a `revealed` span that
+    cannot be copied, moved or returned; on its thread every write, `wipe()`
+    and hand-over to a slot is refused while `f` runs), `wipe()` on
+    `value`, `map` and `list`, an `item` that zeroes its buffers when
+    destroyed, assigned over or moved from, and `required_sensitive` and
+    `optional_sensitive` in `GUATIAO_KIND`, `GUATIAO_OBJECT_KIND` and
+    `guatiao_check_kinds` (a `std::string` slot answers as
+    `guatiao::value`; the caller's copy of a refusal's words is a plain
+    `std::string`).
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

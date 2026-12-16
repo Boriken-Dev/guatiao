@@ -639,8 +639,11 @@ in memory guatiao manages.
   is copied there whole. A kind's answer is the one exception: it moves
   into exactly the allocator its caller carried in.
 - **What shows a value hides one that lives there.** `guatiao_value_is_sensitive`
-  says whether any part of a tree does; Rust's `Dump` and `Display`, Python's `repr`
-  and `str` and Dart's `toString` print `[sensitive]` in its place. **Within one
+  says whether any part of a tree does; each binding's printing shows
+  `[sensitive]` in its place: Rust's `Dump` and `Display`, Python's `repr`
+  and `str`, Dart's `toString`, Node's `util.inspect` and `toString()`, Go's
+  `String` and Go-syntax formatting, Julia's `show`, R's `print`, `format`
+  and `str`, MATLAB and Octave's `disp`, C++'s `operator<<`. **Within one
   copy of the library**: a library linking its own copy has a wiping
   allocator of its own, which wipes just the same but which the other
   copy cannot tell apart, so a library printing an argument the host
@@ -679,10 +682,22 @@ in memory guatiao manages.
 - **What no allocator reaches.** A copy taken out of the tree into a
   language's own string is that language's: an immutable string in
   Python, JavaScript, Dart, Go, Julia, R, MATLAB or Lua cannot be wiped
-  at all. Read a secret through a view of the tree's own bytes (Python
-  `Ref.reveal()`, Dart `Ref.reveal`) instead, and see each language's
-  page for what it can and cannot wipe. What a provider keeps of its own
-  is the provider's.
+  at all. Read a secret through a view of the tree's own bytes instead,
+  and see each language's page for what it can and cannot wipe. What a
+  provider keeps of its own is the provider's.
+
+| language | read-only view of a node's own bytes |
+| --- | --- |
+| Python | `Ref.reveal()`, a context manager answering a `memoryview` |
+| Dart | `Ref.reveal`, a `RevealedBytes` valid during the callback |
+| Node | `ref.reveal(fn)`, `fn` receives a `RevealedBytes` |
+| Go | `Value.Reveal(func(*RevealedBytes))` |
+| Julia | `reveal(f, n)`, `f` receives a `RevealedBytes` |
+| R | `reveal(ref, f)`, `f` receives a `guatiao_revealed` |
+| MATLAB and Octave | `node.reveal(fn)`, `fn` receives a `guatiao.RevealedBytes` |
+| Fortran | `call v%reveal(proc, stat, errmsg)`, `proc` receives the bytes as `character(len=*)` |
+| C++ | `reveal(f)` / `try_reveal(f)`, `f` receives a `guatiao::revealed` span |
+| Lua | none: a Lua string cannot be wiped |
 
 ## Where a value differs
 
@@ -917,8 +932,10 @@ a file beside the header (`include/<crate>.kinds.json`):
   `sensitive` (`true`: the answer is a secret, so a caller names the
   wiping allocator in its carrier and keeps the answer there, a text
   answer as a value rather than a language string; absent is `false`;
-  Rust, the tables built at run time, Python and Dart honour it, every
-  other binding reads past it), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
+  every binding honours it: Rust, C, the tables built at run time (so the
+  Lua, JavaScript, Rhai, WebAssembly and Python sources), Python, Dart,
+  Node, Go, Julia, R, MATLAB and Octave, Fortran and C++, each as its page
+  says), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
   changes which allocator a caller names, not the table, so a kind keeps
   its hash whether or not a slot is marked.
 - **An argument** is `name`, `type`, and for a tree or an object
