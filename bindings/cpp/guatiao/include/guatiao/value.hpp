@@ -12,6 +12,7 @@
 
 #include <guatiao.h>
 
+#include <atomic>
 #include <charconv>
 #include <clocale>
 #include <cstddef>
@@ -29,6 +30,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -261,6 +263,51 @@ inline result<void> check(guatiao_status s) {
   if (s == GUATIAO_OK) return {};
   return error_of(s);
 }
+
+/// Overwrites `n` bytes with zeros by writes the optimiser cannot drop.
+inline void scrub(void* p, std::size_t n) noexcept {
+  volatile unsigned char* q = static_cast<volatile unsigned char*>(p);
+  for (std::size_t i = 0; i < n; ++i) q[i] = 0;
+  std::atomic_signal_fence(std::memory_order_seq_cst);
+}
+
+/// Zeroes a string's whole buffer, its capacity and not only its length
+/// (a shrunk or moved-from string keeps its old bytes there), and empties it.
+inline void wipe_string(std::string& s) noexcept {
+  s.resize(s.capacity());  // never reallocates: the length reaches the capacity
+  scrub(&s[0], s.size());
+  s.clear();
+}
+
+/// As `wipe_string`, for a vector of bytes.
+inline void wipe_bytes(std::vector<std::uint8_t>& b) noexcept {
+  b.resize(b.capacity());
+  scrub(b.data(), b.size());
+  b.clear();
+}
+
+/// How many `reveal` callbacks run on this thread. While one does, a call
+/// that would free or move a buffer the callback may be reading is refused
+/// with `status::busy`.
+inline int& reveal_depth() noexcept {
+  static thread_local int depth = 0;
+  return depth;
+}
+inline bool revealing() noexcept { return reveal_depth() > 0; }
+
+struct reveal_scope {
+  reveal_scope() noexcept { ++reveal_depth(); }
+  ~reveal_scope() { --reveal_depth(); }
+  reveal_scope(const reveal_scope&) = delete;
+  reveal_scope& operator=(const reveal_scope&) = delete;
+};
+
+/// The refusal of a write while a callback reads: no words, so building it
+/// allocates nothing.
+template <class R>
+constexpr bool nothrow_answer_v = std::is_void_v<R> || std::is_nothrow_move_constructible_v<R>;
+
+inline ::guatiao::error revealed_now() noexcept { return ::guatiao::error(status::busy); }
 
 }  // namespace detail
 
@@ -555,31 +602,18 @@ std::string text_of_integer(I i) {
 class map_view;
 class list_view;
 
-/// A scoped read-only span over a string's, number's or bytes' own
-/// memory, with no copy made. Valid while the owning tree lives and until
-/// a write moves the buffer it reads.
+/// A read-only span over a string's, number's or bytes' own memory, with
+/// no copy made, handed to the callback of `reveal`. It is neither
+/// copyable nor movable and only the binding makes one, so it cannot leave
+/// the callback; while the callback runs, the binding refuses to wipe,
+/// change or hand over a tree. Destroying the owner (or moving another
+/// value over it) from inside the callback is undefined, as for any
+/// `std::string_view`; so is keeping the pointers `data()` and
+/// `string_view()` answer past the callback.
 class revealed {
  public:
-  constexpr revealed() noexcept = default;
   revealed(const revealed&) = delete;
   revealed& operator=(const revealed&) = delete;
-  revealed(revealed&& o) noexcept : data_(o.data_), size_(o.size_) {
-    o.data_ = nullptr;
-    o.size_ = 0;
-  }
-  revealed& operator=(revealed&& o) noexcept {
-    if (this != &o) {
-      data_ = o.data_;
-      size_ = o.size_;
-      o.data_ = nullptr;
-      o.size_ = 0;
-    }
-    return *this;
-  }
-  ~revealed() {
-    data_ = nullptr;
-    size_ = 0;
-  }
 
   constexpr const std::uint8_t* data() const noexcept { return data_; }
   constexpr std::size_t size() const noexcept { return size_; }
@@ -591,7 +625,18 @@ class revealed {
   std::string_view string_view() const noexcept {
     return size_ ? std::string_view(reinterpret_cast<const char*>(data_), size_) : std::string_view();
   }
-  friend bool operator==(const revealed& a, const revealed& b) noexcept { return a.bytes() == b.bytes(); }
+  /// Compares every byte of the longer span, whatever the first difference,
+  /// so the time taken does not say where two secrets differ.
+  friend bool operator==(const revealed& a, const revealed& b) noexcept {
+    const std::size_t n = a.size_ > b.size_ ? a.size_ : b.size_;
+    volatile unsigned diff = static_cast<unsigned>(a.size_ != b.size_);
+    for (std::size_t i = 0; i < n; ++i) {
+      unsigned x = i < a.size_ ? a.data_[i] : 0u;
+      unsigned y = i < b.size_ ? b.data_[i] : 0u;
+      diff = diff | (x ^ y);
+    }
+    return diff == 0;
+  }
   friend bool operator!=(const revealed& a, const revealed& b) noexcept { return !(a == b); }
 
  private:
@@ -629,7 +674,9 @@ class reader {
     if (!is_bool()) return std::nullopt;
     return self()->payload.b;
   }
-  /// A STRING's text, or nothing for another kind (a NUMBER included).
+  /// A STRING's text, or nothing for another kind (a NUMBER included). An
+  /// unscoped view: it dangles as soon as the tree is changed or freed. To
+  /// read a secret, use `reveal`.
   std::optional<std::string_view> string() const noexcept {
     if (!is_string()) return std::nullopt;
     return detail::text(self()->payload.text);
@@ -724,30 +771,44 @@ class reader {
   value clone(const guatiao_alloc* alloc = default_alloc()) const;
 #endif
 
-  /// A scoped read-only span over this string's, number's or bytes' own
-  /// memory, with no copy made; WRONG_KIND for any other kind. Asked of a
-  /// temporary owner, it is refused at compile time.
-  result<revealed> try_reveal() const& noexcept {
+  /// Calls `f` with a `revealed` span over this string's, number's or bytes'
+  /// own memory, with no copy made, and answers what `f` answers (WRONG_KIND
+  /// for any other kind, and `f` is not called). While `f` runs, this
+  /// thread's `wipe`, writes, `assign` and handing a tree to a slot answer
+  /// `status::busy`. `f` answers nothing that points into the span (no
+  /// reference, pointer, `string_view` or `bytes_view`). Nothing in this
+  /// call allocates or throws: it is `noexcept` when `f` is.
+  template <class F>
+  auto try_reveal(F&& f) const noexcept(std::is_nothrow_invocable_v<F&, const revealed&> &&
+                                         detail::nothrow_answer_v<std::invoke_result_t<F&, const revealed&>>)
+      -> result<std::invoke_result_t<F&, const revealed&>> {
+    using R = std::invoke_result_t<F&, const revealed&>;
+    static_assert(!std::is_reference_v<R> && !std::is_pointer_v<R> && !std::is_same_v<R, std::string_view> &&
+                      !std::is_same_v<R, bytes_view> && !std::is_same_v<R, std::optional<std::string_view>>,
+                  "guatiao: the callback of reveal answers nothing that points into the span: copy what it needs out");
     const guatiao_value* n = self();
-    if (!n) return detail::error_of(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
-    switch (n->tag) {
-      case GUATIAO_STRING: return revealed(n->payload.text.ptr, n->payload.text.len);
-      case GUATIAO_NUMBER: return revealed(n->payload.number.ptr, n->payload.number.len);
-      case GUATIAO_BYTES: return revealed(n->payload.bytes.ptr, n->payload.bytes.len);
-      default: return detail::error_of(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
+    const guatiao_string* text = nullptr;
+    const guatiao_buffer* buf = nullptr;
+    if (n) {
+      if (n->tag == GUATIAO_STRING) text = &n->payload.text;
+      else if (n->tag == GUATIAO_NUMBER) text = &n->payload.number;
+      else if (n->tag == GUATIAO_BYTES) buf = &n->payload.bytes;
+    }
+    if (!text && !buf) return detail::error_of(GUATIAO_ERR_WRONG_KIND);
+    detail::reveal_scope scope;
+    const revealed span = text ? revealed(text->ptr, text->len) : revealed(buf->ptr, buf->len);
+    if constexpr (std::is_void_v<R>) {
+      f(span);
+      return {};
+    } else {
+      return f(span);
     }
   }
-  result<revealed> try_reveal() const&& noexcept {
-    static_assert(!detail::owns<Derived>::value,
-                  "guatiao: try_reveal() of a temporary value would dangle: name the value first");
-    return static_cast<const reader&>(*this).try_reveal();
-  }
 #if GUATIAO_EXCEPTIONS
-  revealed reveal() const& { return try_reveal().value(); }
-  revealed reveal() const&& {
-    static_assert(!detail::owns<Derived>::value,
-                  "guatiao: reveal() of a temporary value would dangle: name the value first");
-    return static_cast<const reader&>(*this).reveal();
+  /// As `try_reveal`, throwing the error.
+  template <class F>
+  auto reveal(F&& f) const -> std::invoke_result_t<F&, const revealed&> {
+    return try_reveal(std::forward<F>(f)).value();
   }
 #endif
 
@@ -1008,6 +1069,7 @@ class item {
  public:
   struct number_text {
     std::string text;
+    explicit number_text(std::string_view t) : text(t) {}
   };
   struct list_items {
     std::vector<item> items;
@@ -1038,26 +1100,48 @@ class item {
   /// infinity is refused when built.
   item(double d) noexcept : v_(d) {}
   item(float f) noexcept : v_(static_cast<double>(f)) {}
-  item(const char* s) : v_(std::string(s ? s : "")) {}
-  item(char* s) : v_(std::string(s ? s : "")) {}
-  item(std::string_view s) : v_(std::string(s)) {}
+  /// Text and bytes are built in the item's own buffers, which `~item`
+  /// zeroes over their whole capacity (so does the move of a string out of
+  /// the caller's, which leaves the caller's wiped).
+  item(const char* s) : v_(std::in_place_type<std::string>, s ? s : "") {}
+  item(char* s) : v_(std::in_place_type<std::string>, s ? s : "") {}
+  item(std::string_view s) : v_(std::in_place_type<std::string>, s) {}
   item(const std::string& s) : v_(s) {}
-  item(std::string&& s) noexcept : v_(std::move(s)) {}
-  item(bytes_view b) : v_(b.to_vector()) {}
+  item(std::string&& s) noexcept : v_(std::in_place_type<std::string>, std::move(s)) { detail::wipe_string(s); }
+  item(bytes_view b) : v_(std::in_place_type<std::vector<std::uint8_t>>, b.begin(), b.end()) {}
+  item(const item&) = default;
+  item(item&& o) noexcept : v_(std::move(o.v_)) { o.wipe(); }
+  item& operator=(const item& o) {
+    if (this != &o) {
+      wipe();
+      v_ = o.v_;
+    }
+    return *this;
+  }
+  item& operator=(item&& o) noexcept {
+    if (this != &o) {
+      wipe();
+      v_ = std::move(o.v_);
+      o.wipe();
+    }
+    return *this;
+  }
+  ~item() { wipe(); }
   /// A deep copy of the tree `v` reads; `v` must outlive the build.
   item(view v) noexcept : v_(copy_of{v.raw()}) {}
   item(const value& v) noexcept;
 
   /// A number given as its text, stored verbatim (the JSON grammar, or
   /// refused when built).
-  static item number(std::string_view text) { return item(number_text{std::string(text)}); }
+  static item number(std::string_view text) { return item(number_text(text)); }
   static item bytes(bytes_view b) { return item(b); }
   static item list(std::initializer_list<item> items) { return item(list_items{std::vector<item>(items)}); }
   static item list_from(std::vector<item> items) { return item(list_items{std::move(items)}); }
   static item map(std::initializer_list<std::pair<std::string_view, item>> items) {
     map_items m;
     m.items.reserve(items.size());
-    for (const auto& kv : items) m.items.emplace_back(std::string(kv.first), kv.second);
+    for (const auto& kv : items)
+      m.items.emplace_back(std::piecewise_construct, std::forward_as_tuple(kv.first), std::forward_as_tuple(kv.second));
     return item(std::move(m));
   }
   static item map_from(std::vector<std::pair<std::string, item>> items) { return item(map_items{std::move(items)}); }
@@ -1076,6 +1160,25 @@ class item {
   explicit item(list_items t) : v_(std::move(t)) {}
   explicit item(map_items t) : v_(std::move(t)) {}
   explicit item(absent_marker t) : v_(t) {}
+  /// Zeroes every string and byte buffer this item holds, over its whole
+  /// capacity, and empties them (what a move leaves behind included).
+  void wipe() noexcept {
+    switch (v_.index()) {
+      case 5: detail::wipe_string(*std::get_if<std::string>(&v_)); break;
+      case 6: detail::wipe_string(std::get_if<number_text>(&v_)->text); break;
+      case 7: detail::wipe_bytes(*std::get_if<std::vector<std::uint8_t>>(&v_)); break;
+      case 8:
+        for (item& x : std::get_if<list_items>(&v_)->items) x.wipe();
+        break;
+      case 9:
+        for (auto& kv : std::get_if<map_items>(&v_)->items) {
+          detail::wipe_string(kv.first);
+          kv.second.wipe();
+        }
+        break;
+      default: break;
+    }
+  }
   storage v_;
 };
 
@@ -1143,8 +1246,13 @@ class value : public reader<value> {
   result<void> try_erase_at(std::size_t index);
   result<void> try_clear();
   /// Overwrites with zeros every byte this tree owns, in whatever allocator
-  /// each part lives, then frees the tree and leaves this value null.
-  void wipe() noexcept { (void)guatiao_value_wipe(&node_); }
+  /// each part lives, then frees the tree and leaves this value null. False,
+  /// and nothing done, while a `reveal` callback runs.
+  bool wipe() noexcept {
+    if (detail::revealing()) return false;
+    (void)guatiao_value_wipe(&node_);
+    return true;
+  }
 #if GUATIAO_EXCEPTIONS
   value& set(std::string_view key, value&& v) { return try_set(key, std::move(v)).value(), *this; }
   value& set(std::string_view key, const item& x) { return try_set(key, x).value(), *this; }
@@ -1224,6 +1332,7 @@ class node : public reader<node> {
   /// replaces an entry in place. A refusal leaves `v` as it was. `v` is not
   /// the tree holding this node.
   result<void> try_set(std::string_view key, value&& v) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     guatiao_status s = guatiao_map_set(alloc(), n_, detail::str(key), v.raw());
     if (s != GUATIAO_OK) return detail::error_of(s);
@@ -1232,6 +1341,7 @@ class node : public reader<node> {
   }
   /// Builds `x` through this node's allocator and stores it under `key`.
   result<void> try_set(std::string_view key, const item& x) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     if (n_->tag != GUATIAO_MAP) return detail::error_of(GUATIAO_ERR_WRONG_KIND);
     guatiao_value built = detail::blank();
@@ -1242,6 +1352,7 @@ class node : public reader<node> {
   }
   /// Removes `key` from a map: false when there was none.
   result<bool> try_erase(std::string_view key) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     guatiao_status s = guatiao_map_discard(n_, detail::str(key));
     if (s == GUATIAO_ERR_NOT_FOUND) return false;
@@ -1251,6 +1362,7 @@ class node : public reader<node> {
   /// Appends `v` to a list, moving it (`v` is ABSENT after). A refusal
   /// leaves `v` as it was. `v` is not the tree holding this node.
   result<void> try_push(value&& v) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     guatiao_status s = guatiao_list_push(alloc(), n_, v.raw());
     if (s != GUATIAO_OK) return detail::error_of(s);
@@ -1258,6 +1370,7 @@ class node : public reader<node> {
     return {};
   }
   result<void> try_push(const item& x) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     if (n_->tag != GUATIAO_LIST) return detail::error_of(GUATIAO_ERR_WRONG_KIND);
     guatiao_value built = detail::blank();
@@ -1268,11 +1381,13 @@ class node : public reader<node> {
   }
   /// Removes and frees a list's element at `index`.
   result<void> try_erase_at(std::size_t index) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     return detail::check(guatiao_list_discard(n_, index));
   }
   /// Empties a map or a list, keeping its capacity.
   result<void> try_clear() const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     if (n_->tag == GUATIAO_MAP) return detail::check(guatiao_map_clear(n_));
     if (n_->tag == GUATIAO_LIST) return detail::check(guatiao_list_clear(n_));
@@ -1281,25 +1396,31 @@ class node : public reader<node> {
   /// Copies every entry of the map `src` into this map, replacing
   /// collisions.
   result<void> try_update(view src) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     return detail::check(guatiao_map_copy_from(alloc(), n_, src.raw()));
   }
   /// Appends text to a STRING.
   result<void> try_append(std::string_view text) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     return detail::check(guatiao_string_push(alloc(), n_, detail::str(text)));
   }
   /// Appends bytes to a BYTES value.
   result<void> try_append(bytes_view bytes) const {
+    if (detail::revealing()) return detail::revealed_now();
     if (!n_) return detail::error_of(GUATIAO_ERR_NULL);
     return detail::check(guatiao_buffer_push(alloc(), n_, bytes.raw()));
   }
-  /// Replaces this node with `v`, freeing what it held. `v` is not the
-  /// tree holding this node.
-  void assign(value&& v) const noexcept {
-    if (!n_) return;
+  /// Replaces this node with `v`, freeing what it held; false, and `v`
+  /// untouched, while a `reveal` callback runs. `v` is not the tree holding
+  /// this node.
+  bool assign(value&& v) const noexcept {
+    if (!n_) return true;
+    if (detail::revealing()) return false;
     guatiao_value_free(n_);
     *n_ = v.release();
+    return true;
   }
   /// Moves this node out, leaving NULL in its place (an ABSENT is never
   /// stored inside a container).
@@ -1487,12 +1608,13 @@ class map : public reader<map> {
   /// Overwrites with zeros every byte this map owns, in whatever allocator
   /// each part lives, then frees it and leaves this an empty map
   /// recording the same allocator.
-  void wipe() noexcept {
+  bool wipe() noexcept {
     const guatiao_alloc* a = v_.is_map() ? v_.raw()->payload.map.alloc : nullptr;
-    v_.wipe();
+    if (!v_.wipe()) return false;
     *v_.raw() = detail::blank();
     v_.raw()->tag = GUATIAO_MAP;
     v_.raw()->payload.map.alloc = a;
+    return true;
   }
 #if GUATIAO_EXCEPTIONS
   map& set(std::string_view key, value&& v) { return v_.set(key, std::move(v)), *this; }
@@ -1567,12 +1689,13 @@ class list : public reader<list> {
   /// Overwrites with zeros every byte this list owns, in whatever allocator
   /// each part lives, then frees it and leaves this an empty list
   /// recording the same allocator.
-  void wipe() noexcept {
+  bool wipe() noexcept {
     const guatiao_alloc* a = v_.is_list() ? v_.raw()->payload.list.alloc : nullptr;
-    v_.wipe();
+    if (!v_.wipe()) return false;
     *v_.raw() = detail::blank();
     v_.raw()->tag = GUATIAO_LIST;
     v_.raw()->payload.list.alloc = a;
+    return true;
   }
 #if GUATIAO_EXCEPTIONS
   list& push(value&& v) { return v_.push(std::move(v)), *this; }
@@ -1626,16 +1749,22 @@ inline guatiao_status item::build(const guatiao_alloc* a, guatiao_value* out) co
     guatiao_status operator()(bool b) const { return guatiao_value_bool(b, out); }
     guatiao_status operator()(std::int64_t i) const {
       std::string t = detail::text_of_integer(i);
-      return guatiao_value_number(a, detail::str(t), out);
+      guatiao_status s = guatiao_value_number(a, detail::str(t), out);
+      detail::wipe_string(t);
+      return s;
     }
     guatiao_status operator()(std::uint64_t i) const {
       std::string t = detail::text_of_integer(i);
-      return guatiao_value_number(a, detail::str(t), out);
+      guatiao_status s = guatiao_value_number(a, detail::str(t), out);
+      detail::wipe_string(t);
+      return s;
     }
     guatiao_status operator()(double d) const {
       std::string t = detail::text_of(d);
       if (t.empty()) return GUATIAO_ERR_BAD_VALUE;
-      return guatiao_value_number(a, detail::str(t), out);
+      guatiao_status s = guatiao_value_number(a, detail::str(t), out);
+      detail::wipe_string(t);
+      return s;
     }
     guatiao_status operator()(const std::string& s) const { return guatiao_value_string(a, detail::str(s), out); }
     guatiao_status operator()(const number_text& n) const { return guatiao_value_number(a, detail::str(n.text), out); }

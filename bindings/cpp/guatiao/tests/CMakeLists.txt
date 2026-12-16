@@ -54,10 +54,14 @@ guatiao_cpp_compile_fail(cpp_refuses_a_pointer_as_an_item compile_fail/pointer_i
                          "deleted" LIBS guatiao::guatiao)
 guatiao_cpp_compile_fail(cpp_refuses_an_argument_the_slot_does_not_take compile_fail/pointer_argument.cpp
                          "not one the slot takes" LIBS guatiao::guatiao INCLUDES ${kinds_include})
-guatiao_cpp_compile_fail(cpp_refuses_a_reveal_of_a_temporary compile_fail/temporary_reveal.cpp
-                         "would dangle" LIBS guatiao::guatiao)
 guatiao_cpp_compile_fail(cpp_refuses_copying_a_revealed_span compile_fail/revealed_copy.cpp
                          "deleted" LIBS guatiao::guatiao)
+guatiao_cpp_compile_fail(cpp_refuses_returning_a_revealed_span compile_fail/revealed_returned.cpp
+                         "deleted" LIBS guatiao::guatiao)
+guatiao_cpp_compile_fail(cpp_refuses_returning_a_view_of_a_revealed_span compile_fail/revealed_view_escapes.cpp
+                         "points into the span" LIBS guatiao::guatiao)
+guatiao_cpp_compile_fail(cpp_refuses_making_a_revealed_span compile_fail/revealed_made.cpp
+                         "private" LIBS guatiao::guatiao)
 guatiao_cpp_test(cpp_number_text SOURCES test_number_text.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES
                  DEFINITIONS GUATIAO_CPP_NO_FLOAT_CHARCONV)
 guatiao_check_kinds(cpp_kinds_agree_with_their_description

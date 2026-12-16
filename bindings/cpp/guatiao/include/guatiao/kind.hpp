@@ -459,6 +459,11 @@ inline void write_words(guatiao_provider_error* err, guatiao_status s, std::stri
 
 // ---- calling a slot: C++ arguments to C ---------------------------------------
 
+/// The parameter types through which a callee may free or rewrite a tree.
+template <class P>
+constexpr bool hands_a_tree_v = std::is_same_v<P, value> || std::is_same_v<P, map> || std::is_same_v<P, list> ||
+                                std::is_same_v<P, node> || std::is_same_v<P, map_ref> || std::is_same_v<P, list_ref>;
+
 template <class P, class = void>
 struct send;
 template <>
@@ -611,7 +616,10 @@ struct receive<value, Sensitive> {
   guatiao_value c = blank();
   explicit receive(const guatiao_alloc* home) noexcept { c.payload.map.alloc = home; }
   guatiao_value* arg() noexcept { return &c; }
-  void drop() noexcept { guatiao_value_free(&c); }
+  void drop() noexcept {
+    if constexpr (Sensitive) (void)guatiao_value_wipe(&c);
+    else guatiao_value_free(&c);
+  }
   result<value> take(const guatiao_alloc* home) {
     guatiao_status s = settle(c, home);
     if (s != GUATIAO_OK) {
@@ -676,7 +684,15 @@ struct receive<std::string, true> {
   guatiao_string c{};
   explicit receive(const guatiao_alloc*) noexcept {}
   guatiao_string* arg() noexcept { return &c; }
-  void drop() noexcept { release_string(c); }
+  /// A refused answer is overwritten before it is freed, whatever
+  /// allocator the provider built it in.
+  void drop() noexcept {
+    guatiao_value v = blank();
+    v.tag = GUATIAO_STRING;
+    v.payload.text = c;
+    c = guatiao_string{};
+    (void)guatiao_value_wipe(&v);
+  }
   result<value> take(const guatiao_alloc* home) {
     guatiao_value v = blank();
     v.tag = GUATIAO_STRING;
@@ -723,6 +739,11 @@ result<typename shape<Slot>::call_answer> call_with(const Self& self, sig_tag<R(
   static_assert(sizeof...(Args) == sizeof...(P), "guatiao: a slot called with the wrong number of arguments");
   static_assert((std::is_convertible_v<Args&&, P> && ...),
                 "guatiao: an argument is not one the slot takes (a tree handed over is moved in: std::move)");
+  // A tree handed over is freed or changed by the callee: not while a
+  // `reveal` callback reads one; nothing has been taken from the caller yet.
+  if constexpr ((hands_a_tree_v<P> || ...)) {
+    if (revealing()) return revealed_now();
+  }
   // What is handed over is held from here: freed when the call never
   // happens, the callee's once it does.
   std::tuple<send<P>...> sends{send<P>{P(std::forward<Args>(args))}...};
@@ -1038,13 +1059,7 @@ inline const guatiao_alloc* carried(const guatiao_value* out, const guatiao_allo
   return usable_alloc(a) ? a : fallback;
 }
 
-inline void wipe_std_string(std::string& s) noexcept {
-  if (!s.empty()) {
-    volatile char* p = &s[0];
-    for (std::size_t i = 0; i < s.size(); ++i) p[i] = 0;
-  }
-  s.clear();
-}
+inline void wipe_std_string(std::string& s) noexcept { wipe_string(s); }
 
 template <bool Sensitive = false>
 inline guatiao_status put(guatiao_value* out, value&& v) noexcept {

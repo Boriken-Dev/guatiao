@@ -55,8 +55,8 @@ void values() {
 
   guatiao::value secret = guatiao::make(item("hunter2"), guatiao::wiping_alloc());
   CHECK(secret.is_sensitive());
-  CHECK(secret.reveal().string_view() == "hunter2");
-  CHECK(thrown([&] { (void)v.reveal(); }) == guatiao::status::wrong_kind);
+  CHECK(secret.reveal([](const guatiao::revealed& r) { return std::string(r.string_view()); }) == "hunter2");
+  CHECK(thrown([&] { v.reveal([](const guatiao::revealed&) {}); }) == guatiao::status::wrong_kind);
   secret.wipe();
   CHECK(secret.is_null());
 }
