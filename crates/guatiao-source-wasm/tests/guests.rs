@@ -392,6 +392,9 @@ pub trait Echo: Send {
     fn adopt(&mut self, other: Object<dyn Echo>, times: u8) -> Result<i64, ProviderError>;
     /// Takes both over.
     fn both(&mut self, a: Object<dyn Echo>, b: Object<dyn Echo>) -> Result<i64, ProviderError>;
+    /// Always refuses, in words that are a secret.
+    #[sensitive]
+    fn vault(&mut self) -> Result<i64, ProviderError>;
 }
 
 /// What the guest serves: it is lent one echo and handed another.
@@ -422,6 +425,12 @@ impl Echo for Parrot {
         drop((a, b));
         Ok(2)
     }
+    fn vault(&mut self) -> Result<i64, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_NOT_FOUND,
+            "the pin is 1234",
+        ))
+    }
 }
 
 impl Drop for Parrot {
@@ -436,6 +445,12 @@ impl Drop for Parrot {
 /// status comes back as status 100 more), then `other.say("still here")`,
 /// lets `other` go, and answers what `say` answered, or its refusal.
 fn relaying_guest() -> String {
+    relaying_guest_of(false)
+}
+
+/// The relaying guest, or with `vault`, one that calls `target.vault()`
+/// and answers its refusal as its own.
+fn relaying_guest_of(vault: bool) -> String {
     let mut serves = Map::new();
     serves.set("relay", texts(&["refused"]));
     let mut provider = Map::new();
@@ -458,6 +473,25 @@ fn relaying_guest() -> String {
     let adopt = request("adopt", &[other.clone(), Value::from("twice")]);
     let both = request("both", &[other.clone(), other]);
     let say = request("say", &[Value::from("still here")]);
+    let vaulted = request("vault", &[]);
+    let body = if vault {
+        format!(
+            "(call $said (call $object_call (i64.const 1) (i32.const 3584) (i32.const {})))",
+            vaulted.len()
+        )
+    } else {
+        r#"(local $s i32)
+    (local.set $s (call $refused (call $object_call (i64.const 1) (i32.const 2048) (i32.const {adopt_len}))))
+    (if (local.get $s) (then (return (local.get $s))))
+    (local.set $s (call $refused (call $object_call (i64.const 1) (i32.const 2560) (i32.const {both_len}))))
+    (if (local.get $s) (then (return (local.get $s))))
+    (local.set $s (call $said (call $object_call (i64.const 2) (i32.const 3072) (i32.const {say_len}))))
+    (call $drop (i64.const 2))
+    (local.get $s)"#
+            .replace("{adopt_len}", &adopt.len().to_string())
+            .replace("{both_len}", &both.len().to_string())
+            .replace("{say_len}", &say.len().to_string())
+    };
     let bad = u32::from(Status::GUATIAO_ERR_BAD_VALUE);
     format!(
         r#"(module
@@ -470,6 +504,7 @@ fn relaying_guest() -> String {
   (data (i32.const 2048) "{adopt}")
   (data (i32.const 2560) "{both}")
   (data (i32.const 3072) "{say}")
+  (data (i32.const 3584) "{vaulted}")
   (func (export "guatiao_guest_abi") (result i32) (i32.const 1))
   (func (export "guatiao_guest_alloc") (param i32) (result i32) (i32.const 8192))
   (func (export "guatiao_guest_declare") (result i32)
@@ -483,23 +518,14 @@ fn relaying_guest() -> String {
       (then (i32.const 0))
       (else (call $said (i32.add (i32.const 100) (local.get $status))))))
   (func (export "guatiao_guest_call") (param i32 i64 i32 i32) (result i32)
-    (local $s i32)
-    (local.set $s (call $refused (call $object_call (i64.const 1) (i32.const 2048) (i32.const {adopt_len}))))
-    (if (local.get $s) (then (return (local.get $s))))
-    (local.set $s (call $refused (call $object_call (i64.const 1) (i32.const 2560) (i32.const {both_len}))))
-    (if (local.get $s) (then (return (local.get $s))))
-    (local.set $s (call $said (call $object_call (i64.const 2) (i32.const 3072) (i32.const {say_len}))))
-    (call $drop (i64.const 2))
-    (local.get $s))
+    {body})
 )"#,
         declared = escaped(&declared),
         declared_len = declared.len(),
         adopt = escaped(&adopt),
-        adopt_len = adopt.len(),
         both = escaped(&both),
-        both_len = both.len(),
         say = escaped(&say),
-        say_len = say.len(),
+        vaulted = escaped(&vaulted),
     )
 }
 
@@ -1022,4 +1048,48 @@ fn a_call_refused_before_it_runs_leaves_no_object_in_the_guest() {
             "the object went with the refused call, not into the guest's handles"
         );
     });
+}
+
+/// A guest calling a host slot marked sensitive that refuses is told the
+/// status and `[sensitive]`, not the words.
+#[test]
+fn a_sensitive_slots_refusal_reaches_the_guest_without_its_words() {
+    let dir = scratch("vault");
+    let kinds = dir.join("relay.kinds.json");
+    std::fs::write(
+        &kinds,
+        format!(
+            "{{\"kinds\":[{},{}]}}",
+            EchoVtable::description(),
+            RelayVtable::description()
+        ),
+    )
+    .expect("written");
+    let bytes = wat::parse_str(relaying_guest_of(true)).expect("the guest parses");
+    std::fs::write(dir.join("vaulting.wasm"), bytes).expect("written");
+    std::fs::write(
+        dir.join("vaulting.guatiao"),
+        format!("type = \"wasm\"\nmodule = \"vaulting\"\nkinds = [\"relay\"]\n{VERSION}"),
+    )
+    .expect("written");
+    let mut config = config(&[&dir], None);
+    config.set("kinds", texts(&[&kinds.display().to_string()]));
+    let mut registry = serving(&config);
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let relay: alloc::sync::Arc<dyn Relay> = registry
+        .offer::<dyn Relay>("vaulting_relay")
+        .expect("served")
+        .expect("as the trait")
+        .shared()
+        .expect("an instance");
+
+    let mut target = Parrot(Default::default());
+    let other = Parrot(Default::default()).into_object();
+    let Err(e) = relay.refused(&mut target, other) else {
+        panic!("the vault refuses");
+    };
+    assert_eq!(e.status, Status::GUATIAO_ERR_NOT_FOUND);
+    assert_eq!(e.message(), "[sensitive]");
+    let _ = std::fs::remove_dir_all(&dir);
 }

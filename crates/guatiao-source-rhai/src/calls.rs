@@ -68,13 +68,27 @@ impl core::fmt::Display for Refusal {
     }
 }
 
+/// The refusal as a script may see it: `[sensitive]` in place of words
+/// that live in the wiping allocator, which are never copied out.
 impl From<&ProviderError> for Refusal {
     fn from(e: &ProviderError) -> Refusal {
+        let wiped = !e.message().is_empty() && e.message.alloc().is_ok_and(|a| a.is_wiping());
         Refusal {
             status: e.status,
-            message: e.message().to_string(),
+            message: if wiped { "[sensitive]" } else { e.message() }.to_string(),
         }
     }
+}
+
+/// `e` as a sensitive slot's refusal reaches a script: its status and
+/// `[sensitive]`. `e` is dropped here, which wipes the words.
+fn hide(e: ProviderError) -> ProviderError {
+    let hidden = if e.message().is_empty() {
+        ""
+    } else {
+        "[sensitive]"
+    };
+    ProviderError::new(e.status, hidden)
 }
 
 impl From<Refusal> for ProviderError {
@@ -295,7 +309,12 @@ fn call_slot(
     let answer = Prepared::with_args(&mut prepared, |args| handle.call(slot, args));
     // Each object lent from a handle goes back in.
     drop(prepared);
-    answer_to_dynamic(known, described, answer?)
+    let answer = if described.sensitive() {
+        answer.map_err(hide)?
+    } else {
+        answer?
+    };
+    answer_to_dynamic(known, described, answer)
 }
 
 // --- Rhai values as a slot's arguments ------------------------------------------

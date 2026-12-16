@@ -221,7 +221,9 @@ strings and keeps every string until it collects it.
 Lua's source and module serve and call kinds through the core's tables
 built at run time, which honour a description's `"sensitive": true`: the
 answer is kept in the wiping allocator until it becomes a Lua value, and
-a text answer becomes a Lua string, which nothing can wipe.
+a text answer becomes a Lua string, which nothing can wipe. A refusal from
+a sensitive slot reaches the script with its status and the message
+`[sensitive]`; its words are never copied out.
 
 ## What Lua cannot do
 

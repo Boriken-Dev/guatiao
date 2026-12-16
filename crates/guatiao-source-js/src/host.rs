@@ -193,15 +193,22 @@ pub(crate) fn method_name(slot: &str) -> String {
 }
 
 /// The failure `error` as a value a script catches: a `GuatiaoError` of
-/// its status, thrown.
+/// its status, thrown. Words that live in the wiping allocator are never
+/// copied into the script: it gets `[sensitive]` in their place.
 pub(crate) fn throw<'js>(
     ctx: &Ctx<'js>,
     core: &Core<'js>,
     error: &ProviderError,
 ) -> rquickjs::Error {
+    let wiped = !error.message().is_empty() && error.message.alloc().is_ok_and(|a| a.is_wiping());
+    let words = if wiped {
+        "[sensitive]"
+    } else {
+        error.message()
+    };
     match core
         .error_for
-        .call::<_, Js<'js>>((u32::from(error.status), error.message()))
+        .call::<_, Js<'js>>((u32::from(error.status), words))
     {
         Ok(value) => ctx.throw(value),
         Err(e) => e,
@@ -355,6 +362,13 @@ fn call_slot<'js>(
         Ok(answer) => {
             answer_to_js(ctx, &core, shared, slot, answer).map_err(|e| throw(ctx, &core, &e))
         }
+        // A sensitive slot's words are never copied out; `e` is dropped
+        // here, which wipes them.
+        Err(e) if slot.sensitive() && !e.message().is_empty() => Err(throw(
+            ctx,
+            &core,
+            &ProviderError::new(e.status, "[sensitive]"),
+        )),
         Err(e) => Err(throw(ctx, &core, &e)),
     }
 }

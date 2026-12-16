@@ -30,6 +30,11 @@ pub trait Echo: Send {
     fn pair(&mut self, other: &mut dyn Echo, times: u8) -> Result<i64, ProviderError>;
     /// Takes `other` over, and answers `times`.
     fn adopt(&mut self, other: Object<dyn Echo>, times: u8) -> Result<i64, ProviderError>;
+    /// Always refuses, in words that are a secret.
+    #[sensitive]
+    fn vault(&mut self) -> Result<i64, ProviderError>;
+    /// Always refuses, in plain words.
+    fn plain(&mut self) -> Result<i64, ProviderError>;
 }
 
 /// What the script serves: it is handed an `Echo` to call.
@@ -46,6 +51,8 @@ pub trait Relay: Send + Sync {
         target: &mut dyn Echo,
         other: Object<dyn Echo>,
     ) -> Result<String, ProviderError>;
+    /// What the script caught of the refusals of `target`'s `vault` and `plain`.
+    fn refusals(&self, target: &mut dyn Echo) -> Result<String, ProviderError>;
 }
 
 struct Parrot(Arc<Mutex<Vec<String>>>, i64);
@@ -75,6 +82,18 @@ impl Echo for Parrot {
     fn adopt(&mut self, other: Object<dyn Echo>, times: u8) -> Result<i64, ProviderError> {
         drop(other);
         Ok(i64::from(times))
+    }
+    fn vault(&mut self) -> Result<i64, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_NOT_FOUND,
+            "the pin is 1234",
+        ))
+    }
+    fn plain(&mut self) -> Result<i64, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_NOT_FOUND,
+            "the plain vault is shut",
+        ))
     }
 }
 
@@ -123,6 +142,12 @@ let relay = #{
         try { target.pair(other, "twice"); said.push("ran"); } catch (e) { said.push(e.status); }
         try { target.adopt(other, "twice"); said.push("ran"); } catch (e) { said.push(e.status); }
         `${said[0]} ${said[1]} ${other.say("still here")} #${other.tick()}`
+    },
+    refusals: |target| {
+        let said = [];
+        try { target.vault(); } catch (e) { said.push(`${e.status}:${e.message}:${e}`); }
+        try { target.plain(); } catch (e) { said.push(`${e.status}:${e.message}:${e}`); }
+        said[0] + " | " + said[1]
     },
 };
 #{ providers: #{ relay: relay } }
@@ -246,5 +271,34 @@ fn a_call_refused_before_it_runs_leaves_the_scripts_objects_alive() {
         ["still here", "<destroyed>"],
         "the refused calls left the object to the script, which let it go after"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A sensitive slot's refusal reaches the script as its status and
+/// `[sensitive]`; an unmarked slot's keeps its words.
+#[test]
+fn a_sensitive_slots_refusal_reaches_the_script_without_its_words() {
+    let dir = std::env::temp_dir().join(format!(
+        "guatiao-rhai-handles-sensitive-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let registry = registry(&dir);
+    let relay: Arc<dyn Relay> = registry
+        .offer::<dyn Relay>("rhai_relay_relay")
+        .expect("served")
+        .expect("as the trait")
+        .shared()
+        .expect("an instance");
+    let mut target = Parrot(Arc::new(Mutex::new(Vec::new())), 0);
+    let said = relay
+        .refusals(&mut target)
+        .unwrap_or_else(|e| panic!("{}", e.message()));
+    assert_eq!(
+        said,
+        "not_found:[sensitive]:[sensitive] | not_found:the plain vault is shut:the plain vault is shut"
+    );
+    assert!(!said.contains("1234"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

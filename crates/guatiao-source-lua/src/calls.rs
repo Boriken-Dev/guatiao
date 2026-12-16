@@ -86,11 +86,16 @@ impl core::fmt::Display for Refusal {
 
 impl core::error::Error for Refusal {}
 
-impl From<&ProviderError> for Refusal {
-    fn from(e: &ProviderError) -> Refusal {
+impl Refusal {
+    /// What a script sees of `e`: its status, and `[sensitive]` in place
+    /// of the words when the slot is sensitive or the words live in the
+    /// wiping allocator. The words are never copied; `e`'s owner drops it.
+    pub(crate) fn seen(e: &ProviderError, sensitive: bool) -> Refusal {
+        let wiped = e.message.alloc().is_ok_and(|a| a.is_wiping());
+        let hidden = !e.message().is_empty() && (sensitive || wiped);
         Refusal {
             status: e.status,
-            message: e.message().to_string(),
+            message: if hidden { "[sensitive]" } else { e.message() }.to_string(),
         }
     }
 }
@@ -360,10 +365,12 @@ fn call_slot(lua: &Lua, name: &str, args: LuaMultiValue) -> LuaResult<LuaMultiVa
         Err(e) if described.fallible() => {
             let mut out = LuaMultiValue::new();
             out.push_back(LuaValue::Nil);
-            out.push_back(LuaValue::UserData(lua.create_userdata(Refusal::from(&e))?));
+            out.push_back(LuaValue::UserData(
+                lua.create_userdata(Refusal::seen(&e, described.sensitive()))?,
+            ));
             Ok(out)
         }
-        Err(e) => Err(LuaError::external(Refusal::from(&e))),
+        Err(e) => Err(LuaError::external(Refusal::seen(&e, described.sensitive()))),
     }
 }
 
