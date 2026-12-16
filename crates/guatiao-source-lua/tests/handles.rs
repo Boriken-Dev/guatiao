@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use guatiao::library::{Candidate, Host, LocalLibrary, Object, ProviderError, Registry, Source};
-use guatiao::{List, Map};
+use guatiao::{List, Map, Status};
 use guatiao_bridge::BridgeSource;
 use guatiao_libffi::Libffi;
 use guatiao_source_lua::LuaEngine;
@@ -34,6 +34,11 @@ pub trait Echo: Send {
     fn adopt(&mut self, other: Object<dyn Echo>, times: u8) -> Result<i64, ProviderError>;
     /// Marks `config`, lent for the call, and ticks `other`.
     fn tweak(&mut self, config: &mut Map, other: &mut dyn Echo) -> Result<(), ProviderError>;
+    /// Always refuses, in words that are a secret.
+    #[sensitive]
+    fn vault(&mut self) -> Result<i64, ProviderError>;
+    /// Always refuses, in plain words.
+    fn plain(&mut self) -> Result<i64, ProviderError>;
 }
 
 /// What the script serves.
@@ -53,6 +58,8 @@ pub trait Relay: Send + Sync {
         target: &mut dyn Echo,
         other: Object<dyn Echo>,
     ) -> Result<String, ProviderError>;
+    /// What the script saw of the refusals of `target`'s `vault` and `plain`.
+    fn refusals(&self, target: &mut dyn Echo) -> Result<String, ProviderError>;
 }
 
 struct Parrot(Arc<Mutex<Vec<String>>>, i64);
@@ -81,6 +88,18 @@ impl Echo for Parrot {
         config.set("tweaked", true);
         other.tick();
         Ok(())
+    }
+    fn vault(&mut self) -> Result<i64, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_NOT_FOUND,
+            "the pin is 1234",
+        ))
+    }
+    fn plain(&mut self) -> Result<i64, ProviderError> {
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_NOT_FOUND,
+            "the plain vault is shut",
+        ))
     }
 }
 
@@ -139,6 +158,13 @@ function Relay:unwritten(target, other)
   said[#said + 1] = echoed or ("gone: " .. tostring(why))
   said[#said + 1] = "#" .. tostring(other:tick())
   return table.concat(said, " ")
+end
+
+function Relay:refusals(target)
+  local _, secret = target:vault()
+  local _, plain = target:plain()
+  return secret.status .. ":" .. secret.message .. ":" .. tostring(secret)
+    .. " | " .. plain.status .. ":" .. plain.message .. ":" .. tostring(plain)
 end
 
 M.providers = { relay = Relay }
@@ -234,4 +260,16 @@ fn a_lent_tree_that_cannot_be_written_back_leaves_the_scripts_objects_alive() {
     // The tweak ran, and ticked `other` once.
     assert_eq!(said, "refused echo still here #2");
     assert_eq!(seen, ["still here"], "the object is the script's still");
+}
+
+/// A sensitive slot's refusal reaches the script as its status and
+/// `[sensitive]`; an unmarked slot's keeps its words.
+#[test]
+fn a_sensitive_slots_refusal_reaches_the_script_without_its_words() {
+    let (said, _) = through("refusals", |relay, target, _| relay.refusals(target));
+    assert_eq!(
+        said,
+        "not_found:[sensitive]:[sensitive] | not_found:the plain vault is shut:the plain vault is shut"
+    );
+    assert!(!said.contains("1234"), "{said}");
 }
