@@ -47,6 +47,23 @@ write now.
   read-only view of a secret's own bytes for the length of a call. A
   sensitive answer a provider replaced is moved into the wiping allocator
   when nothing else holds it, so no unwiped copy is left behind.
+- **C++ keeps secrets in the wiping allocator.** `guatiao::wiping_alloc()`
+  returns the library's wiping allocator; `is_sensitive()` checks whether
+  a tree has buffers there; `operator<<` prints `guatiao_value_display`
+  (showing `[sensitive]` for nodes and keys in the wiping allocator);
+  `reveal(f)`/`try_reveal(f)` call `f` with a read-only `revealed` span
+  over a string, number or bytes with no copy made; the span can be neither
+  copied, moved nor returned, and while `f` runs on a thread, writes,
+  `wipe()` and handing a tree to a slot answer `busy`; `wipe()` on
+  `value`, `map` and `list` overwrites owned bytes in any allocator and
+  frees the tree (and answers false while a `reveal` callback runs);
+  `item` zeroes its text and byte buffers, whole capacity included, when it
+  is destroyed, assigned over or moved from; `GUATIAO_KIND`,
+  `GUATIAO_OBJECT_KIND` and `guatiao_check_kinds` support
+  `required_sensitive` and `optional_sensitive` slots, keeping answers
+  (including `std::string` slots, answered as `guatiao::value`) in
+  `wiping_alloc()`, and the words a provider-side refusal of such a slot
+  writes. The caller's copy of those words is a plain `std::string`.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

@@ -80,6 +80,12 @@
 
 #define GUATIAO_DETAIL_REQ_required true
 #define GUATIAO_DETAIL_REQ_optional false
+#define GUATIAO_DETAIL_REQ_required_sensitive true
+#define GUATIAO_DETAIL_REQ_optional_sensitive false
+#define GUATIAO_DETAIL_SENS_required false
+#define GUATIAO_DETAIL_SENS_optional false
+#define GUATIAO_DETAIL_SENS_required_sensitive true
+#define GUATIAO_DETAIL_SENS_optional_sensitive true
 
 /// Declares a provider kind over its C table:
 ///
@@ -88,11 +94,13 @@
 ///         (optional, shout, std::string(std::string_view)))
 ///
 /// `greeter` becomes a struct naming the kind; each slot is `(required |
-/// optional, <C field>, <C++ signature>)`, in any order. The C++ types a
-/// signature names, and the C types they stand for, are in the binding's
-/// AGENTS.md; a signature that does not match the table's field is a
-/// compile error. The kind's name is the struct's; GUATIAO_KIND_NAMED
-/// gives another (`"session-backend"`).
+/// optional | required_sensitive | optional_sensitive, <C field>, <C++
+/// signature>)`, in any order. A sensitive slot names the wiping
+/// allocator in its carrier and answers a tree (or `value` for text) kept
+/// there. The C++ types a signature names, and the C types they stand for,
+/// are in the binding's AGENTS.md; a signature that does not match the
+/// table's field is a compile error. The kind's name is the struct's;
+/// GUATIAO_KIND_NAMED gives another (`"session-backend"`).
 #define GUATIAO_KIND(name, table, ...) GUATIAO_DETAIL_KIND(name, #name, table, false, __VA_ARGS__)
 #define GUATIAO_KIND_NAMED(name, kind_name, table, ...) \
   GUATIAO_DETAIL_KIND(name, kind_name, table, false, __VA_ARGS__)
@@ -150,6 +158,7 @@
     using signature = __VA_ARGS__;                                                                           \
     using c_type = decltype(table_type::n_);                                                                 \
     static constexpr bool required = GUATIAO_PP_CAT(GUATIAO_DETAIL_REQ_, req_);                              \
+    static constexpr bool sensitive = GUATIAO_PP_CAT(GUATIAO_DETAIL_SENS_, req_);                            \
     static constexpr const char* name = #n_;                                                                 \
     static constexpr std::size_t offset = offsetof(table_type, n_);                                          \
     template <class P, class... A>                                                                           \
@@ -378,6 +387,10 @@ struct shape;
 template <class Slot, class R, class... A>
 struct shape<Slot, R(A...)> {
   using answer = R;
+  static constexpr bool sensitive = Slot::sensitive;
+  /// A sensitive text slot answers a `value` kept in the wiping allocator,
+  /// never a `std::string`.
+  using call_answer = std::conditional_t<sensitive && std::is_same_v<R, std::string>, value, R>;
   using with_words = typename c_fn<typename c_out<R>::type, true, typename c_arg<A>::type...>::type;
   using without_words = typename c_fn<typename c_out<R>::type, false, typename c_arg<A>::type...>::type;
   static constexpr bool refuses = std::is_same_v<typename Slot::c_type, with_words>;
@@ -390,13 +403,17 @@ template <class M, class R>
 constexpr bool answers_v = std::is_same_v<M, result<R>> ||
                            (std::is_void_v<R> ? std::is_void_v<M> : std::is_convertible_v<M, R>);
 
+template <class M, class R, bool Sensitive>
+constexpr bool slot_answers_v =
+    answers_v<M, R> || (Sensitive && std::is_same_v<R, std::string> && answers_v<M, value>);
+
 /// Whether `P` has a method fitting `Slot`: callable with the slot's
 /// parameters, answering its answer.
 template <class Slot, class P, class Sig = typename Slot::signature, class = void>
 struct fits : std::false_type {};
 template <class Slot, class P, class R, class... A>
 struct fits<Slot, P, R(A...), std::void_t<typename Slot::template answer_of<P, A...>>>
-    : std::bool_constant<answers_v<typename Slot::template answer_of<P, A...>, R>> {};
+    : std::bool_constant<slot_answers_v<typename Slot::template answer_of<P, A...>, R, Slot::sensitive>> {};
 
 // ---- reading a table ---------------------------------------------------------
 
@@ -431,14 +448,21 @@ inline bool usable_alloc(const guatiao_alloc* a) noexcept {
 }
 
 /// A refusal's words written into a slot's error, in this binary's
-/// default allocator; the caller frees them through the one they record.
-inline void write_words(guatiao_provider_error* err, guatiao_status s, std::string_view why) noexcept {
+/// default allocator (or the wiping allocator for a sensitive slot); the
+/// caller frees them through the one they record.
+inline void write_words(guatiao_provider_error* err, guatiao_status s, std::string_view why,
+                        bool sensitive = false) noexcept {
   if (!err) return;
   err->status = s;
-  if (!make_string(default_alloc(), why, err->message)) err->message = guatiao_string{};
+  if (!make_string(sensitive ? wiping_alloc() : default_alloc(), why, err->message)) err->message = guatiao_string{};
 }
 
 // ---- calling a slot: C++ arguments to C ---------------------------------------
+
+/// The parameter types through which a callee may free or rewrite a tree.
+template <class P>
+constexpr bool hands_a_tree_v = std::is_same_v<P, value> || std::is_same_v<P, map> || std::is_same_v<P, list> ||
+                                std::is_same_v<P, node> || std::is_same_v<P, map_ref> || std::is_same_v<P, list_ref>;
 
 template <class P, class = void>
 struct send;
@@ -577,22 +601,25 @@ struct send<lent<K>> {
 
 // ---- calling a slot: the answer back -------------------------------------------
 
-template <class R, class = void>
+template <class R, bool Sensitive = false, class = void>
 struct receive;
-template <>
-struct receive<void> {
+template <bool Sensitive>
+struct receive<void, Sensitive> {
   explicit receive(const guatiao_alloc*) noexcept {}
   void drop() noexcept {}
   result<void> take(const guatiao_alloc*) noexcept { return {}; }
 };
 /// A tree answered: the out slot carries the allocator wanted; whatever
 /// arrives built elsewhere is moved there.
-template <>
-struct receive<value> {
+template <bool Sensitive>
+struct receive<value, Sensitive> {
   guatiao_value c = blank();
   explicit receive(const guatiao_alloc* home) noexcept { c.payload.map.alloc = home; }
   guatiao_value* arg() noexcept { return &c; }
-  void drop() noexcept { guatiao_value_free(&c); }
+  void drop() noexcept {
+    if constexpr (Sensitive) (void)guatiao_value_wipe(&c);
+    else guatiao_value_free(&c);
+  }
   result<value> take(const guatiao_alloc* home) {
     guatiao_status s = settle(c, home);
     if (s != GUATIAO_OK) {
@@ -602,8 +629,8 @@ struct receive<value> {
     return value::adopt(c);
   }
 };
-template <>
-struct receive<map> {
+template <bool Sensitive>
+struct receive<map, Sensitive> {
   guatiao_map c{};
   explicit receive(const guatiao_alloc* home) noexcept { c.alloc = home; }
   guatiao_map* arg() noexcept { return &c; }
@@ -620,8 +647,8 @@ struct receive<map> {
     return map::adopt(v.payload.map);
   }
 };
-template <>
-struct receive<list> {
+template <bool Sensitive>
+struct receive<list, Sensitive> {
   guatiao_list c{};
   explicit receive(const guatiao_alloc* home) noexcept { c.alloc = home; }
   guatiao_list* arg() noexcept { return &c; }
@@ -639,7 +666,7 @@ struct receive<list> {
   }
 };
 template <>
-struct receive<std::string> {
+struct receive<std::string, false> {
   guatiao_string c{};
   explicit receive(const guatiao_alloc*) noexcept {}
   guatiao_string* arg() noexcept { return &c; }
@@ -652,16 +679,43 @@ struct receive<std::string> {
     return std::string(text(c));
   }
 };
-template <class T>
-struct receive<T, std::enable_if_t<is_scalar_v<T>>> {
+template <>
+struct receive<std::string, true> {
+  guatiao_string c{};
+  explicit receive(const guatiao_alloc*) noexcept {}
+  guatiao_string* arg() noexcept { return &c; }
+  /// A refused answer is overwritten before it is freed, whatever
+  /// allocator the provider built it in.
+  void drop() noexcept {
+    guatiao_value v = blank();
+    v.tag = GUATIAO_STRING;
+    v.payload.text = c;
+    c = guatiao_string{};
+    (void)guatiao_value_wipe(&v);
+  }
+  result<value> take(const guatiao_alloc* home) {
+    guatiao_value v = blank();
+    v.tag = GUATIAO_STRING;
+    v.payload.text = c;
+    c = guatiao_string{};
+    guatiao_status s = settle(v, home);
+    if (s != GUATIAO_OK) {
+      guatiao_value_free(&v);
+      return error_of(s, "the answer could not be moved into its allocator");
+    }
+    return value::adopt(v);
+  }
+};
+template <class T, bool Sensitive>
+struct receive<T, Sensitive, std::enable_if_t<is_scalar_v<T>>> {
   T c{};
   explicit receive(const guatiao_alloc*) noexcept {}
   T* arg() noexcept { return &c; }
   void drop() noexcept {}
   result<T> take(const guatiao_alloc*) noexcept { return c; }
 };
-template <class K>
-struct receive<object<K>> {
+template <class K, bool Sensitive>
+struct receive<object<K>, Sensitive> {
   guatiao_object c{};
   explicit receive(const guatiao_alloc*) noexcept {}
   guatiao_object* arg() noexcept { return &c; }
@@ -669,8 +723,8 @@ struct receive<object<K>> {
   result<object<K>> take(const guatiao_alloc*);
 };
 
-template <bool Words, class R, class Fn, class... X>
-guatiao_status invoke_c(Fn fn, void* ctx, receive<R>& out, guatiao_provider_error& err, X... x) {
+template <bool Words, class R, bool Sensitive, class Fn, class... X>
+guatiao_status invoke_c(Fn fn, void* ctx, receive<R, Sensitive>& out, guatiao_provider_error& err, X... x) {
   if constexpr (std::is_void_v<R>) {
     if constexpr (Words) return fn(ctx, x..., &err);
     else return fn(ctx, x...);
@@ -681,10 +735,15 @@ guatiao_status invoke_c(Fn fn, void* ctx, receive<R>& out, guatiao_provider_erro
 }
 
 template <class Slot, class Self, class R, class... P, class... Args>
-result<R> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
+result<typename shape<Slot>::call_answer> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
   static_assert(sizeof...(Args) == sizeof...(P), "guatiao: a slot called with the wrong number of arguments");
   static_assert((std::is_convertible_v<Args&&, P> && ...),
                 "guatiao: an argument is not one the slot takes (a tree handed over is moved in: std::move)");
+  // A tree handed over is freed or changed by the callee: not while a
+  // `reveal` callback reads one; nothing has been taken from the caller yet.
+  if constexpr ((hands_a_tree_v<P> || ...)) {
+    if (revealing()) return revealed_now();
+  }
   // What is handed over is held from here: freed when the call never
   // happens, the callee's once it does.
   std::tuple<send<P>...> sends{send<P>{P(std::forward<Args>(args))}...};
@@ -692,7 +751,8 @@ result<R> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
   auto fn = slot_fn<Slot>(self);
   if (!fn) return error_of(GUATIAO_ERR_UNSUPPORTED, std::string("the table has no ") + Slot::name);
   const guatiao_alloc* home = self.answer_alloc();
-  receive<R> out(home);
+  const guatiao_alloc* answer_home = Slot::sensitive ? wiping_alloc() : home;
+  receive<R, Slot::sensitive> out(answer_home);
   guatiao_provider_error err{};
   guatiao_status s = std::apply(
       [&](auto&... x) { return invoke_c<shape<Slot>::refuses>(fn, self.ctx(), out, err, x.arg()...); }, sends);
@@ -710,7 +770,7 @@ result<R> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
   words_guard words{err};
   if (s != GUATIAO_OK || settled != GUATIAO_OK) {
     struct drop_guard {
-      receive<R>& o;
+      receive<R, Slot::sensitive>& o;
       ~drop_guard() { o.drop(); }
     } dropped{out};
     if (s != GUATIAO_OK) return error_of(s, std::string(text(err.message)));
@@ -719,7 +779,7 @@ result<R> call_with(const Self& self, sig_tag<R(P...)>, Args&&... args) {
                                    " wrote a key that is not UTF-8 into the map it was lent; the entry was removed");
     return error_of(settled, std::string("moving what ") + Slot::name + " put into a lent tree into that tree's allocator");
   }
-  return out.take(home);
+  return out.take(answer_home);
 }
 
 template <class Slot, class Self, class... Args>
@@ -752,7 +812,7 @@ inline void or_throw(result<void>&& r) {
 /// The answer by value: `value() &&` refers into the temporary result,
 /// which is gone once this returns.
 template <class Slot, class Self, class... Args>
-typename shape<Slot>::answer call_slot(const Self& self, Args&&... args) {
+typename shape<Slot>::call_answer call_slot(const Self& self, Args&&... args) {
 #if GUATIAO_EXCEPTIONS
   return try_call_slot<Slot>(self, std::forward<Args>(args)...).value();
 #else
@@ -988,18 +1048,22 @@ result<R> run_method(P& p, X&&... x) noexcept {
 
 /// Writes an answer over the out slot without freeing what it holds (a
 /// carrier owns nothing): a tree moved into the allocator the carrier
-/// names, else this binary's default.
-inline const guatiao_alloc* carried(const guatiao_value* out) noexcept {
-  if (!out) return default_alloc();
+/// names, else `fallback` (the wiping allocator when sensitive, else
+/// this binary's default).
+inline const guatiao_alloc* carried(const guatiao_value* out, const guatiao_alloc* fallback = default_alloc()) noexcept {
+  if (!out) return fallback;
   const guatiao_alloc* a = nullptr;
   if (out->tag == GUATIAO_ABSENT) a = out->payload.map.alloc;
   else if (out->tag == GUATIAO_MAP && !out->payload.map.len && !out->payload.map.cap) a = out->payload.map.alloc;
   else if (out->tag == GUATIAO_LIST && !out->payload.list.len && !out->payload.list.cap) a = out->payload.list.alloc;
-  return usable_alloc(a) ? a : default_alloc();
+  return usable_alloc(a) ? a : fallback;
 }
 
+inline void wipe_std_string(std::string& s) noexcept { wipe_string(s); }
+
+template <bool Sensitive = false>
 inline guatiao_status put(guatiao_value* out, value&& v) noexcept {
-  const guatiao_alloc* home = carried(out);
+  const guatiao_alloc* home = carried(out, Sensitive ? wiping_alloc() : default_alloc());
   guatiao_value tree = v.release();
   guatiao_status s = settle(tree, home);
   if (s != GUATIAO_OK || !out) {
@@ -1009,9 +1073,11 @@ inline guatiao_status put(guatiao_value* out, value&& v) noexcept {
   *out = tree;
   return GUATIAO_OK;
 }
+template <bool Sensitive = false>
 inline guatiao_status put(guatiao_map* out, map&& m) noexcept {
+  const guatiao_alloc* fallback = Sensitive ? wiping_alloc() : default_alloc();
   const guatiao_alloc* a = out && !out->len && !out->cap ? out->alloc : nullptr;
-  const guatiao_alloc* home = usable_alloc(a) ? a : default_alloc();
+  const guatiao_alloc* home = usable_alloc(a) ? a : fallback;
   guatiao_value tree = std::move(m).into_value().release();
   guatiao_status s = settle(tree, home);
   if (s != GUATIAO_OK || !out || tree.tag != GUATIAO_MAP) {
@@ -1021,9 +1087,11 @@ inline guatiao_status put(guatiao_map* out, map&& m) noexcept {
   *out = tree.payload.map;
   return GUATIAO_OK;
 }
+template <bool Sensitive = false>
 inline guatiao_status put(guatiao_list* out, list&& l) noexcept {
+  const guatiao_alloc* fallback = Sensitive ? wiping_alloc() : default_alloc();
   const guatiao_alloc* a = out && !out->len && !out->cap ? out->alloc : nullptr;
-  const guatiao_alloc* home = usable_alloc(a) ? a : default_alloc();
+  const guatiao_alloc* home = usable_alloc(a) ? a : fallback;
   guatiao_value tree = std::move(l).into_value().release();
   guatiao_status s = settle(tree, home);
   if (s != GUATIAO_OK || !out || tree.tag != GUATIAO_LIST) {
@@ -1033,18 +1101,41 @@ inline guatiao_status put(guatiao_list* out, list&& l) noexcept {
   *out = tree.payload.list;
   return GUATIAO_OK;
 }
+template <bool Sensitive = false>
 inline guatiao_status put(guatiao_string* out, std::string&& s) noexcept {
   if (!out) return GUATIAO_ERR_NULL;
-  if (!is_utf8(s)) return GUATIAO_ERR_BAD_VALUE;
-  return make_string(default_alloc(), s, *out) ? GUATIAO_OK : GUATIAO_ERR_ALLOC;
+  if constexpr (Sensitive) {
+    guatiao_value v = blank();
+    guatiao_status st = guatiao_value_string(wiping_alloc(), str(s), &v);
+    wipe_std_string(s);
+    if (st != GUATIAO_OK) return st;
+    *out = v.payload.text;
+    return GUATIAO_OK;
+  } else {
+    if (!is_utf8(s)) return GUATIAO_ERR_BAD_VALUE;
+    return make_string(default_alloc(), s, *out) ? GUATIAO_OK : GUATIAO_ERR_ALLOC;
+  }
 }
-template <class T, std::enable_if_t<is_scalar_v<T>, int> = 0>
+template <bool Sensitive = false>
+inline guatiao_status put(guatiao_string* out, value&& v) noexcept {
+  if (!out) return GUATIAO_ERR_NULL;
+  if (!v.is_string()) return GUATIAO_ERR_WRONG_KIND;
+  guatiao_value tree = v.release();
+  guatiao_status s = settle(tree, Sensitive ? wiping_alloc() : default_alloc());
+  if (s != GUATIAO_OK) {
+    guatiao_value_free(&tree);
+    return s;
+  }
+  *out = tree.payload.text;
+  return GUATIAO_OK;
+}
+template <bool Sensitive = false, class T, std::enable_if_t<is_scalar_v<T>, int> = 0>
 guatiao_status put(T* out, T v) noexcept {
   if (!out) return GUATIAO_ERR_NULL;
   *out = v;
   return GUATIAO_OK;
 }
-template <class K>
+template <bool Sensitive = false, class K>
 guatiao_status put(guatiao_object* out, object<K>&& o) noexcept {
   if (!out) return GUATIAO_ERR_NULL;
   *out = o.release();
@@ -1054,13 +1145,14 @@ guatiao_status put(guatiao_object* out, object<K>&& o) noexcept {
 template <class Slot, class P, class R, class... A, class... C, std::size_t... I>
 guatiao_status serve(void* ctx, std::tuple<C...> c, sig_tag<R(A...)>, std::index_sequence<I...>) noexcept {
   constexpr bool words = shape<Slot>::refuses;
+  constexpr bool sensitive = Slot::sensitive;
   guatiao_provider_error* err = nullptr;
   if constexpr (words) err = std::get<sizeof...(C) - 1>(c);
   // Handed-over trees and objects are owned from here, so every refusal
   // below frees them.
   std::tuple<take<A>...> args{take<A>{std::get<I>(c)}...};
   if (!ctx) {
-    write_words(err, GUATIAO_ERR_NULL, "no provider behind this ctx");
+    write_words(err, GUATIAO_ERR_NULL, "no provider behind this ctx", sensitive);
     return GUATIAO_ERR_NULL;
   }
   guatiao_status refused = GUATIAO_OK;
@@ -1070,19 +1162,22 @@ guatiao_status serve(void* ctx, std::tuple<C...> c, sig_tag<R(A...)>, std::index
                 refused == GUATIAO_ERR_BAD_VALUE    ? "text that is not UTF-8"
                 : refused == GUATIAO_ERR_WRONG_KIND ? "an object that is not of its kind"
                 : refused == GUATIAO_ERR_ALLOC      ? "a tree handed over could not be moved into this side's allocator"
-                                                    : "a required argument was null");
+                                                    : "a required argument was null",
+                sensitive);
     return refused;
   }
-  result<R> r = run_method<Slot, R>(*static_cast<P*>(ctx), std::get<I>(args).get()...);
+  using invoked_t = typename Slot::template answer_of<P, decltype(std::get<I>(args).get())...>;
+  using held_t = std::conditional_t<sensitive && std::is_same_v<R, std::string> && answers_v<invoked_t, value>, value, R>;
+  result<held_t> r = run_method<Slot, held_t>(*static_cast<P*>(ctx), std::get<I>(args).get()...);
   (std::get<I>(args).finish(), ...);
   if (!r.ok()) {
-    write_words(err, static_cast<guatiao_status>(r.code()), r.error().message());
+    write_words(err, static_cast<guatiao_status>(r.code()), r.error().message(), sensitive);
     return static_cast<guatiao_status>(r.code());
   }
   if constexpr (!std::is_void_v<R>) {
-    guatiao_status s = put(std::get<sizeof...(A)>(c), std::move(*r));
+    guatiao_status s = put<sensitive>(std::get<sizeof...(A)>(c), std::move(*r));
     if (s != GUATIAO_OK) {
-      write_words(err, s, "the answer could not be written");
+      write_words(err, s, "the answer could not be written", sensitive);
       return s;
     }
   }
@@ -1260,8 +1355,8 @@ class lent : public K::template calls<lent<K>> {
 };
 
 namespace detail {
-template <class K>
-result<object<K>> receive<object<K>>::take(const guatiao_alloc*) {
+template <class K, bool Sensitive>
+result<object<K>> receive<object<K>, Sensitive>::take(const guatiao_alloc*) {
   object<K> o = object<K>::adopt(c);
   c = guatiao_object{};
   if (!o) return error_of(GUATIAO_ERR_NULL, "no object was answered");
