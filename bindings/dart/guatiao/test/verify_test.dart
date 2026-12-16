@@ -62,7 +62,7 @@ String digestOf(File file) =>
 /// The checked marker library and its replacement, each initialiser
 /// appending its id to `marker`; `library` is a copy of the checked one.
 ({File library, File replacement, File marker})? markerPair() {
-  final dir = Directory.systemTemp.createTempSync('guatiao-dart-verify-');
+  final dir = scratchDir('guatiao-dart-verify-');
   final marker = File('${dir.path}/marker.txt');
   String? build(String id) => buildC('ctor_marker.c', dir, id, [
     'MARKER_FILE="${marker.path.replaceAll(r'\', '/')}"',
@@ -90,7 +90,7 @@ void main() {
   setUpAll(libraryDir);
 
   test('a refusing check over the C greeter loads nothing', () {
-    final dir = Directory.systemTemp.createTempSync('guatiao-dart-verify-');
+    final dir = scratchDir('guatiao-dart-verify-');
     final file = buildC('greeter_in_c.c', dir, 'c_greeter');
     if (file == null) {
       markTestSkipped('no C compiler found');
@@ -114,7 +114,7 @@ void main() {
   });
 
   test('an accepting check over the C greeter loads it and says so', () {
-    final dir = Directory.systemTemp.createTempSync('guatiao-dart-verify-');
+    final dir = scratchDir('guatiao-dart-verify-');
     final file = buildC('greeter_in_c.c', dir, 'c_greeter');
     if (file == null) {
       markTestSkipped('no C compiler found');

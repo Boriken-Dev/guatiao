@@ -26,7 +26,7 @@ void main() {
   setUpAll(libraryDir);
 
   test('a watched directory follows the files added and removed', () {
-    final root = Directory.systemTemp.createTempSync('guatiao-dart-watch');
+    final root = scratchDir('guatiao-dart-watch');
     addTearDown(() {
       try {
         root.deleteSync(recursive: true);
@@ -64,7 +64,7 @@ void main() {
   });
 
   test('the same library from two sources is kept apart by its source', () {
-    final root = Directory.systemTemp.createTempSync('guatiao-dart-sources');
+    final root = scratchDir('guatiao-dart-sources');
     addTearDown(() {
       try {
         root.deleteSync(recursive: true);

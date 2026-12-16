@@ -47,20 +47,6 @@ func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHoldsOrIsRefusedForItsSt
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	host := testenv.ThreadID()
-	// A mapped library cannot be deleted on Windows, so its copy is left to
-	// the checkout's scratch folder rather than the test's cleanup.
-	copies := filepath.Join(t.TempDir(), "copies")
-	if runtime.GOOS == "windows" {
-		scratch := filepath.Join(repo, "target", "tmp", "go-tests")
-		if err := os.MkdirAll(scratch, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		dir, err := os.MkdirTemp(scratch, "rhai-copies-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		copies = dir
-	}
 	for _, refuse := range []bool{false, true} {
 		type look struct {
 			role   guatiao.Role
@@ -75,7 +61,7 @@ func TestACheckIsCalledOnTheEnginesOwnThreadAndItsAnswerHoldsOrIsRefusedForItsSt
 		}
 		err = reg.SetVerify(&guatiao.Verify{
 			Placement: guatiao.PlacementCopy,
-			Dir:       copies,
+			Dir:       filepath.Join(mappedDir(t), "copies"),
 			Check: func(c guatiao.Checked) error {
 				name := filepath.Base(c.Path)
 				mu.Lock()

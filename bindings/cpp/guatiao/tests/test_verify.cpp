@@ -47,7 +47,7 @@ std::vector<std::string> ran() {
 
 fs::path fresh_dir(const char* what) {
   static int n = 0;
-  fs::path dir = fs::temp_directory_path() /
+  fs::path dir = gt_test::scratch_root() /
                  (std::string("guatiao-cpp-verify-") + what + "-" +
                   std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" +
                   std::to_string(++n));

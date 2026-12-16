@@ -545,9 +545,18 @@ func TestASourceNoteIsToldOnce(t *testing.T) {
 // mappedDir is a directory for a library this process maps, which stays
 // mapped, so on Windows it is not removed after the test: Windows refuses
 // to delete a mapped image.
+//
+// It lives under the checkout's target/tmp, not the system temp: verified
+// loading refuses a copy directory another account can write to, and the
+// system temp may grant that.
 func mappedDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "guatiao-go-test-")
+	_, here, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(here), "..", "..", "..", "target", "tmp", "go-tests")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(root, "guatiao-go-test-")
 	if err != nil {
 		t.Fatal(err)
 	}

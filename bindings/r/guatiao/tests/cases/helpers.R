@@ -60,8 +60,17 @@ core_library <- function() if (identical(LIBRARY, LIBRARY_DIR)) workspace_librar
 
 # ---- C, built with R's own compiler -----------------------------------------
 
+# Under the checkout's target/tmp, not the system temp: verified loading
+# refuses a copy directory another account can write to, and the system temp
+# may grant that. Without a checkout it is the session's own temp.
+scratch_root <- function() {
+  root <- if (nzchar(REPO)) file.path(REPO, "target", "tmp", "r-tests") else tempdir()
+  dir.create(root, recursive = TRUE, showWarnings = FALSE)
+  root
+}
+
 scratch <- function(name) {
-  d <- tempfile(paste0("guatiao-r-", name, "-"))
+  d <- tempfile(paste0("guatiao-r-", name, "-"), tmpdir = scratch_root())
   dir.create(d, recursive = TRUE)
   normalizePath(d, winslash = "/")
 }

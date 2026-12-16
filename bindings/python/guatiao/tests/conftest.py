@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -17,3 +19,14 @@ def _default_library_dir() -> Path:
 
 
 os.environ.setdefault("GUATIAO_LIBRARY", str(_default_library_dir()))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: pytest.Config) -> None:
+    """Keeps `tmp_path` under the checkout, unless `--basetemp` names a place.
+
+    Verified loading refuses a copy directory another account can write to,
+    and the system temp may grant that.
+    """
+    if config.option.basetemp is None:
+        config.option.basetemp = _REPO_ROOT / "target" / "tmp" / "python-tests"

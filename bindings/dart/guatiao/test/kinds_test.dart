@@ -173,7 +173,7 @@ String? _buildCGreeter({
   final compilers = named.isNotEmpty
       ? [named]
       : ['clang', r'C:\Program Files\LLVM\bin\clang.exe', 'cc'];
-  final out = Directory.systemTemp.createTempSync('guatiao-dart-c-');
+  final out = scratchDir('guatiao-dart-c-');
   for (final cc in compilers) {
     try {
       final result = Process.runSync(cc, [

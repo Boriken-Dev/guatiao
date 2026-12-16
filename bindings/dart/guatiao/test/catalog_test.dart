@@ -25,7 +25,7 @@ String? buildCatalogLibrary() {
   final compilers = named.isNotEmpty
       ? [named]
       : ['clang', r'C:\Program Files\LLVM\bin\clang.exe', 'cc'];
-  final out = Directory.systemTemp.createTempSync('guatiao-dart-catalog-');
+  final out = scratchDir('guatiao-dart-catalog-');
   final file = '${out.path}/${dllFilename('catalog_library')}';
   for (final cc in compilers) {
     try {

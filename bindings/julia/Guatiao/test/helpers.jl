@@ -85,8 +85,16 @@ end
 
 const C_CONSUMER = joinpath(REPO, "crates", "guatiao", "tests", "c_consumer")
 
-"A fresh directory under the system's temporary one, left for the system to clean."
-scratch(name) = mktempdir(; prefix = "guatiao-julia-$name-", cleanup = false)
+"""
+A fresh directory under the checkout's `target/tmp`, not the system temp:
+verified loading refuses a copy directory another account can write to, and
+the system temp may grant that. It stays until `target/` is cleaned.
+"""
+function scratch(name)
+    root = joinpath(REPO, "target", "tmp", "julia-tests")
+    mkpath(root)
+    return mktempdir(root; prefix = "guatiao-julia-$name-", cleanup = false)
+end
 
 """
 The greeter written in C, in a directory of its own; `nothing` without a

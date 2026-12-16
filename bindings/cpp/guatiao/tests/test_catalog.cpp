@@ -85,7 +85,7 @@ std::string sha256_hex(const std::vector<std::uint8_t>& data) {
 /// counts from zero and may rename the file.
 fs::path fresh_copy() {
   static int n = 0;
-  fs::path dir = fs::temp_directory_path() /
+  fs::path dir = gt_test::scratch_root() /
                  ("guatiao-cpp-catalog-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
                   "-" + std::to_string(++n));
   fs::create_directories(dir);
