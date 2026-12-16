@@ -403,7 +403,11 @@ token.close()                                 # overwritten, then freed
 - A slot its kind marks `@sensitive` (`kinds.sensitive`, or
   `"sensitive": true` in the description) answers a `Value` kept in the
   wiping allocator, a text answer included (`kinds.SensitiveText`), never
-  a `str`.
+  a `str`. The caller builds converted arguments in the wiping allocator
+  and passes existing values as they are. The provider builds refusal
+  messages there and logs `[sensitive]` if an infallible slot fails.
+  The caller wipes unread answers and refusal messages and raises the
+  original status with the message `[sensitive]`.
 - **What Python cannot wipe**: a `str` or `bytes`. `to_python()`,
   `bytes(view)` or `str(...)` makes one, and Python keeps it until it
   collects it, possibly interned; a provider's own `str` is the same. Keep

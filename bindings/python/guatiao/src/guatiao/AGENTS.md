@@ -671,7 +671,11 @@ other.wipe()                             # any Value: overwritten, freed, left n
   the wiping allocator and the answer is a `Value` kept there, a text
   answer included (annotated `kinds.SensitiveText`, a `str` or a `Value`
   on the provider's side), never a `str`. A Python provider's answer is
-  built there.
+  built there. The caller builds converted arguments there and passes
+  existing values as they are. Python providers build sensitive refusal
+  messages there and log `[sensitive]` for a failure on an infallible
+  slot. The caller wipes unread answers and refusal messages and raises
+  the original status with the message `[sensitive]`.
 - **What cannot be wiped**: a `str` or `bytes` (`to_python()`,
   `bytes(view)`, `str(...)` make one), which Python keeps until it
   collects it, and a provider's own `str`.
