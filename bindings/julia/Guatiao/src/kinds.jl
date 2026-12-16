@@ -599,7 +599,9 @@ end
 
 function write_text(out::Ptr{GString}, result, sensitive::Bool = false)
     out == C_NULL && throw(GuatiaoError(NullArgument, "no slot for the answer"))
-    home = home_alloc(sensitive)
+    # The allocator the caller's carrier names, else this binding's (the wiping one for a secret).
+    named = unsafe_load(Ptr{Ptr{GAlloc}}(out + OWNED_ALLOC))
+    home = complete_alloc(named) ? named : home_alloc(sensitive)
     if sensitive && result isa Node
         whole = result isa ValueRef && isempty(result.path) && result.owner isa Value ? result.owner : result
         root = if whole isa Value && whole.alloc == home

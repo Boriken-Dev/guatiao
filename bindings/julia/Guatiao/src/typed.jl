@@ -25,6 +25,9 @@ refuse(path::Vector{Key}, what::AbstractString) =
 
 tag_name(p::Ptr{GValue}) = (t = load_tag(p); t < length(TAG_NAMES) ? string(TAG_NAMES[t+1]) : "an unknown kind")
 
+# What an error says the node held: its text, but only its tag for a secret.
+got(p::Ptr{GValue}, text::AbstractString) = guatiao_value_is_sensitive(p) ? tag_name(p) : text
+
 function strip_nothing(T)
     T isa Union || return T
     a = T.a === Nothing ? Union{} : strip_nothing(T.a)
@@ -58,15 +61,15 @@ function decode_at(::Type{T}, p::Ptr{GValue}, path::Vector{Key}) where {T}
     elseif T <: Integer
         text = number_text(p)
         text === nothing && refuse(path, "want an integer, got $(tag_name(p))")
-        any(c -> c == '.' || c == 'e' || c == 'E', text) && refuse(path, "want an integer, got $text")
+        any(c -> c == '.' || c == 'e' || c == 'E', text) && refuse(path, "want an integer, got $(got(p, text))")
         n = tryparse(T, text)
-        n === nothing && refuse(path, "$text does not fit $(T)")
+        n === nothing && refuse(path, "$(got(p, text)) does not fit $(T)")
         return n
     elseif T <: AbstractFloat
         text = number_text(p)
         text === nothing && refuse(path, "want a number, got $(tag_name(p))")
-        x = parse(T, text)
-        isfinite(x) || refuse(path, "$text does not fit $(T)")
+        x = tryparse(T, text)
+        (x === nothing || !isfinite(x)) && refuse(path, "$(got(p, text)) does not fit $(T)")
         return x
     elseif T === NumberText
         text = number_text(p)
@@ -91,7 +94,7 @@ function decode_at(::Type{T}, p::Ptr{GValue}, path::Vector{Key}) where {T}
         for x in instances(T)
             string(Symbol(x)) == s && return x
         end
-        refuse(path, "want one of $(join(string.(Symbol.(instances(T))), ", ")), got $(repr(s))")
+        refuse(path, "want one of $(join(string.(Symbol.(instances(T))), ", ")), got $(got(p, repr(s)))")
     elseif T <: Tuple
         t == TAG_LIST || refuse(path, "want a list, got $(tag_name(p))")
         types = fieldtypes(T)

@@ -39,7 +39,7 @@ mutable struct Claims
     claim::Symbol
     claim_task::Union{Nothing,Task}
     claim_depth::Int
-    readers::Int
+    @atomic readers::Int   # raised under `lock`, lowered without it: a read takes the lock once
 end
 Claims() = Claims(ReentrantLock(), 0, :none, nothing, 0, 0)
 
@@ -79,7 +79,7 @@ function release!(v::Value)
         r = v.root
         r == C_NULL && return C_NULL
         c.claim === :none || throw(InvalidStateException("this value is $(c.claim): it cannot be closed now", :busy))
-        c.readers > 0 && throw(InvalidStateException("this value is being read: it cannot be closed now", :busy))
+        (@atomic c.readers) > 0 && throw(InvalidStateException("this value is being read: it cannot be closed now", :busy))
         c.reveals > 0 && throw(InvalidStateException("this value is being revealed: it cannot be closed now", :busy))
         v.root = C_NULL
         return r
@@ -188,7 +188,7 @@ function claim!(o::AbstractOwner, what::Symbol)
             end
             throw(InvalidStateException("this value is $(c.claim): it cannot be $(what) now", :busy))
         end
-        c.readers > 0 && throw(InvalidStateException("this value is being read: it cannot be $(what) now", :busy))
+        (@atomic c.readers) > 0 && throw(InvalidStateException("this value is being read: it cannot be $(what) now", :busy))
         c.reveals > 0 && throw(InvalidStateException("this value is being revealed: it cannot be $(what) now", :busy))
         c.claim = what
         c.claim_task = t
@@ -226,17 +226,14 @@ function share_read!(o::AbstractOwner)
         if c.claim !== :none && !(c.claim === :changing && c.claim_task === t)
             throw(InvalidStateException("this value is $(c.claim): it cannot be read now", :busy))
         end
-        c.readers += 1
+        @atomic c.readers += 1
         return nothing
     end
 end
 
 function unshare_read!(o::AbstractOwner)
-    c = claims_of(o)
-    lock(c.lock) do
-        c.readers -= 1
-        return nothing
-    end
+    @atomic claims_of(o).readers -= 1
+    return nothing
 end
 
 function with_read(f, o::AbstractOwner)
@@ -420,7 +417,10 @@ end
 
 A read-only `AbstractVector{UInt8}` over a string's, number's or bytes'
 own memory, handed to `reveal`'s callback. Throws `InvalidStateException`
-once the callback returns, and `ArgumentError` on any write.
+once the callback returns, and `ArgumentError` on any write. It is for the
+task that called `reveal` only: the ended flag is not locked, so another
+task holding the view can still read it just after the callback returns.
+It has no `pointer`, and prints its length, never its bytes.
 """
 mutable struct RevealedBytes <: AbstractVector{UInt8}
     ptr::Ptr{UInt8}
@@ -434,17 +434,17 @@ function Base.size(b::RevealedBytes)
 end
 function Base.getindex(b::RevealedBytes, i::Int)
     b.active || throw(InvalidStateException("this revealed view has ended", :closed))
-    @boundscheck 1 <= i <= b.len || throw(BoundsError(b, i))
-    return unsafe_load(b.ptr, i)
+    p, n = b.ptr, b.len
+    @boundscheck 1 <= i <= n || throw(BoundsError(b, i))
+    return unsafe_load(p, i)
 end
 Base.setindex!(::RevealedBytes, v, i...) = throw(ArgumentError("a revealed view is read-only"))
-function Base.pointer(b::RevealedBytes)
-    b.active || throw(InvalidStateException("this revealed view has ended", :closed))
-    return b.ptr
-end
+# Every printing path (`show`, `display`, the REPL, a logger) names the length and never the bytes.
 function Base.show(io::IO, b::RevealedBytes)
     b.active ? print(io, "Guatiao.RevealedBytes(", b.len, " bytes)") : print(io, "Guatiao.RevealedBytes(ended)")
 end
+Base.show(io::IO, ::MIME"text/plain", b::RevealedBytes) = show(io, b)
+Base.summary(io::IO, b::RevealedBytes) = show(io, b)
 
 function revealable_slice(p::Ptr{GValue}, n::Node)
     t = load_tag(p)
@@ -503,6 +503,8 @@ function reveal(f, n::Node)
         return GC.@preserve owner f(view)
     finally
         view.active = false
+        view.ptr = C_NULL
+        view.len = 0
         lock(c.lock) do
             c.reveals -= 1
         end

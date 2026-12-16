@@ -160,13 +160,29 @@ end
         @test bytes isa Guatiao.RevealedBytes
         @test bytes isa AbstractVector{UInt8}
         @test bytes == codeunits(SENSITIVE_SECRET)
-        @test pointer(bytes) == ptr
+        @test bytes.ptr == ptr
+        @test_throws Exception pointer(bytes)
         @test_throws ArgumentError (bytes[1] = UInt8('X'))
         @test !occursin(SENSITIVE_SECRET, sprint(show, bytes))
+        # No printing path prints the bytes, as text or as hex.
+        shown = [
+            sprint(show, MIME"text/plain"(), bytes),
+            repr(MIME"text/plain"(), bytes),
+            sprint(print, bytes),
+            string(bytes),
+            sprint(summary, bytes),
+            sprint(io -> display(TextDisplay(io), bytes)),
+        ]
+        for s in shown
+            @test !occursin(SENSITIVE_SECRET, s)
+            @test !occursin("0x68", s)
+            @test !occursin("104", s)
+            @test occursin(string(length(SENSITIVE_SECRET)), s)
+        end
     end
     @test_throws InvalidStateException length(kept_view)
     @test_throws InvalidStateException kept_view[1]
-    @test_throws InvalidStateException pointer(kept_view)
+    @test kept_view.ptr == C_NULL && kept_view.len == 0
     @test occursin("ended", sprint(show, kept_view))
     close(secret)
 
@@ -381,4 +397,110 @@ end
     @test Base.invokelatest(getfield(into, :name), vault) == "keeper"
     close(reg)
     close(lib)
+end
+
+@enum SecretColor red green
+
+@testset "decode errors name the tag of a secret, never its text" begin
+    secret = Value("hunter2"; alloc = wiping_alloc())
+    e = try decode(SecretColor, secret) catch e; e end
+    @test e isa GuatiaoError
+    @test !occursin("hunter2", e.message)
+    @test occursin("string", e.message)
+    close(secret)
+
+    for (text, T) in (("99999999999999999999", Int8), ("1.5", Int), ("1e999", Float64))
+        num = Value(NumberText(text); alloc = wiping_alloc())
+        e = try decode(T, num) catch e; e end
+        @test e isa GuatiaoError
+        @test !occursin(text, e.message)
+        close(num)
+    end
+
+    # A value that is not a secret still says what it held.
+    plain = Value("hunter2")
+    e = try decode(SecretColor, plain) catch e; e end
+    @test e isa GuatiaoError && occursin("hunter2", e.message)
+    close(plain)
+end
+
+@testset "to_wire builds a secret's bytes in the wiping allocator" begin
+    secret = Value(Dict("secret" => SENSITIVE_SECRET); alloc = wiping_alloc())
+    out = Guatiao.wire_root(secret)
+    @test Guatiao.guatiao_alloc_is_wiping(Guatiao.recorded_alloc(out))
+    Guatiao.free_root(out)
+    @test from_wire(to_wire(secret)) isa Value
+    close(secret)
+
+    plain = Value(Dict("name" => "bo"))
+    out = Guatiao.wire_root(plain)
+    @test !Guatiao.guatiao_alloc_is_wiping(Guatiao.recorded_alloc(out))
+    Guatiao.free_root(out)
+    close(plain)
+end
+
+# ---- a served slot called directly: where does the provider build its answer ----
+
+# Calls slot `i` of `SensitiveVault` served by `T` the way a caller in any
+# language does: the carrier is `root`'s payload (or `root`, for a value),
+# naming `named` or nothing. Returns the answer's root and the status.
+function call_served(::Type{T}, i::Int, tag::Integer, named::Ptr{GAlloc}; key::String = "k") where {T}
+    table = Guatiao.table_for(SensitiveVault, T)
+    spec = Guatiao.kind(SensitiveVault)
+    f = unsafe_load(Ptr{Ptr{Cvoid}}(table + Guatiao.slot_offset(spec, i)))
+    ctx = Guatiao.hold(T())
+    root = Guatiao.new_root()
+    unsafe_store!(root, Guatiao.node_of(tag, Guatiao.GMap(C_NULL, 0, 0, named)))
+    out = tag == Guatiao.TAG_ABSENT ? root : root + Guatiao.PAYLOAD
+    err = Ref(Guatiao.GProviderError(0, Guatiao.NO_STRING))
+    status = GC.@preserve key err begin
+        if i == 1
+            ccall(f, UInt32, (Ptr{Cvoid}, Guatiao.GStr, Ptr{Cvoid}, Ref{Guatiao.GProviderError}), ctx, Guatiao.gstr(key), out, err)
+        else
+            ccall(f, UInt32, (Ptr{Cvoid}, Ptr{Cvoid}, Ref{Guatiao.GProviderError}), ctx, out, err)
+        end
+    end
+    Guatiao.release(ctx)
+    return root, status
+end
+
+# The allocator every owned node under `p` records, for the secret's own nodes.
+function allocs_under(p::Ptr{GValue})
+    t = Guatiao.load_tag(p)
+    own = Guatiao.recorded_alloc(p)
+    t == Guatiao.TAG_MAP || return [own]
+    out = [own]
+    for k in Guatiao.map_keys(p)
+        append!(out, allocs_under(Guatiao.map_find(p, k)))
+    end
+    return out
+end
+
+@testset "a Julia provider builds a sensitive answer in the allocator the carrier names, else the wiping one" begin
+    slots = ((1, Guatiao.TAG_ABSENT), (2, Guatiao.TAG_MAP), (3, Guatiao.TAG_STRING))
+    for T in (VaultKeeper, NativeVaultKeeper), (i, tag) in slots
+        # A carrier naming nothing: built in the wiping allocator.
+        root, status = call_served(T, i, tag, Ptr{GAlloc}(C_NULL))
+        @test status == 0
+        @test all(a -> Guatiao.guatiao_alloc_is_wiping(a), allocs_under(root))
+        v = Guatiao.adopt(root)
+        @test is_sensitive(v)
+        close(v)
+
+        # A carrier naming a watching allocator: built there, and nothing
+        # holding the secret was freed on the way.
+        w = watching_alloc()
+        lock(() -> (WATCH_HELD[] = 0), WATCH_LOCK)
+        root, status = call_served(T, i, tag, w)
+        @test status == 0
+        # A secret already in the wiping allocator is copied back into it whatever the
+        # carrier names (the library's copy rule), never into an allocator that does not wipe.
+        in_w = all(==(w), allocs_under(root))
+        @test in_w || all(a -> Guatiao.guatiao_alloc_is_wiping(a), allocs_under(root))
+        @test in_w || T === NativeVaultKeeper
+        @test lock(() -> WATCH_HELD[], WATCH_LOCK) == 0
+        Guatiao.adopt(root, in_w ? w : Guatiao.recorded_alloc(root)) |> close
+        @test !in_w || lock(() -> WATCH_HELD[], WATCH_LOCK) >= 1   # the watcher does see a freed secret
+        Libc.free(w)
+    end
 end
