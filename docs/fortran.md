@@ -213,15 +213,32 @@ into it keeps state no host can see.
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A `character` buffer you copy it into
-is yours, and you can overwrite it before it goes;
-`guatiao_value_wipe` overwrites a tree you hold in another allocator.
+A secret built in the wiping allocator (`guatiao_wiping_alloc()`) is
+overwritten with zeros when guatiao frees it, and copies stay in the
+wiping allocator even if `clone` names another allocator:
 
-Fortran reads a kind description's `"sensitive": true` and does nothing
-with it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+```fortran
+type(guatiao_allocator) :: wipe
+type(guatiao_value) :: token
+
+wipe = guatiao_wiping_alloc()
+token = guatiao_map(alloc=wipe)
+! ...
+call token%close()  ! overwritten, then freed
+```
+
+- `v%is_sensitive()` reports whether `v` lives in the wiping allocator.
+  `call v%wipe(stat, errmsg)` overwrites and frees a tree in any allocator,
+  turning the handle null (`GUATIAO_STAT_CLOSED` on a closed handle,
+  `GUATIAO_STAT_READ_ONLY` on a borrowed view).
+- A `character` buffer copied out via `v%get(...)` or `v%string_or('')`
+  is yours to overwrite before it goes; `v%raw()` inspects the node's
+  own storage without copying.
+- A kind slot marked `"sensitive": true` passes `guatiao_wiping_alloc()`
+  in its carrier on generated remote calls and falls back to it when an
+  uncarried C caller invokes a served slot. A sensitive `text` slot
+  answers `type(guatiao_value), intent(inout) :: answer` kept in the
+  wiping allocator rather than `character(:), allocatable`.
 
 ## Threads
 

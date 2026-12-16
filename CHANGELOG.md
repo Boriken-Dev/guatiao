@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **Secrets in Fortran**: `guatiao_wiping_alloc()`, `is_sensitive()` and
+  `wipe()` on `guatiao_value`, and `"sensitive": true` support in
+  `guatiao-kind` (passing the wiping allocator in carriers, falling back
+  to it when uncarried, and answering sensitive `text` slots as a
+  `guatiao_value` rather than a language string).
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

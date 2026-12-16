@@ -19,7 +19,7 @@ nothing of it. The sources are pure Fortran (one `.F90` file chooses
 
 | `use` | what |
 | --- | --- |
-| `guatiao` | `guatiao_value`, `guatiao_text`, the constructors, statuses and tags, `GUATIAO_C_TRUE`/`GUATIAO_C_FALSE` (a C `bool`), `guatiao_error`, `guatiao_allocator`, `guatiao_use_library`; schemas and `guatiao_config`; the wire encoding and channels (`guatiao_wire`); `guatiao_registry`, `guatiao_instance`; `guatiao_impl`, `guatiao_kind`, `guatiao_serving`, `guatiao_remote`; `guatiao_library` |
+| `guatiao` | `guatiao_value`, `guatiao_text`, the constructors, statuses and tags, `GUATIAO_C_TRUE`/`GUATIAO_C_FALSE` (a C `bool`), `guatiao_error`, `guatiao_allocator`, `guatiao_wiping_alloc`, `guatiao_use_library`; schemas and `guatiao_config`; the wire encoding and channels (`guatiao_wire`); `guatiao_registry`, `guatiao_instance`; `guatiao_impl`, `guatiao_kind`, `guatiao_serving`, `guatiao_remote`; `guatiao_library` |
 | `guatiao_kinds` | what a kind's own module uses for its glue: served boxes, carriers, lent and handed-over arguments, objects |
 | `guatiao_kind_writer` | `guatiao_write_kinds(document, path, module, check, stat, errmsg)` and `guatiao_kinds_source(document_text, module, source, text, stat, errmsg)`: a kind module written from a kinds document (what `guatiao-kind` runs) |
 | `guatiao_serde` | over the `guatiao_serde` library: `guatiao_parse`, `guatiao_emit`: JSON, TOML, YAML; `guatiao_visit`, `guatiao_emit_walker`: a document into and out of a derived type of your own, no value built; `guatiao_serde_use_library` |
@@ -113,7 +113,8 @@ exact text, JSON's grammar), `guatiao_of(x, alloc)` for a `logical`,
 `integer(int8)` array. `alloc` is a `type(guatiao_allocator)` (`%ptr`,
 the address of a `guatiao_alloc` that outlives every tree built through
 it); without it trees are built on guatiao's own heap
-(`guatiao_default_allocator()`).
+(`guatiao_default_allocator()`), and secrets belong in
+`guatiao_wiping_alloc()` (overwritten with zeros when freed).
 
 **Places**: `v%key(k)`, `v%item(i)` (from 1; 0 the last, -1 the one
 before), `v%at(s1, ..., s8)` (each step text or an integer). Fortran
@@ -124,7 +125,8 @@ use `associate`.
 `_STRING`, `_BYTES`, `_LIST`, `_MAP`), `is_absent()`, `is_null()`,
 `length()` (entries, elements, bytes), `has(k)`, `keys()` (an array of
 `guatiao_text`, `%text`, insertion order), `path_text()` (the intake
-grammar, positions from 0), `is_closed()`, `raw()` (the node's address
+grammar, positions from 0), `is_sensitive()` (in the wiping allocator),
+`is_closed()`, `raw()` (the node's address
 now). With a fallback: `bool_or`, `int_or` (int64: a fraction, an
 exponent, another kind or out of range falls back, never truncates),
 `real_or` (real64, no finite one falls back), `string_or`,
@@ -142,9 +144,12 @@ the same types (a `guatiao_value` is copied, its source left as it was);
 reals are written as the shortest text that reads back the same, `-0`
 kept, NaN and the infinities refused. `remove(k)`, `remove_item(i)`,
 `clear()`, `copy_from(src)` (a map's entries, collisions replaced),
-`clone(alloc)`. A container grows through the allocator it records, so
+`clone(alloc)` (secrets stay in the wiping allocator), `wipe(stat, errmsg)`
+(overwrites and frees the tree in any allocator, turning it null). A
+container grows through the allocator it records, so
 what is added to a tree another side lent lands in its allocator. A
-read-only handle answers `GUATIAO_STAT_READ_ONLY` from every write.
+read-only handle answers `GUATIAO_STAT_READ_ONLY` from every write and
+from `wipe`.
 
 `guatiao_value_from_raw(node, alloc)` takes over a tree a C function
 wrote into a `guatiao_value` at `node`: its 40 bytes move into a new
@@ -375,8 +380,12 @@ it as `<kind>_bind`), `guatiao_bind_instance(instance, kind, remote%r)`,
 than the kind's or carries another floor hash. A slot left null answers
 `GUATIAO_ERR_UNSUPPORTED` (a Rust caller would run
 the kind's default body instead); a closed remote `GUATIAO_ERR_GONE`. A
-tree answer is built in the registry's allocator (the carrier the remote
-passes names it) and moved there when the callee built it elsewhere; a
+tree answer is built in the registry's allocator—or
+`guatiao_wiping_alloc()` when the slot is marked `"sensitive": true`
+(the carrier the remote passes names it)—and moved there when the callee
+built it elsewhere; a sensitive `text` slot likewise answers a
+`guatiao_value` kept in the wiping allocator rather than a language
+string; a
 tree lent to a slot is moved, once the call returns, into the allocator
 it recorded when it was lent, whatever the callee grew it with or wrote
 over it, and a refused move is the call's error when the slot answered.
@@ -398,7 +407,9 @@ valid for the call; scalars their `iso_c_binding`/`int64` kinds (a
 so past 2^63 - 1 it is negative and 2^64 - 1 is -1), `bool` `logical`; a
 tree answer a `guatiao_value` holding an empty map in the carrier's
 allocator, filled in place (an answer the method replaces is copied
-there); a `guatiao_string` answer `character(:), allocatable`; a borrowed
+there); a `guatiao_string` answer `character(:), allocatable` (or
+`type(guatiao_value), intent(inout)` kept in the wiping allocator when
+the slot is marked sensitive); a borrowed
 tree a read-only `guatiao_value`, a lent one a writable one, both closed
 when the call returns (keep a copy and it reads closed); a tree handed
 over a `guatiao_value` the method owns; an object handed over a
@@ -562,7 +573,8 @@ refuse the call on a non-zero one: without it a refused move answers an
 absent tree), `guatiao_borrowed_map`, `guatiao_borrowed_list`,
 `guatiao_borrowed_value`, `guatiao_take_object`, `guatiao_lend_object`
 and `guatiao_end_lent_object`, `guatiao_serve_object`,
-`guatiao_lend_impl`, `guatiao_string_out`), calls the method in a
+`guatiao_lend_impl`, `guatiao_string_out`,
+`guatiao_sensitive_text_carrier`, `guatiao_sensitive_string_out`), calls the method in a
 `select type`, and answers `guatiao_failed(error, err)` or
 `guatiao_warn(error, slot)`.
 
