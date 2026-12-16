@@ -20,7 +20,7 @@ import { ALLOC, OWNED, PROVIDER_ERROR, SIZE, Status, Tag, VALUE } from '../src/a
 import { describeInterfaces } from '../src/describe.js';
 import { generate } from '../src/generate.js';
 import { borrow } from '../src/ffi.js';
-import { BadValue, Ref, Registry, type RevealedBytes, Value, wipingAlloc } from '../src/index.js';
+import { BadValue, GuatiaoError, Ref, Registry, type RevealedBytes, Value, wipingAlloc } from '../src/index.js';
 import {
   type Implementation,
   Kind,
@@ -73,6 +73,7 @@ function getWatchProtos(): { alloc: unknown; free: unknown } {
 
 class Watching implements Disposable {
   held = 0;
+  freed = 0;
   readonly alloc: bigint;
   readonly #callbacks: bigint[];
 
@@ -86,6 +87,7 @@ class Watching implements Disposable {
     const secretBytes = Buffer.from(SECRET, 'utf8');
     const onAlloc = k.register((_c: unknown, size: number, align: number) => baseAlloc(ctx, size, align), k.pointer(allocProto as never));
     const onFree = k.register((_c: unknown, p: bigint | null, size: number, align: number) => {
+      this.freed += 1;
       if (p && size > 0) {
         const bytes = n.bytesAt(p, size);
         if (Buffer.from(bytes).includes(secretBytes)) this.held += 1;
@@ -990,5 +992,217 @@ export interface DistVault {
     const doc = await describeInterfaces(tsFile);
     expect(doc.kinds[0]!.slots[0]!.sensitive).toBe(true);
     expect(doc.kinds[0]!.slots[0]!.answer).toEqual({ type: 'text' });
+  });
+});
+
+// ---- a sensitive slot's refusal, arguments and refused answers -----------------
+
+class Refusing extends Provider implements Implementation<typeof Vault> {
+  static override readonly kinds = [Vault];
+  read(): unknown {
+    throw new BadValue(SECRET);
+  }
+  every(): MapAnswer {
+    throw new BadValue(SECRET);
+  }
+  pin(): SensitiveText {
+    return SECRET;
+  }
+  name(): string {
+    return 'refusing';
+  }
+}
+
+class PlainRefusing extends Provider implements Implementation<typeof PlainVault> {
+  static override readonly kinds = [PlainVault];
+  read(): unknown {
+    throw new BadValue(SECRET);
+  }
+  every(): MapAnswer {
+    return {};
+  }
+  pin(): string {
+    return SECRET;
+  }
+  name(): string {
+    return 'plain';
+  }
+}
+
+function holdsNoSecret(error: unknown): void {
+  const e = error as Error;
+  const shown = [e.message, String(e), inspect(e), JSON.stringify(e), ...Object.getOwnPropertyNames(e).map((k) => String((e as never)[k]))];
+  for (const text of shown) expect(text).not.toContain(SECRET);
+}
+
+describe('a sensitive slot that refuses', () => {
+  it('carries the status and [sensitive], never the words, and a plain slot keeps its words', () => {
+    using reg = new Registry('refusing-host', '0.1');
+    reg.registerLibrary(library('refusing_lib', '1.0', { providers: [Refusing, PlainRefusing] }));
+    const vault = reg.bind('refusing_lib_refusing', Vault);
+    const plain = reg.bind('refusing_lib_plain_refusing', PlainVault);
+
+    for (const refuse of [() => vault.read('k'), () => vault.every()]) {
+      let caught: unknown;
+      try {
+        refuse();
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(BadValue);
+      expect((caught as BadValue).status).toBe(Status.ERR_BAD_VALUE);
+      expect((caught as BadValue).message).toBe('[sensitive]');
+      expect(String(caught)).toContain('[sensitive]');
+      holdsNoSecret(caught);
+    }
+
+    expect(() => plain.read('k')).toThrow(SECRET);
+  });
+
+  it('frees the refusal and any answer unread, overwriting what an allocator that does not wipe held', () => {
+    const k = n.koffi();
+    const proto = k.proto('uint32_t refused_fn(void *ctx, void *out, void *err)');
+    const Refused = kind('node_refused', {
+      floorHash: 0x52454655,
+      methods: {
+        text: { answer: t.text, fallible: true, sensitive: true },
+        value: { answer: t.value, fallible: true, sensitive: true },
+        map: { answer: t.map, fallible: true, sensitive: true },
+        list: { answer: t.list, fallible: true, sensitive: true },
+      },
+    });
+    const shapes: [string, unknown, number, number][] = [
+      ['text', SECRET, Tag.STRING, SIZE.string],
+      ['value', SECRET, -1, SIZE.value],
+      ['map', { key: SECRET }, Tag.MAP, SIZE.map],
+      ['list', [SECRET], Tag.LIST, SIZE.map],
+    ];
+    for (const [name, plain, tag, width] of shapes) {
+      using answer = new Watching();
+      using message = new Watching();
+      const answered = new Value(plain, { alloc: answer.alloc });
+      const answerNode = answered.moveOut();
+      answered.close();
+      const said = new Value(SECRET, { alloc: message.alloc });
+      const messageNode = said.moveOut();
+      said.close();
+      const callback = k.register((_ctx: unknown, out: bigint, err: bigint) => {
+        n.copy(out, tag === -1 ? answerNode : answerNode + BigInt(VALUE.payload), width);
+        n.setU32(err, PROVIDER_ERROR.status, Status.ERR_NOT_FOUND);
+        n.copy(err + BigInt(PROVIDER_ERROR.message), messageNode + BigInt(VALUE.payload), SIZE.string);
+        return Status.ERR_NOT_FOUND;
+      }, k.pointer(proto));
+      const table = n.alloc(8 + 8 * 4);
+      try {
+        n.setU32(table, 0, 8 + 8 * 4);
+        n.setU32(table, 4, Refused.floorHash);
+        n.setPtr(table, 8 + 8 * ['text', 'value', 'map', 'list'].indexOf(name), callback);
+        const remote = Refused.bind(table, 8 + 8 * 4, null) as unknown as Record<string, () => unknown>;
+        let caught: unknown;
+        try {
+          remote[name]!();
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(GuatiaoError);
+        expect((caught as GuatiaoError).status).toBe(Status.ERR_NOT_FOUND);
+        expect((caught as GuatiaoError).message).toBe('[sensitive]');
+        holdsNoSecret(caught);
+        expect(message.freed, `${name}: the message is freed`).toBe(1);
+        expect(message.held, `${name}: the message is overwritten first`).toBe(0);
+        expect(answer.freed, `${name}: the answer is freed`).toBeGreaterThan(0);
+        expect(answer.held, `${name}: the answer is overwritten first`).toBe(0);
+      } finally {
+        k.unregister(callback);
+        n.release(table);
+        n.release(answerNode);
+        n.release(messageNode);
+      }
+    }
+  });
+});
+
+describe('a sensitive slot called with arguments', () => {
+  it('builds each converted argument in the wiping allocator and passes a held Value as it is', () => {
+    const Checked = kind('node_checked_args', {
+      floorHash: 0x43484b41,
+      methods: {
+        check: {
+          args: [t.map, t.list, t.value, t.taken(t.value), t.value, t.taken(t.map)],
+          answer: t.bool,
+          required: true,
+          sensitive: true,
+        },
+        plain: { args: [t.map, t.value], answer: t.bool, required: true },
+      },
+    });
+    class Checking extends Provider {
+      static override readonly kinds = [Checked];
+      check(map: Ref, list: Ref, value: Ref, taken: Value, existing: Ref, takenMap: Value): boolean {
+        try {
+          return (
+            map.isSensitive &&
+            list.isSensitive &&
+            value.isSensitive &&
+            taken.isSensitive &&
+            takenMap.isSensitive &&
+            !existing.isSensitive
+          );
+        } finally {
+          taken.close();
+          takenMap.close();
+        }
+      }
+      plain(map: Ref, value: Ref): boolean {
+        return map.isSensitive || value.isSensitive;
+      }
+    }
+    using reg = new Registry('checked-args', '0.1');
+    reg.registerLibrary(library('checked_lib', '1.0', { providers: [Checking] }));
+    const remote = reg.bind('checked_lib_checking', Checked);
+    using existing = new Value('held');
+    expect(remote.check({ key: SECRET }, [SECRET], SECRET, SECRET, existing, { key: SECRET })).toBe(true);
+    expect(remote.plain({ key: SECRET }, SECRET)).toBe(false);
+  });
+
+  it('builds text and bytes arguments in the wiping allocator, wiped once the call ends', () => {
+    const k = n.koffi();
+    const proto = k.proto('uint32_t seen_fn(void *ctx, guatiao_str text, guatiao_bytes data)');
+    const Seen = kind('node_seen_args', {
+      floorHash: 0x5345454e,
+      methods: {
+        put: { args: [t.str, t.bytes], required: true, sensitive: true },
+        plain: { args: [t.str, t.bytes], required: true },
+      },
+    });
+    const text = `${SECRET}${'-'.repeat(48)}`;
+    for (const sensitive of [true, false]) {
+      const seen: { ptr: bigint; len: number }[] = [];
+      const callback = k.register((_ctx: unknown, a: n.StrArg, b: n.StrArg) => {
+        for (const arg of [a, b]) {
+          const ptr = BigInt(arg.ptr as bigint);
+          seen.push({ ptr, len: arg.len });
+          expect(Buffer.from(n.bytesAt(ptr, arg.len)).toString('latin1')).toBe(text);
+        }
+        return Status.OK;
+      }, k.pointer(proto));
+      const table = n.alloc(8 + 16);
+      try {
+        n.setU32(table, 0, 8 + 16);
+        n.setU32(table, 4, Seen.floorHash);
+        n.setPtr(table, sensitive ? 8 : 16, callback);
+        const remote = Seen.bind(table, 8 + 16, null) as unknown as Record<string, (a: string, b: Uint8Array) => void>;
+        remote[sensitive ? 'put' : 'plain']!(text, Buffer.from(text));
+        expect(seen).toHaveLength(2);
+        for (const { ptr, len } of seen) {
+          // Past the allocator's own bookkeeping, a freed wiping block reads as zeros.
+          const tail = Buffer.from(n.bytesAt(ptr + 16n, len - 16));
+          if (sensitive) expect(tail.every((byte) => byte === 0)).toBe(true);
+        }
+      } finally {
+        k.unregister(callback);
+        n.release(table);
+      }
+    }
   });
 });

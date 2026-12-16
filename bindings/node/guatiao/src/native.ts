@@ -493,13 +493,14 @@ export function freeNode(node: bigint): void {
  * Frees an owned `guatiao_string` at `at` through what it records, by
  * wrapping it in a string value in scratch memory.
  */
-export function freeString(at: bigint): void {
+export function freeString(at: bigint, wipe = false): void {
   if (size(at, OWNED.cap) === 0) return;
   const node = alloc(SIZE.value);
   try {
     setU32(node, VALUE.tag, Tag.STRING);
     copy(node + BigInt(VALUE.payload), at, SIZE.string);
-    freeNode(node);
+    if (wipe) core().fn.guatiao_value_wipe!(node);
+    else freeNode(node);
   } finally {
     release(node);
   }
@@ -526,6 +527,18 @@ export function check(status: number, err?: bigint): void {
     zero(at, SIZE.string);
   }
   raiseForStatus(status, message);
+}
+
+/**
+ * Frees the message of the `guatiao_provider_error` at `err` unread: through
+ * the wiping allocator when it was built there, else overwritten first and
+ * freed through the allocator it records.
+ */
+export function discardError(err: bigint): void {
+  const at = err + BigInt(PROVIDER_ERROR.message);
+  const wiping = Boolean(core().fn.guatiao_alloc_is_wiping!(ptrAt(at, OWNED.alloc)));
+  freeString(at, !wiping);
+  zero(at, SIZE.string);
 }
 
 /** Zeroed scratch for one call, freed by `done()`. */

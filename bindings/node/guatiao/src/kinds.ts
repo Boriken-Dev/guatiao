@@ -291,6 +291,9 @@ export type ListAnswer = ListRef | Value | readonly unknown[];
  * @internal
  */
 export class Scope {
+  /** Whether the call is to a sensitive slot: what it converts for the callee is built in the wiping allocator. */
+  constructor(readonly sensitive = false) {}
+
   #open = true;
   readonly #keep: unknown[] = [];
   readonly #after: (() => void)[] = [];
@@ -695,14 +698,23 @@ function textArg(arg: unknown, what: string): string {
   }
 }
 
+/** A text or bytes `node` built in the wiping allocator, as the borrowed view a slot takes, wiped when the call ends. */
+function wipingArgument(built: Value, scope: Scope): n.StrArg {
+  scope.after(() => built.close());
+  const node = built.requireNode();
+  const len = n.size(node, VALUE.payload + OWNED.len);
+  return { ptr: len ? n.ptrAt(node, VALUE.payload + OWNED.ptr) : null, len };
+}
+
 class Str extends ShapeImpl {
   readonly name = 'str';
   override readonly cArg = 'guatiao_str';
   override describe(): TypeDescription {
     return { type: 'str' };
   }
-  override pass(value: unknown): unknown {
+  override pass(value: unknown, scope: Scope): unknown {
     if (typeof value !== 'string') throw new TypeError(`t.str takes a string, not ${typeof value}`);
+    if (scope.sensitive) return wipingArgument(new Value(value, { alloc: wipingAlloc() }), scope);
     return n.str(value);
   }
   override receive(arg: unknown): unknown {
@@ -723,8 +735,10 @@ class Bytes extends ShapeImpl {
   override describe(): TypeDescription {
     return { type: 'bytes' };
   }
-  override pass(value: unknown): unknown {
-    return n.bytesArg(bytesOf(value, 't.bytes'));
+  override pass(value: unknown, scope: Scope): unknown {
+    const bytes = bytesOf(value, 't.bytes');
+    if (scope.sensitive) return wipingArgument(new Value(bytes, { alloc: wipingAlloc() }), scope);
+    return n.bytesArg(bytes);
   }
   override receive(arg: unknown): unknown {
     const view = arg as StrView;
@@ -793,7 +807,7 @@ class Text extends ShapeImpl {
     }
   }
   override drop(out: bigint): void {
-    n.freeString(out);
+    n.freeString(out, this.sensitive);
   }
   override write(out: bigint, result: unknown): void {
     if (this.sensitive) {
@@ -892,7 +906,7 @@ class Tree extends ShapeImpl {
         scope.after(() => unmarkBorrowed(value.owner));
         ref = value;
       } else {
-        const built = scope.keep(new Value(value));
+        const built = scope.keep(new Value(value, scope.sensitive ? { alloc: wipingAlloc() } : {}));
         scope.after(() => built.close());
         ref = built;
       }
@@ -913,7 +927,7 @@ class Tree extends ShapeImpl {
       return this.#arm(node);
     }
     // Handed over: given up now; freed if the call never happens.
-    const node = scope.own(ownedTree(value, this.tag, binding()));
+    const node = scope.own(ownedTree(value, this.tag, scope.sensitive ? wipingAlloc() : binding()));
     scope.given(() => n.freeNode(node));
     return this.#arm(node);
   }
@@ -938,7 +952,8 @@ class Tree extends ShapeImpl {
 
   override drop(out: bigint): void {
     const node = this.#nodeOver(out, n.alloc(SIZE.value));
-    n.freeNode(node);
+    if (this.sensitive) n.core().fn.guatiao_value_wipe!(node);
+    else n.freeNode(node);
     n.release(node);
   }
 
@@ -1813,7 +1828,7 @@ export class RemoteImpl {
     }
     const fn = this.#slotFn(slot);
     if (fn === undefined) throw new Unsupported(`this ${this.kind.name} table has no ${slot.name}`);
-    const scope = new Scope();
+    const scope = new Scope(slot.sensitive);
     try {
       const cArgs: unknown[] = new Array(args.length);
       // Handed-over arguments last: a conversion that fails before them
@@ -1833,6 +1848,13 @@ export class RemoteImpl {
       // settle's, which is otherwise the call's error.
       const settled = scope.settle();
       if (status !== Status.OK) {
+        if (slot.sensitive) {
+          // The words are never read into a string, and whatever the slot
+          // wrote is freed unread.
+          if (err !== undefined) n.discardError(err);
+          if (out !== undefined) slot.answer!.drop(out);
+          throw errorFor(status, '[sensitive]');
+        }
         if (err !== undefined) n.check(status, err);
         throw errorFor(status, `${slot.name} failed, which its kind says it cannot`);
       }
