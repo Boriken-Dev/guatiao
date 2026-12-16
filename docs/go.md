@@ -401,6 +401,15 @@ concurrent use, nor is a `Registry`; a remote may be called from any
 goroutine, as its provider allows. What C holds of a Go value is a
 `cgo.Handle`, never a Go pointer.
 
+On Windows, Go's runtime refuses to enter a callback on a thread it did not
+start when more than 64 MiB of that thread's stack lie below the call, and
+aborts the process. A script engine's thread can reserve more (Rhai's
+reserves what its limits need), so a slot or check called there answers
+`ErrUnsupported`, with the reason for the check and for a slot that can
+refuse with words, and the call does not run. A destroy or release slot
+called there is skipped, and what it would free stays held. Nothing else
+changes the thread a Go callback runs on.
+
 ## What Go does not do that Python does
 
 - **Describe a kind while the program runs.** Serving a slot needs a C
@@ -462,6 +471,8 @@ JavaScript, Lua) reads its library's files on its engine's own thread and the
 check runs there, and a provider call may load on its caller's thread. It must
 be safe to share, and what it uses must stay valid until the core releases the
 setting, which can come after a replacement, `SetVerify(nil)` or `Close`
-returned. A check that calls its own registry gets `ErrBusy`. What a check
+returned. A check that calls its own registry gets `ErrBusy`. On Windows a check
+called on a thread reserving more than 64 MiB of stack (a Rhai engine's, as
+above) refuses the file with that reason instead of running. What a check
 does and does not cover is in
 [what the check does not cover](index.md#what-the-check-does-not-cover).

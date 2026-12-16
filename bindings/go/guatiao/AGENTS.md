@@ -698,3 +698,12 @@ A slot this module serves (a provider, an object) runs on the thread that
 calls it, a thread Go did not start included: nothing is queued, so a
 library's own threads may call a Go provider at once, and the provider
 guards what it shares as any Go value shared between goroutines does.
+
+On Windows Go's runtime aborts a callback entered on a thread it did not
+start when more than 64 MiB of stack lie below the call (`needm`, "bad g0
+stack"). The C trampolines (`internal/native/pools.c`, and the ones
+`guatiao-kind` writes) check that with `VirtualQuery` and answer
+`ErrUnsupported` instead, with a message where the slot can carry one; a
+destroy or release slot is skipped. A Rhai engine's thread is the case: its
+stack is sized from its limits (`guatiao-source-rhai`'s `limits.rs`), about 300 MiB
+in a debug build.
