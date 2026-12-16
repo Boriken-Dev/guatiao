@@ -36,13 +36,23 @@ end
 
 The node `n` (a `Value` or a view into one) in the wire encoding: a tag
 byte per node, LEB128 lengths, a number as its own text, a map in its
-order. `from_wire`, in any language, reads the same tree back.
+order. `from_wire`, in any language, reads the same tree back. The bytes
+of a secret are built in the wiping allocator, but the `Vector{UInt8}`
+returned is Julia memory nothing wipes: `fill!` it when done.
 """
 function to_wire(n::Node)
+    return take_bytes(wire_root(n))
+end
+
+"The encoding of `n` as a BYTES root, built in the wiping allocator when `n` is a secret."
+function wire_root(n::Node)
     out = new_root()
-    status = @held n guatiao_wire_encode(binding_alloc(), require_node(n), out)
+    status = @held n begin
+        p = require_node(n)
+        guatiao_wire_encode(guatiao_value_is_sensitive(p) ? wiping_alloc() : binding_alloc(), p, out)
+    end
     status == 0 || (free_root(out); check(status))
-    return take_bytes(out)
+    return out
 end
 
 """

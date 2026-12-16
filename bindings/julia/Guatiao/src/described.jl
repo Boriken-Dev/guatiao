@@ -147,6 +147,7 @@ function kind_declarations(document; known = ())
             where = "$name.$(s["name"])"
             args = [Expr(:(::), Symbol(a["name"]), described_arg(a, types, "$where($(a["name"]))")) for a in get(s, "args", [])]
             line = Expr(:(::), Expr(:call, Symbol(s["name"]), args...), described_answer(get(s, "answer", nothing), types, "$where answer"))
+            get(s, "sensitive", false) === true && (line = Expr(:macrocall, Symbol("@sensitive"), LineNumberNode(0), line))
             get(s, "fallible", false) === true && (line = Expr(:macrocall, Symbol("@fallible"), LineNumberNode(0), line))
             get(s, "required", false) === true && (line = Expr(:macrocall, Symbol("@required"), LineNumberNode(0), line))
             push!(slots.args, line)

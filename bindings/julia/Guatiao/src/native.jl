@@ -22,6 +22,7 @@ const LOADED = Dict{String,NativeLib}()
 # kept, in this package or another, are resolved again.
 const GENERATION = Ref(0)
 const BINDING_ALLOC = Ref{Ptr{GAlloc}}(C_NULL)
+const WIPING_ALLOC = Ref{Ptr{GAlloc}}(C_NULL)
 
 # Each surface's own environment variable (consulted before
 # GUATIAO_LIBRARY) and a symbol only it exports.
@@ -221,6 +222,10 @@ const P = Ptr{Cvoid}
 
 # ---- values -----------------------------------------------------------------
 @cdef "guatiao" "" :plain guatiao_alloc_default(out::PA)::UInt32
+@cdef "guatiao" "" :plain guatiao_alloc_wiping(out::PA)::UInt32
+@cdef "guatiao" "" :plain guatiao_alloc_is_wiping(a::PA)::Bool
+@cdef "guatiao" "" :plain guatiao_value_is_sensitive(v::PV)::Bool
+@cdef "guatiao" "" :plain guatiao_value_wipe(v::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_value_free(v::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_value_clone(a::PA, src::PV, out::PV)::UInt32
 @cdef "guatiao" "" :plain guatiao_value_make_local(v::PV, a::PA)::UInt32
@@ -326,11 +331,35 @@ function binding_alloc()
     end
 end
 
+"""
+    wiping_alloc() -> Ptr{GAlloc}
+
+The library's wiping allocator, kept for the process: every block freed
+through it is overwritten with zeros first, the block a growing string,
+number, bytes or list leaves behind included. Pass `alloc = wiping_alloc()`
+to `Value`, `from_wire` or `redact`; a kind slot marked `@sensitive`
+uses it automatically.
+"""
+function wiping_alloc()
+    a = WIPING_ALLOC[]
+    a == C_NULL || return a
+    return lock(LOAD_LOCK) do
+        a = WIPING_ALLOC[]
+        a == C_NULL || return a
+        a = Ptr{GAlloc}(Libc.calloc(1, sizeof(GAlloc)))
+        status = guatiao_alloc_wiping(a)
+        status == 0 || (Libc.free(a); throw(GuatiaoError(status, "guatiao_alloc_wiping failed")))
+        WIPING_ALLOC[] = a
+        return a
+    end
+end
+
 function reset_native!()
     GENERATION[] += 1
     empty!(LOADED)
     empty!(CHOSEN)
     BINDING_ALLOC[] = C_NULL
+    WIPING_ALLOC[] = C_NULL
     return nothing
 end
 

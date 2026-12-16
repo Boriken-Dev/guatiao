@@ -42,10 +42,10 @@ package; nothing here is exported, so name it `FFI.adopt` and so on.
 """
 module FFI
 
-using ..Guatiao: Guatiao, @cdef, use_library, GValue, GAlloc, GStr, GString, GBytes, Node, Value, ValueRef, View, Key,
+using ..Guatiao: Guatiao, @cdef, use_library, GValue, GAlloc, GStr, GString, GBytes, AbstractOwner, Node, Value, ValueRef, View, Key,
     ZERO_VALUE, TAG_ABSENT, TAG_NULL, TAG_BOOL, TAG_NUMBER, TAG_STRING, TAG_BYTES, TAG_LIST, TAG_MAP,
     load_tag, payload_ptr, text_of, gstr, binding_alloc, new_root, free_root, adopt, require_node, node_ptr,
-    owner_of, plain, map_keys, map_find, check, guatiao_value_free, SURFACES, LOAD_LOCK, GVisitor, read_plain,
+    owner_of, share_read!, unshare_read!, plain, map_keys, map_find, check, guatiao_value_free, SURFACES, LOAD_LOCK, GVisitor, read_plain,
     julia_to_wire
 
 """
@@ -71,11 +71,13 @@ the call and closed after it.
 """
 function with_nodes(f, args...)
     owned = Value[]
-    keep = Any[]
+    shared = AbstractOwner[]
     try
         ptrs = map(args) do a
             if a isa Node
-                push!(keep, owner_of(a))
+                o = owner_of(a)
+                share_read!(o)
+                push!(shared, o)
                 require_node(a)
             else
                 v = Value(a)
@@ -83,8 +85,9 @@ function with_nodes(f, args...)
                 require_node(v)
             end
         end
-        return GC.@preserve keep owned f(ptrs...)
+        return GC.@preserve shared owned f(ptrs...)
     finally
+        foreach(unshare_read!, shared)
         foreach(close, owned)
     end
 end

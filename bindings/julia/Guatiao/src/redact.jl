@@ -15,20 +15,26 @@ map.
 """
 function redact(schema, value; placeholder::AbstractString = "[redacted]", alloc::Ptr{GAlloc} = binding_alloc())
     owned = Value[]
-    keep = Any[]
+    shared = AbstractOwner[]
     try
         ptrs = map((schema, value)) do a
-            a isa Node && (push!(keep, owner_of(a)); return require_node(a))
+            if a isa Node
+                o = owner_of(a)
+                share_read!(o)
+                push!(shared, o)
+                return require_node(a)
+            end
             v = Value(a)
             push!(owned, v)
             require_node(v)
         end
         text = String(placeholder)
         out = new_root()
-        status = GC.@preserve text keep owned guatiao_schema_redact(ptrs[1], ptrs[2], gstr(text), alloc, out)
+        status = GC.@preserve text shared owned guatiao_schema_redact(ptrs[1], ptrs[2], gstr(text), alloc, out)
         status == 0 || (free_root(out); check(status))
         return adopt(out, alloc)
     finally
+        foreach(unshare_read!, shared)
         foreach(close, owned)
     end
 end

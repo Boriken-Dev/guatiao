@@ -189,16 +189,50 @@ providers through the same tables it calls any library's through.
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A Julia `String` read out of it cannot
-be wiped: it is immutable. A `Vector{UInt8}`, or `unsafe_wrap` over the
-tree's own bytes, can be zeroed; `guatiao_value_wipe` overwrites a tree
-you hold in another allocator.
+A secret lives in the wiping allocator, which overwrites every block
+before releasing it:
 
-Julia reads a kind description's `"sensitive": true` and does nothing
-with it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+```julia
+token = Value(Dict("user" => "alice", "token" => "t0ken"); alloc = wiping_alloc())
+repr(token)                             # "Guatiao.Value([sensitive])"
+reveal(token["token"]) do bytes         # a read-only RevealedBytes view, no copy
+    use(bytes)
+end
+close(token)                            # overwritten, then freed
+```
+
+- `is_sensitive(n)` says whether any part of `n`'s tree lives in
+  `wiping_alloc()`; `show` prints `Guatiao.Value([sensitive])`. `wipe!(v)`
+  overwrites every byte of a tree in any allocator and frees it, leaving
+  `v` holding `nothing` (`null`).
+- `reveal(f, n)` passes `f` a read-only `RevealedBytes`
+  (`AbstractVector{UInt8}`) over the string's, number's or bytes' own
+  memory, valid only while `f` runs (accessing it afterwards throws
+  `InvalidStateException`; writing to it throws `ArgumentError`). While
+  `reveal` runs, `close`, `wipe!`, handing the value to a slot, lending
+  it and every write to it throw `InvalidStateException`. Of a view
+  borrowed from outside a `Value` (a provider's argument, a registry
+  schema), `reveal` reads a private copy in `wiping_alloc()` wiped when
+  `f` returns. The view is for the calling task only (its ended flag is
+  not locked, so another task holding it can read just after `f`
+  returns), exposes no `pointer`, and prints its length, never its bytes
+  (`show`, `display`, a logger).
+- While a value is lent to a slot, `reveal`, `close`, `wipe!`, writes, and
+  borrowing or lending it again throw `InvalidStateException`.
+- `@sensitive` on a `@kind` slot (or `"sensitive": true` in a kind
+  description; not part of the floor hash) makes the caller name
+  `wiping_alloc()` in its carrier and answer a `Value` kept there, a
+  text answer (`::String`) included, never a Julia `String`; a Julia
+  provider builds its answer there (and may return a `String` or a
+  `Value` holding a string for a sensitive text slot).
+- **What Julia cannot wipe**: a Julia `String` (`n[]`, `decode(String,
+  n)`, `String(collect(bytes))`) is immutable and kept until collected,
+  and a Julia provider's own `String`. Keep a secret in a `Value` and
+  read it through `reveal`. The `Vector{UInt8}` `to_wire` returns, and
+  any `decode` into `String`, `Vector{UInt8}` or a number, are Julia
+  memory too (`to_wire` builds a secret's bytes in the wiping allocator,
+  then copies them out); `fill!` the vector when done. A `decode` error
+  about a secret names the tag, never the text.
 
 ## Threads
 
