@@ -21,7 +21,7 @@ write now.
   read-only view of its own bytes, overwrites a tree on demand, and names
   the wiping allocator in the carrier of a sensitive slot, answering a
   value kept there (a text answer included, never a language string) and
-  building a provider's answer and refusal there. The mark is not hashed.
+  building a provider's answer there. The mark is not hashed.
   - Node: `wipingAlloc()`, `Ref.isSensitive`, `util.inspect` and
     `toString()` showing `[sensitive]`, `Ref.reveal(fn)` (a `RevealedBytes`;
     changes, closes, wipes, hand-overs and lends are refused while it runs,
