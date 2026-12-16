@@ -6,7 +6,7 @@
 # with its path and why, and nothing else is tried in its place.
 
 case("a named library that cannot be loaded is reported with its path and reason, and no other is tried", {
-  dir <- tempfile("gt-notlib-")
+  dir <- tempfile("gt-notlib-", tmpdir = scratch_root())
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   file <- gt$.gt_filename("guatiao")
