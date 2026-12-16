@@ -25,6 +25,7 @@ type Call struct {
 	given  []func()
 	called bool
 	err    unsafe.Pointer
+	home   unsafe.Pointer
 	// Trees lent for the call, each with the allocator it recorded when
 	// it was lent and whether it is a map: settled once the call returns.
 	lent []lentTree
@@ -80,10 +81,18 @@ func (c *Call) dropAnswer() {
 			native.SetTag(node, c.outClass.tag())
 			native.Copy(native.Payload(node), c.out, native.SizeMap)
 		}
-		native.ValueFree(node)
+		if c.slot.Sensitive {
+			native.ValueWipe(node)
+		} else {
+			native.ValueFree(node)
+		}
 		native.Free(node)
 	case outText:
-		native.FreeString(c.out)
+		if c.slot.Sensitive {
+			native.WipeString(c.out)
+		} else {
+			native.FreeString(c.out)
+		}
 	case outObject:
 		table, size, ctx := native.ObjectAt(c.out)
 		rawObject{table: table, size: size, ctx: ctx}.destroy(nil)
@@ -102,7 +111,21 @@ func (r Remote) Begin(i int) (*Call, error) {
 	if fn == nil {
 		return nil, &Error{Status: Unsupported, Message: fmt.Sprintf("this %s table has no %s", r.r.kind.spec.Name, slot.Name)}
 	}
-	return &Call{r: r.r, slot: slot, fn: fn}, nil
+	c := &Call{r: r.r, slot: slot, fn: fn}
+	if slot.Sensitive {
+		var err error
+		if c.home, err = WipingAlloc(); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (c *Call) allocator() (unsafe.Pointer, error) {
+	if c.home != nil {
+		return c.home, nil
+	}
+	return coreAlloc()
 }
 
 // Fn is the slot's function.
@@ -163,14 +186,34 @@ func (c *Call) Borrow(x any, class TreeClass) (unsafe.Pointer, error) {
 		if err != nil {
 			return nil, err
 		}
+		p, err := arm(node, class)
+		if err != nil {
+			return nil, err
+		}
+		access := r.o.access()
+		if access.lender != nil {
+			return nil, &Error{Status: Busy, Message: "the value is lent for a call"}
+		}
 		c.keep(r.o)
-		return arm(node, class)
+		access.reading.Add(1)
+		c.after = append(c.after, func() { access.reading.Add(-1) })
+		return p, nil
 	}
-	v, err := NewValue(x)
+	alloc, err := c.allocator()
 	if err != nil {
 		return nil, err
 	}
-	c.after = append(c.after, func() { v.Close() })
+	v, err := NewValue(x, InAllocator(alloc))
+	if err != nil {
+		return nil, err
+	}
+	c.after = append(c.after, func() {
+		if c.home != nil {
+			v.Wipe()
+		} else {
+			v.Close()
+		}
+	})
 	return arm(v.o.node, class)
 }
 
@@ -185,6 +228,10 @@ func (c *Call) Lend(x any, class TreeClass) (unsafe.Pointer, error) {
 	if err != nil {
 		return nil, err
 	}
+	p, err := arm(node, class)
+	if err != nil {
+		return nil, err
+	}
 	// What the callee grew it with may be in its library's allocator:
 	// moved into the one the tree records now, which a callee writing a
 	// fresh tree over it would change.
@@ -193,8 +240,11 @@ func (c *Call) Lend(x any, class TreeClass) (unsafe.Pointer, error) {
 		home = alloc
 	}
 	c.keep(r.o) // the owner outlives the settle, which Status or End runs
+	access := r.o.access()
+	access.lender = c
+	c.after = append(c.after, func() { access.lender = nil })
 	c.lent = append(c.lent, lentTree{node, home, class == MapClass})
-	return arm(node, class)
+	return p, nil
 }
 
 // keep holds o, the owner of a tree the call reads or changes, until End:
@@ -207,7 +257,7 @@ func (c *Call) keep(o owner) {
 // Take is x for a tree handed over: a *Value is moved (left absent), a
 // view copied, plain data built; freed if the call never happens.
 func (c *Call) Take(x any, class TreeClass) (unsafe.Pointer, error) {
-	alloc, err := coreAlloc()
+	alloc, err := c.allocator()
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +268,13 @@ func (c *Call) Take(x any, class TreeClass) (unsafe.Pointer, error) {
 		}
 		if node, err = v.takeRoot(); err != nil {
 			return nil, err
+		}
+		if c.slot.Sensitive {
+			if err := check(native.ValueMakeLocal(node, alloc), "moving a sensitive argument"); err != nil {
+				native.ValueWipe(node)
+				native.Free(node)
+				return nil, err
+			}
 		}
 	} else {
 		node = native.Calloc(native.SizeValue)
@@ -284,11 +341,10 @@ func (c *Call) TakeObject(x any, k AnyKind) (unsafe.Pointer, uintptr, uintptr, e
 	return raw.table, raw.size, raw.ctx, nil
 }
 
-// Out is the out slot of the call's answer: for a tree a carrier naming
-// this binding's allocator, for text an empty string, for a scalar eight
-// bytes, for an object an empty guatiao_object.
+// Out is the carrier for a tree answer, naming the caller's wiping
+// allocator on a sensitive slot and its default allocator otherwise.
 func (c *Call) Out(class TreeClass) unsafe.Pointer {
-	alloc, _ := coreAlloc()
+	alloc, _ := c.allocator()
 	if class == ValueClass {
 		out := c.block(native.SizeValue)
 		native.SetOwnedAlloc(native.Payload(out), alloc)
@@ -340,6 +396,12 @@ func (c *Call) Status(st uint32) error {
 		}
 		return &Error{Status: Status(settled), Message: "moving what " + c.slot.Name + " put into a lent tree into that tree's allocator"}
 	}
+	if c.slot.Sensitive {
+		c.dropAnswer()
+		if native.WipeProviderError(c.err) {
+			return &Error{Status: Status(st), Message: sensitiveDisplay}
+		}
+	}
 	if c.err != nil {
 		return &Error{Status: Status(st), Message: native.TakeProviderError(c.err)}
 	}
@@ -349,7 +411,12 @@ func (c *Call) Status(st uint32) error {
 // Answer reads the tree the call answered into dst: a **Value takes it
 // over, anything else decodes it and frees it.
 func (c *Call) Answer(out unsafe.Pointer, class TreeClass, dst any) error {
-	alloc, _ := coreAlloc()
+	p, keep := dst.(**Value)
+	if c.slot.Sensitive && !keep {
+		c.dropAnswer()
+		return &Error{Status: WrongKind, Message: "a sensitive answer needs a *Value"}
+	}
+	alloc, _ := c.allocator()
 	node := native.Calloc(native.SizeValue)
 	if class == ValueClass {
 		native.Copy(node, out, native.SizeValue)
@@ -358,11 +425,15 @@ func (c *Call) Answer(out unsafe.Pointer, class TreeClass, dst any) error {
 		native.Copy(native.Payload(node), out, native.SizeMap)
 	}
 	v := adopt(node, alloc)
-	if p, ok := dst.(**Value); ok {
+	if keep {
 		// A slot that ignored the carrier built it in its library's
 		// allocator; kept, it is moved into this binding's.
 		if err := check(native.ValueMakeLocal(node, alloc), "moving the answer into this binding's allocator"); err != nil {
-			v.Close()
+			if c.slot.Sensitive {
+				v.Wipe()
+			} else {
+				v.Close()
+			}
 			return err
 		}
 		*p = v
@@ -370,6 +441,20 @@ func (c *Call) Answer(out unsafe.Pointer, class TreeClass, dst any) error {
 	}
 	defer v.Close()
 	return v.Decode(dst)
+}
+
+// AnswerSensitiveText takes over the text answer as a Value in the
+// wiping allocator. The caller closes it.
+func (c *Call) AnswerSensitiveText(out unsafe.Pointer) (*Value, error) {
+	node := native.Calloc(native.SizeValue)
+	native.SetTag(node, native.TagString)
+	native.Copy(native.Payload(node), out, native.SizeString)
+	v := adopt(node, c.home)
+	if err := check(native.ValueMakeLocal(node, c.home), "moving the sensitive text answer"); err != nil {
+		v.Wipe()
+		return nil, err
+	}
+	return v, nil
 }
 
 // AnswerText reads and frees the text the call answered.

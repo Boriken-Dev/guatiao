@@ -25,10 +25,11 @@ type kindDescription struct {
 }
 
 type slotDescription struct {
-	Name     string           `json:"name"`
-	Fallible bool             `json:"fallible"`
-	Args     []argDescription `json:"args"`
-	Answer   *argDescription  `json:"answer"`
+	Name      string           `json:"name"`
+	Fallible  bool             `json:"fallible"`
+	Sensitive bool             `json:"sensitive"`
+	Args      []argDescription `json:"args"`
+	Answer    *argDescription  `json:"answer"`
 }
 
 type argDescription struct {
@@ -94,7 +95,7 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 	t := &cTable{name: table, floorHash: found.FloorHash, object: found.Object}
 	for _, s := range found.Slots {
 		where := kind + "." + s.Name
-		slot := cSlot{name: s.Name, ret: "guatiao_status", lent: map[string]bool{},
+		slot := cSlot{name: s.Name, ret: "guatiao_status", lent: map[string]bool{}, sensitive: s.Sensitive,
 			params: []cParam{{typ: "void *", name: "ctx"}}}
 		for _, a := range s.Args {
 			typ, err := cArg(a, where)

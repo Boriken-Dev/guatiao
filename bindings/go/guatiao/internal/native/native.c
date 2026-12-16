@@ -163,10 +163,21 @@ static void *gt_counting_alloc(void *ctx, size_t size, size_t align) {
 }
 
 static void gt_counting_release(void *ctx, void *p, size_t size, size_t align) {
-  (void)size;
-  (void)align;
   if (!p) return;
   gt_counting *c = (gt_counting *)ctx;
+  /* Only byte buffers have no structure padding. */
+  if (align == 1) {
+    const unsigned char *bytes = (const unsigned char *)p;
+    size_t i = 0;
+    while (i < size && bytes[i] == 0) ++i;
+    if (i != size) {
+#ifdef _WIN32
+      InterlockedIncrement64((volatile LONG64 *)&c->unwiped);
+#else
+      __atomic_add_fetch(&c->unwiped, 1, __ATOMIC_SEQ_CST);
+#endif
+    }
+  }
 #ifdef _WIN32
   InterlockedDecrement64((volatile LONG64 *)&c->live);
 #else
@@ -193,5 +204,13 @@ int64_t gt_counting_live(const gt_counting *c) {
   return InterlockedCompareExchange64((volatile LONG64 *)&c->live, 0, 0);
 #else
   return __atomic_load_n(&c->live, __ATOMIC_SEQ_CST);
+#endif
+}
+
+int64_t gt_counting_unwiped(const gt_counting *c) {
+#ifdef _WIN32
+  return InterlockedCompareExchange64((volatile LONG64 *)&c->unwiped, 0, 0);
+#else
+  return __atomic_load_n(&c->unwiped, __ATOMIC_SEQ_CST);
 #endif
 }

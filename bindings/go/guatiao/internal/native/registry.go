@@ -250,9 +250,30 @@ func TakeProviderError(err unsafe.Pointer) string {
 	return text
 }
 
+// WipeProviderError discards the message without copying it into Go.
+func WipeProviderError(err unsafe.Pointer) bool {
+	if err == nil {
+		return false
+	}
+	msg := unsafe.Pointer(&(*C.guatiao_provider_error)(err).message)
+	present := OwnedLen(msg) != 0
+	WipeString(msg)
+	Zero(msg, SizeString)
+	return present
+}
+
 // WriteProviderError fills a guatiao_provider_error with status and an
 // owned copy of message, built in the core library's allocator.
 func WriteProviderError(err unsafe.Pointer, status uint32, message string) {
+	var alloc unsafe.Pointer
+	if coreLib != nil {
+		alloc = coreLib.Alloc()
+	}
+	WriteProviderErrorIn(err, status, message, alloc)
+}
+
+// WriteProviderErrorIn writes the message in alloc, if supplied.
+func WriteProviderErrorIn(err unsafe.Pointer, status uint32, message string, alloc unsafe.Pointer) {
 	if err == nil {
 		return
 	}
@@ -260,18 +281,27 @@ func WriteProviderError(err unsafe.Pointer, status uint32, message string) {
 	e.status = C.guatiao_status(status)
 	msg := unsafe.Pointer(&e.message)
 	Zero(msg, SizeString)
-	if message == "" || coreLib == nil {
+	if message == "" || alloc == nil {
 		return
 	}
 	node := Calloc(SizeValue)
 	defer Free(node)
-	if ValueString(coreLib.Alloc(), message, node) == OK {
+	if ValueString(alloc, message, node) == OK {
 		Copy(msg, Payload(node), SizeString)
 	}
 }
 
 // FreeString frees an owned guatiao_string at p through what it records.
 func FreeString(p unsafe.Pointer) {
+	releaseString(p, ValueFree)
+}
+
+// WipeString overwrites and frees an owned guatiao_string at p.
+func WipeString(p unsafe.Pointer) {
+	releaseString(p, ValueWipe)
+}
+
+func releaseString(p unsafe.Pointer, release func(unsafe.Pointer) uint32) {
 	if OwnedCap(p) == 0 {
 		return
 	}
@@ -279,7 +309,7 @@ func FreeString(p unsafe.Pointer) {
 	defer Free(node)
 	SetTag(node, TagString)
 	Copy(Payload(node), p, SizeString)
-	ValueFree(node)
+	release(node)
 }
 
 // ObjectAt reads a guatiao_object.

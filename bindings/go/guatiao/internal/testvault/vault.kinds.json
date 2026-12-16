@@ -1,0 +1,75 @@
+{
+  "kinds": [
+    {
+      "name": "vault",
+      "floor_hash": 3175375475,
+      "object": false,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "key",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "every",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "history",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "list"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "pin",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "count",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "u32"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "label",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        }
+      ]
+    }
+  ]
+}

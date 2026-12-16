@@ -24,5 +24,8 @@ func (c *Counting) Alloc() unsafe.Pointer { return unsafe.Pointer(&c.c.alloc) }
 // Live is how many blocks are out.
 func (c *Counting) Live() int64 { return int64(C.gt_counting_live(c.c)) }
 
+// Unwiped counts freed byte buffers that contained a nonzero byte.
+func (c *Counting) Unwiped() int64 { return int64(C.gt_counting_unwiped(c.c)) }
+
 // Close releases the counter; nothing built through it may be used after.
 func (c *Counting) Close() { C.gt_counting_free(c.c) }

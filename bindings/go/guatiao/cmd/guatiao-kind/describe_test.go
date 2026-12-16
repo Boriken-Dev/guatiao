@@ -67,6 +67,62 @@ func TestComputesTheFloorHashOfTheSharedVectors(t *testing.T) {
 	}
 }
 
+func TestSensitiveDescriptionAndGlueAreCurrent(t *testing.T) {
+	dir := filepath.Join("..", "..", "internal", "testvault")
+	const document = "vault.kinds.json"
+	const output = "guatiao_kinds"
+	if err := runBorn(dir, document, output, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(dir, document, output, true); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(filepath.Join(dir, document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc outDocument
+	if err := json.Unmarshal(text, &doc); err != nil {
+		t.Fatal(err)
+	}
+	k := doc.Kinds[0]
+	for i := range k.Slots {
+		if s := &k.Slots[i]; s.Sensitive != (s.Name != "label") {
+			t.Fatalf("unexpected sensitivity on %s", s.Name)
+		}
+		k.Slots[i].Sensitive = false
+	}
+	if hash, err := floorHashOf(false, k.Slots); err != nil || hash != k.FloorHash {
+		t.Fatalf("sensitivity changed the floor hash: %d, %v", hash, err)
+	}
+}
+
+func TestSensitiveGenerationRefusesDecodedAnswers(t *testing.T) {
+	src := `package probe
+//guatiao:kind probe
+type Probe interface {
+	//guatiao:sensitive
+	Read() (string, error)
+}
+`
+	dir := pkg(t, src, "")
+	if err := runBorn(dir, "probe.kinds.json", "guatiao_kinds", false); err == nil || !strings.Contains(err.Error(), "needs a *guatiao.Value") {
+		t.Fatalf("a sensitive Go string answer: %v", err)
+	}
+	text, err := json.Marshal(outDocument{Kinds: []outKind{{Name: "probe", FloorHash: 42, Slots: []outSlot{
+		{Name: "read", Required: true, Fallible: true, Sensitive: true, Args: []outType{}, Answer: &outType{Type: "text"}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "probe.kinds.json"), text, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(dir, "probe.kinds.json", "guatiao_kinds", false); err == nil || !strings.Contains(err.Error(), "*guatiao.Value") {
+		t.Fatalf("a sensitive string answer from a description: %v", err)
+	}
+}
+
 const bornKinds = `package probe
 
 import guatiao "github.com/Boriken-Dev/guatiao/bindings/go/guatiao"
@@ -391,5 +447,21 @@ func TestAHeaderTableWithNoSlotOrAnArgumentNamedTwiceIsRefused(t *testing.T) {
 	fine := "  guatiao_status (*add)(void *ctx, uint32_t n, uint32_t m, uint32_t *out);\n"
 	if _, err := readTable(table(fine), "w_vtable"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDescriptionWritesASlotsKeysInTheCoreOrder(t *testing.T) {
+	text, err := json.Marshal(outSlot{Name: "n", Required: true, Fallible: true, Sensitive: true,
+		Args: []outType{}, Answer: &outType{Type: "text"}, Doc: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := -1
+	for _, key := range []string{"name", "required", "fallible", "args", "answer", "sensitive", "doc"} {
+		next := strings.Index(string(text), `"`+key+`":`)
+		if next <= at {
+			t.Fatalf("%q is out of order in %s", key, text)
+		}
+		at = next
 	}
 }

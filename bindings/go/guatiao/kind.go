@@ -53,14 +53,15 @@ type KindSpec struct {
 }
 
 // SlotSpec is one slot of a KindSpec: its name as the header spells it,
-// whether every table has it and whether it can refuse, the C function
-// serving it, and the interface whose method it is.
+// whether it is required, fallible or sensitive, the C function serving
+// it, and the interface whose method it is.
 type SlotSpec struct {
-	Name     string
-	Required bool
-	Fallible bool
-	Serve    unsafe.Pointer
-	Iface    reflect.Type
+	Name      string
+	Required  bool
+	Fallible  bool
+	Sensitive bool
+	Serve     unsafe.Pointer
+	Iface     reflect.Type
 }
 
 type kindDesc struct {

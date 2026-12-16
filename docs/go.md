@@ -340,16 +340,52 @@ it cannot be unloaded.
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A Go `string` read out of it cannot
-be wiped: it is immutable. A `[]byte` copied out can be zeroed, though a
-copy the runtime made while it moved or grew it cannot;
-`guatiao_value_wipe` overwrites a tree you hold in another allocator.
+Build secrets in the wiping allocator from the start. Guatiao overwrites
+each block it releases from this allocator, including blocks released
+when the tree grows. `IsSensitive()` checks whether any buffer in a `Ref`'s
+tree lives in this library copy's wiping allocator. Formatting such a tree
+shows `[sensitive]`. `Wipe()` also overwrites owned bytes in a tree built
+in an ordinary allocator and closes the `Value`.
 
-Go reads a kind description's `"sensitive": true` and does nothing with
-it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+```go
+alloc, err := guatiao.WipingAlloc()
+if err != nil {
+	return err
+}
+secret, err := guatiao.NewValue(input, guatiao.InAllocator(alloc))
+if err != nil {
+	return err
+}
+defer secret.Close()
+return secret.Reveal(func(view *guatiao.RevealedBytes) {
+	consume(view)
+})
+```
+
+`Reveal` lends a read-only `*guatiao.RevealedBytes` over a string, number
+or byte node's own memory: `Len`, `At`, `CopyTo` and `Equal`, and no method
+that returns the bytes. The view works only inside the callback; using a
+kept one panics. `CopyTo` makes a copy you must clear. Keep any external
+owner of a borrowed node valid for the callback. The binding refuses
+writes, handovers, close and wipe on a value while its memory is revealed.
+One value is not lent twice, nor lent and borrowed, in one call: the
+second use returns `ErrBusy`. Go strings, copies made by Go or
+its runtime, and data held by providers or other libraries stay outside
+the allocator's reach. Clear a Go byte buffer you own when finished with
+it. Use `Redact` for schema-driven redaction of data prepared for display.
+
+A slot marked `"sensitive": true` names the wiping allocator in its tree
+carrier. A generated Go method returns a `*guatiao.Value` for a sensitive
+value, map, list or text answer. The caller closes it. A Go provider hands
+its answer over and the binding moves it into wiping storage. Sensitive
+refusals preserve the status and hide the provider's message.
+
+Use `//guatiao:sensitive` on a Go method to write the mark into a kind
+description. With a `*guatiao.Value` result the default answer shape is
+`value`. Add `text`, `map` or `list` to use that shape on the C surface.
+When generating from a C header, mark the Go method to supply the
+sensitivity that a table signature cannot express. The mark leaves the
+floor hash unchanged.
 
 ## Threads
 
