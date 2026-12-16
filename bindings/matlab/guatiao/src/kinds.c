@@ -1303,8 +1303,6 @@ static void served_body(served_job *j) {
     guatiao_str t;
     if (gt_mx_utf8(&tmp, m, "a message", &t)) snprintf(j->msg, sizeof j->msg, "%.*s", (int)t.len, t.ptr);
     gt_scratch_release(&tmp);
-    /* The M copy of a sensitive slot's words is overwritten too. */
-    if (sl->sensitive && mxGetNumberOfElements(m)) secure_zero(mxGetData(m), mxGetNumberOfElements(m) * mxGetElementSize(m));
   }
   /* A lent buffer is written back with what the method left in it. */
   const mxArray *bufs = mxGetCell(res, 2);
