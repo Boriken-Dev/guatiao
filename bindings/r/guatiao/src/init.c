@@ -14,6 +14,7 @@ SEXP C_alloc_binding(void);
 SEXP C_alloc_counting(void);
 SEXP C_alloc_live(SEXP);
 SEXP C_alloc_refuse(SEXP, SEXP);
+SEXP C_alloc_wiping(void);
 SEXP C_answer(SEXP, SEXP);
 SEXP C_date_add_span(SEXP, SEXP);
 SEXP C_datetime_add_span(SEXP, SEXP);
@@ -22,7 +23,7 @@ SEXP C_file_carries(SEXP, SEXP);
 SEXP C_has_export(SEXP, SEXP);
 SEXP C_integer64_text(SEXP);
 SEXP C_kind_document_read(SEXP);
-SEXP C_kind_new(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP C_kind_new(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_library_close(SEXP);
 SEXP C_library_entry(SEXP);
 SEXP C_library_info(SEXP);
@@ -35,12 +36,14 @@ SEXP C_node_clear(SEXP);
 SEXP C_node_copy(SEXP, SEXP);
 SEXP C_node_delete(SEXP, SEXP);
 SEXP C_node_insert(SEXP, SEXP, SEXP);
+SEXP C_node_is_sensitive(SEXP);
 SEXP C_node_length(SEXP);
 SEXP C_node_merge(SEXP, SEXP);
 SEXP C_node_names(SEXP);
 SEXP C_node_pointer(SEXP);
 SEXP C_node_push(SEXP, SEXP);
 SEXP C_node_read(SEXP, SEXP);
+SEXP C_node_reveal(SEXP, SEXP);
 SEXP C_node_set(SEXP, SEXP, SEXP);
 SEXP C_node_tag(SEXP);
 SEXP C_number_read(SEXP);
@@ -80,6 +83,9 @@ SEXP C_remote_close(SEXP);
 SEXP C_remote_has(SEXP, SEXP);
 SEXP C_remote_live(SEXP);
 SEXP C_remote_new(SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP C_revealed_info(SEXP);
+SEXP C_revealed_length(SEXP);
+SEXP C_revealed_slice(SEXP, SEXP);
 SEXP C_schema_validate(SEXP, SEXP);
 SEXP C_served_table(SEXP, SEXP, SEXP);
 SEXP C_table_floor_hash(SEXP);
@@ -91,6 +97,7 @@ SEXP C_units(SEXP, SEXP, SEXP);
 SEXP C_value_close(SEXP);
 SEXP C_value_is_open(SEXP);
 SEXP C_value_new(SEXP, SEXP);
+SEXP C_value_wipe(SEXP);
 SEXP C_wire_accept(SEXP, SEXP);
 SEXP C_wire_decode(SEXP, SEXP);
 SEXP C_wire_encode(SEXP);
@@ -110,6 +117,7 @@ static const R_CallMethodDef calls[] = {
     {"C_alloc_counting", (DL_FUNC)(void (*)(void)) & C_alloc_counting, 0},
     {"C_alloc_live", (DL_FUNC)(void (*)(void)) & C_alloc_live, 1},
     {"C_alloc_refuse", (DL_FUNC)(void (*)(void)) & C_alloc_refuse, 2},
+    {"C_alloc_wiping", (DL_FUNC)(void (*)(void)) & C_alloc_wiping, 0},
     {"C_answer", (DL_FUNC)(void (*)(void)) & C_answer, 2},
     {"C_date_add_span", (DL_FUNC)(void (*)(void)) & C_date_add_span, 2},
     {"C_datetime_add_span", (DL_FUNC)(void (*)(void)) & C_datetime_add_span, 2},
@@ -118,7 +126,7 @@ static const R_CallMethodDef calls[] = {
     {"C_has_export", (DL_FUNC)(void (*)(void)) & C_has_export, 2},
     {"C_integer64_text", (DL_FUNC)(void (*)(void)) & C_integer64_text, 1},
     {"C_kind_document_read", (DL_FUNC)(void (*)(void)) & C_kind_document_read, 1},
-    {"C_kind_new", (DL_FUNC)(void (*)(void)) & C_kind_new, 11},
+    {"C_kind_new", (DL_FUNC)(void (*)(void)) & C_kind_new, 12},
     {"C_library_close", (DL_FUNC)(void (*)(void)) & C_library_close, 1},
     {"C_library_entry", (DL_FUNC)(void (*)(void)) & C_library_entry, 1},
     {"C_library_info", (DL_FUNC)(void (*)(void)) & C_library_info, 1},
@@ -131,12 +139,14 @@ static const R_CallMethodDef calls[] = {
     {"C_node_copy", (DL_FUNC)(void (*)(void)) & C_node_copy, 2},
     {"C_node_delete", (DL_FUNC)(void (*)(void)) & C_node_delete, 2},
     {"C_node_insert", (DL_FUNC)(void (*)(void)) & C_node_insert, 3},
+    {"C_node_is_sensitive", (DL_FUNC)(void (*)(void)) & C_node_is_sensitive, 1},
     {"C_node_length", (DL_FUNC)(void (*)(void)) & C_node_length, 1},
     {"C_node_merge", (DL_FUNC)(void (*)(void)) & C_node_merge, 2},
     {"C_node_names", (DL_FUNC)(void (*)(void)) & C_node_names, 1},
     {"C_node_pointer", (DL_FUNC)(void (*)(void)) & C_node_pointer, 1},
     {"C_node_push", (DL_FUNC)(void (*)(void)) & C_node_push, 2},
     {"C_node_read", (DL_FUNC)(void (*)(void)) & C_node_read, 2},
+    {"C_node_reveal", (DL_FUNC)(void (*)(void)) & C_node_reveal, 2},
     {"C_node_set", (DL_FUNC)(void (*)(void)) & C_node_set, 3},
     {"C_node_tag", (DL_FUNC)(void (*)(void)) & C_node_tag, 1},
     {"C_number_read", (DL_FUNC)(void (*)(void)) & C_number_read, 1},
@@ -176,6 +186,9 @@ static const R_CallMethodDef calls[] = {
     {"C_remote_has", (DL_FUNC)(void (*)(void)) & C_remote_has, 2},
     {"C_remote_live", (DL_FUNC)(void (*)(void)) & C_remote_live, 1},
     {"C_remote_new", (DL_FUNC)(void (*)(void)) & C_remote_new, 5},
+    {"C_revealed_info", (DL_FUNC)(void (*)(void)) & C_revealed_info, 1},
+    {"C_revealed_length", (DL_FUNC)(void (*)(void)) & C_revealed_length, 1},
+    {"C_revealed_slice", (DL_FUNC)(void (*)(void)) & C_revealed_slice, 2},
     {"C_schema_validate", (DL_FUNC)(void (*)(void)) & C_schema_validate, 2},
     {"C_served_table", (DL_FUNC)(void (*)(void)) & C_served_table, 3},
     {"C_table_floor_hash", (DL_FUNC)(void (*)(void)) & C_table_floor_hash, 1},
@@ -187,6 +200,7 @@ static const R_CallMethodDef calls[] = {
     {"C_value_close", (DL_FUNC)(void (*)(void)) & C_value_close, 1},
     {"C_value_is_open", (DL_FUNC)(void (*)(void)) & C_value_is_open, 1},
     {"C_value_new", (DL_FUNC)(void (*)(void)) & C_value_new, 2},
+    {"C_value_wipe", (DL_FUNC)(void (*)(void)) & C_value_wipe, 1},
     {"C_wire_accept", (DL_FUNC)(void (*)(void)) & C_wire_accept, 2},
     {"C_wire_decode", (DL_FUNC)(void (*)(void)) & C_wire_decode, 2},
     {"C_wire_encode", (DL_FUNC)(void (*)(void)) & C_wire_encode, 1},

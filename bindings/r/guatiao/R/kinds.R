@@ -23,13 +23,13 @@
 lent <- function(shape) structure(list(shape = shape), class = c("guatiao_lent", "guatiao_shape"))
 taken <- function(shape) structure(list(shape = shape), class = c("guatiao_taken", "guatiao_shape"))
 
-method <- function(..., returns = NULL, required = FALSE, fallible = FALSE) {
+method <- function(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive = FALSE) {
   args <- list(...)
   if (length(args) && (is.null(names(args)) || any(!nzchar(names(args))))) {
     stop("every argument of a slot is named", call. = FALSE)
   }
-  structure(list(args = args, returns = returns, required = isTRUE(required), fallible = isTRUE(fallible)),
-    class = "guatiao_slot")
+  structure(list(args = args, returns = returns, required = isTRUE(required), fallible = isTRUE(fallible),
+    sensitive = isTRUE(sensitive)), class = "guatiao_slot")
 }
 
 .gt_is_kind <- function(x) inherits(x, "guatiao_kind")
@@ -246,7 +246,7 @@ kinds_of <- function(document, known = list(), class = .gt_camel, where = new.en
       args <- list()
       for (a in s$args) args[[a$name]] <- .gt_described_arg(a, made, sprintf("%s(%s)", at, a$name))
       slots[[s$name]] <- do.call(method, c(args, list(returns = .gt_described_answer(s$answer, made, at),
-        required = isTRUE(s$required), fallible = isTRUE(s$fallible))))
+        required = isTRUE(s$required), fallible = isTRUE(s$fallible), sensitive = isTRUE(s$sensitive))))
     }
     made[[name]] <<- do.call(kind, c(list(name, k$floor_hash), slots,
       list(object = isTRUE(k$object), class = class(name), where = where)))
@@ -292,6 +292,7 @@ print.guatiao_kind <- function(x, ...) {
       vapply(codes, function(c) c$ret$code, integer(1)),
       vapply(kind$slots, function(s) s$fallible, logical(1)),
       vapply(kind$slots, function(s) s$required, logical(1)),
+      vapply(kind$slots, function(s) isTRUE(s$sensitive), logical(1)),
       lapply(codes, function(c) lapply(c$args, function(a) if (is.null(a$kind)) NULL else .gt_kind_ptr(a$kind))),
       as.character(names(kind$slots)),
       lapply(kind$slots, function(s) as.character(names(s$args))),
@@ -376,7 +377,9 @@ call_slot <- function(self, i, args, int64 = NULL) {
     return(.gt_remote(codes$ret$kind, .Call(C_remote_new, .gt_kind_ptr(codes$ret$kind), out[[1L]], out[[2L]],
       out[[3L]], TRUE), NULL))
   }
-  if (codes$ret$code %in% c(20L, 21L, 22L)) return(.gt_root(out))
+  if (codes$ret$code %in% c(20L, 21L, 22L) || (codes$ret$code == 1L && isTRUE(kind$slots[[i]]$sensitive))) {
+    return(.gt_root(out))
+  }
   out
 }
 

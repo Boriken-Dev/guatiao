@@ -56,6 +56,7 @@ typedef struct gt_slot {
   int ret;
   int fallible;
   int required;
+  int sensitive; /* its answer is a secret, kept in the wiping allocator */
   int destroy; /* an object kind's first slot: void (*)(void *ctx) */
   int index_r; /* its position in R's kind(), from 1; 0 for destroy */
   const char *name;                     /* for refusals: the slot's name and its arguments' */

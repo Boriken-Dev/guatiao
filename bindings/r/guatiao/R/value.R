@@ -25,6 +25,63 @@ format.guatiao_absent <- function(x, ...) "<absent>"
 
 value <- function(x = absent, alloc = NULL) .gt_root(.Call(C_value_new, x, alloc))
 
+wiping_alloc <- function() .Call(C_alloc_wiping)
+
+is_sensitive <- function(x) {
+  if (inherits(x, "guatiao_node")) return(.Call(C_node_is_sensitive, x))
+  FALSE
+}
+
+reveal <- function(x, f) .Call(C_node_reveal, x, match.fun(f))
+
+wipe <- function(x) {
+  if (!inherits(x, "guatiao_value")) stop("wipe() takes a guatiao_value", call. = FALSE)
+  .Call(C_value_wipe, .gt_owner(x))
+  invisible(x)
+}
+
+length.guatiao_revealed <- function(x) .Call(C_revealed_length, x)
+
+as.raw.guatiao_revealed <- function(x) .Call(C_revealed_slice, x, NULL)
+
+`[.guatiao_revealed` <- function(x, i) {
+  if (missing(i)) return(.Call(C_revealed_slice, x, NULL))
+  n <- length(x)
+  if (is.logical(i)) {
+    if (anyNA(i)) stop("subscript out of bounds", call. = FALSE)
+    i <- which(rep_len(i, n))
+  } else if (is.numeric(i)) {
+    if (anyNA(i)) stop("subscript out of bounds", call. = FALSE)
+    if (any(i < 0)) {
+      if (any(i > 0)) stop("only 0's may be mixed with negative subscripts", call. = FALSE)
+      i <- seq_len(n)[i]
+    } else {
+      i <- i[i != 0]
+    }
+  } else {
+    stop("invalid subscript type", call. = FALSE)
+  }
+  .Call(C_revealed_slice, x, as.numeric(i))
+}
+
+`[[.guatiao_revealed` <- function(x, i) {
+  if (!is.numeric(i) || length(i) != 1L || is.na(i)) stop("subscript out of bounds", call. = FALSE)
+  .Call(C_revealed_slice, x, as.numeric(i))
+}
+
+`[<-.guatiao_revealed` <- function(x, i, value) stop("a revealed view is read-only", call. = FALSE)
+`[[<-.guatiao_revealed` <- function(x, i, value) stop("a revealed view is read-only", call. = FALSE)
+
+format.guatiao_revealed <- function(x, ...) {
+  n <- .Call(C_revealed_info, x)
+  if (is.na(n)) "<guatiao revealed view, expired>" else sprintf("<guatiao revealed view of %.0f bytes>", n)
+}
+
+print.guatiao_revealed <- function(x, ...) {
+  cat(format(x), "\n", sep = "")
+  invisible(x)
+}
+
 is_open <- function(x) {
   if (inherits(x, "guatiao_node")) return(.Call(C_value_is_open, .gt_owner(x)))
   if (methods::is(x, "guatiao_remote")) return(.Call(C_remote_live, x@handle))
@@ -196,6 +253,10 @@ print.guatiao_node <- function(x, ...) {
     cat("<guatiao value, closed>\n")
     return(invisible(x))
   }
+  if (is_sensitive(x)) {
+    cat("<guatiao [sensitive]", if (length(.gt_path(x))) paste0(" at ", node_path(x)), ">\n", sep = "")
+    return(invisible(x))
+  }
   t <- tag(x)
   what <- switch(t, map = sprintf("map of %d", length(x)), list = sprintf("list of %d", length(x)), t)
   cat("<guatiao ", what, if (length(.gt_path(x))) paste0(" at ", node_path(x)), ">\n", sep = "")
@@ -206,10 +267,17 @@ print.guatiao_node <- function(x, ...) {
 
 format.guatiao_node <- function(x, ...) {
   if (!is_open(x)) return("<guatiao value, closed>")
+  if (is_sensitive(x)) return("<guatiao [sensitive]>")
   paste0("<guatiao ", tag(x), ">")
 }
 
-str.guatiao_node <- function(object, ...) utils::str(value_data(object), ...)
+str.guatiao_node <- function(object, ...) {
+  if (is_open(object) && is_sensitive(object)) {
+    cat(" <guatiao [sensitive]>\n")
+    return(invisible(NULL))
+  }
+  utils::str(value_data(object), ...)
+}
 
 # ---- writing other data -----------------------------------------------------
 

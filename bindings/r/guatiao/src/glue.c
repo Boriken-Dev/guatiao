@@ -198,6 +198,13 @@ void gt_owner_clear(SEXP owner) {
   R_ClearExternalPtr(owner);
 }
 
+const char *gt_owner_busy(const gt_owner *o) {
+  if (o->reveals > 0) return "being revealed";
+  if (o->lent > 0) return "lent to a call";
+  if (o->borrowed > 0) return "borrowed by a call";
+  return NULL;
+}
+
 gt_owner *gt_owner_of(SEXP owner) {
   if (TYPEOF(owner) != EXTPTRSXP) gt_raise(GUATIAO_ERR_WRONG_KIND, "not a guatiao value");
   gt_owner *o = (gt_owner *)R_ExternalPtrAddr(owner);
@@ -265,6 +272,19 @@ const guatiao_alloc *gt_alloc_arg(SEXP a) {
   if (a == R_NilValue) return &gt_binding_alloc;
   if (TYPEOF(a) != EXTPTRSXP || !R_ExternalPtrAddr(a)) gt_raise(GUATIAO_ERR_WRONG_KIND, "alloc is an allocator");
   return (const guatiao_alloc *)R_ExternalPtrAddr(a);
+}
+
+static guatiao_alloc gt_wiping_store;
+static int gt_wiping_ready = 0;
+
+const guatiao_alloc *gt_wiping_alloc(void) {
+  gt_need(GT_LIB_CORE);
+  if (!gt_wiping_ready) {
+    guatiao_status st = GT_CORE_FN(guatiao_alloc_wiping)(&gt_wiping_store);
+    if (st) gt_raise(st, "the wiping allocator could not be initialized");
+    gt_wiping_ready = 1;
+  }
+  return &gt_wiping_store;
 }
 
 void gt_raise_err_free(guatiao_provider_error *err) {

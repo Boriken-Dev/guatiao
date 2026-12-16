@@ -175,16 +175,42 @@ refusing it.
 
 ## Secrets
 
-A secret built in the wiping allocator (`guatiao_alloc_wiping`) is
-overwritten when guatiao frees it. A character value read out of it
-cannot be wiped: R keeps every string in its global cache, shared and
-kept. A `raw` vector can be zeroed; `guatiao_value_wipe` overwrites a
-tree you hold in another allocator.
+```r
+secret <- value(list(token = "hunter2"), alloc = wiping_alloc())
+is_sensitive(secret)                          # TRUE
+secret                                        # <guatiao [sensitive]>
+reveal(secret$token, function(view) length(view))  # read-only view over the node's own bytes
+wipe(secret)                                  # overwrites and frees in any allocator; leaves null
+close(secret)
+```
 
-R reads a kind description's `"sensitive": true` and does nothing with
-it: a caller of a slot marked sensitive gets the answer in this
-binding's default allocator, and text as a language string, as for any
-other slot.
+`wiping_alloc()` returns the library's wiping allocator, which
+overwrites every block with zeros before releasing it (on `close()`, on
+growth and on moves). `is_sensitive(x)` asks whether any buffer of a
+node's tree lives there, and `print()`, `format()` and `str()` show
+`[sensitive]` without reading it into R. `reveal(ref, f)` calls `f` with a
+read-only `guatiao_revealed` view of a string, number or bytes node
+(`length`, `[`, `[[`, `as.raw`); the view expires when `reveal()`
+returns. Only `length` copies nothing: every element read (`[`, `[[`,
+`as.raw`) answers a new R raw vector, which R frees without wiping. While
+`reveal()` runs, and while a call reads the value as a borrowed argument,
+`close()`, `wipe()`, writes, handing over and lending refuse `Busy`;
+`reveal()` itself refuses while the value is lent to a call. Passing one
+value both borrowed and lent in a single call is refused. `wipe(v)` overwrites every byte a
+`guatiao_value` owns in any allocator, frees it and leaves it null.
+
+`method(..., sensitive = TRUE)` (and `"sensitive": true` in a kind
+description `kinds_of()` reads, not part of the floor hash) marks a
+slot whose answer is a secret: the caller names `wiping_alloc()` in its
+carrier and gets the answer back as a `guatiao_value` kept there, a
+`"string"` answer included (never an R character string), and an R
+provider's answer is built there.
+
+What R cannot wipe: any character string read into R (R interns every
+string in its global `CHARSXP` cache, shared and kept), copies made by
+`value_data()`, `as.raw()` or any element read of a revealed view, and whatever a provider keeps of its own.
+`redact(schema, value)` replaces every field a schema marks
+(`x-sensitive` or `writeOnly`) at any depth.
 
 ## Threads
 

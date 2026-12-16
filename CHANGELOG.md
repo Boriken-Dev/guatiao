@@ -17,6 +17,18 @@ write now.
 - **Node keeps a secret in the wiping allocator.** `wipingAlloc()` is the library's wiping allocator (`new Value(x, { alloc: wipingAlloc() })`), `Ref.isSensitive` asks whether any part of a tree lives there (shown as `[sensitive]` by `inspect` and `toString()`), `Ref.reveal(fn)` hands a read-only `RevealedBytes` view over a string's, number's or bytes' own memory released after `fn` (refusing changes, closes, wipes, hand-overs and lends meanwhile, and refused while lent), and `Value.wipe()` overwrites a tree in any allocator and frees it; a slot marked sensitive (`slot().sensitive()`, `@sensitive` or `SensitiveText` in interfaces, `sensitive: true` in `kind()` and descriptions; not hashed) names `wipingAlloc()` in its carrier and answers a `Value` kept there, text included (`SensitiveText` on the interface, `Value` on the remote), never a JS `string`, and a Node provider builds its answer and refusal message there.
 - Go supports the wiping allocator, scoped read-only byte access with `Reveal` (a `*RevealedBytes` that is valid only inside the callback), explicit `Wipe`, and sensitive kind slots whose tree and text answers stay in wiping storage as `*Value`s. `Close()` and `Wipe()` return `ErrBusy` while a value is revealed or in use by a call, and one value cannot be lent twice, or lent and borrowed, in one call.
 - **Julia keeps secrets in the wiping allocator.** `wiping_alloc()`, `is_sensitive`, `show` hiding `[sensitive]`, `reveal(f, n)`, `wipe!`, and `@sensitive` slots (returning a `Value` kept in `wiping_alloc()`, text answers included).
+- **R keeps a secret in the wiping allocator.** `bindings/r/guatiao` gains
+  `wiping_alloc()`, `is_sensitive()`, `reveal(x, f)` (a read-only
+  `guatiao_revealed` view of a string, number or bytes node that
+  expires when the call returns, whose element reads answer unwiped R raw
+  vectors; `close`, `wipe`, mutations, handing over and lending refuse
+  `Busy` while it runs and while a call borrows the value as an argument,
+  and `reveal` refuses while lent), `wipe()`, `[sensitive]` printing, and `sensitive = TRUE`
+  on `method()` (and `"sensitive": true` in `kinds_of()`), naming the
+  wiping allocator in the carrier, answering a `guatiao_value` kept
+  there (a `"string"` answer included, never an R string) and building an
+  R provider's answer there.
+
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a
