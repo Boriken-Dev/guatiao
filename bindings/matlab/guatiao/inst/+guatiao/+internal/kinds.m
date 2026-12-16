@@ -78,11 +78,14 @@ function e = build(cls)
   arg_kinds = cell(1, n);
   rets = zeros(1, n);
   ret_kinds = zeros(1, n);
+  sensitive = false(1, n);
   for i = 1:n
     s = d.slots{i};
     na = numel(s.args) / 2;
+    sens = isfield(s, 'sensitive') && logical(s.sensitive);
+    sensitive(i) = sens;
     c = struct('args', zeros(1, na), 'arg_kinds', {cell(1, na)}, 'ret', 0, 'ret_kind', '', ...
-               'arg_names', {s.args(1:2:end)});
+               'arg_names', {s.args(1:2:end)}, 'sensitive', sens);
     ids = zeros(1, na);
     for j = 1:na
       [c.args(j), c.arg_kinds{j}] = arg_code(s.args{2 * j}, sprintf('%s.%s(%s)', d.name, s.name, s.args{2 * j - 1}));
@@ -104,7 +107,7 @@ function e = build(cls)
   required = cellfun(@(s) s.required, d.slots);
   fallible = cellfun(@(s) s.fallible, d.slots);
   cid = guatiao_mex('kind_new', d.name, d.floor_hash, d.object, args, int32(rets), logical(fallible), ...
-                    logical(required), arg_kinds, int32(ret_kinds));
+                    logical(required), arg_kinds, int32(ret_kinds), logical(sensitive));
   total = n + double(d.object);
   % A slot is a pointer: 8 bytes where an array may pass 2^32 elements, else 4.
   [~, most] = computer();

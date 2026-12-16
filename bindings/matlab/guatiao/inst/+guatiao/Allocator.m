@@ -4,8 +4,9 @@
 
 classdef Allocator
 % An allocator the gateway made. guatiao.Allocator.counting() counts the
-% blocks it handed out and has not had back (live()); trees record their
-% allocator, so one stays for the session.
+% blocks it handed out and has not had back (live()); guatiao.wiping_alloc()
+% overwrites memory before freeing it. Trees record their allocator, so one
+% stays for the session.
 
   properties (SetAccess = private)
     Id = 0
@@ -27,6 +28,11 @@ classdef Allocator
     function n = live(self)
     % Blocks handed out and not yet given back.
       n = guatiao_mex('alloc_live', self.Id);
+    end
+
+    function n = zeroed(self)
+    % Blocks given back holding only zero bytes: what a wipe leaves behind.
+      n = guatiao_mex('alloc_zeroed', self.Id);
     end
 
     function refuse(self, on)

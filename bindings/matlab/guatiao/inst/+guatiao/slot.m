@@ -16,7 +16,8 @@ function s = slot(name, args, varargin)
 % 'value', 'map', 'list' or an object kind's class. Options: 'Returns' (a
 % shape that is not 'bytes', or an object kind's class; default none),
 % 'Required' (a slot every table fills, wherever it is), 'Fallible'
-% (the slot ends in guatiao_provider_error *err).
+% (the slot ends in guatiao_provider_error *err), 'Sensitive' (answers are
+% built and kept in the wiping allocator; text answers return a Value).
   if nargin < 2
     args = {};
   end
@@ -26,11 +27,11 @@ function s = slot(name, args, varargin)
   if ~iscell(args) || mod(numel(args), 2) ~= 0
     error('guatiao:BadValue', 'a slot''s arguments are a cell of name-shape pairs');
   end
-  o = guatiao.internal.options(varargin, struct('Returns', [], 'Required', false, 'Fallible', false));
+  o = guatiao.internal.options(varargin, struct('Returns', [], 'Required', false, 'Fallible', false, 'Sensitive', false));
   names = args(1:2:end);
   if ~all(cellfun(@(n) ischar(n) && isvarname(n), names))
     error('guatiao:BadValue', 'every argument of %s is named by an identifier', name);
   end
   s = struct('name', name, 'args', {args}, 'returns', {o.Returns}, 'required', logical(o.Required), ...
-             'fallible', logical(o.Fallible));
+             'fallible', logical(o.Fallible), 'sensitive', logical(o.Sensitive));
 end

@@ -331,6 +331,9 @@ function text = kind_file(k, classes, objects, pkg, source)
     if s.fallible
       entry = [entry ', ' quoted('Fallible') ', true'];
     end
+    if logical(field(s, 'sensitive', false))
+      entry = [entry ', ' quoted('Sensitive') ', true'];
+    end
     entries{end + 1} = [entry ')']; %#ok<AGROW>
     call_args = strjoin([{quoted(s.name)}, names], ', ');
     params = strjoin([{'self'}, names], ', ');

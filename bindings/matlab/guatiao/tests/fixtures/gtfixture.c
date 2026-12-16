@@ -60,6 +60,156 @@ static value_free_fn free_of(const mxArray *lib) {
   return f;
 }
 
+typedef guatiao_status (*fx_alloc_wiping_fn)(guatiao_alloc *);
+typedef bool (*fx_alloc_is_wiping_fn)(const guatiao_alloc *);
+typedef bool (*fx_value_is_sensitive_fn)(const guatiao_value *);
+typedef guatiao_status (*fx_value_wipe_fn)(guatiao_value *);
+typedef guatiao_status (*fx_value_string_fn)(const guatiao_alloc *, guatiao_str, guatiao_value *);
+typedef guatiao_status (*fx_value_map_fn)(const guatiao_alloc *, guatiao_value *);
+typedef guatiao_status (*fx_map_set_fn)(const guatiao_alloc *, guatiao_value *, guatiao_str, guatiao_value *);
+
+#define FX_SYM(lib, name, out)              \
+  do {                                      \
+    void *sym_ = open_symbol((lib), (name)); \
+    if (sym_) memcpy(&(out), &sym_, sizeof(out)); \
+  } while (0)
+
+typedef struct watch_ctx {
+  const char *needle;
+  size_t needle_len;
+  int freed;
+  int cleared;
+  size_t live;
+} watch_ctx;
+
+static void *watch_alloc_fn(void *ctx, size_t size, size_t align) {
+  (void)align;
+  watch_ctx *w = (watch_ctx *)ctx;
+  w->live++;
+  return calloc(1, size ? size : 1);
+}
+
+static void watch_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
+  (void)align;
+  watch_ctx *w = (watch_ctx *)ctx;
+  w->freed++;
+  if (w->live > 0) w->live--;
+  if (ptr && w->needle && size >= w->needle_len) {
+    const uint8_t *b = (const uint8_t *)ptr;
+    int found = 0;
+    for (size_t i = 0; i + w->needle_len <= size; i++) {
+      if (memcmp(b + i, w->needle, w->needle_len) == 0) {
+        found = 1;
+        break;
+      }
+    }
+    if (!found) w->cleared = 1;
+  }
+  free(ptr);
+}
+
+static watch_ctx c_vault_watch = {NULL, 0, 0, 0, 0};
+static size_t c_vault_leaked; /* blocks given back still holding a secret the C provider wrote */
+
+static void vault_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
+  static const char *const secrets[] = {"c-secret", "c-map-secret", "c-pin-777"};
+  const uint8_t *b = (const uint8_t *)ptr;
+  for (size_t k = 0; ptr && k < sizeof secrets / sizeof *secrets; k++) {
+    size_t n = strlen(secrets[k]);
+    for (size_t i = 0; i + n <= size; i++)
+      if (memcmp(b + i, secrets[k], n) == 0) {
+        c_vault_leaked++;
+        break;
+      }
+  }
+  watch_free_fn(ctx, ptr, size, align);
+}
+
+static guatiao_alloc c_vault_alloc = {sizeof(guatiao_alloc), &c_vault_watch, watch_alloc_fn, vault_free_fn, NULL};
+static fx_value_string_fn c_vault_string = NULL;
+static fx_value_map_fn c_vault_map = NULL;
+static fx_map_set_fn c_vault_set = NULL;
+static fx_alloc_wiping_fn c_vault_wiping = NULL;
+static guatiao_alloc c_vault_wiping_buf;
+
+typedef struct fx_vault_vtable {
+  guatiao_kind_header header;
+  guatiao_status (*read)(void *ctx, guatiao_str key, guatiao_value *out, guatiao_provider_error *err);
+  guatiao_status (*every)(void *ctx, guatiao_map *out, guatiao_provider_error *err);
+  guatiao_status (*pin)(void *ctx, guatiao_string *out);
+  guatiao_status (*label)(void *ctx, guatiao_string *out);
+  guatiao_status (*touch)(void *ctx, guatiao_map *map);
+  guatiao_status (*keep)(void *ctx, guatiao_value *value);
+} fx_vault_vtable;
+
+static guatiao_status fx_vault_read(void *ctx, guatiao_str key, guatiao_value *out, guatiao_provider_error *err) {
+  (void)err;
+  int ignore_carrier = *(int *)ctx;
+  const guatiao_alloc *a = (!ignore_carrier && out->payload.map.alloc) ? out->payload.map.alloc : &c_vault_alloc;
+  return c_vault_string(a, key, out);
+}
+
+static guatiao_status fx_vault_every(void *ctx, guatiao_map *out, guatiao_provider_error *err) {
+  (void)err;
+  int ignore_carrier = *(int *)ctx;
+  const guatiao_alloc *a = (!ignore_carrier && out->alloc) ? out->alloc : &c_vault_alloc;
+  guatiao_value m, v;
+  memset(&m, 0, sizeof m);
+  memset(&v, 0, sizeof v);
+  guatiao_status st = c_vault_map(a, &m);
+  if (st) return st;
+  guatiao_str k = {(const uint8_t *)"token", 5};
+  guatiao_str val = {(const uint8_t *)"c-map-secret", 12};
+  st = c_vault_string(a, val, &v);
+  if (st) return st;
+  st = c_vault_set(a, &m, k, &v);
+  if (st) return st;
+  *out = m.payload.map;
+  return GUATIAO_OK;
+}
+
+static guatiao_status fx_vault_pin(void *ctx, guatiao_string *out) {
+  int ignore_carrier = *(int *)ctx;
+  const guatiao_alloc *a = &c_vault_alloc;
+  if (!ignore_carrier && c_vault_wiping && c_vault_wiping(&c_vault_wiping_buf) == GUATIAO_OK) a = &c_vault_wiping_buf;
+  guatiao_value v;
+  memset(&v, 0, sizeof v);
+  guatiao_str s = {(const uint8_t *)"c-pin-777", 9};
+  guatiao_status st = c_vault_string(a, s, &v);
+  if (st) return st;
+  *out = v.payload.text;
+  return GUATIAO_OK;
+}
+
+static guatiao_status fx_vault_label(void *ctx, guatiao_string *out) {
+  (void)ctx;
+  guatiao_value v;
+  memset(&v, 0, sizeof v);
+  guatiao_str s = {(const uint8_t *)"c-keeper", 8};
+  guatiao_status st = c_vault_string(&c_vault_alloc, s, &v);
+  if (st) return st;
+  *out = v.payload.text;
+  return GUATIAO_OK;
+}
+
+static guatiao_status fx_vault_touch(void *ctx, guatiao_map *map) {
+  (void)ctx;
+  (void)map;
+  return GUATIAO_OK;
+}
+
+static guatiao_status fx_vault_keep(void *ctx, guatiao_value *value) {
+  (void)ctx;
+  (void)value;
+  return GUATIAO_OK;
+}
+
+static fx_vault_vtable fx_vault_table = {
+    {sizeof(fx_vault_vtable), 0}, fx_vault_read, fx_vault_every, fx_vault_pin, fx_vault_label, fx_vault_touch,
+    fx_vault_keep};
+static int fx_vault_ctx_respect = 0;
+static int fx_vault_ctx_ignore = 1;
+
 typedef struct job {
   const greeter_vtable *table;
   void *ctx;
@@ -468,6 +618,139 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
     int (*f)(void);
     memcpy(&f, &p, sizeof f);
     plhs[0] = mxCreateDoubleScalar((double)f());
+    return 1;
+  }
+  if (!strcmp(cmd, "probe_wipe")) {
+    /* probe_wipe(core_path, secret) -> whether guatiao_value_wipe overwrote
+     * the secret bytes before calling free and alloc_is_wiping matches. */
+    if (nrhs < 3 || !mxIsChar(prhs[2])) return 0;
+    fx_alloc_wiping_fn alloc_wiping = NULL;
+    fx_alloc_is_wiping_fn is_wiping = NULL;
+    fx_value_string_fn value_string = NULL;
+    fx_value_wipe_fn value_wipe = NULL;
+    FX_SYM(prhs[1], "guatiao_alloc_wiping", alloc_wiping);
+    FX_SYM(prhs[1], "guatiao_alloc_is_wiping", is_wiping);
+    FX_SYM(prhs[1], "guatiao_value_string", value_string);
+    FX_SYM(prhs[1], "guatiao_value_wipe", value_wipe);
+    if (!alloc_wiping || !is_wiping || !value_string || !value_wipe) {
+      snprintf(failure, sizeof failure, "missing core wipe symbols");
+      return 0;
+    }
+    char buf[256];
+    if (mxGetString(prhs[2], buf, sizeof buf)) return 0;
+    watch_ctx w = {buf, strlen(buf), 0, 0, 0};
+    guatiao_alloc wa = {sizeof(guatiao_alloc), &w, watch_alloc_fn, watch_free_fn, NULL};
+    guatiao_value v;
+    memset(&v, 0, sizeof v);
+    guatiao_str s = {(const uint8_t *)buf, w.needle_len};
+    if (value_string(&wa, s, &v) != GUATIAO_OK) {
+      snprintf(failure, sizeof failure, "guatiao_value_string failed");
+      return 0;
+    }
+    if (value_wipe(&v) != GUATIAO_OK) {
+      snprintf(failure, sizeof failure, "guatiao_value_wipe failed");
+      return 0;
+    }
+    guatiao_alloc core_w;
+    memset(&core_w, 0, sizeof core_w);
+    guatiao_status wst = alloc_wiping(&core_w);
+    int ok = wst == GUATIAO_OK && w.freed >= 1 && w.cleared == 1 && w.live == 0 && v.tag == GUATIAO_NULL &&
+             is_wiping(&core_w) && !is_wiping(&wa);
+    plhs[0] = mxCreateLogicalScalar(ok != 0);
+    return 1;
+  }
+  if (!strcmp(cmd, "call_vault_m")) {
+    /* call_vault_m(core_path, table, ctx, key, use_carrier) -> [read_is_sens, pin_is_sens] */
+    if (nrhs < 6 || !addr(prhs[2]) || !addr(prhs[3]) || !mxIsChar(prhs[4])) return 0;
+    fx_alloc_wiping_fn alloc_wiping = NULL;
+    fx_value_is_sensitive_fn is_sens = NULL;
+    value_free_fn vfree = free_of(prhs[1]);
+    FX_SYM(prhs[1], "guatiao_alloc_wiping", alloc_wiping);
+    FX_SYM(prhs[1], "guatiao_value_is_sensitive", is_sens);
+    if (!alloc_wiping || !is_sens || !vfree) return 0;
+    const fx_vault_vtable *vt = (const fx_vault_vtable *)addr(prhs[2]);
+    void *ctx = addr(prhs[3]);
+    char keybuf[128];
+    if (mxGetString(prhs[4], keybuf, sizeof keybuf)) return 0;
+    int use_carrier = (int)mxGetScalar(prhs[5]);
+
+    guatiao_alloc core_w;
+    memset(&core_w, 0, sizeof core_w);
+    if (alloc_wiping(&core_w) != GUATIAO_OK) {
+      snprintf(failure, sizeof failure, "guatiao_alloc_wiping failed");
+      return 0;
+    }
+
+    guatiao_value out_val;
+    memset(&out_val, 0, sizeof out_val);
+    if (use_carrier) out_val.payload.map.alloc = &core_w;
+    guatiao_provider_error err;
+    memset(&err, 0, sizeof err);
+    guatiao_str k = {(const uint8_t *)keybuf, strlen(keybuf)};
+    guatiao_status st = vt->read(ctx, k, &out_val, &err);
+    if (err.message.cap && err.message.alloc && err.message.alloc->free)
+      err.message.alloc->free(err.message.alloc->ctx, (void *)err.message.ptr, err.message.cap, 1);
+    if (st != GUATIAO_OK) {
+      vfree(&out_val);
+      snprintf(failure, sizeof failure, "vault read failed (%u)", (unsigned)st);
+      return 0;
+    }
+    int r_sens = is_sens(&out_val) ? 1 : 0;
+    vfree(&out_val);
+
+    guatiao_string out_pin;
+    memset(&out_pin, 0, sizeof out_pin);
+    st = vt->pin(ctx, &out_pin);
+    if (st != GUATIAO_OK) {
+      snprintf(failure, sizeof failure, "vault pin failed (%u)", (unsigned)st);
+      return 0;
+    }
+    guatiao_value pv;
+    memset(&pv, 0, sizeof pv);
+    pv.tag = GUATIAO_STRING;
+    pv.payload.text = out_pin;
+    int p_sens = is_sens(&pv) ? 1 : 0;
+    vfree(&pv);
+
+    mxArray *res = mxCreateLogicalMatrix(1, 2);
+    mxLogical *lp = mxGetLogicals(res);
+    lp[0] = r_sens != 0;
+    lp[1] = p_sens != 0;
+    plhs[0] = res;
+    return 1;
+  }
+  if (!strcmp(cmd, "vault_c_table")) {
+    /* vault_c_table(core_path, floor_hash, ignore_carrier) -> [table, size, ctx] */
+    if (nrhs < 4) return 0;
+    FX_SYM(prhs[1], "guatiao_value_string", c_vault_string);
+    FX_SYM(prhs[1], "guatiao_value_map", c_vault_map);
+    FX_SYM(prhs[1], "guatiao_map_set", c_vault_set);
+    FX_SYM(prhs[1], "guatiao_alloc_wiping", c_vault_wiping);
+    if (!c_vault_string || !c_vault_map || !c_vault_set || !c_vault_wiping) return 0;
+    fx_vault_table.header.floor_hash = (uint32_t)mxGetScalar(prhs[2]);
+    int ignore_carrier = (int)mxGetScalar(prhs[3]);
+    c_vault_watch.live = 0;
+    c_vault_watch.freed = 0;
+    c_vault_leaked = 0;
+    plhs[0] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
+    *(uint64_t *)mxGetData(plhs[0]) = (uint64_t)(uintptr_t)&fx_vault_table;
+    if (nlhs > 1) plhs[1] = mxCreateDoubleScalar((double)sizeof(fx_vault_table));
+    if (nlhs > 2) {
+      plhs[2] = mxCreateNumericMatrix(1, 1, mxUINT64_CLASS, mxREAL);
+      *(uint64_t *)mxGetData(plhs[2]) = (uint64_t)(uintptr_t)(ignore_carrier ? &fx_vault_ctx_ignore : &fx_vault_ctx_respect);
+    }
+    return 1;
+  }
+  if (!strcmp(cmd, "vault_c_wiped")) {
+    /* vault_c_wiped() -> [blocks freed, of them still holding a secret] */
+    mxArray *r = mxCreateDoubleMatrix(1, 2, mxREAL);
+    mxGetPr(r)[0] = (double)c_vault_watch.freed;
+    mxGetPr(r)[1] = (double)c_vault_leaked;
+    plhs[0] = r;
+    return 1;
+  }
+  if (!strcmp(cmd, "vault_c_live")) {
+    plhs[0] = mxCreateDoubleScalar((double)c_vault_watch.live);
     return 1;
   }
   snprintf(failure, sizeof failure, "no command %s", cmd);

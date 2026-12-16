@@ -1,0 +1,86 @@
+{
+  "kinds": [
+    {
+      "name": "matlab_vault",
+      "floor_hash": 1835814789,
+      "object": false,
+      "doc": "A store of secrets.",
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "key",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "sensitive": true,
+          "doc": "A secret, as a tree."
+        },
+        {
+          "name": "every",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "sensitive": true,
+          "doc": "Secrets by name."
+        },
+        {
+          "name": "pin",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true,
+          "doc": "A secret, as text."
+        },
+        {
+          "name": "label",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "Not a secret."
+        },
+        {
+          "name": "touch",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "map",
+              "type": "map",
+              "pass": "lent"
+            }
+          ],
+          "doc": "Lent a map, and changes nothing."
+        },
+        {
+          "name": "keep",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "value",
+              "type": "value",
+              "pass": "taken"
+            }
+          ],
+          "doc": "Handed a value, which it frees."
+        }
+      ]
+    }
+  ]
+}

@@ -88,13 +88,18 @@ void *gt_scratch(gt_call *c, size_t n) {
     return NULL;
   }
   b->next = c->scratch;
+  b->size = n;
   c->scratch = b;
   return (char *)b + 16;
 }
 
+/* Scratch may hold a secret's UTF-8 text: overwritten before it is freed. */
 void gt_scratch_release(gt_call *c) {
   while (c->scratch) {
     gt_block *next = c->scratch->next;
+    volatile unsigned char *p = (volatile unsigned char *)c->scratch + 16;
+    for (size_t i = 0; i < c->scratch->size; i++) p[i] = 0;
+    gt_stat_scratch_wiped += c->scratch->size;
     free(c->scratch);
     c->scratch = next;
   }
@@ -550,13 +555,14 @@ uint64_t gt_owner_borrow(guatiao_value *node, const guatiao_alloc *a, int readon
 
 void gt_owner_end(uint64_t id) { gt_owner_drop((gt_owner *)gt_handle_take(id, GT_H_OWNER)); }
 
-/* 0 found; 1 the owner is closed; 2 the path leads nowhere; 3 not a path. */
+/* 0 found; 1 the owner is closed; 2 the path leads nowhere; 3 not a path; 4 lent to a call. */
 static int walk(const mxArray *owner_id, const mxArray *path, gt_owner **owner, guatiao_value **node) {
   if (!owner_id || mxGetNumberOfElements(owner_id) != 1 || !mxIsDouble(owner_id)) return 3;
   double d = mxGetScalar(owner_id);
   if (!(d >= 1 && d == floor(d) && d <= 9007199254740992.0)) return 1;
   gt_owner *o = (gt_owner *)gt_handle_get((uint64_t)d, GT_H_OWNER);
   if (!o) return 1;
+  if (o->lent > 0) return 4;
   guatiao_value *v = o->root;
   if (path && !mxIsEmpty(path)) {
     if (!mxIsCell(path)) return 3;
@@ -595,6 +601,7 @@ static int walk(const mxArray *owner_id, const mxArray *path, gt_owner **owner, 
 static int walk_failed(gt_call *c, int r) {
   if (r == 1) return gt_fail_detail(c, GUATIAO_ERR_GONE, "closed", "the value is closed");
   if (r == 2) return gt_fail(c, GUATIAO_ERR_NOT_FOUND, "the node this view addressed is no longer there");
+  if (r == 4) return gt_fail(c, GUATIAO_ERR_BUSY, "this value is lent to a call");
   return gt_fail(c, GUATIAO_ERR_WRONG_KIND, "not a guatiao value");
 }
 
@@ -618,16 +625,30 @@ const guatiao_alloc *gt_alloc_for(const guatiao_value *node, const gt_owner *o) 
   return o && o->alloc ? o->alloc : &gt_binding_alloc;
 }
 
+const guatiao_alloc *gt_wiping_alloc(gt_call *c) {
+  if (!GT_NEED_CORE(c, guatiao_alloc_wiping)) return NULL;
+  return &gt_wiping_alloc_buf;
+}
+
 int gt_arg_alloc(gt_call *c, int i, const guatiao_alloc **out) {
   const mxArray *a = gt_arg(c, i);
   if (!a || mxIsEmpty(a)) {
     *out = &gt_binding_alloc;
     return 1;
   }
-  gt_counting *k = NULL;
-  if (!gt_arg_handle(c, i, GT_H_COUNTING, "allocator", (void **)&k)) return 0;
-  *out = &k->alloc;
-  return 1;
+  uint64_t id = 0;
+  if (!gt_arg_id(c, i, &id)) return 0;
+  gt_entry *e = find(id);
+  if (!e) return gt_fail_detail(c, GUATIAO_ERR_GONE, "closed", "the allocator is closed");
+  if (e->type == GT_H_COUNTING) {
+    *out = &((gt_counting *)e->ptr)->alloc;
+    return 1;
+  }
+  if (e->type == GT_H_WIPING) {
+    *out = (const guatiao_alloc *)e->ptr;
+    return 1;
+  }
+  return gt_fail(c, GUATIAO_ERR_WRONG_KIND, "not an allocator");
 }
 
 /* ---- calling M code ---------------------------------------------------------------------------- */

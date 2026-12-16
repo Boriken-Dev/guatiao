@@ -35,6 +35,10 @@
     (alloc, text, out, e), "")
 
 #define GT_CORE(X)                                                                              \
+  X(guatiao_status, guatiao_alloc_wiping, (guatiao_alloc *out), (out), "")                      \
+  X(bool, guatiao_alloc_is_wiping, (const guatiao_alloc *alloc), (alloc), "")                   \
+  X(bool, guatiao_value_is_sensitive, (const guatiao_value *value), (value), "")                \
+  X(guatiao_status, guatiao_value_wipe, (guatiao_value *v), (v), "")                            \
   X(guatiao_status, guatiao_value_free, (guatiao_value *v), (v), "")                           \
   X(guatiao_status, guatiao_value_clone,                                                       \
     (const guatiao_alloc *alloc, const guatiao_value *src, guatiao_value *out), (alloc, src, out), "") \
@@ -327,15 +331,26 @@ void *gt_symbol_of(int lib, const char *name);
  * which stays loaded for the process. */
 extern const guatiao_alloc gt_binding_alloc;
 
+/* The core's wiping allocator, filled once when the core opens (on the
+ * interpreter's thread), so a library's thread reads it without a lock. */
+extern guatiao_alloc gt_wiping_alloc_buf;
+
+/* Diagnostics the tests read: bytes copied into an array by a reveal, and
+ * bytes of call scratch overwritten before release. */
+extern size_t gt_stat_reveal_copied;
+extern size_t gt_stat_scratch_wiped;
+
 /* An allocator that counts the blocks it handed out and has not had back. */
 typedef struct gt_counting {
   guatiao_alloc alloc;
   int64_t live;
   int64_t total;
+  int64_t zeroed; /* blocks given back holding only zero bytes: what a wipe leaves */
   int refusing; /* set, every allocation is refused: a caller's failure paths */
 } gt_counting;
 gt_counting *gt_counting_new(void);
 int64_t gt_counting_live(const gt_counting *c);
+int64_t gt_counting_zeroed(const gt_counting *c);
 
 /* An environment variable as UTF-8 into `buf`; 1 when it is set and fits. */
 int gt_getenv(const char *name, char *buf, size_t n);

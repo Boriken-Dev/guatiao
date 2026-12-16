@@ -16,6 +16,9 @@
 #include "native.h"
 
 gt_core_fns gt_core;
+guatiao_alloc gt_wiping_alloc_buf;
+size_t gt_stat_reveal_copied;
+size_t gt_stat_scratch_wiped;
 gt_serde_fns gt_serde;
 gt_intake_fns gt_intake;
 
@@ -125,6 +128,13 @@ int gt_open(int lib, const char *path, char *err, size_t errlen) {
 #undef X
     break;
   }
+  if (ok && lib == GT_LIB_CORE) {
+    guatiao_status wst = gt_core.guatiao_alloc_wiping(&gt_wiping_alloc_buf);
+    if (wst != GUATIAO_OK) {
+      snprintf(err, errlen, "guatiao_alloc_wiping refused (status %d)", (int)wst);
+      ok = 0;
+    }
+  }
   if (!ok) {
     /* Nothing of a refused file is called: its table is cleared. */
     switch (lib) {
@@ -217,10 +227,15 @@ static void *gt_counting_alloc(void *ctx, size_t size, size_t align) {
 }
 
 static void gt_counting_release(void *ctx, void *p, size_t size, size_t align) {
-  (void)size;
   (void)align;
   if (!p) return;
   gt_counting *c = (gt_counting *)ctx;
+  {
+    const unsigned char *b = (const unsigned char *)p;
+    size_t i = 0;
+    while (i < size && b[i] == 0) i++;
+    if (size > 0 && i == size) c->zeroed++;
+  }
 #ifdef _WIN32
   InterlockedDecrement64((volatile LONG64 *)&c->live);
 #else
@@ -248,6 +263,8 @@ int64_t gt_counting_live(const gt_counting *c) {
   return __atomic_load_n(&c->live, __ATOMIC_SEQ_CST);
 #endif
 }
+
+int64_t gt_counting_zeroed(const gt_counting *c) { return c->zeroed; }
 
 /* ---- the interpreter's thread ------------------------------------------- */
 

@@ -13,7 +13,8 @@ classdef Value < guatiao.Tree
 %   v.close();
 %
 % guatiao.Value() holds absent; guatiao.Value(x, 'Alloc', a) builds in
-% allocator `a`. See guatiao.Tree for the methods.
+% allocator `a` (for example guatiao.wiping_alloc()). See guatiao.Tree for
+% the tree methods, and wipe() to overwrite and free a value.
 
   properties (Hidden, SetAccess = private)
     Borrowed = false   % a tree lent for one call: its lender frees it
@@ -41,6 +42,20 @@ classdef Value < guatiao.Tree
       if self.OwnerId ~= 0 && ~self.Borrowed
         guatiao_mex('value_close', self.OwnerId);
       end
+      self.OwnerId = 0;
+    end
+
+    function wipe(self)
+    % Overwrites every string, number, bytes, map and list in the tree and
+    % frees it, leaving the value closed. Refuses borrowed, lent or
+    % revealed trees.
+      if self.OwnerId == 0
+        return
+      end
+      if self.Borrowed
+        error('guatiao:Unsupported', 'a borrowed tree belongs to its lender');
+      end
+      guatiao_mex('value_wipe', self.OwnerId);
       self.OwnerId = 0;
     end
 

@@ -31,6 +31,7 @@
 
 typedef struct gt_block {
   struct gt_block *next;
+  size_t size; /* the bytes after the 16-byte header */
 } gt_block;
 
 /* One call into the gateway: its arguments (after the command name), the
@@ -127,7 +128,8 @@ enum {
   GT_H_KIND = 6,
   GT_H_LIBRARY = 7,
   GT_H_SOURCE_ENTRY = 8,
-  GT_H_RECEIVER = 9 /* gt_receiver: a channel receiver */
+  GT_H_RECEIVER = 9, /* gt_receiver: a channel receiver */
+  GT_H_WIPING = 10   /* const guatiao_alloc: the wiping allocator */
 };
 
 /* Files `ptr` under a new id (never reused); 0 when out of memory. */
@@ -154,6 +156,9 @@ typedef struct gt_owner {
   guatiao_value *root;
   const guatiao_alloc *alloc; /* for containers built where nothing is recorded */
   int flags;
+  int revealing; /* active reveal() views reading this tree */
+  int lent;      /* active remote_call() calls lending or moving this tree */
+  int borrowing; /* active remote_call() calls borrowing this tree */
 } gt_owner;
 
 /* A new owner of a fresh root holding `v` (moved), filed; its id, or 0
@@ -178,8 +183,11 @@ int gt_node_again(gt_call *c, int i, guatiao_value **node);
 /* The allocator to build in for a write into `node`. */
 const guatiao_alloc *gt_alloc_for(const guatiao_value *node, const gt_owner *o);
 
-/* An allocator argument: [] (the binding's) or a counting allocator's id. */
+/* An allocator argument: [] (the binding's) or a counting or wiping allocator's id. */
 int gt_arg_alloc(gt_call *c, int i, const guatiao_alloc **out);
+
+/* This library's wiping allocator, filled once. NULL on refusal (recorded in `c`). */
+const guatiao_alloc *gt_wiping_alloc(gt_call *c);
 
 /* Frees a value this gateway built or received, leaving it null-tagged. */
 void gt_free(guatiao_value *v);

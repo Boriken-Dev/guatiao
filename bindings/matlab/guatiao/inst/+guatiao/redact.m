@@ -6,7 +6,8 @@ function v = redact(schema, value, placeholder, varargin)
 % A new guatiao.Value: `value` with every field the schema marks
 % (x-sensitive or writeOnly) replaced by `placeholder` (default
 % '[redacted]') at any depth, and whatever the schema does not describe
-% hidden too. Local $refs are followed. Option 'Alloc': an allocator.
+% hidden too. Local $refs are followed. Option 'Alloc': an allocator
+% (such as guatiao.wiping_alloc()).
   if nargin < 3 || isempty(placeholder)
     placeholder = '[redacted]';
   end
