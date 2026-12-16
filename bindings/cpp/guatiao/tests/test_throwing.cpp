@@ -52,6 +52,13 @@ void values() {
   // `result::value()` throws what the result carries.
   auto r = guatiao::try_make(item::number("x"));
   CHECK(thrown([&] { (void)r.value(); }) == guatiao::status::bad_value);
+
+  guatiao::value secret = guatiao::make(item("hunter2"), guatiao::wiping_alloc());
+  CHECK(secret.is_sensitive());
+  CHECK(secret.reveal().string_view() == "hunter2");
+  CHECK(thrown([&] { (void)v.reveal(); }) == guatiao::status::wrong_kind);
+  secret.wipe();
+  CHECK(secret.is_null());
 }
 
 void schemas_and_times() {

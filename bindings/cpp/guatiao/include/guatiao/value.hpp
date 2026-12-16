@@ -26,6 +26,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -304,6 +305,18 @@ inline const guatiao_alloc* system_alloc() noexcept {
   return &a;
 }
 
+/// The library's wiping allocator: every block freed through it (when a
+/// tree is freed, grows, or moves elsewhere) is overwritten with zeros
+/// first. One per binary that includes this header, alive for the process.
+inline const guatiao_alloc* wiping_alloc() noexcept {
+  static const guatiao_alloc a = []() noexcept {
+    guatiao_alloc out{};
+    (void)guatiao_alloc_wiping(&out);
+    return out;
+  }();
+  return &a;
+}
+
 /// The allocator a call builds in when it is not given one, and the one
 /// this binding's own scratch trees use: `system_alloc()`, unless the
 /// translation unit defines `GUATIAO_CPP_DEFAULT_ALLOC` as the name of a
@@ -542,6 +555,54 @@ std::string text_of_integer(I i) {
 class map_view;
 class list_view;
 
+/// A scoped read-only span over a string's, number's or bytes' own
+/// memory, with no copy made. Valid while the owning tree lives and until
+/// a write moves the buffer it reads.
+class revealed {
+ public:
+  constexpr revealed() noexcept = default;
+  revealed(const revealed&) = delete;
+  revealed& operator=(const revealed&) = delete;
+  revealed(revealed&& o) noexcept : data_(o.data_), size_(o.size_) {
+    o.data_ = nullptr;
+    o.size_ = 0;
+  }
+  revealed& operator=(revealed&& o) noexcept {
+    if (this != &o) {
+      data_ = o.data_;
+      size_ = o.size_;
+      o.data_ = nullptr;
+      o.size_ = 0;
+    }
+    return *this;
+  }
+  ~revealed() {
+    data_ = nullptr;
+    size_ = 0;
+  }
+
+  constexpr const std::uint8_t* data() const noexcept { return data_; }
+  constexpr std::size_t size() const noexcept { return size_; }
+  constexpr bool empty() const noexcept { return size_ == 0; }
+  constexpr const std::uint8_t* begin() const noexcept { return data_; }
+  constexpr const std::uint8_t* end() const noexcept { return data_ + size_; }
+  constexpr std::uint8_t operator[](std::size_t i) const noexcept { return data_[i]; }
+  constexpr bytes_view bytes() const noexcept { return bytes_view(data_, size_); }
+  std::string_view string_view() const noexcept {
+    return size_ ? std::string_view(reinterpret_cast<const char*>(data_), size_) : std::string_view();
+  }
+  friend bool operator==(const revealed& a, const revealed& b) noexcept { return a.bytes() == b.bytes(); }
+  friend bool operator!=(const revealed& a, const revealed& b) noexcept { return !(a == b); }
+
+ private:
+  template <class D>
+  friend class reader;
+  constexpr revealed(const std::uint8_t* data, std::size_t size) noexcept
+      : data_(size ? data : nullptr), size_(size) {}
+  const std::uint8_t* data_ = nullptr;
+  std::size_t size_ = 0;
+};
+
 /// The read operations every value handle shares, over the node
 /// `Derived::address()` answers (null reads as absent).
 template <class Derived>
@@ -559,6 +620,9 @@ class reader {
   bool is_bytes() const noexcept { return tag() == ::guatiao::tag::bytes; }
   bool is_list() const noexcept { return tag() == ::guatiao::tag::list; }
   bool is_map() const noexcept { return tag() == ::guatiao::tag::map; }
+  /// Whether any buffer of this node's tree lives in the wiping allocator:
+  /// a text, a number, bytes, a map key, or a list's or map's own array.
+  bool is_sensitive() const noexcept { return guatiao_value_is_sensitive(self()); }
 
   /// The boolean, or nothing for another kind.
   std::optional<bool> boolean() const noexcept {
@@ -660,6 +724,33 @@ class reader {
   value clone(const guatiao_alloc* alloc = default_alloc()) const;
 #endif
 
+  /// A scoped read-only span over this string's, number's or bytes' own
+  /// memory, with no copy made; WRONG_KIND for any other kind. Asked of a
+  /// temporary owner, it is refused at compile time.
+  result<revealed> try_reveal() const& noexcept {
+    const guatiao_value* n = self();
+    if (!n) return detail::error_of(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
+    switch (n->tag) {
+      case GUATIAO_STRING: return revealed(n->payload.text.ptr, n->payload.text.len);
+      case GUATIAO_NUMBER: return revealed(n->payload.number.ptr, n->payload.number.len);
+      case GUATIAO_BYTES: return revealed(n->payload.bytes.ptr, n->payload.bytes.len);
+      default: return detail::error_of(GUATIAO_ERR_WRONG_KIND, "only a string, a number or bytes can be revealed");
+    }
+  }
+  result<revealed> try_reveal() const&& noexcept {
+    static_assert(!detail::owns<Derived>::value,
+                  "guatiao: try_reveal() of a temporary value would dangle: name the value first");
+    return static_cast<const reader&>(*this).try_reveal();
+  }
+#if GUATIAO_EXCEPTIONS
+  revealed reveal() const& { return try_reveal().value(); }
+  revealed reveal() const&& {
+    static_assert(!detail::owns<Derived>::value,
+                  "guatiao: reveal() of a temporary value would dangle: name the value first");
+    return static_cast<const reader&>(*this).reveal();
+  }
+#endif
+
  private:
   const guatiao_value* self() const noexcept { return static_cast<const Derived*>(this)->address(); }
 };
@@ -682,6 +773,25 @@ class view : public reader<view> {
 /// holding the same pairs IN THE SAME ORDER. Numbers compare as text.
 bool operator==(view a, view b);
 inline bool operator!=(view a, view b) { return !(a == b); }
+
+/// Writes `v`'s display text (`guatiao_value_display`): `[sensitive]` for
+/// any node or map key in the wiping allocator.
+inline std::ostream& operator<<(std::ostream& os, view v) {
+  const guatiao_value abs = detail::blank();
+  const guatiao_value* raw = v.raw() ? v.raw() : &abs;
+  guatiao_value out = detail::blank();
+  if (guatiao_value_display(raw, default_alloc(), &out) != GUATIAO_OK) {
+    guatiao_value_free(&out);
+    os.setstate(std::ios_base::failbit);
+    return os;
+  }
+  if (out.tag == GUATIAO_STRING && out.payload.text.len) {
+    os.write(reinterpret_cast<const char*>(out.payload.text.ptr),
+             static_cast<std::streamsize>(out.payload.text.len));
+  }
+  guatiao_value_free(&out);
+  return os;
+}
 
 namespace detail {
 /// What `->` on an iterator answering a proxy points at: the proxy.
@@ -1032,6 +1142,9 @@ class value : public reader<value> {
   result<void> try_push(const item& x);
   result<void> try_erase_at(std::size_t index);
   result<void> try_clear();
+  /// Overwrites with zeros every byte this tree owns, in whatever allocator
+  /// each part lives, then frees the tree and leaves this value null.
+  void wipe() noexcept { (void)guatiao_value_wipe(&node_); }
 #if GUATIAO_EXCEPTIONS
   value& set(std::string_view key, value&& v) { return try_set(key, std::move(v)).value(), *this; }
   value& set(std::string_view key, const item& x) { return try_set(key, x).value(), *this; }
@@ -1371,6 +1484,16 @@ class map : public reader<map> {
   result<void> try_set(std::string_view key, const item& x) { return v_.try_set(key, x); }
   result<bool> try_erase(std::string_view key) { return v_.try_erase(key); }
   result<void> try_clear() { return v_.try_clear(); }
+  /// Overwrites with zeros every byte this map owns, in whatever allocator
+  /// each part lives, then frees it and leaves this an empty map
+  /// recording the same allocator.
+  void wipe() noexcept {
+    const guatiao_alloc* a = v_.is_map() ? v_.raw()->payload.map.alloc : nullptr;
+    v_.wipe();
+    *v_.raw() = detail::blank();
+    v_.raw()->tag = GUATIAO_MAP;
+    v_.raw()->payload.map.alloc = a;
+  }
 #if GUATIAO_EXCEPTIONS
   map& set(std::string_view key, value&& v) { return v_.set(key, std::move(v)), *this; }
   map& set(std::string_view key, const item& x) { return v_.set(key, x), *this; }
@@ -1441,6 +1564,16 @@ class list : public reader<list> {
   result<void> try_push(const item& x) { return v_.try_push(x); }
   result<void> try_erase_at(std::size_t index) { return v_.try_erase_at(index); }
   result<void> try_clear() { return v_.try_clear(); }
+  /// Overwrites with zeros every byte this list owns, in whatever allocator
+  /// each part lives, then frees it and leaves this an empty list
+  /// recording the same allocator.
+  void wipe() noexcept {
+    const guatiao_alloc* a = v_.is_list() ? v_.raw()->payload.list.alloc : nullptr;
+    v_.wipe();
+    *v_.raw() = detail::blank();
+    v_.raw()->tag = GUATIAO_LIST;
+    v_.raw()->payload.list.alloc = a;
+  }
 #if GUATIAO_EXCEPTIONS
   list& push(value&& v) { return v_.push(std::move(v)), *this; }
   list& push(const item& x) { return v_.push(x), *this; }
@@ -1652,61 +1785,12 @@ inline bool lives_in(const guatiao_value& root, const guatiao_alloc* home) {
   return true;
 }
 
-/// Points every empty buffer under `root` that records an allocator at
-/// `home`: it owns nothing, but would grow through what it records.
-inline void record_home(guatiao_value& root, const guatiao_alloc* home) {
-  std::vector<guatiao_value*> todo{&root};
-  while (!todo.empty()) {
-    guatiao_value* n = todo.back();
-    todo.pop_back();
-    switch (n->tag) {
-      case GUATIAO_STRING:
-        if (!n->payload.text.cap && n->payload.text.alloc) n->payload.text.alloc = home;
-        break;
-      case GUATIAO_NUMBER:
-        if (!n->payload.number.cap && n->payload.number.alloc) n->payload.number.alloc = home;
-        break;
-      case GUATIAO_BYTES:
-        if (!n->payload.bytes.cap && n->payload.bytes.alloc) n->payload.bytes.alloc = home;
-        break;
-      case GUATIAO_LIST:
-        if (!n->payload.list.cap) n->payload.list.alloc = home;
-        for (std::size_t i = 0; i < n->payload.list.len; ++i) todo.push_back(&n->payload.list.ptr[i]);
-        break;
-      case GUATIAO_MAP:
-        if (!n->payload.map.cap) n->payload.map.alloc = home;
-        for (std::size_t i = 0; i < n->payload.map.len; ++i) todo.push_back(&n->payload.map.ptr[i].value);
-        break;
-      default: break;
-    }
-  }
-}
-
 /// Moves the tree at `root` into `home` when anything in it lives
-/// elsewhere: a copy built through `home`, the original freed through its
-/// own allocators; then every empty buffer records `home`. So a tree
-/// crossing to another side needs nothing of the side that built it. A
-/// refused copy leaves `root` as it was. Never throws: the walks' own
-/// memory running out is ALLOC, since serving slots call this.
+/// elsewhere, overwriting each block it leaves; blocks in the library's
+/// wiping allocator stay there.
 inline guatiao_status settle(guatiao_value& root, const guatiao_alloc* home) noexcept {
   if (!home) return GUATIAO_OK;
-#if GUATIAO_EXCEPTIONS
-  try {
-#endif
-    if (!lives_in(root, home)) {
-      guatiao_value copy = blank();
-      guatiao_status s = guatiao_value_clone(home, &root, &copy);
-      if (s != GUATIAO_OK) return s;
-      guatiao_value_free(&root);
-      root = copy;
-    }
-    record_home(root, home);
-    return GUATIAO_OK;
-#if GUATIAO_EXCEPTIONS
-  } catch (...) {
-    return GUATIAO_ERR_ALLOC;
-  }
-#endif
+  return guatiao_value_make_local(&root, home);
 }
 
 }  // namespace detail

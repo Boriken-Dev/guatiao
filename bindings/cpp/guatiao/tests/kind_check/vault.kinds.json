@@ -1,0 +1,106 @@
+{
+  "kinds": [
+    {
+      "name": "vault",
+      "floor_hash": 1835814789,
+      "object": false,
+      "slots": [
+        {
+          "name": "read",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "key",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "every",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "map"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "pin",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "hint",
+          "required": false,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true
+        },
+        {
+          "name": "label",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "touch",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "map",
+              "type": "map",
+              "pass": "lent"
+            }
+          ]
+        },
+        {
+          "name": "keep",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "value",
+              "type": "value",
+              "pass": "taken"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "token_box",
+      "floor_hash": 123456789,
+      "object": true,
+      "slots": [
+        {
+          "name": "secret",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          },
+          "sensitive": true
+        }
+      ]
+    }
+  ]
+}

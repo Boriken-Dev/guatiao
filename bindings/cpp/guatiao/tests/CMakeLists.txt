@@ -5,6 +5,7 @@
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/GuatiaoTests.cmake")
 
 guatiao_cpp_test(cpp_values SOURCES test_values.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
+guatiao_cpp_test(cpp_sensitive SOURCES test_sensitive.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 guatiao_cpp_test(cpp_vectors SOURCES test_vectors.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 guatiao_cpp_test(cpp_frees SOURCES test_frees.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 guatiao_cpp_test(cpp_borrowed_list SOURCES test_borrowed_list.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
@@ -53,6 +54,10 @@ guatiao_cpp_compile_fail(cpp_refuses_a_pointer_as_an_item compile_fail/pointer_i
                          "deleted" LIBS guatiao::guatiao)
 guatiao_cpp_compile_fail(cpp_refuses_an_argument_the_slot_does_not_take compile_fail/pointer_argument.cpp
                          "not one the slot takes" LIBS guatiao::guatiao INCLUDES ${kinds_include})
+guatiao_cpp_compile_fail(cpp_refuses_a_reveal_of_a_temporary compile_fail/temporary_reveal.cpp
+                         "would dangle" LIBS guatiao::guatiao)
+guatiao_cpp_compile_fail(cpp_refuses_copying_a_revealed_span compile_fail/revealed_copy.cpp
+                         "deleted" LIBS guatiao::guatiao)
 guatiao_cpp_test(cpp_number_text SOURCES test_number_text.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES
                  DEFINITIONS GUATIAO_CPP_NO_FLOAT_CHARCONV)
 guatiao_check_kinds(cpp_kinds_agree_with_their_description
@@ -66,6 +71,17 @@ guatiao_check_kinds(cpp_kind_check_reads_a_named_kind_past_a_comment
                     HEADER kind_check/named_after_a_comment.hpp
                     DESCRIPTION "${GUATIAO_REPO}/examples/greeter_kind/include/greeter_kind.kinds.json"
                     EXPECT "tally.count: declared void\\(\\), described int64_t\\(\\)")
+guatiao_check_kinds(cpp_sensitive_kinds_agree_with_their_description
+                    HEADER kind_check/vault_kind.hpp
+                    DESCRIPTION kind_check/vault.kinds.json)
+guatiao_check_kinds(cpp_kind_check_refuses_missing_sensitive
+                    HEADER kind_check/missing_sensitive.hpp
+                    DESCRIPTION kind_check/vault.kinds.json
+                    EXPECT "vault.pin: described sensitive, declared required")
+guatiao_check_kinds(cpp_kind_check_refuses_extra_sensitive
+                    HEADER kind_check/extra_sensitive.hpp
+                    DESCRIPTION kind_check/vault.kinds.json
+                    EXPECT "vault.label: declared sensitive, not described sensitive")
 
 # Verified loading: the C greeter, and a marker library built twice (the
 # one checked and the one swapped in over it), each initialiser appending
