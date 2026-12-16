@@ -315,9 +315,13 @@ module guatiao_c
     character(len=8) :: feature
   end type
 
-  type(gt_export), parameter :: gt_core_exports(89) = [ &
+  type(gt_export), parameter :: gt_core_exports(93) = [ &
     gt_export('guatiao_alloc_default              ', 1, ''), &
+    gt_export('guatiao_alloc_wiping               ', 1, ''), &
+    gt_export('guatiao_alloc_is_wiping            ', 1, ''), &
     gt_export('guatiao_value_free                 ', 1, ''), &
+    gt_export('guatiao_value_wipe                 ', 1, ''), &
+    gt_export('guatiao_value_is_sensitive         ', 1, ''), &
     gt_export('guatiao_value_clone                ', 3, ''), &
     gt_export('guatiao_value_make_local           ', 2, ''), &
     gt_export('guatiao_map_settle_lent            ', 2, ''), &
@@ -412,10 +416,30 @@ module guatiao_c
       type(c_ptr), value :: out
       integer(c_int32_t) :: r
     end function
+    function guatiao_alloc_wiping_i(out) bind(c) result(r)
+      import :: c_int32_t, c_ptr
+      type(c_ptr), value :: out
+      integer(c_int32_t) :: r
+    end function
+    function guatiao_alloc_is_wiping_i(alloc) bind(c) result(r)
+      import :: c_int8_t, c_ptr
+      type(c_ptr), value :: alloc
+      integer(c_int8_t) :: r
+    end function
     function guatiao_value_free_i(v) bind(c) result(r)
       import :: c_int32_t, c_ptr
       type(c_ptr), value :: v
       integer(c_int32_t) :: r
+    end function
+    function guatiao_value_wipe_i(v) bind(c) result(r)
+      import :: c_int32_t, c_ptr
+      type(c_ptr), value :: v
+      integer(c_int32_t) :: r
+    end function
+    function guatiao_value_is_sensitive_i(value) bind(c) result(r)
+      import :: c_int8_t, c_ptr
+      type(c_ptr), value :: value
+      integer(c_int8_t) :: r
     end function
     function guatiao_value_clone_i(alloc, src, out) bind(c) result(r)
       import :: c_int32_t, c_ptr
@@ -1047,7 +1071,11 @@ module guatiao_c
   end interface
 
   procedure(guatiao_alloc_default_i), pointer :: gt_alloc_default => null()
+  procedure(guatiao_alloc_wiping_i), pointer :: gt_alloc_wiping => null()
+  procedure(guatiao_alloc_is_wiping_i), pointer :: gt_alloc_is_wiping => null()
   procedure(guatiao_value_free_i), pointer :: gt_value_free => null()
+  procedure(guatiao_value_wipe_i), pointer :: gt_value_wipe => null()
+  procedure(guatiao_value_is_sensitive_i), pointer :: gt_value_is_sensitive => null()
   procedure(guatiao_value_clone_i), pointer :: gt_value_clone => null()
   procedure(guatiao_value_make_local_i), pointer :: gt_value_make_local => null()
   procedure(guatiao_map_settle_lent_i), pointer :: gt_map_settle_lent => null()
@@ -1145,7 +1173,11 @@ contains
   recursive subroutine gt_resolve_core(h)
     type(c_ptr), intent(in) :: h
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_alloc_default'), gt_alloc_default)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_alloc_wiping'), gt_alloc_wiping)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_alloc_is_wiping'), gt_alloc_is_wiping)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_free'), gt_value_free)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_wipe'), gt_value_wipe)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_is_sensitive'), gt_value_is_sensitive)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_clone'), gt_value_clone)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_make_local'), gt_value_make_local)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_map_settle_lent'), gt_map_settle_lent)

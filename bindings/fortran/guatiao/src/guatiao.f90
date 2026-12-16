@@ -19,7 +19,7 @@ module guatiao
                        GUATIAO_VERIFY_ALLOW_CHANGED_DECLARATION
   use guatiao_errors
   use guatiao_native, only: guatiao_use_library, guatiao_library_path, guatiao_allocator, &
-                            guatiao_default_allocator, GUATIAO_LIB_CORE => GT_CORE, &
+                            guatiao_default_allocator, guatiao_wiping_alloc, GUATIAO_LIB_CORE => GT_CORE, &
                             GUATIAO_LIB_SERDE => GT_SERDE, GUATIAO_LIB_INTAKE => GT_INTAKE
   use guatiao_values, only: guatiao_value, guatiao_text, guatiao_map, guatiao_list, guatiao_null, &
                             guatiao_absent, guatiao_of, guatiao_number, guatiao_value_from_raw

@@ -27,7 +27,8 @@ module guatiao_kinds
             guatiao_take_object, guatiao_lend_object, guatiao_end_lent_object, guatiao_failed, guatiao_warn, &
             guatiao_text_in, guatiao_map_carrier, guatiao_value_carrier, guatiao_settle_map, &
             guatiao_settle_value, guatiao_lent_map, guatiao_end_lent_map, guatiao_taken_map, &
-            guatiao_borrowed_map, guatiao_borrowed_list, guatiao_borrowed_value, guatiao_string_out, guatiao_bytes_in, &
+            guatiao_borrowed_map, guatiao_borrowed_list, guatiao_borrowed_value, guatiao_string_out, &
+            guatiao_sensitive_text_carrier, guatiao_sensitive_string_out, guatiao_bytes_in, &
             guatiao_list_carrier, guatiao_settle_list, guatiao_lent_list, guatiao_end_lent_list, &
             guatiao_taken_list
   public :: guatiao_call_error, guatiao_map_out, guatiao_settle_home, guatiao_string_in, &
@@ -464,39 +465,51 @@ contains
     call c_f_pointer(view%ptr, bytes, [view%len])
   end subroutine
 
-  ! The allocator a carrier names, else guatiao's own heap.
-  recursive function carrier_alloc(a) result(p)
+  ! The allocator a carrier names, else the wiping allocator when
+  ! `sensitive`, else guatiao's own heap.
+  recursive function carrier_alloc(a, sensitive) result(p)
     type(c_ptr), intent(in) :: a
+    logical, intent(in), optional :: sensitive
     type(c_ptr) :: p
     p = a
-    if (.not. c_associated(p)) p = gt_default_alloc()
+    if (c_associated(p)) return
+    if (present(sensitive)) then
+      if (sensitive) then
+        p = gt_wiping_alloc()
+        return
+      end if
+    end if
+    p = gt_default_alloc()
   end function
 
   !> An answer to fill, over the carrier a slot's `guatiao_map *out`
   !> holds: an empty map in the allocator the caller named.
-  recursive function guatiao_map_carrier(out) result(answer)
+  recursive function guatiao_map_carrier(out, sensitive) result(answer)
     type(c_ptr), intent(in) :: out
+    logical, intent(in), optional :: sensitive
     type(guatiao_value) :: answer
-    answer = tree_carrier(out, GUATIAO_TAG_MAP)
+    answer = tree_carrier(out, GUATIAO_TAG_MAP, sensitive)
   end function
 
   !> The same for a slot's `guatiao_list *out`: an empty list.
-  recursive function guatiao_list_carrier(out) result(answer)
+  recursive function guatiao_list_carrier(out, sensitive) result(answer)
     type(c_ptr), intent(in) :: out
+    logical, intent(in), optional :: sensitive
     type(guatiao_value) :: answer
-    answer = tree_carrier(out, GUATIAO_TAG_LIST)
+    answer = tree_carrier(out, GUATIAO_TAG_LIST, sensitive)
   end function
 
-  recursive function tree_carrier(out, tag) result(answer)
+  recursive function tree_carrier(out, tag, sensitive) result(answer)
     type(c_ptr), intent(in) :: out
     integer(c_int32_t), intent(in) :: tag
+    logical, intent(in), optional :: sensitive
     type(guatiao_value) :: answer
     type(gt_owned), pointer :: carrier
     type(gt_value) :: node
     call c_f_pointer(out, carrier)
     node%tag = tag
     node%payload = carrier
-    node%payload%alloc = carrier_alloc(carrier%alloc)
+    node%payload%alloc = carrier_alloc(carrier%alloc, sensitive)
     answer = gt_wrap(node, .false., .false., node%payload%alloc)
   end function
 
@@ -536,6 +549,7 @@ contains
     type(gt_value), target :: copy
     type(c_ptr) :: a, p
     integer(c_int32_t) :: ignored
+    logical :: moved
     call c_f_pointer(out, slot)
     call c_f_pointer(gt_root(carrier), root)
     a = root%payload%alloc
@@ -560,6 +574,12 @@ contains
       stat = GUATIAO_ERR_WRONG_KIND
       return
     end if
+    call gt_move_tree(answer, a, tag, c_loc(copy), moved, stat)
+    if (stat /= GUATIAO_OK) return
+    if (moved) then
+      slot = copy%payload
+      return
+    end if
     stat = gt_value_clone(a, p, c_loc(copy))
     if (stat /= GUATIAO_OK) return
     if (copy%tag /= tag) then
@@ -571,33 +591,45 @@ contains
   end subroutine
 
   !> An answer to fill for a slot's `guatiao_value *out`: absent, in the
-  !> allocator its carrier names.
-  recursive function guatiao_value_carrier(out) result(answer)
+  !> allocator its carrier names (or the wiping allocator when `sensitive`).
+  recursive function guatiao_value_carrier(out, sensitive) result(answer)
     type(c_ptr), intent(in) :: out
+    logical, intent(in), optional :: sensitive
     type(guatiao_value) :: answer
     type(gt_value), pointer :: carrier
     type(gt_value) :: none
     call c_f_pointer(out, carrier)
     answer = guatiao_absent()
-    if (c_associated(carrier%payload%alloc)) answer = gt_wrap(none, .true., .false., carrier%payload%alloc)
+    if (c_associated(carrier%payload%alloc)) then
+      answer = gt_wrap(none, .true., .false., carrier%payload%alloc)
+    else if (present(sensitive)) then
+      if (sensitive) answer = gt_wrap(none, .true., .false., gt_wiping_alloc())
+    end if
   end function
 
-  !> Writes a copy of the answer, in the carrier's allocator, over it.
-  recursive subroutine guatiao_settle_value(answer, out, stat)
+  !> Writes the answer, in the carrier's allocator, over it: moved there
+  !> when it is a root nothing else shares (every block it leaves is
+  !> overwritten), else a copy, and the provider's own tree stays its own
+  !> to release.
+  recursive subroutine guatiao_settle_value(answer, out, stat, sensitive)
     type(guatiao_value), intent(in) :: answer
     type(c_ptr), intent(in) :: out
     integer, intent(out) :: stat
+    logical, intent(in), optional :: sensitive
     type(gt_value), pointer :: slot
     type(gt_value) :: none
     type(c_ptr) :: a, p
+    logical :: moved
     call c_f_pointer(out, slot)
-    a = carrier_alloc(slot%payload%alloc)
+    a = carrier_alloc(slot%payload%alloc, sensitive)
     p = gt_node(answer)
     stat = GUATIAO_OK
     if (.not. c_associated(p)) then
       slot = none
       return
     end if
+    call gt_move_tree(answer, a, -1_c_int32_t, out, moved, stat)
+    if (moved .or. stat /= GUATIAO_OK) return
     stat = gt_value_clone(a, p, out)
   end subroutine
 
@@ -762,15 +794,67 @@ contains
     end if
   end subroutine
 
+  !> An absent value recording the wiping allocator, for a sensitive
+  !> slot's text answer.
+  recursive function guatiao_sensitive_text_carrier() result(answer)
+    type(guatiao_value) :: answer
+    type(c_ptr) :: root
+    call gt_new_owned(answer, gt_wiping_alloc(), root)
+  end function
+
+  !> Writes `answer` (a string value, or absent for '') as a sensitive
+  !> slot's `guatiao_string *out`, in the wiping allocator: moved there
+  !> (the blocks it leaves overwritten) when it is a root nothing else
+  !> shares, else copied.
+  recursive subroutine guatiao_sensitive_string_out(answer, out, stat)
+    type(guatiao_value), intent(in) :: answer
+    type(c_ptr), intent(in) :: out
+    integer, intent(out) :: stat
+    type(gt_owned), pointer :: slot
+    type(gt_value), target :: copy
+    type(gt_value), pointer :: n
+    type(c_ptr) :: p
+    logical :: moved
+    call c_f_pointer(out, slot)
+    slot = gt_owned()
+    p = gt_node(answer)
+    if (.not. c_associated(p)) then
+      stat = int(gt_value_string(gt_wiping_alloc(), gt_view(''), c_loc(copy)))
+      if (stat == GUATIAO_OK) slot = copy%payload
+      return
+    end if
+    call c_f_pointer(p, n)
+    if (n%tag == GUATIAO_TAG_ABSENT) then
+      stat = int(gt_value_string(gt_wiping_alloc(), gt_view(''), c_loc(copy)))
+      if (stat == GUATIAO_OK) slot = copy%payload
+      return
+    end if
+    if (n%tag /= GUATIAO_TAG_STRING) then
+      stat = GUATIAO_ERR_WRONG_KIND
+      return
+    end if
+    call gt_move_tree(answer, gt_wiping_alloc(), GUATIAO_TAG_STRING, c_loc(copy), moved, stat)
+    if (moved) then
+      slot = copy%payload
+      return
+    end if
+    if (stat /= GUATIAO_OK) return
+    stat = int(gt_value_clone(gt_wiping_alloc(), p, c_loc(copy)))
+    if (stat == GUATIAO_OK) slot = copy%payload
+  end subroutine
+
   !> The status a slot answers for `error`, its words written into the
   !> slot's `guatiao_provider_error *err` (when there is one) in guatiao's
-  !> own heap. GUATIAO_OK when `error` is unallocated.
-  recursive function guatiao_failed(error, err) result(status)
+  !> own heap (or the wiping allocator when `sensitive`). GUATIAO_OK when
+  !> `error` is unallocated.
+  recursive function guatiao_failed(error, err, sensitive) result(status)
     type(guatiao_error), allocatable, intent(in) :: error
     type(c_ptr), intent(in) :: err
+    logical, intent(in), optional :: sensitive
     integer(c_int32_t) :: status
     type(gt_provider_error), pointer :: e
     type(gt_value), target :: node
+    type(c_ptr) :: alloc
     character(:), allocatable, target :: words
     integer(c_int32_t) :: st
     status = GUATIAO_OK
@@ -784,7 +868,11 @@ contains
     words = ''
     if (allocated(error%message)) words = error%message
     if (len(words) == 0) return
-    st = gt_value_string(gt_default_alloc(), gt_view(words), c_loc(node))
+    alloc = gt_default_alloc()
+    if (present(sensitive)) then
+      if (sensitive) alloc = gt_wiping_alloc()
+    end if
+    st = gt_value_string(alloc, gt_view(words), c_loc(node))
     if (st == GUATIAO_OK) e%message = node%payload
   end function
 
@@ -921,8 +1009,9 @@ contains
     integer(c_int32_t) :: moved
     character(:), allocatable :: msg
     if (present(stat)) stat = GUATIAO_OK
-    call gt_writable_node(v, tag, node, alloc, st, msg)
+    call gt_writable_node(v, tag, node, alloc, st, msg, settling=.true.)
     if (st /= GUATIAO_OK) return
+    call gt_claim_lent(v, -1)
     if (c_associated(home)) alloc = home
     if (tag == GUATIAO_TAG_MAP) then
       moved = gt_map_settle_lent(node, alloc)
@@ -984,6 +1073,7 @@ contains
     if (present(home)) home = alloc
     call c_f_pointer(ptr, n)
     ptr = c_loc(n%payload)
+    call gt_claim_lent(v, 1)
   end subroutine
 
   !> A tree handed to a remote slot: moved out of `v` (which then reads
@@ -1001,7 +1091,7 @@ contains
       return
     end if
     call gt_take_tree(v, c_loc(node), stat)
-    if (stat == GUATIAO_OK) return
+    if (stat == GUATIAO_OK .or. stat == GUATIAO_ERR_BUSY) return
     copy = v%clone(stat=stat)
     if (stat /= GUATIAO_OK) return
     call gt_take_tree(copy, c_loc(node), stat)

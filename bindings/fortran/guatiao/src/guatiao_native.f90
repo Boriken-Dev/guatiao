@@ -22,8 +22,9 @@ module guatiao_native
   implicit none
   private
 
-  public :: guatiao_use_library, guatiao_library_path, guatiao_allocator, guatiao_default_allocator
-  public :: GT_CORE, GT_SERDE, GT_INTAKE, gt_need, gt_need_symbol, gt_alloc_of, gt_default_alloc
+  public :: guatiao_use_library, guatiao_library_path, guatiao_allocator, guatiao_default_allocator, &
+            guatiao_wiping_alloc
+  public :: GT_CORE, GT_SERDE, GT_INTAKE, gt_need, gt_need_symbol, gt_alloc_of, gt_default_alloc, gt_wiping_alloc
   public :: gt_use, gt_handle
   public :: gt_view, gt_copy_text, gt_text_equal, gt_bytes_view, gt_text_of_owned
 
@@ -46,6 +47,7 @@ module guatiao_native
   character(len=4096), save :: paths(3) = ''
   character(len=4096), save :: named(3) = ''
   type(gt_alloc), target, save :: default_alloc
+  type(gt_alloc), target, save :: wiping_alloc
 
 contains
 
@@ -109,10 +111,29 @@ contains
     call gt_report(st, msg, stat, errmsg)
   end function
 
+  !> The wiping allocator over guatiao's own heap, which overwrites
+  !> every block with zeros before releasing it. Opens guatiao.
+  recursive function guatiao_wiping_alloc(stat, errmsg) result(alloc)
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(guatiao_allocator) :: alloc
+    integer :: st
+    character(:), allocatable :: msg
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) alloc%ptr = c_loc(wiping_alloc)
+    call gt_report(st, msg, stat, errmsg)
+  end function
+
   !> The default allocator's address; guatiao must be open.
   recursive function gt_default_alloc() result(p)
     type(c_ptr) :: p
     p = c_loc(default_alloc)
+  end function
+
+  !> The wiping allocator's address; guatiao must be open.
+  recursive function gt_wiping_alloc() result(p)
+    type(c_ptr) :: p
+    p = c_loc(wiping_alloc)
   end function
 
   !> The allocator a call builds in: `alloc` when given and set, else the
@@ -172,6 +193,11 @@ contains
       stat = gt_alloc_default(c_loc(default_alloc))
       if (stat /= GUATIAO_OK) then
         msg = 'guatiao: no default allocator from ' // path
+        return
+      end if
+      stat = gt_alloc_wiping(c_loc(wiping_alloc))
+      if (stat /= GUATIAO_OK) then
+        msg = 'guatiao: no wiping allocator from ' // path
         return
       end if
     end select
