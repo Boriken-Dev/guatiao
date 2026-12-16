@@ -220,7 +220,11 @@ function p = run_path(suffix)
     return
   end
   if isempty(root) || exist(root, 'dir') ~= 7
-    root = tempname();
+    parent = fullfile(repo_root(), 'target', 'tmp', 'octave-tests');
+    if exist(parent, 'dir') ~= 7
+      mkdir(parent);
+    end
+    root = tempname(parent);
     mkdir(root);
     count = 0;
   end
