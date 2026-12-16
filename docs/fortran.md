@@ -231,14 +231,36 @@ call token%close()  ! overwritten, then freed
   `call v%wipe(stat, errmsg)` overwrites and frees a tree in any allocator,
   turning the handle null (`GUATIAO_STAT_CLOSED` on a closed handle,
   `GUATIAO_STAT_READ_ONLY` on a borrowed view).
-- A `character` buffer copied out via `v%get(...)` or `v%string_or('')`
-  is yours to overwrite before it goes; `v%raw()` inspects the node's
-  own storage without copying.
+- `call v%reveal(proc, stat, errmsg)` is the way to read a secret: it
+  calls `proc(bytes)`, a module procedure with `character(len=*),
+  intent(in) :: bytes`, over the node's own bytes (a string, a number or
+  bytes), valid only during the call and never copied. While `proc` runs
+  the tree refuses a change, a wipe and a hand-over, and so does a tree
+  lent to a call, with `GUATIAO_ERR_BUSY`; `GUATIAO_STAT_CLOSED` on a
+  closed value. Pass a module procedure: under flang on Windows ARM64 an
+  internal procedure as an actual argument crashes.
+- `v%get(s)` and `v%string_or('')` copy the text into a `character`
+  variable the compiler owns. `s` is freed by the compiler without being
+  overwritten when it is reassigned or goes out of scope, and the
+  function result of `string_or` (a temporary) is freed that way too, so
+  use them for text that is not secret. `v%raw()` is the node's address
+  with no scope: it can be written, and it is not a way to read a secret.
+- What stays out of reach of the wiping allocator: a sensitive slot's
+  error message, which `guatiao_call_error` copies into `error%message`;
+  text arguments passed to a slot, which `guatiao_text_in` and a remote's
+  generated glue copy into `character(:), allocatable` variables; the
+  compiler's temporaries for allocatable function results; and a sensitive
+  answer shared with another handle (kept by the provider, say), which is
+  copied rather than moved, leaving the provider's own tree to the
+  provider.
 - A kind slot marked `"sensitive": true` passes `guatiao_wiping_alloc()`
   in its carrier on generated remote calls and falls back to it when an
   uncarried C caller invokes a served slot. A sensitive `text` slot
   answers `type(guatiao_value), intent(inout) :: answer` kept in the
-  wiping allocator rather than `character(:), allocatable`.
+  wiping allocator rather than `character(:), allocatable`. An answer the
+  provider replaced (`answer = guatiao_of(...)`) is moved into the wiping
+  allocator, overwriting every block it leaves, when that handle is the
+  tree's only one; one another handle also holds is copied.
 
 ## Threads
 

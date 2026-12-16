@@ -18,7 +18,10 @@ write now.
   `wipe()` on `guatiao_value`, and `"sensitive": true` support in
   `guatiao-kind` (passing the wiping allocator in carriers, falling back
   to it when uncarried, and answering sensitive `text` slots as a
-  `guatiao_value` rather than a language string).
+  `guatiao_value` rather than a language string), and `reveal(proc)`, a
+  read-only view of a secret's own bytes for the length of a call. A
+  sensitive answer a provider replaced is moved into the wiping allocator
+  when nothing else holds it, so no unwiped copy is left behind.
 - **`undescribed_kinds(document, served)` names the kinds a provider serves
   that a kind description document leaves out.** `served` is a provider
   type's `ProviderDecl::KINDS` or a loaded provider's `kinds()`; a test of a

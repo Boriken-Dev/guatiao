@@ -145,7 +145,18 @@ reals are written as the shortest text that reads back the same, `-0`
 kept, NaN and the infinities refused. `remove(k)`, `remove_item(i)`,
 `clear()`, `copy_from(src)` (a map's entries, collisions replaced),
 `clone(alloc)` (secrets stay in the wiping allocator), `wipe(stat, errmsg)`
-(overwrites and frees the tree in any allocator, turning it null). A
+(overwrites and frees the tree in any allocator, turning it null),
+`reveal(proc, stat, errmsg)` (calls a module procedure with a
+`character(len=*), intent(in)` view over a string's, number's or bytes'
+own memory, valid only during the call; the tree refuses a change, a wipe
+and a hand-over meanwhile, and while lent to a call, `GUATIAO_ERR_BUSY`;
+an internal procedure as `proc` crashes under flang on Windows ARM64).
+`get` and `string_or` copy the text into a compiler-owned variable or
+temporary, freed unwiped: not for a secret. Out of the wiping
+allocator's reach: a sensitive slot's error message (`guatiao_call_error`
+copies it into `error%message`), text arguments (`guatiao_text_in`, a
+remote's glue copy them into allocatables), compiler temporaries of
+allocatable results, and an answer another handle shares (copied). A
 container grows through the allocator it records, so
 what is added to a tree another side lent lands in its allocator. A
 read-only handle answers `GUATIAO_STAT_READ_ONLY` from every write and
@@ -406,8 +417,9 @@ valid for the call; scalars their `iso_c_binding`/`int64` kinds (a
 `uint64` is the `int64` holding its bits: Fortran has no unsigned integer,
 so past 2^63 - 1 it is negative and 2^64 - 1 is -1), `bool` `logical`; a
 tree answer a `guatiao_value` holding an empty map in the carrier's
-allocator, filled in place (an answer the method replaces is copied
-there); a `guatiao_string` answer `character(:), allocatable` (or
+allocator, filled in place (an answer the method replaces is moved
+there, the blocks it leaves overwritten, when its handle is the tree's
+only one, else copied and the provider's own tree left to the provider); a `guatiao_string` answer `character(:), allocatable` (or
 `type(guatiao_value), intent(inout)` kept in the wiping allocator when
 the slot is marked sensitive); a borrowed
 tree a read-only `guatiao_value`, a lent one a writable one, both closed
