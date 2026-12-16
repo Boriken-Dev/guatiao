@@ -213,7 +213,10 @@ close(token)                            # overwritten, then freed
   it and every write to it throw `InvalidStateException`. Of a view
   borrowed from outside a `Value` (a provider's argument, a registry
   schema), `reveal` reads a private copy in `wiping_alloc()` wiped when
-  `f` returns.
+  `f` returns. The view is for the calling task only (its ended flag is
+  not locked, so another task holding it can read just after `f`
+  returns), exposes no `pointer`, and prints its length, never its bytes
+  (`show`, `display`, a logger).
 - While a value is lent to a slot, `reveal`, `close`, `wipe!`, writes, and
   borrowing or lending it again throw `InvalidStateException`.
 - `@sensitive` on a `@kind` slot (or `"sensitive": true` in a kind
@@ -225,7 +228,11 @@ close(token)                            # overwritten, then freed
 - **What Julia cannot wipe**: a Julia `String` (`n[]`, `decode(String,
   n)`, `String(collect(bytes))`) is immutable and kept until collected,
   and a Julia provider's own `String`. Keep a secret in a `Value` and
-  read it through `reveal`.
+  read it through `reveal`. The `Vector{UInt8}` `to_wire` returns, and
+  any `decode` into `String`, `Vector{UInt8}` or a number, are Julia
+  memory too (`to_wire` builds a secret's bytes in the wiping allocator,
+  then copies them out); `fill!` the vector when done. A `decode` error
+  about a secret names the tag, never the text.
 
 ## Threads
 

@@ -230,14 +230,19 @@ is not a map.
   lending it and every write to it throw `InvalidStateException`. Of a
   view borrowed from outside a `Value` (a provider's argument, a registry
   schema), `f` reads a private copy in `wiping_alloc()` wiped when `f`
-  returns.
+  returns. The view is for the calling task only (its ended flag is not
+  locked, so another task holding it can read just after `f` returns),
+  has no `pointer`, and prints its length, never its bytes.
 - While a `Value` is lent to a slot, `reveal`, `close`, `wipe!`, writes,
   and borrowing or lending it again throw `InvalidStateException`.
 - `wipe!(v)`: overwrites with zeros every byte `v`'s tree owns in any
   allocator, then frees it and leaves `v` holding `nothing` (null).
 - **What cannot be wiped**: a Julia `String` (`n[]`, `decode(String, n)`,
   `String(collect(bytes))`) is immutable and kept until collected, and a
-  Julia provider's own `String`.
+  Julia provider's own `String`; the `Vector{UInt8}` `to_wire` returns (a
+  secret's bytes are built in the wiping allocator, then copied out);
+  `decode` of a secret into a `String`, `Vector{UInt8}` or number. A
+  `decode` error about a secret names the tag, never the text.
 
 ## Values on the wire, and channels
 
