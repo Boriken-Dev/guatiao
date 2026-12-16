@@ -18,10 +18,12 @@ from typing import Protocol
 
 import pytest
 
-from guatiao import Map, Value, _abi, _lib, wiping_alloc
+from guatiao import Map, NotFound, Value, _abi, _lib, wiping_alloc
 from guatiao.kinds import (
+    Kind,
     KindProtocol,
     Lent,
+    Method,
     Taken,
     SensitiveText,
     ValueAnswer,
@@ -33,7 +35,9 @@ from guatiao.kinds import (
     kinds_of,
     required,
     sensitive,
+    shapes,
 )
+from guatiao.kinds._shapes import _move_out
 
 SECRET = "hunter2-SECRET"
 
@@ -217,6 +221,7 @@ class Watching:
 
     def __init__(self) -> None:
         base = _lib.core().alloc
+        self.freed = 0
         self.held = 0
         alloc_type = _abi.Alloc._fields_[2][1]
         free_type = _abi.Alloc._fields_[3][1]
@@ -226,12 +231,126 @@ class Watching:
             return base.alloc(base.ctx, size, align)
 
         def _free(_ctx, ptr, size, align):
+            self.freed += 1
             if ptr and SECRET.encode() in ctypes.string_at(ptr, size):
                 self.held += 1
             base.free(base.ctx, ptr, size, align)
 
         self._callbacks = (alloc_type(_alloc), free_type(_free))
         self.alloc = _abi.Alloc(ctypes.sizeof(_abi.Alloc), None, self._callbacks[0], self._callbacks[1], release_type())
+
+
+def test_sensitive_refusal_keeps_only_status_and_placeholder():
+    class Refusing(Keeper):
+        def read(self, key):
+            raise NotFound(SECRET)
+
+    for kind, message in [(Vault.kind, "[sensitive]"), (PlainVault.kind, SECRET)]:
+        raw = _serve.serve(kind, Refusing())
+        try:
+            with pytest.raises(NotFound) as refused:
+                kind.bind(raw.table, raw.size, raw.ctx).read("key")
+            error = refused.value
+            assert error.status == _abi.Status.ERR_NOT_FOUND
+            assert error.message == message
+            assert error.args == (f"ERR_NOT_FOUND: {message}",)
+            assert str(error) == error.args[0]
+            assert repr(error) == f"NotFound({error.args[0]!r})"
+        finally:
+            _serve.release(raw.ctx)
+
+
+def test_provider_builds_a_sensitive_refusal_in_the_wiping_allocator():
+    class Refusing(Keeper):
+        def read(self, key):
+            raise NotFound(SECRET)
+
+    raw = _serve.serve(Vault.kind, Refusing())
+    key = ctypes.create_string_buffer(b"key")
+    err = _abi.ProviderError()
+    try:
+        table = Vault.kind.struct.from_address(raw.table)
+        assert table.read(raw.ctx, _abi.Str(ctypes.addressof(key), 3),
+                          ctypes.byref(_abi.Value()), ctypes.byref(err)) == _abi.Status.ERR_NOT_FOUND
+        assert err.message.len == len(SECRET)
+        assert _lib.core().guatiao_alloc_is_wiping(err.message.alloc)
+    finally:
+        node = _abi.Value(tag=_abi.Tag.STRING, payload=_abi.Payload(text=err.message))
+        _lib.core().guatiao_value_wipe(ctypes.byref(node))
+        _serve.release(raw.ctx)
+
+
+def test_sensitive_infallible_refusal_logs_only_the_placeholder(caplog):
+    class Refusing(Keeper):
+        def pin(self):
+            raise NotFound(SECRET)
+
+    raw = _serve.serve(Vault.kind, Refusing())
+    try:
+        with pytest.raises(NotFound, match=r"\[sensitive\]"):
+            Vault.kind.bind(raw.table, raw.size, raw.ctx).pin()
+        assert "[sensitive]" in caplog.text
+        assert SECRET not in caplog.text
+    finally:
+        _serve.release(raw.ctx)
+
+
+def test_sensitive_slot_builds_arguments_in_the_wiping_allocator():
+    class Checking:
+        def check(self, borrowed_map, borrowed_list, borrowed_value, taken_value, existing):
+            try:
+                return (borrowed_map.is_sensitive and borrowed_list.is_sensitive
+                        and borrowed_value.is_sensitive and taken_value.is_sensitive
+                        and not existing.is_sensitive)
+            finally:
+                taken_value.close()
+
+    kind = Kind("sensitive_args", floor_hash=0, methods=[Method(
+        "check", [shapes.MAP, shapes.LIST, shapes.VALUE, shapes.taken(shapes.VALUE), shapes.VALUE],
+        returns=shapes.BOOL, sensitive=True,
+    )])
+    raw = _serve.serve(kind, Checking())
+    try:
+        with Value(SECRET) as existing:
+            assert kind.bind(raw.table, raw.size, raw.ctx).check(
+                {"key": SECRET}, [SECRET], SECRET, SECRET, existing,
+            )
+    finally:
+        _serve.release(raw.ctx)
+
+
+@pytest.mark.parametrize(("shape", "obj", "arm"), [
+    (shapes.TEXT, SECRET, "text"),
+    (shapes.VALUE, SECRET, None),
+    (shapes.MAP, {"key": SECRET}, "map"),
+    (shapes.LIST, [SECRET], "list"),
+])
+def test_sensitive_refusal_wipes_its_foreign_answer_and_message(shape, obj, arm):
+    answer, message = Watching(), Watching()
+    answer_node = _move_out(Value(obj, alloc=answer.alloc))
+    message_node = _move_out(Value(SECRET, alloc=message.alloc))
+    method = Method("read", returns=shape, fallible=True, sensitive=True)
+    kind = Kind("sensitive_refusal", floor_hash=0, methods=[method])
+
+    @method.slot_type()
+    def refuse(_ctx, out, err):
+        out[0] = answer_node if arm is None else getattr(answer_node.payload, arm)
+        err.contents.status = _abi.Status.ERR_NOT_FOUND
+        err.contents.message = message_node.payload.text
+        return _abi.Status.ERR_NOT_FOUND
+
+    table = kind.struct(header=_abi.KindHeader(ctypes.sizeof(kind.struct), kind.floor_hash), read=refuse)
+    try:
+        with pytest.raises(NotFound):
+            kind.bind(ctypes.addressof(table), ctypes.sizeof(table), None).read()
+        assert message.freed == 1
+        assert message.held == 0
+        assert answer.freed > 0
+        assert answer.held == 0
+    finally:
+        for watcher, node in [(answer, answer_node), (message, message_node)]:
+            if not watcher.freed:
+                _lib.core().guatiao_value_wipe(ctypes.byref(node))
 
 
 def test_wipe_overwrites_a_tree_in_an_allocator_that_does_not():

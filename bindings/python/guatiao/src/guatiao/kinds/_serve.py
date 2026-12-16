@@ -21,7 +21,7 @@ from typing import Any
 
 from .. import _abi
 from ..errors import GuatiaoError
-from ..value import Ref, Value
+from ..value import Ref, Value, wiping_alloc
 from ._shapes import Scope, _move_out
 
 _log = logging.getLogger("guatiao.kinds")
@@ -67,40 +67,45 @@ def live() -> int:
         return len(_live)
 
 
-def status_of(exc: BaseException) -> "tuple[int, str]":
+def status_of(exc: BaseException, *, include_message: bool = True) -> "tuple[int, str]":
     """The status and words a refusal crosses with."""
     if isinstance(exc, GuatiaoError):
-        return exc.status, exc.message or ""
+        return exc.status, (exc.message or "") if include_message else ""
     if isinstance(exc, NotImplementedError):
-        return int(_abi.Status.ERR_UNSUPPORTED), str(exc)
-    return int(_abi.Status.ERR_INTERNAL), f"{type(exc).__name__}: {exc}"
+        return int(_abi.Status.ERR_UNSUPPORTED), str(exc) if include_message else ""
+    return int(_abi.Status.ERR_INTERNAL), f"{type(exc).__name__}: {exc}" if include_message else ""
 
 
-def write_err(err: Any, status: int, message: str) -> None:
+def write_err(err: Any, status: int, message: str, *, sensitive: bool = False) -> None:
     """Fills a `guatiao_provider_error *`, its message owned text the
     caller frees through the allocator it records."""
     if not err:
         return
     target = err.contents
     target.status = status
-    try:
-        text = _move_out(Value.string(message)).payload.text if message else _abi.String()
-    except BaseException:
-        text = _abi.String()
-    target.message = text
+    target.message = _abi.String()
+    if message:
+        try:
+            value = Value(message, alloc=wiping_alloc()) if sensitive else Value.string(message)
+            target.message = _move_out(value).payload.text
+        except BaseException:
+            pass
 
 
-def _refuse(exc: BaseException, err: Any, where: str) -> int:
+def _refuse(exc: BaseException, err: Any, where: str, *, sensitive: bool) -> int:
     if isinstance(exc, _Gone):
         status, message = exc.args[0], "the object this call names is gone"
     else:
-        status, message = status_of(exc)
+        status, message = status_of(exc, include_message=err is not None)
     if status == int(_abi.Status.OK):
         status = int(_abi.Status.ERR_INTERNAL)
     if err is None:
-        _log.error("%s cannot fail and raised", where, exc_info=exc)
+        if sensitive:
+            _log.error("%s cannot fail and raised: [sensitive]", where)
+        else:
+            _log.error("%s cannot fail and raised", where, exc_info=exc)
     else:
-        write_err(err, status, message)
+        write_err(err, status, message, sensitive=sensitive)
     return int(status)
 
 
@@ -152,12 +157,12 @@ def _shim(kind: Any, method: Any) -> Any:
                     owner.destroy()
                 else:
                     owner.close()
-            status = _refuse(exc, err, where)
+            status = _refuse(exc, err, where, sensitive=method.sensitive)
         try:
             scope.close()
         except BaseException as exc:
             if status == int(_abi.Status.OK):
-                status = _refuse(exc, err, where)
+                status = _refuse(exc, err, where, sensitive=method.sensitive)
         return status
 
     return proto(shim)

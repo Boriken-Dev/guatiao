@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Callable
 
 from .. import _abi, _lib
-from ..errors import BadValue, NullArgument, raise_for_status
+from ..errors import AllocFailed, BadValue, NullArgument, raise_for_status
 from ..value import (
     _HANDING,
     _LENT,
@@ -44,8 +44,9 @@ class Scope:
     Views handed to a callee check it on every access, so one kept past
     the call raises instead of reading memory that is no longer lent."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, sensitive: bool = False) -> None:
         self.open = True
+        self.sensitive = sensitive
         self._keep: "list[Any]" = []
         self._after: "list[Callable[[], Any]]" = []
         # Trees and objects given up for a call that may not happen: freed
@@ -65,6 +66,18 @@ class Scope:
 
     def given(self, release: Callable[[], Any]) -> None:
         self._given.append(release)
+
+    def argument_buffer(self, data: bytes) -> Any:
+        size = len(data)
+        if not size:
+            return None
+        alloc = wiping_alloc()
+        ptr = alloc.alloc(alloc.ctx, size, 1)
+        if not ptr:
+            raise AllocFailed(int(_abi.Status.ERR_ALLOC), "allocating a slot argument")
+        self.after(lambda: alloc.free(alloc.ctx, ptr, size, 1))
+        ctypes.memmove(ptr, data, size)
+        return ptr
 
     def called(self) -> None:
         self._given.clear()
@@ -166,25 +179,34 @@ def _move_out(value: Value) -> "_abi.Value":
     return moved
 
 
-def _owned_tree(value: Any, tag: "int | None", alloc: Any) -> "_abi.Value":
+def _owned_tree(value: Any, tag: "int | None", alloc: Any, *, copy_in: bool = False) -> "_abi.Value":
     """A root node holding `value`'s tree, given up by whoever held it: a
     `Value`, or a view of a whole `Value`, is moved; another `Ref` cloned;
-    anything else built in `alloc`."""
+    anything else built in `alloc`. `copy_in` also clones views in `alloc`."""
     if isinstance(value, Ref) and not value.path and isinstance(value.owner, Value):
         value = value.owner
     if isinstance(value, Value):
         if tag is not None and value.tag != tag:
             raise TypeError(f"expected a {_abi.Tag(tag).name.lower()}, got {_abi.Tag(value.tag).name.lower()}")
         return _move_out(value)
-    built = value.clone() if isinstance(value, Ref) else Value(value, alloc=alloc)
+    built = value.clone() if isinstance(value, Ref) and not copy_in else Value(value, alloc=alloc)
     if tag is not None and built.tag != tag:
         built.close()
         raise TypeError(f"expected a {_abi.Tag(tag).name.lower()}")
     return _move_out(built)
 
 
-def _free_node(node: "_abi.Value") -> None:
-    _lib.core().guatiao_value_free(ctypes.byref(node))
+def _free_node(node: "_abi.Value", *, wipe: bool = False) -> None:
+    core = _lib.core()
+    free = core.guatiao_value_wipe if wipe else core.guatiao_value_free
+    free(ctypes.byref(node))
+
+
+def discard_provider_error(err: "_abi.ProviderError") -> None:
+    message = err.message
+    node = _abi.Value(tag=int(_abi.Tag.STRING), payload=_abi.Payload(text=message))
+    _free_node(node, wipe=not _lib.core().guatiao_alloc_is_wiping(message.alloc))
+    err.message = _abi.String()
 
 
 def _make_local(node: "_abi.Value", what: str = "the answer", alloc: Any = None) -> None:
@@ -196,7 +218,7 @@ def _make_local(node: "_abi.Value", what: str = "the answer", alloc: Any = None)
     home = binding_alloc() if alloc is None else alloc
     status = _lib.core().guatiao_value_make_local(ctypes.byref(node), ctypes.byref(home))
     if status != _abi.Status.OK:
-        _free_node(node)
+        _free_node(node, wipe=bool(_lib.core().guatiao_alloc_is_wiping(ctypes.byref(home))))
         raise_for_status(status, f"moving {what} into this binding's allocator")
 
 
@@ -311,7 +333,10 @@ class _Str(Shape):
     def pass_(self, value: Any, scope: Scope) -> Any:
         if not isinstance(value, str):
             raise TypeError(f"STR takes a str, not {type(value).__name__}")
-        view, buf = _make_str(value.encode("utf-8"))
+        data = value.encode("utf-8")
+        if scope.sensitive:
+            return _abi.Str(ptr=scope.argument_buffer(data), len=len(data))
+        view, buf = _make_str(data)
         scope.keep(buf)
         return view
 
@@ -324,7 +349,10 @@ class _Bytes(Shape):
     c_arg = _abi.Bytes
 
     def pass_(self, value: Any, scope: Scope) -> Any:
-        view, buf = _make_bytes(bytes(value))
+        data = bytes(value)
+        if scope.sensitive:
+            return _abi.Bytes(ptr=scope.argument_buffer(data), len=len(data))
+        view, buf = _make_bytes(data)
         scope.keep(buf)
         return view
 
@@ -388,7 +416,8 @@ class _Text(Shape):
             _free_node(node)
 
     def drop(self, out: Any) -> None:
-        _free_node(_abi.Value(tag=int(_abi.Tag.STRING), payload=_abi.Payload(text=out)))
+        node = _abi.Value(tag=int(_abi.Tag.STRING), payload=_abi.Payload(text=out))
+        _free_node(node, wipe=self.sensitive)
 
     def write(self, out_ptr: Any, result: Any) -> None:
         if self.sensitive and isinstance(result, Ref):
@@ -457,7 +486,7 @@ class _Tree(Shape):
             if value is None and self.tag is None:
                 return None
             if not isinstance(value, Ref):
-                value = scope.keep(Value(value))
+                value = scope.keep(Value(value, alloc=wiping_alloc() if scope.sensitive else None))
                 scope.after(value.close)
             else:
                 # Read for the call: a tree this call also lends, or one being
@@ -489,7 +518,8 @@ class _Tree(Shape):
             return ctypes.byref(self._arm(node))
         # Handed over: given up now, and freed by `close()` if the call
         # never happens.
-        node = _owned_tree(value, self.tag, binding_alloc())
+        alloc = wiping_alloc() if scope.sensitive else binding_alloc()
+        node = _owned_tree(value, self.tag, alloc, copy_in=scope.sensitive)
         scope.keep(node)
         scope.given(lambda: _free_node(node))
         return ctypes.byref(self._arm(node))
@@ -513,7 +543,7 @@ class _Tree(Shape):
         return Value(_raw=node, alloc=self._home())
 
     def drop(self, out: Any) -> None:
-        _free_node(out if self.tag is None else self._node_over(out))
+        _free_node(out if self.tag is None else self._node_over(out), wipe=self.sensitive)
 
     # -- the callee ---------------------------------------------------------
 

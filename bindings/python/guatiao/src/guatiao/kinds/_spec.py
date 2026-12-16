@@ -15,7 +15,9 @@ from typing import Any, Callable, Sequence
 from .. import _abi
 from ..errors import Gone, Unsupported, check, raise_for_status
 from . import _serve
-from ._shapes import BYTES_MUT, Scope, Shape, _ObjectShape, answer_shape, sensitive_answer
+from ._shapes import (
+    BYTES_MUT, Scope, Shape, _ObjectShape, answer_shape, discard_provider_error, sensitive_answer,
+)
 from ._table import FloorMismatch
 
 _WORD = ctypes.sizeof(ctypes.c_void_p)
@@ -316,7 +318,7 @@ class Remote:
                 int(_abi.Status.ERR_UNSUPPORTED),
                 f"this {self.kind.name} table has no `{method.name}`",
             )
-        scope = Scope()
+        scope = Scope(sensitive=method.sensitive)
         try:
             c_args: "list[Any]" = [None] * len(args)
             # Handed-over arguments last: a conversion that fails before
@@ -342,6 +344,12 @@ class Remote:
             # settle's, which is otherwise the call's error.
             settled = scope.settle()
             if status != _abi.Status.OK:
+                if method.sensitive:
+                    if err is not None:
+                        discard_provider_error(err)
+                    if method.returns is not None:
+                        method.returns.drop(out)
+                    raise_for_status(status, "[sensitive]")
                 if err is not None:
                     check(status, err)
                 raise_for_status(status, f"`{method.name}` failed, which its kind says it cannot")
