@@ -2656,6 +2656,15 @@ write now.
 
 ### Fixed
 
+- **Go: a callback entered on a thread with too much stack is refused
+  instead of aborting Go's runtime.** On Windows, Go's runtime aborts a
+  callback entered on a thread it did not start when more than 64 MiB of
+  that thread's stack lie below the call, as on a script engine's thread
+  (the Rhai source's reserves about 300 MiB in a debug build). A registry
+  check, a served kind slot or a Go library's descriptor slot entered there
+  now answers `GUATIAO_ERR_UNSUPPORTED` with that reason; the C that
+  `guatiao-kind` writes carries the same guard, so regenerate a kind
+  package's glue.
 - **A manifest's module names code inside the library.** The id key
   (`module`, `name`) is joined onto the library's `paths` to find its code,
   and nothing stopped an absolute path, a `..` component, a drive or `:`, or
