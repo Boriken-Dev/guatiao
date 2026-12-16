@@ -19,7 +19,7 @@ use guatiao::library::kind::{
     Answer, Arg, Caller, DescribedRemote, KindDescription, Serve, ServedTable,
 };
 use guatiao::library::{Candidate, Host, LocalLibrary, ProviderError, Registry, Source};
-use guatiao::{List, Map};
+use guatiao::{List, Map, Status};
 use guatiao_bridge::BridgeSource;
 use guatiao_libffi::Libffi;
 use guatiao_source_js::JsEngine;
@@ -36,7 +36,11 @@ const KINDS: &str = r#"{"kinds": [
     {"name": "tick", "required": true, "fallible": false,
      "args": [{"name": "n", "type": "u8"}]},
     {"name": "zero", "required": true, "fallible": false, "args": [],
-     "answer": {"type": "f64"}}
+     "answer": {"type": "f64"}},
+    {"name": "vault", "required": true, "fallible": true, "sensitive": true,
+     "args": [], "answer": {"type": "i64"}},
+    {"name": "plain", "required": true, "fallible": true, "args": [],
+     "answer": {"type": "i64"}}
   ]},
   {"name": "maker", "floor_hash": 7002, "object": false, "slots": [
     {"name": "make", "required": true, "fallible": true, "args": [],
@@ -61,7 +65,9 @@ const KINDS: &str = r#"{"kinds": [
     {"name": "peek_flag", "required": true, "fallible": false, "args": [],
      "answer": {"type": "u64"}},
     {"name": "forge_bounds", "required": true, "fallible": true, "args": []},
-    {"name": "close_and_spin", "required": true, "fallible": true, "args": []}
+    {"name": "close_and_spin", "required": true, "fallible": true, "args": []},
+    {"name": "refusals", "required": true, "fallible": true, "args": [],
+     "answer": {"type": "text"}}
   ]}
 ]}"#;
 
@@ -81,6 +87,8 @@ class Thing {
   fill() { return 0n; }
   tick() {}
   zero() { return 0; }
+  vault() { return 0n; }
+  plain() { return 0n; }
   [Symbol.dispose]() {
     disposed += 1n;
     const junk = [];
@@ -125,6 +133,18 @@ export class Holds extends Provider {
     }
     expect('the call was refused', refused, true);
     this.held.put({ probe: 'ok' });
+  }
+
+  refusals() {
+    const said = [];
+    for (const call of [() => this.held.vault(), () => this.held.plain()]) {
+      try {
+        call();
+      } catch (e) {
+        said.push(`${e.status}:${e.message}`);
+      }
+    }
+    return said.join(' | ');
   }
 
   checkZero() { expect('negative zero', Object.is(this.held.zero(), -0), true); }
@@ -211,6 +231,14 @@ impl Serve for Sinks {
                 Ok(Answer::Nothing)
             }
             ("zero", None) => Ok(Answer::Float(-0.0)),
+            ("vault", None) => Err(ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "the pin is 1234",
+            )),
+            ("plain", None) => Err(ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "the plain vault is shut",
+            )),
             ("tick", Some(Arg::Uint(_))) => {
                 self.log.lock().unwrap().push("tick".to_string());
                 Ok(Answer::Nothing)
@@ -563,4 +591,31 @@ fn closing_an_object_does_not_hide_the_limit_a_call_then_hits() {
     );
     drop((maker, holder));
     finish(&mut registry);
+}
+
+/// A sensitive slot's refusal reaches the script as its status and
+/// `[sensitive]`; an unmarked slot's keeps its words.
+#[test]
+fn a_sensitive_slots_refusal_reaches_the_script_without_its_words() {
+    let dir = scratch("handles-sensitive");
+    let (_sinks, table) = sinks();
+    let mut registry = registry(&dir, None);
+    let holder = remote(&registry, "holder_holds", "holder");
+
+    ok(holder.call_named(
+        "hold",
+        vec![Arg::Object(table.object(1).expect("an object"))],
+    ));
+    let Answer::Text(said) = ok(holder.call_named("refusals", vec![])) else {
+        panic!("what the script caught");
+    };
+    let code = u32::from(Status::GUATIAO_ERR_NOT_FOUND);
+    assert_eq!(
+        said,
+        format!("{code}:[sensitive] | {code}:the plain vault is shut")
+    );
+    assert!(!said.contains("1234"), "{said}");
+    drop((holder,));
+    finish(&mut registry);
+    let _ = std::fs::remove_dir_all(&dir);
 }
