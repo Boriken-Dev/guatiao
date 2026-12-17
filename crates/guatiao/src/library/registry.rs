@@ -1091,10 +1091,15 @@ impl Dlopen {
 /// load it. A second registry loading a file the first already loaded
 /// gets the same image: the same statics, and the same descriptor a
 /// derived library built on its first entry call, with the [`Host`] and
-/// allocator of the registry that loaded it first. Its lookups through
-/// that host then answer `GUATIAO_ERR_GONE` once that first registry is
-/// dropped. A host that rebuilds its registry on a reload carries the
-/// library's state over; it does not start it again.
+/// allocator of the registry that loaded it first. Each registry's load
+/// still calls the entry point once with its own host, so which registry a
+/// library's own lookups reach is what the library kept: one that builds
+/// its descriptor once, as the derive macros do, hands its providers the
+/// first registry's host, and one that keeps the host of every entry call
+/// keeps the latest. Its lookups through the host it kept answer
+/// `GUATIAO_ERR_GONE` once that registry is dropped, whichever other
+/// registries still hold the file. A host that rebuilds its registry on a
+/// reload carries the library's state over; it does not start it again.
 #[derive(Debug)]
 pub struct Registry {
     /// The host's own name and version, OWNED. The block a library keeps
