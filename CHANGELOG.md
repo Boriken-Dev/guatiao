@@ -2656,6 +2656,11 @@ write now.
 
 ### Fixed
 
+- **guatiao-source-py: libraries opened at once in one interpreter no
+  longer fail now and then with a `KeyError` from the import caches.**
+  Opening and closing a library change the interpreter's `sys.path`,
+  `sys.modules`, `sys.meta_path` and import caches; they now hold one lock
+  every copy of the source in the process shares.
 - **Go: a callback entered on a thread with too much stack is refused
   instead of aborting Go's runtime.** On Windows, Go's runtime aborts a
   callback entered on a thread it did not start when more than 64 MiB of
