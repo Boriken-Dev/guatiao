@@ -529,7 +529,7 @@ impl Shared {
     }
 
     /// Takes `peer` out of the registries this one answers for, and says
-    /// whether it was one. Dead peers are dropped from the list as well.
+    /// whether it was one.
     pub(crate) fn remove_peer(&self, peer: &alloc::sync::Arc<Shared>) -> bool {
         let target = alloc::sync::Arc::downgrade(peer);
         let mut peers = self
