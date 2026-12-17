@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- **`Registry::remove_peer(&other)` takes a peer back.** It answers whether
+  `other` was a peer; from the next lookup, every host the registry handed
+  out, scoped ones included, stops finding the peer's providers and a key it
+  shadowed falls through to the next peer. Answers already pinned and calls
+  in flight are untouched, and the peer keeps answering for any registry
+  that still holds it.
 - **Node, Go, Julia, R, MATLAB and Octave, Fortran and C++ keep secrets in
   the wiping allocator and honour a slot's `"sensitive": true`.** Each
   binding builds a secret in the library's wiping allocator, tells whether

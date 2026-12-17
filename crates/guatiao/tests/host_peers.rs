@@ -151,3 +151,73 @@ fn a_peer_follows_its_registry_and_is_gone_with_it() {
     drop(script);
     assert_eq!(host.list("").err(), Some(Status::GUATIAO_ERR_GONE));
 }
+
+#[test]
+fn a_removed_peer_stops_answering_and_a_shadowed_key_falls_through() {
+    let mut script = registry_of("script", &[("mine_lib", "mine", &["k"])]);
+    let first = registry_of("first", &[("one_lib", "same", &["k"])]);
+    let second = registry_of(
+        "second",
+        &[("two_lib", "same", &["k"]), ("t_lib", "t", &["k"])],
+    );
+    script.add_peer(&first);
+    script.add_peer(&second);
+    let host = script.host();
+    assert_eq!(keys(host.list("k").unwrap()), ["mine", "same", "t"]);
+    let view = host.get("same").unwrap().expect("found");
+    assert_eq!(view.display_name(), "one_lib");
+
+    assert!(script.remove_peer(&first));
+    assert_eq!(keys(host.list("k").unwrap()), ["mine", "same", "t"]);
+    let view_after = host.get("same").unwrap().expect("the next peer's");
+    assert_eq!(view_after.display_name(), "two_lib");
+    // What was answered before keeps working.
+    assert_eq!(view.id(), "same");
+    assert_eq!(view.display_name(), "one_lib");
+
+    assert!(script.remove_peer(&second));
+    assert_eq!(keys(host.list("").unwrap()), ["mine"]);
+    assert!(matches!(host.get("same"), Ok(None)));
+    assert!(matches!(host.get("t"), Ok(None)));
+    assert_eq!(view_after.id(), "same");
+}
+
+#[test]
+fn a_scoped_host_stops_seeing_a_removed_peer() {
+    let mut script = registry_of("script", &[("mine_lib", "mine", &["mail"])]);
+    let bundled = registry_of("bundled", &[("ews_lib", "ews", &["mail"])]);
+    script.add_peer(&bundled);
+    let scoped = script.host_scoped(&["mail"]);
+    assert!(scoped.get("ews").unwrap().is_some());
+    assert!(script.remove_peer(&bundled));
+    assert!(matches!(scoped.get("ews"), Ok(None)));
+    assert_eq!(keys(scoped.list("").unwrap()), ["mine"]);
+}
+
+#[test]
+fn removing_a_peer_answers_whether_it_was_one() {
+    let mut script = registry_of("script", &[("mine_lib", "mine", &["k"])]);
+    let bundled = registry_of("bundled", &[("ews_lib", "ews", &["k"])]);
+    assert!(!script.remove_peer(&bundled), "never added");
+    script.add_peer(&bundled);
+    assert!(script.remove_peer(&bundled));
+    assert!(!script.remove_peer(&bundled), "already removed");
+    assert!(!script.remove_peer(&script), "never its own peer");
+    assert_eq!(keys(script.host().list("").unwrap()), ["mine"]);
+    // Added again, it answers again.
+    script.add_peer(&bundled);
+    assert_eq!(keys(script.host().list("").unwrap()), ["mine", "ews"]);
+}
+
+#[test]
+fn a_removed_peer_still_answers_for_another_registry() {
+    let mut a = registry_of("a", &[("a_lib", "a_p", &["k"])]);
+    let mut b = registry_of("b", &[("b_lib", "b_p", &["k"])]);
+    let shared = registry_of("shared", &[("s_lib", "s", &["k"])]);
+    a.add_peer(&shared);
+    b.add_peer(&shared);
+    assert!(a.remove_peer(&shared));
+    assert!(matches!(a.host().get("s"), Ok(None)));
+    assert_eq!(keys(b.host().list("k").unwrap()), ["b_p", "s"]);
+    assert!(b.host().get("s").unwrap().is_some());
+}

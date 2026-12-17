@@ -1091,10 +1091,15 @@ impl Dlopen {
 /// load it. A second registry loading a file the first already loaded
 /// gets the same image: the same statics, and the same descriptor a
 /// derived library built on its first entry call, with the [`Host`] and
-/// allocator of the registry that loaded it first. Its lookups through
-/// that host then answer `GUATIAO_ERR_GONE` once that first registry is
-/// dropped. A host that rebuilds its registry on a reload carries the
-/// library's state over; it does not start it again.
+/// allocator of the registry that loaded it first. Each registry's load
+/// still calls the entry point once with its own host, so which registry a
+/// library's own lookups reach is what the library kept: one that builds
+/// its descriptor once, as the derive macros do, hands its providers the
+/// first registry's host, and one that keeps the host of every entry call
+/// keeps the latest. Its lookups through the host it kept answer
+/// `GUATIAO_ERR_GONE` once that registry is dropped, whichever other
+/// registries still hold the file. A host that rebuilds its registry on a
+/// reload carries the library's state over; it does not start it again.
 #[derive(Debug)]
 pub struct Registry {
     /// The host's own name and version, OWNED. The block a library keeps
@@ -1251,6 +1256,20 @@ impl Registry {
     /// given peers.
     pub fn add_peer(&self, peer: &Registry) {
         self.shared.add_peer(&peer.shared);
+    }
+
+    /// Takes `peer` back out: it answers `true` if `peer` was a peer here,
+    /// and `false` for a registry that was not, or for this one.
+    ///
+    /// From the next lookup, `list`, `get` and their pinned forms through
+    /// every host this registry handed out, scoped hosts included, no
+    /// longer find the peer's providers; a key the peer shadowed falls
+    /// through to the next peer. A provider already answered stays pinned in
+    /// its library, and instances and calls in flight are untouched. The
+    /// peer registry itself is unchanged and keeps answering for any other
+    /// registry that holds it as a peer.
+    pub fn remove_peer(&self, peer: &Registry) -> bool {
+        self.shared.remove_peer(&peer.shared)
     }
 
     /// Republishes what the services read. Called after every change.
