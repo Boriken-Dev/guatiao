@@ -12,6 +12,25 @@ function here is called holding the GIL.
 import importlib
 import os
 import sys
+import threading
+import types
+
+
+def _shared_lock():
+    # The interpreter's, not this copy's: every copy of this module in the
+    # process (one per source file, one per binding) opens and closes
+    # libraries through the same lock, since they share `sys.path`,
+    # `sys.modules`, `sys.meta_path` and the import caches. `setdefault` is
+    # one step under the GIL, so the copy that gets there first decides.
+    name = "_guatiao_py_open_lock"
+    holder = types.ModuleType(name)
+    holder.lock = threading.RLock()
+    return sys.modules.setdefault(name, holder).lock
+
+
+# Reentrant, so an import that reaches `open_library` again on its own
+# thread does not wait for itself; blocking on it releases the GIL.
+_LOCK = _shared_lock()
 
 _open = {}
 _path_users = {}
@@ -259,6 +278,15 @@ def _forget_host(scope):
 
 
 def open_library(module_name, version, kinds, paths, host, read, checking):
+    """Opens one library, `_open_library` holding the interpreter's lock:
+    what an open changes (`sys.path`, `sys.modules`, `sys.meta_path`, the
+    import caches) is the interpreter's, and is not safe to change from two
+    threads at once."""
+    with _LOCK:
+        return _open_library(module_name, version, kinds, paths, host, read, checking)
+
+
+def _open_library(module_name, version, kinds, paths, host, read, checking):
     """Imports `module_name` afresh from `paths`, the module being the
     library, and answers the address of its library descriptor and a
     handle that `close_library` takes. `read` is the host's file read (None
@@ -334,11 +362,12 @@ def close_library(handle):
     """Lets the library go: its own instances, the modules its open
     imported (never a newer copy), and its paths once nothing else uses
     them."""
-    library, modules, roots, paths, scope, finder = _open.pop(handle)
-    try:
-        library.close()
-    finally:
-        _unhook(finder)
-        _forget_host(scope)
-        _drop_modules(roots, only=modules)
-        _release_paths(paths)
+    with _LOCK:
+        library, modules, roots, paths, scope, finder = _open.pop(handle)
+        try:
+            library.close()
+        finally:
+            _unhook(finder)
+            _forget_host(scope)
+            _drop_modules(roots, only=modules)
+            _release_paths(paths)
