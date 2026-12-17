@@ -528,6 +528,19 @@ impl Shared {
         }
     }
 
+    /// Takes `peer` out of the registries this one answers for, and says
+    /// whether it was one. Dead peers are dropped from the list as well.
+    pub(crate) fn remove_peer(&self, peer: &alloc::sync::Arc<Shared>) -> bool {
+        let target = alloc::sync::Arc::downgrade(peer);
+        let mut peers = self
+            .peers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = peers.len();
+        peers.retain(|each| !each.ptr_eq(&target));
+        peers.len() != before
+    }
+
     /// The peers still alive, in the order they were added.
     fn live_peers(&self) -> Vec<alloc::sync::Arc<Shared>> {
         self.peers

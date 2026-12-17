@@ -1253,6 +1253,20 @@ impl Registry {
         self.shared.add_peer(&peer.shared);
     }
 
+    /// Takes `peer` back out: it answers `true` if `peer` was a peer here,
+    /// and `false` for a registry that was not, or for this one.
+    ///
+    /// From the next lookup, `list`, `get` and their pinned forms through
+    /// every host this registry handed out, scoped hosts included, no
+    /// longer find the peer's providers; a key the peer shadowed falls
+    /// through to the next peer. A provider already answered stays pinned in
+    /// its library, and instances and calls in flight are untouched. The
+    /// peer registry itself is unchanged and keeps answering for any other
+    /// registry that holds it as a peer.
+    pub fn remove_peer(&self, peer: &Registry) -> bool {
+        self.shared.remove_peer(&peer.shared)
+    }
+
     /// Republishes what the services read. Called after every change.
     fn publish(&self) {
         self.publish_without(None);

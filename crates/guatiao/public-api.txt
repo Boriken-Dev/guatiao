@@ -1719,6 +1719,7 @@ pub fn guatiao::library::registry::Registry::providers(&self, &str) -> impl core
 pub fn guatiao::library::registry::Registry::providers_of(&self, &str) -> impl core::iter::traits::iterator::Iterator<Item = &guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::register_entry(&mut self, &str, guatiao::library::raw::EntryFn) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::register_local<'a, L: core::convert::Into<guatiao::library::raw::LocalLibrary<'a>>>(&mut self, &str, impl core::ops::function::FnOnce(guatiao::library::raw::Host) -> core::option::Option<L>) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
+pub fn guatiao::library::registry::Registry::remove_peer(&self, &guatiao::library::registry::Registry) -> bool
 pub fn guatiao::library::registry::Registry::retire(&mut self, &str) -> core::result::Result<guatiao::library::registry::Retired, guatiao::library::registry::UnloadError>
 pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
 pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
@@ -2986,6 +2987,7 @@ pub fn guatiao::library::registry::Registry::providers(&self, &str) -> impl core
 pub fn guatiao::library::registry::Registry::providers_of(&self, &str) -> impl core::iter::traits::iterator::Iterator<Item = &guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::register_entry(&mut self, &str, guatiao::library::raw::EntryFn) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::register_local<'a, L: core::convert::Into<guatiao::library::raw::LocalLibrary<'a>>>(&mut self, &str, impl core::ops::function::FnOnce(guatiao::library::raw::Host) -> core::option::Option<L>) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
+pub fn guatiao::library::registry::Registry::remove_peer(&self, &guatiao::library::registry::Registry) -> bool
 pub fn guatiao::library::registry::Registry::retire(&mut self, &str) -> core::result::Result<guatiao::library::registry::Retired, guatiao::library::registry::UnloadError>
 pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
 pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
