@@ -686,7 +686,7 @@ let connect = WsConnect::new("wss://192.0.2.21:7443/").tls(&host)?;
   | `allow_chain_when_pinned` | `false` |
   | `allow_resumption` | `false`: a resumed session skips the certificate check, so a removed peer could come back on one |
   | `require_ems` | `true`: a TLS 1.2 session uses the extended master secret |
-  | `waiting_per_source`, `waiting_total`, `waiting_rerecord_secs` | `16`, `1000`, `60` |
+  | `waiting` | a table: `per_source` `16`, `total` `1000`, `rerecord` `"60s"` (a duration: `60`, `30s`, `250ms`) |
   | `acl` | none (the server's access control list, above) |
 
   Every setting that differs from modern (TLS 1.2 among them) is listed by

@@ -90,3 +90,11 @@ publish = true
 # Most of a debug target directory is otherwise dependencies' `.pdb` files.
 [profile.dev.package."*"]
 debug = false
+
+# Until the coqui family is released: coqui-peer-tls's builder keys a generated
+# identity on P-256, which a browser pinning a certificate by hash requires.
+# A consumer building guatiao-source-remote with `tls` needs the same patch.
+[patch.crates-io]
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "8244831bf9904413f0ddcd68e27bcd5528ceada1" }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "77490317988a2e90b72f3a877e321f16a7f6271b" }
+coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "7c0698359da28a177a159d0f25e25ed0ae5eae7c" }

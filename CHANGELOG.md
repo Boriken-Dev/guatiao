@@ -2034,6 +2034,25 @@ write now.
 
 ### Changed
 
+- **Breaking: a TLS policy's flat waiting caps are the table `waiting`.**
+  `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` in a
+  `policy` map, a manifest's `[policy]` table or the server's `--policy` file
+  are `waiting = { per_source, total, rerecord }` now, `rerecord` a duration
+  (`60`, `30s`, `250ms`), as coqui-peer-tls reads a policy; the old keys are
+  unknown keys and refused. `profile` keeps its meaning here.
+- **A rotating WebTransport listener's certificates come from
+  coqui-peer-tls, keyed on P-256.** Its identity builder makes them, with the
+  name and extensions a browser pinning a certificate by its hash needs, and
+  the certificate maker of this crate and its `rcgen` dependency are gone.
+  The link's TLS configurations and verifiers are built through coqui-peer-tls's
+  builders. Until the coqui crates are released, the build takes coqui-peer,
+  coqui-peer-tls and coqui-net-acl by git revision (`[patch.crates-io]` in the
+  workspace manifest); a project depending on guatiao-source-remote with `tls`
+  needs the same patch.
+- **The pre-shared key's proofs are computed by coqui-peer-psk.** The
+  handshake's frames, order and bytes are unchanged and the shared vectors
+  hold; a key is held zeroed on drop, and an empty key is no key (the trusted
+  level refuses to start without one) instead of an HMAC over nothing.
 - **Breaking: guatiao-bridge's `json` feature is gone, and JSON manifests are
   always read.** Kind descriptions are JSON, so the reader was always built;
   the feature decided nothing. Naming `json` among the crate's features is an

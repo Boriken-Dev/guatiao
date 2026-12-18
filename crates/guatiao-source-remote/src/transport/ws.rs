@@ -131,10 +131,7 @@ impl WsConnect {
     /// none.
     #[cfg(feature = "tls")]
     pub fn tls(mut self, config: &super::tls::TlsConfig) -> io::Result<WsConnect> {
-        let verifier = config
-            .server_trust()?
-            .server_cert_verifier_with(config.tls_policy())
-            .map_err(|e| super::tls::unbuilt(&e))?;
+        let verifier = config.server_verifier()?;
         self.tls = Some(Wss {
             config: config.client_naming(super::tls::WEBSOCKET_ALPN)?,
             verifier,

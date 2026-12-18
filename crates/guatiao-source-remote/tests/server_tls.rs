@@ -293,7 +293,7 @@ fn server_tls_is_listed_as_differing_from_modern() {
         config
             .tls_differences()
             .iter()
-            .any(|w| w.setting == coqui_peer_tls::CLIENT_AUTH_SETTING),
+            .any(|w| w.setting == "client_auth"),
         "{:?}",
         config.tls_differences()
     );

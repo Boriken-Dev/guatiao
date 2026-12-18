@@ -66,6 +66,8 @@ use crate::protocol::{
 use crate::transport::{Connection, Datagrams, FrameRead, FrameWrite};
 use gate::{Gate, Unsent};
 use handshake::Offer;
+#[cfg(feature = "tcp")]
+use handshake::Side;
 use pool::{Permits, Place, Pool};
 use waiting::Waiting;
 
@@ -91,7 +93,7 @@ fn panic_words(payload: &(dyn core::any::Any + Send)) -> &str {
 #[derive(Clone)]
 pub struct LinkOptions {
     trust: Trust,
-    key: Option<Arc<[u8]>>,
+    key: Option<handshake::Key>,
     token: Option<Arc<str>>,
     /// `token`, as a server compares a client's with it.
     required: Option<handshake::Required>,
@@ -150,9 +152,10 @@ impl LinkOptions {
 
     /// The pre-shared key the `trusted` level proves both ways; at server
     /// TLS, the key a server asks its clients to prove (it sends a proof of
-    /// its own) and a client proves when asked.
+    /// its own) and a client proves when asked. An empty key proves
+    /// nothing and is no key.
     pub fn key(mut self, key: &[u8]) -> LinkOptions {
-        self.key = Some(Arc::from(key));
+        self.key = handshake::key_of(key);
         self
     }
 
@@ -585,10 +588,10 @@ fn raise_read_ahead(reader: &mut dyn FrameRead) {
 const BLANK_TOKEN: &str = "token is empty or only white space, and proves nothing";
 
 #[cfg(feature = "tcp")]
-fn need_key(options: &LinkOptions) -> Result<&[u8], LinkError> {
+fn need_key(options: &LinkOptions) -> Result<&handshake::Key, LinkError> {
     options
         .key
-        .as_deref()
+        .as_ref()
         .ok_or_else(|| LinkError::Trust("the trusted level needs a pre-shared key".to_string()))
 }
 
@@ -692,7 +695,7 @@ impl Link {
         }
         #[cfg(feature = "tcp")]
         if asked {
-            let key = options.key.as_deref().ok_or_else(|| {
+            let key = options.key.as_ref().ok_or_else(|| {
                 writer.shutdown();
                 LinkError::Trust(if options.trust == Trust::Trusted {
                     "the trusted level needs a pre-shared key".to_string()
@@ -701,13 +704,13 @@ impl Link {
                         .to_string()
                 })
             })?;
-            if !handshake::proves(key, handshake::SERVER, &nonce, &server_nonce, &proof) {
+            if !handshake::proves(Side::Server, key, &nonce, &server_nonce, &proof) {
                 writer.shutdown();
                 return Err(LinkError::Trust(
                     "the server does not hold this link's key".to_string(),
                 ));
             }
-            let mine = handshake::proof(key, handshake::CLIENT, &nonce, &server_nonce);
+            let mine = handshake::proof(Side::Client, key, &nonce, &server_nonce);
             write_frame(&mut *writer, &Frame::Proof { proof: &mine })?;
         }
         let _ = (server_nonce, proof);
@@ -835,7 +838,7 @@ impl Link {
         let proof = if proves_key(options) {
             #[cfg(feature = "tcp")]
             {
-                handshake::proof(need_key(options)?, handshake::SERVER, &client_nonce, &nonce)
+                handshake::proof(Side::Server, need_key(options)?, &client_nonce, &nonce)
             }
             #[cfg(not(feature = "tcp"))]
             {
@@ -861,8 +864,8 @@ impl Link {
             read_handshake(&mut *reader, &mut buf)?;
             let proved = match Frame::decode(&buf, Alloc::rust()) {
                 Ok(Frame::Proof { proof }) => handshake::proves(
+                    Side::Client,
                     need_key(options)?,
-                    handshake::CLIENT,
                     &client_nonce,
                     &nonce,
                     proof,

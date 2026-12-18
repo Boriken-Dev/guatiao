@@ -40,7 +40,10 @@ use std::time::Instant;
 use coqui_peer::DriveError;
 #[cfg(any(feature = "quic", feature = "webtransport"))]
 use coqui_peer_tls::ServerConfigs;
-use coqui_peer_tls::{PeerError, Pins, Refusal, TlsHandshake, Trust};
+use coqui_peer_tls::{
+    Alpn, ClientAuth, ClientBuilder, PeerError, PeerServerVerifier, Pins, Refusal, ServerAuth,
+    ServerBuilder, TlsHandshake, Trust,
+};
 use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, ClientConfig, ServerConfig};
 
@@ -56,10 +59,55 @@ use crate::lock;
 /// coqui-peer-tls lists them.
 pub(crate) fn differences_from_modern(policy: &Policy) -> Vec<TlsDifference> {
     policy
-        .weakened_against(&Policy::modern())
+        .non_defaults_against(&Policy::modern())
         .into_iter()
-        .map(|w| TlsDifference::new(w.setting, w.value, w.strict))
+        .map(|d| {
+            TlsDifference::new(
+                d.setting,
+                bare(&d.value.to_string()),
+                bare(&d.default.to_string()),
+            )
+        })
         .collect()
+}
+
+/// A setting as coqui-peer-tls shows it (`bool(true)`, `[TlsVersion(1.3)]`)
+/// without its type names: `true`, `[1.3]`.
+fn bare(shown: &str) -> String {
+    let mut out = String::with_capacity(shown.len());
+    let mut depth = 0usize;
+    let mut name = String::new();
+    for c in shown.chars() {
+        match c {
+            '(' if depth == 0 => {
+                // What came since the last separator was a type name.
+                name.clear();
+                depth = 1;
+            }
+            '(' => {
+                depth += 1;
+                out.push(c);
+            }
+            ')' if depth > 1 => {
+                depth -= 1;
+                out.push(c);
+            }
+            ')' if depth == 1 => depth = 0,
+            _ if depth > 0 => out.push(c),
+            '[' | ']' | ',' | ' ' | '{' | '}' | ':' => {
+                if name.is_empty() {
+                    out.push(c);
+                } else {
+                    out.push_str(&name);
+                    name.clear();
+                    out.push(c);
+                }
+            }
+            _ => name.push(c),
+        }
+    }
+    out.push_str(&name);
+    out
 }
 
 /// The application protocol both ends name and require, so a link never
@@ -106,6 +154,16 @@ pub(crate) fn unbuilt(e: &PeerError) -> io::Error {
         }
         _ => invalid(words(e)),
     }
+}
+
+/// A configuration builder's failure, in words.
+fn failed(e: impl core::fmt::Display) -> io::Error {
+    invalid(e.to_string())
+}
+
+/// `name` as an application protocol coqui-peer-tls takes.
+fn alpn_named(name: &[u8]) -> io::Result<Alpn> {
+    Alpn::try_from(name).map_err(failed)
 }
 
 /// The rustls error under a handshake's failure, if that is what it is.
@@ -316,7 +374,6 @@ impl core::fmt::Debug for TlsConfig {
             .field("pins", &self.pins.len())
             .field("store", &self.store.is_some())
             .field("roots", &self.roots)
-            .field("policy", &self.policy.name)
             .field("mutual", &self.mutual)
             .finish()
     }
@@ -459,11 +516,7 @@ impl TlsConfig {
     pub fn tls_differences(&self) -> Vec<TlsDifference> {
         let mut found = differences_from_modern(&self.policy);
         if !self.mutual {
-            found.push(TlsDifference::new(
-                coqui_peer_tls::CLIENT_AUTH_SETTING,
-                "none",
-                "certificate",
-            ));
+            found.push(TlsDifference::new("client_auth", "none", "certificate"));
         }
         found
     }
@@ -516,6 +569,21 @@ impl TlsConfig {
         })
     }
 
+    /// The verifier a client checks the server's certificate by.
+    pub(crate) fn server_verifier(&self) -> io::Result<Arc<PeerServerVerifier>> {
+        PeerServerVerifier::new(&self.server_trust()?, &self.policy).map_err(|e| unbuilt(&e))
+    }
+
+    /// How a listener treats a client's certificate: required and verified
+    /// at mutual TLS, not asked for at server TLS.
+    fn client_auth(&self) -> io::Result<ClientAuth> {
+        if self.mutual {
+            Ok(ClientAuth::Required(self.client_trust()?))
+        } else {
+            Ok(ClientAuth::None)
+        }
+    }
+
     pub(crate) fn client(&self) -> io::Result<Arc<ClientConfig>> {
         self.client_naming(ALPN)
     }
@@ -527,21 +595,16 @@ impl TlsConfig {
                 "the policy's `acl` admits peers to a listener; a client has none",
             ));
         }
+        let builder = ClientBuilder::new()
+            .server(ServerAuth::Verifier(self.server_verifier()?))
+            .alpn([alpn_named(alpn)?])
+            .policy(self.policy.clone());
         let built = if self.mutual {
-            coqui_peer_tls::client_config_with(
-                &self.identity,
-                &self.server_trust()?,
-                &[alpn],
-                &self.policy,
-            )
+            builder.identity(&self.identity).build()
         } else {
-            coqui_peer_tls::client_config_without_identity_with(
-                &self.server_trust()?,
-                &[alpn],
-                &self.policy,
-            )
+            builder.build()
         }
-        .map_err(|e| unbuilt(&e))?;
+        .map_err(failed)?;
         Ok(Arc::new(built.config))
     }
 
@@ -551,21 +614,13 @@ impl TlsConfig {
 
     /// A server configuration naming `alpn` alone.
     pub(crate) fn server_naming(&self, alpn: &[u8]) -> io::Result<Arc<ServerConfig>> {
-        let built = if self.mutual {
-            coqui_peer_tls::server_config_with(
-                &self.identity,
-                &self.client_trust()?,
-                &[alpn],
-                &self.policy,
-            )
-        } else {
-            coqui_peer_tls::server_config_without_client_auth_with(
-                &self.identity,
-                &[alpn],
-                &self.policy,
-            )
-        }
-        .map_err(|e| unbuilt(&e))?;
+        let built = ServerBuilder::new()
+            .identity(&self.identity)
+            .client_auth(self.client_auth()?)
+            .alpn([alpn_named(alpn)?])
+            .policy(self.policy.clone())
+            .build()
+            .map_err(failed)?;
         Ok(Arc::new(built.config))
     }
 
@@ -582,12 +637,13 @@ impl TlsConfig {
         identity: &Identity,
         alpn: &[u8],
     ) -> io::Result<ServerConfigs> {
-        if self.mutual {
-            ServerConfigs::new(identity, &self.client_trust()?, &[alpn], &self.policy)
-        } else {
-            ServerConfigs::without_client_auth(identity, &[alpn], &self.policy)
-        }
-        .map_err(|e| unbuilt(&e))
+        ServerBuilder::new()
+            .identity(identity)
+            .client_auth(self.client_auth()?)
+            .alpn([alpn_named(alpn)?])
+            .policy(self.policy.clone())
+            .configs()
+            .map_err(failed)
     }
 
     /// Whether a listener of this configuration admits a client from
@@ -788,7 +844,7 @@ impl Pending {
         // at the hello and by the certificate as the client presents it.
         let handshake = TlsHandshake::server(self.config, Some(self.source))
             .map_err(|e| invalid(words(&e)))?
-            .with_local(self.local);
+            .local(self.local);
         // The bound the link set on a read bounds the whole handshake, its
         // writes included. The socket is shared with the closer, which may
         // end it from another thread, so the handshake runs on it by
@@ -1404,5 +1460,18 @@ mod tests {
         );
         drop(server);
         trickle.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bare_tests {
+    use super::bare;
+
+    #[test]
+    fn a_shown_setting_loses_its_type_names() {
+        assert_eq!(bare("bool(true)"), "true");
+        assert_eq!(bare("unset"), "unset");
+        assert_eq!(bare("[TlsVersion(1.2), TlsVersion(1.3)]"), "[1.2, 1.3]");
+        assert_eq!(bare("Duration(60s)"), "60s");
     }
 }

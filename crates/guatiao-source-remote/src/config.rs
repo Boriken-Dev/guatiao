@@ -380,28 +380,42 @@ pub fn acl_of(value: &guatiao::Value) -> Result<coqui_net_acl::Acl, ProviderErro
         .map_err(|e| refused(format!("not an access control list: {e}")))
 }
 
-/// Reads a TLS policy from a value in coqui-peer-tls's text form, version
-/// 1: `profile` (`modern`, TLS 1.3 only and the default here, as
+/// Reads a TLS policy from a value in coqui-peer-tls's text form: `profile`
+/// (`modern`, TLS 1.3 only and the default here, as
 /// [`TlsConfig::new`](crate::transport::tls::TlsConfig::new) is;
 /// `intermediate`, TLS 1.2 and 1.3; `legacy`) and any field over it
 /// (`tls_versions`, `cipher_suites`, `kx_groups`, `cipher_profiles`,
 /// `crypto`, `pin_digests`, `check_validity`, `allow_chain_when_pinned`,
-/// `allow_resumption`, `require_ems`, the waiting caps, `acl`).
+/// `allow_resumption`, `require_ems`, the `waiting` caps, `acl`).
 #[cfg(feature = "tls")]
 pub fn policy_of(value: &guatiao::Value) -> Result<crate::transport::tls::Policy, ProviderError> {
-    // coqui-peer-tls starts a document naming no profile from its own
-    // default (intermediate); this one starts it from modern.
-    let modern;
-    let value = match TryAsRef::<Map>::try_as_ref(value) {
-        Some(map) if !map.contains_key("profile") => {
-            let mut named = map.clone();
-            named.set("profile", "modern");
-            modern = guatiao::Value::from(named);
-            &modern
-        }
-        _ => value,
+    let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
+        return guatiao_serde::adapt::from_value(value)
+            .map_err(|e| refused(format!("not a TLS policy: {e}")));
     };
-    guatiao_serde::adapt::from_value(value).map_err(|e| refused(format!("not a TLS policy: {e}")))
+    let mut map = map.clone();
+    let profile = match map.remove("profile") {
+        Some(name) => String::from_value(&name)
+            .map_err(|_| refused("not a TLS policy: `profile` is not text"))?,
+        None => "modern".to_string(),
+    };
+    let preset = crate::transport::tls::Policy::preset(&profile)
+        .map_err(|e| refused(format!("not a TLS policy: {e}")))?;
+    // coqui-peer-tls reads a document over its intermediate preset: the
+    // profile's departures from it are the keys the document leaves unnamed.
+    if !map.contains_key("tls_versions") {
+        let versions: guatiao::List = preset.tls_versions.iter().map(|v| v.to_string()).collect();
+        map.set("tls_versions", versions);
+    }
+    if !map.contains_key("pin_digests") {
+        let digests: guatiao::List = preset.pin_digests.iter().map(|d| d.to_string()).collect();
+        map.set("pin_digests", digests);
+    }
+    if !map.contains_key("require_ems") {
+        map.set("require_ems", preset.require_ems);
+    }
+    guatiao_serde::adapt::from_value(&guatiao::Value::from(map))
+        .map_err(|e| refused(format!("not a TLS policy: {e}")))
 }
 
 /// Whether a configuration lets a `ws://` URL name a host beyond this

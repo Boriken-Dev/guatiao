@@ -1047,10 +1047,7 @@ impl QuicConnect {
         let name = server_name(host_of(address), config.by_roots())?
             .to_str()
             .into_owned();
-        let verifier: Arc<dyn ServerCertVerifier> = config
-            .server_trust()?
-            .server_cert_verifier_with(config.tls_policy())
-            .map_err(|e| unbuilt(&e))?;
+        let verifier: Arc<dyn ServerCertVerifier> = config.server_verifier()?;
         let client = config.client()?;
         // Only a policy keeping resumption needs one verifier for every
         // connection; with none, connects need not take turns.

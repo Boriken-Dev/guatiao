@@ -170,11 +170,13 @@ fn raw(id: Option<&Identity>, pin: PeerId, at: &str) -> Reached {
     use coqui_peer_tls::{Pins, Policy, Trust as Pinned};
     use coqui_web_channel::{Channel, Dialer, Kind};
     let trust = Pinned::Pinned(Pins::fixed([pin]));
+    let builder = coqui_peer_tls::ClientBuilder::new()
+        .server(trust)
+        .alpn([coqui_peer_tls::Alpn::try_from("h3").unwrap()])
+        .policy(Policy::modern());
     let built = match id {
-        Some(id) => coqui_peer_tls::client_config_with(id, &trust, &[b"h3"], &Policy::modern()),
-        None => {
-            coqui_peer_tls::client_config_without_identity_with(&trust, &[b"h3"], &Policy::modern())
-        }
+        Some(id) => builder.identity(id).build(),
+        None => builder.build(),
     }
     .unwrap();
     let mut dialer =
@@ -428,13 +430,13 @@ fn a_resumed_webtransport_session_meets_the_lists_fingerprint_rules() {
     // the first's session.
     use coqui_peer_tls::{Pins, Trust as Pinned};
     use coqui_web_channel::{Channel, Dialer as _, Kind};
-    let built = coqui_peer_tls::client_config_with(
-        &client_id,
-        &Pinned::Pinned(Pins::fixed([server_id.fingerprint()])),
-        &[b"h3"],
-        &resuming,
-    )
-    .unwrap();
+    let built = coqui_peer_tls::ClientBuilder::new()
+        .server(Pinned::Pinned(Pins::fixed([server_id.fingerprint()])))
+        .identity(&client_id)
+        .alpn([coqui_peer_tls::Alpn::try_from("h3").unwrap()])
+        .policy(resuming.clone())
+        .build()
+        .unwrap();
     let config = Arc::new(built.config);
     let target = url::Url::parse(&url(&at)).unwrap();
     let dial = |from: &str| {
