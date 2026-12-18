@@ -28,7 +28,12 @@ fn bridge(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
         return Ok(module.bind(py).clone());
     }
     let code = CString::new(SOURCE).expect("the bridge's source holds no NUL");
-    let module = PyModule::from_code(py, &code, c"guatiao_py_bridge.py", c"_guatiao_py_bridge")?;
+    // Named for this copy's own static: two copies under one name would run
+    // in one namespace, and each copy's code must stay its own, since copies
+    // may come from different builds.
+    let name = CString::new(format!("_guatiao_py_bridge_{:x}", &BRIDGE as *const _ as usize))
+        .expect("a hex name holds no NUL");
+    let module = PyModule::from_code(py, &code, c"guatiao_py_bridge.py", &name)?;
     // A second thread racing here built a module of its own; the first kept wins.
     let kept = BRIDGE.get_or_init(|| module.clone().unbind());
     Ok(kept.bind(py).clone())

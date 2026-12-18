@@ -23,10 +23,9 @@ def _shared():
     # the `sys.dont_write_bytecode` hold in the same place, since what they
     # change (`sys.path`, `sys.modules`, `sys.meta_path`, the import caches,
     # the flag) is what every copy sees. The open libraries and their
-    # handles are here too: a copy compiled under a name already in
-    # `sys.modules` runs in that module's namespace and resets whatever
-    # lives there. `setdefault` is one step under the GIL, so the copy that
-    # gets there first decides.
+    # handles stay per copy: a handle belongs to the copy that made it, and
+    # the host calls back into that copy. `setdefault` is one step under the
+    # GIL, so the copy that gets there first decides.
     name = "_guatiao_py_shared"
     holder = types.ModuleType(name)
     # Reentrant, so an import that reaches `open_library` again on its own
@@ -37,17 +36,15 @@ def _shared():
     # How many libraries hold `sys.dont_write_bytecode` on, and its value
     # from before the first hold.
     holder.bytecode_holds = [0, False]
-    # Handle to open library, and the next handle.
-    holder.open_libraries = {}
-    holder.next_handle = [1]
     return sys.modules.setdefault(name, holder)
 
 
 _SHARED = _shared()
 _LOCK = _SHARED.lock
 
-_open = _SHARED.open_libraries
-_next = _SHARED.next_handle
+# A handle belongs to the copy that made it: the host calls back into it.
+_open = {}
+_next = [1]
 
 
 def _abs(path):
