@@ -2536,9 +2536,23 @@ reg.set_verify(None)?;                                 // off again; never Err
   a library whose dynamic segment cannot be read is `Unverifiable`.
   `LD_LIBRARY_PATH`, absolute run-path entries, names holding `/`, the
   loader's cache and the system directories are not shown. FreeBSD
-  follows the same walk and maps from a copy. macOS (`@loader_path`,
-  `@rpath`) is not covered; the foreign loader of a statically linked host
-  has no check.
+  follows the same walk and maps from a copy. macOS (`verify/macho.rs`)
+  follows an install name written `@loader_path/...` or `@rpath/...`
+  (through `LC_RPATH` entries `@loader_path` or `@loader_path/<sub>`; a fat
+  file is read at the slice for the running architecture; `LC_LOAD_DYLIB`,
+  weak, re-export, lazy and upward commands all count), from the directory
+  of the file that names it, through plain path components only; a
+  `@rpath/...` name that `RTLD_NOLOAD` answers (dyld matches an
+  already-loaded image by install name) is skipped as a loaded `DT_SONAME`
+  is. dyld answers an `@loader_path/...` import by its expanded path alone
+  and an `@rpath/...` one by install name only when the file's `LC_ID_DYLIB`
+  is that name, so each import is written at its place below the copy's
+  directory (the original's relative path kept), opened with
+  `RTLD_LAZY | RTLD_LOCAL`, and removed at once: the image stays mapped and
+  dyld answers the copy's load from it, whatever the import's own id is. A
+  file already standing at that place is not replaced
+  (`Unverifiable`). `import_dirs` and `@executable_path` are not read; the
+  foreign loader of a statically linked host has no check.
   Elsewhere the platform's loader finds every import itself.
 - **A source's own files** (`Role::File`): every file a source reads
   through `host.read_file` (its libraries' manifests, scripts, modules,

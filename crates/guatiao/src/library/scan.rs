@@ -375,7 +375,7 @@ pub(crate) fn found_bytes(bytes: &[u8]) -> Result<Found, std::io::Error> {
 }
 
 /// The slice of a universal file's bytes the loader would map here.
-fn fat_slice<'a, A: object::read::macho::FatArch>(
+pub(crate) fn fat_slice<'a, A: object::read::macho::FatArch>(
     bytes: &'a [u8],
     arches: &[A],
 ) -> Option<&'a [u8]> {

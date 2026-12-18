@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use crate::library::verify::{Allowance, Placement, Verify};
 
 #[cfg(unix)]
+pub(super) mod macho;
+#[cfg(unix)]
 pub(super) mod needed;
 
 /// A file this registry read, and what keeps it from changing until it is
@@ -326,7 +328,8 @@ unsafe fn map_path(
 /// What verified loading does with each library a file imports that the
 /// registry maps first: on Windows from `import_dirs`, the wider search or
 /// beside the library; on Linux and FreeBSD each `DT_NEEDED` file in a
-/// directory the run path names relative to `$ORIGIN`. Held as a held file
+/// directory the run path names relative to `$ORIGIN`; on macOS each
+/// `@loader_path/...` or `@rpath/...` import beside the library. Held as a held file
 /// is, read, shown to the check as [`Role::Import`], and mapped in place,
 /// under either placement. Each is read and checked before the first is
 /// mapped.
@@ -348,6 +351,10 @@ pub(crate) struct Imports<'a> {
     /// takes for its imports; those are read, checked and mapped first as
     /// well, even when the library itself is mapped from a copy.
     own_dir: Option<PathBuf>,
+    /// macOS: the directory the library's copy is in, below which its
+    /// imports are mapped as the copy finds them.
+    #[cfg(unix)]
+    mirror: Option<PathBuf>,
     /// The allowances placing imports needed beyond the library's own.
     allowances: Vec<Allowance>,
 }
@@ -362,6 +369,8 @@ impl<'a> Imports<'a> {
             held: Vec::new(),
             unheld: false,
             own_dir: None,
+            #[cfg(unix)]
+            mirror: None,
             allowances: Vec::new(),
         }
     }
@@ -565,7 +574,11 @@ unsafe fn map_copy(
         // choosing a copy here.
         #[cfg(unix)]
         // SAFETY: forwarded.
-        let _needed = unsafe { imports.preload_needed(path, bytes, import_dirs)? };
+        let _needed = {
+            // A Mach-O copy finds its imports beside itself.
+            imports.mirror = copied.path.parent().map(Path::to_path_buf);
+            unsafe { imports.preload_needed(path, bytes, import_dirs)? }
+        };
         #[cfg(not(unix))]
         let _ = imports;
         let mut placed = placed;

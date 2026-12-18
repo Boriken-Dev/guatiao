@@ -304,8 +304,18 @@ file with none is not bound, and the load fails). This holds under either
 placement. A refusal runs none of them and not the library, and the
 reason names the file. The same holds for the files a source file's
 `import_dirs` supply for a needed name nothing else answers (they are
-mapped in the global scope). macOS is not covered: its `@loader_path` and
-`@rpath` imports are not shown.
+mapped in the global scope). On macOS each import the file names
+`@loader_path/...`, or `@rpath/...` with an `LC_RPATH` of `@loader_path` or
+below it, that is a file beside the original (below its directory, `..`
+never followed) is shown the same way, as are the imports of those files,
+and mapped before the copy: dyld expands `@loader_path` to the copy's
+directory, so each import is written at the place the same name expands to
+there, opened, and removed again, and dyld answers the copy's load from the
+image already loaded at that path, whatever install name the import holds.
+An `@rpath/...` name that a library already loaded in the process answers
+by its install name is not followed, as on Linux. `@executable_path`,
+absolute names, `DYLD_LIBRARY_PATH` and the system's libraries are left to
+dyld, and a source file's `import_dirs` are not read.
 
 A source reads its libraries' own files (manifests, scripts, the modules
 they import, wasm bytes, the kind documents it is configured with)
@@ -356,8 +366,9 @@ bytes between the check and their use. It does not cover:
 
 - the host's own account, administrators, root or a debugger: on Linux and
   macOS the host's own account can rewrite a copy after it is mapped;
-- imports the platform's loader finds by itself: every import on macOS;
-  on Linux and FreeBSD what it finds through `LD_LIBRARY_PATH`, an
+- imports the platform's loader finds by itself: on macOS what is not named
+  `@loader_path/...` or `@rpath/...` (`@executable_path`, an absolute name,
+  `DYLD_LIBRARY_PATH`, the system's libraries); on Linux and FreeBSD what it finds through `LD_LIBRARY_PATH`, an
   absolute `RUNPATH`, the loader's cache, the system directories or an
   object already loaded (libpython among them, unless a source file's
   `import_dirs` supply it), and anything a needed
