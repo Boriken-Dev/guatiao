@@ -46,7 +46,7 @@ export const Status = {
 export type Status = (typeof Status)[keyof typeof Status];
 
 /** `GUATIAO_ABI_VERSION`: the envelope version this binding speaks. */
-export const ABI_VERSION = 2;
+export const ABI_VERSION = 3;
 
 /** The 32-bit platforms Node runs on: every other one has 8-byte pointers. */
 const THIRTY_TWO_BIT: ReadonlySet<string> = new Set(['arm', 'ia32', 'mips', 'mipsel', 'ppc', 's390']);
@@ -71,7 +71,7 @@ export const SIZE = {
   payload: 4 * W,
   value: VALUE_SIZE,
   entry: 4 * W + VALUE_SIZE,
-  alloc: 5 * W,
+  alloc: 6 * W,
   providerError: 5 * W,
   textError: W + VALUE_SIZE,
   date: 8,
@@ -113,7 +113,10 @@ export const VALUE = { tag: 0, payload: 8 } as const;
 export const ENTRY = { key: 0, value: 4 * W } as const;
 
 /** `guatiao_alloc`. */
-export const ALLOC = { structSize: 0, ctx: W, alloc: 2 * W, free: 3 * W, release: 4 * W } as const;
+export const ALLOC = { structSize: 0, ctx: W, alloc: 2 * W, free: 3 * W, release: 4 * W, flags: 5 * W } as const;
+
+/** `GUATIAO_ALLOC_WIPES`, a bit of the allocator's `flags`: its `free` overwrites every block before releasing it. A claim every copy of the library reads. */
+export const ALLOC_WIPES = 1;
 
 /** `guatiao_provider_error`: a status, then an owned message. */
 export const PROVIDER_ERROR = { status: 0, message: W } as const;

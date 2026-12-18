@@ -42,7 +42,7 @@ function watching_alloc()
     a = Ptr{GAlloc}(Libc.calloc(1, sizeof(GAlloc)))
     unsafe_store!(a, GAlloc(sizeof(GAlloc), C_NULL,
         @cfunction(watch_alloc_fn, Ptr{Cvoid}, (Ptr{Cvoid}, Csize_t, Csize_t)),
-        @cfunction(watch_free_fn, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t, Csize_t)), C_NULL))
+        @cfunction(watch_free_fn, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t, Csize_t)), C_NULL, UInt32(0)))
     return a
 end
 
@@ -123,6 +123,23 @@ function SensitiveKinds.inspect_and_mark(p::LendProber, borrowed::ValueRef, lent
 end
 
 # ---- tests ---------------------------------------------------------------------
+
+@testset "an allocator the caller wrote is wiping when it claims the bit" begin
+    claiming = watching_alloc()
+    @test !Guatiao.guatiao_alloc_is_wiping(claiming)
+    plain = Value("x"; alloc = claiming)
+    @test !is_sensitive(plain)
+    close(plain)
+    old = unsafe_load(claiming)
+    unsafe_store!(claiming, GAlloc(old.struct_size, old.ctx, old.alloc, old.free, old.release, Guatiao.ALLOC_WIPES))
+    @test Guatiao.guatiao_alloc_is_wiping(claiming)
+    secret = Value("x"; alloc = claiming)
+    @test is_sensitive(secret)
+    close(secret)
+    unsafe_store!(claiming, GAlloc(old.struct_size, old.ctx, old.alloc, old.free, old.release, UInt32(0x80000000)))
+    @test !Guatiao.guatiao_alloc_is_wiping(claiming)
+    Libc.free(claiming)
+end
 
 @testset "wiping_alloc, is_sensitive, and show" begin
     @test Guatiao.guatiao_alloc_is_wiping(wiping_alloc())

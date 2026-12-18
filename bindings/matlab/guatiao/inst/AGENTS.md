@@ -265,7 +265,10 @@ r.close();
 ## Secrets
 
 `w = guatiao.wiping_alloc()` returns the core library's wiping allocator;
-memory freed there is overwritten before release. Trees built with
+memory freed there is overwritten before release. A wiping allocator is
+recognised by the `GUATIAO_ALLOC_WIPES` bit (1) of `guatiao_alloc.flags`,
+which every copy of the library reads; the allocators this package builds
+set `flags` to 0. Trees built with
 `'Alloc', w` (in `guatiao.Value`, `Tree.copy`, `guatiao.Value.from_wire`,
 `guatiao.wire.Receiver`, `guatiao.redact`, `guatiao.serde.parse`) report
 `v.is_sensitive()` as true (including an ancestor whose descendant lives

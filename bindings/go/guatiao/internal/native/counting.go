@@ -21,6 +21,11 @@ func NewCounting() *Counting { return &Counting{c: C.gt_counting_new()} }
 // Alloc is the guatiao_alloc to build in.
 func (c *Counting) Alloc() unsafe.Pointer { return unsafe.Pointer(&c.c.alloc) }
 
+// SetFlags sets the allocator's `flags` word: AllocWipes claims that its
+// free overwrites every block, which this one does not do, so a test
+// using it checks recognition only.
+func (c *Counting) SetFlags(flags uint32) { c.c.alloc.flags = C.uint32_t(flags) }
+
 // Live is how many blocks are out.
 func (c *Counting) Live() int64 { return int64(C.gt_counting_live(c.c)) }
 

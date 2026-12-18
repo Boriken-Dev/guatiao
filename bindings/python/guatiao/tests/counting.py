@@ -44,4 +44,5 @@ class Counting:
             self._callbacks[0],
             self._callbacks[1],
             realloc_type(),
+            0,
         )

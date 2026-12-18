@@ -796,7 +796,11 @@ placeholder on each side. The same on the VM and the web.
 
 **Where a secret lives**: the library's wiping allocator overwrites every
 block with zeros before releasing it, the one a growing string or list
-leaves included. The same on the VM and the web.
+leaves included. The same on the VM and the web. A wiping allocator is
+recognised by the `GUATIAO_ALLOC_WIPES` bit of `guatiao_alloc.flags`
+(`package:guatiao/ffi.dart`), which every copy of the library reads, so an
+allocator of your own that overwrites every block in its `free` sets the
+bit and the trees built in it are sensitive everywhere.
 
 ```dart
 final secret = Value.sensitive({'token': 't0ken'});   // built in the wiping allocator

@@ -71,6 +71,7 @@ export class Counting implements Disposable {
     n.setU32(this.alloc, ALLOC.structSize, SIZE.alloc);
     n.setPtr(this.alloc, ALLOC.alloc, onAlloc);
     n.setPtr(this.alloc, ALLOC.free, onFree);
+    n.setU32(this.alloc, ALLOC.flags, 0);
   }
 
   /** Lets the callbacks go; only once nothing built through it is left. */

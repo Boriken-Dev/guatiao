@@ -8,7 +8,10 @@
 # size_t), as the header states them, and every offset is compared with
 # the header's text by the test suite.
 
-const GUATIAO_ABI_VERSION = UInt32(2)
+const GUATIAO_ABI_VERSION = UInt32(3)
+
+"`GUATIAO_ALLOC_WIPES`, a bit of `GAlloc.flags`: its `free` overwrites every block before releasing it. A claim every copy of the library reads."
+const ALLOC_WIPES = UInt32(1)
 
 "The width of a pointer and of `size_t`, in bytes."
 const WORD = sizeof(Ptr{Cvoid})
@@ -29,6 +32,7 @@ struct GAlloc
     alloc::Ptr{Cvoid}
     free::Ptr{Cvoid}
     release::Ptr{Cvoid}
+    flags::UInt32
 end
 
 "`guatiao_str`: borrowed UTF-8 text."
@@ -256,7 +260,7 @@ const ENTRY_VALUE = 4 * WORD  # offset of the value in a guatiao_entry
 const OWNED_ALLOC = 3 * WORD  # offset of the allocator in an owned string, buffer, list or map
 
 let W = WORD, V = 8 + 4 * WORD
-    for (T, n) in ((GAlloc, 5W), (GStr, 2W), (GBytes, 2W), (GBytesMut, 2W), (GString, 4W),
+    for (T, n) in ((GAlloc, 6W), (GStr, 2W), (GBytes, 2W), (GBytesMut, 2W), (GString, 4W),
         (GBuffer, 4W), (GValue, V), (GList, 4W), (GEntry, 4W + V), (GMap, 4W),
         (GProviderError, 5W), (GChecked, 8 + 5W), (GVerify, cld(cld(12, W) * W + 5W + 4, W) * W), (GDate, 8), (GTime, 8), (GDateTime, 16),
         (GTimestamp, 16), (GSpan, 64), (GTextError, W + V), (GKindHeader, 8), (GObject, 3W),

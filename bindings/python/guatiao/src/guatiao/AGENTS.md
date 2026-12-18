@@ -635,7 +635,11 @@ placeholder on each side. `WrongKind` for a schema that is not a map.
 
 **Where a secret lives.** `wiping_alloc()` is the library's wiping
 allocator: every block freed through it is overwritten with zeros first,
-the one a growing string or list leaves included.
+the one a growing string or list leaves included. A wiping allocator is
+recognised by the `ALLOC_WIPES` bit (`GUATIAO_ALLOC_WIPES`, 1) of its
+`flags` field, which every copy of the library reads: `guatiao._abi.Alloc`
+has the field, and an allocator of your own that overwrites every block in
+its `free` sets the bit so the trees built in it are sensitive everywhere.
 
 ```python
 secret = Value({"token": "t0ken"}, alloc=wiping_alloc())

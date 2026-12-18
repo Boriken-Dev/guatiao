@@ -23,6 +23,7 @@ class counting {
     a_.alloc = &counting::alloc_fn;
     a_.free = &counting::free_fn;
     a_.release = nullptr;
+    a_.flags = 0;
   }
   counting(const counting&) = delete;
   counting& operator=(const counting&) = delete;

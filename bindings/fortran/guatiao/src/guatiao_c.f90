@@ -28,7 +28,12 @@ module guatiao_c
                                    GUATIAO_ERR_UNSUPPORTED = 13, GUATIAO_ERR_BUSY = 14, &
                                    GUATIAO_ERR_REFUSED = 15, GUATIAO_ERR_INTERNAL = 100
 
-  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 2
+  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 3
+
+  !> `GUATIAO_ALLOC_WIPES`, a bit of `gt_alloc%flags`: the allocator's `free`
+  !> overwrites every block before releasing it. A claim every copy of the
+  !> library reads.
+  integer(c_int32_t), parameter :: GUATIAO_ALLOC_WIPES = 1
 
   !> C's `bool` crosses as `integer(c_int8_t)`, 0 or 1: Intel ifx stores a
   !> `logical(c_bool)` .true. as -1 unless built with `-fpscomp logicals`,
@@ -64,13 +69,14 @@ module guatiao_c
     type(gt_value) :: value
   end type
 
-  !> `guatiao_alloc`: five words.
+  !> `guatiao_alloc`: five words and the `flags`.
   type, bind(c) :: gt_alloc
     integer(c_int32_t) :: struct_size = 0
     type(c_ptr) :: ctx = c_null_ptr
     type(c_funptr) :: alloc = c_null_funptr
     type(c_funptr) :: free = c_null_funptr
     type(c_funptr) :: release = c_null_funptr
+    integer(c_int32_t) :: flags = 0
   end type
 
   !> `guatiao_provider_error`: five words.

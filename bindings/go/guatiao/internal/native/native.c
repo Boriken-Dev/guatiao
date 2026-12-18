@@ -194,6 +194,7 @@ gt_counting *gt_counting_new(void) {
   c->alloc.alloc = gt_counting_alloc;
   c->alloc.free = gt_counting_release;
   c->alloc.release = NULL;
+  c->alloc.flags = 0;
   return c;
 }
 

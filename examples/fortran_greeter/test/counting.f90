@@ -17,6 +17,7 @@ module counting_alloc
     type(c_funptr) :: alloc = c_null_funptr
     type(c_funptr) :: free = c_null_funptr
     type(c_funptr) :: release = c_null_funptr
+    integer(c_int32_t) :: flags = 0
     integer(c_int64_t) :: live = 0
   end type
 
@@ -37,7 +38,7 @@ contains
   function counting_new() result(c)
     type(counting), pointer :: c
     allocate(c)
-    c%struct_size = 40
+    c%struct_size = 48
     c%ctx = c_loc(c)
     c%alloc = c_funloc(counted_alloc)
     c%free = c_funloc(counted_free)

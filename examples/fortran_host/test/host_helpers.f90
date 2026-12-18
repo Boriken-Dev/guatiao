@@ -35,6 +35,7 @@ module host_helpers
     type(c_funptr) :: alloc = c_null_funptr
     type(c_funptr) :: free = c_null_funptr
     type(c_funptr) :: release = c_null_funptr
+    integer(c_int32_t) :: flags = 0
     integer(c_int64_t) :: live = 0
     logical(c_bool) :: refuse = .false.
   end type
@@ -170,7 +171,7 @@ contains
   function refusing_new() result(r)
     type(refusing), pointer :: r
     allocate(r)
-    r%struct_size = 40
+    r%struct_size = 48
     r%ctx = c_loc(r)
     r%alloc = c_funloc(refusing_alloc)
     r%free = c_funloc(refusing_release)

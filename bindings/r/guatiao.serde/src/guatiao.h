@@ -72,6 +72,13 @@ typedef struct guatiao_entry guatiao_entry;
 
 
 /*
+ [`Allocator::flags`] bit: this allocator's `free` overwrites every
+ block with zeros before releasing it, so a tree built in it is a
+ secret and stays in such an allocator when copied or moved.
+ */
+#define GUATIAO_ALLOC_WIPES 1
+
+/*
  How deep the recursive walks follow: merging, schema checking and the
  serde formats. Copying, comparing and freeing are loops and have no
  such limit.
@@ -263,7 +270,7 @@ typedef struct guatiao_entry guatiao_entry;
 
  Bumped only for a change appending a field cannot express.
  */
-#define GUATIAO_ABI_VERSION 2
+#define GUATIAO_ABI_VERSION 3
 
 /*
  The most bytes a source's settings schema may take, its terminating
@@ -461,6 +468,14 @@ typedef struct guatiao_alloc {
    Optional: null for an allocator with nothing to tear down.
    */
   void (*release)(void *ctx);
+  /*
+   Bits describing the allocator; every bit this build does not know
+   is refused. [`ALLOC_WIPES`] (`GUATIAO_ALLOC_WIPES`) says `free`
+   overwrites every block before releasing it. The bit is a claim,
+   trusted as a loaded library is: any allocator may set it, in any
+   copy of the crate or any language, and every copy reads it.
+   */
+  uint32_t flags;
 } guatiao_alloc;
 
 /*
@@ -3529,8 +3544,8 @@ guatiao_status guatiao_value_clone(const struct guatiao_alloc *alloc,
  another allocator made is moved into one from `alloc` and the old one
  overwritten with zeros and freed through the allocator that made it.
  A block in this library's wiping allocator stays where it is, a secret
- kept a secret, its container pointed at the library's own wiping
- allocator if it recorded a copy `guatiao_alloc_wiping` filled.
+ kept a secret; one in any other allocator setting
+ `GUATIAO_ALLOC_WIPES` moves into the library's own wiping allocator.
  Allocates nothing when everything already records `alloc` or the
  library's own wiping allocator.
 
@@ -3856,22 +3871,19 @@ guatiao_status guatiao_alloc_default(struct guatiao_alloc *out);
  side receiving it moves a message into this allocator, overwrites the
  provider's copy, and a printer shows `[sensitive]` in its place.
 
- **Not to be edited**: use `out` as it is filled, or copy it whole. A
- struct is taken for this allocator by its `ctx` alone, so one with
- this `ctx` and an `alloc` or `free` of the caller's would have the
- blocks it made freed through the library's own `free` once a settle
- points their container at the library's own wiping allocator.
-
- **Recognised within one copy of the library**: another library
- linking its own copy has its own wiping allocator, which wipes just
- the same, but which this copy does not tell apart from any other, so
- `guatiao_value_is_sensitive` and a printer's placeholder here say
- nothing of what lives there.
+ **Recognised everywhere**: `out.flags` carries `GUATIAO_ALLOC_WIPES`,
+ which every copy of the library and every binding reads, so
+ `guatiao_value_is_sensitive` and a printer's placeholder know what
+ lives here whichever library asks. A settle moves a node recorded in
+ any allocator with that bit into the library's own wiping allocator,
+ so the tree no longer needs `out`.
 
  **Your own allocator can do the same**: a `free` that overwrites the
  `size` bytes it is given (with stores the compiler keeps, such as a
  `volatile` loop or `memset_explicit`) before releasing them wipes
- everything guatiao frees through it.
+ everything guatiao frees through it, and setting `GUATIAO_ALLOC_WIPES`
+ in its `flags` makes every copy of the library treat what lives there
+ as a secret.
 
  # Safety
 
@@ -3880,12 +3892,10 @@ guatiao_status guatiao_alloc_default(struct guatiao_alloc *out);
 guatiao_status guatiao_alloc_wiping(struct guatiao_alloc *out);
 
 /*
- Whether `alloc` is the allocator `guatiao_alloc_wiping` writes,
- recognised by its `ctx` alone, the address of a static of this copy of
- the library: its other fields are not looked at, which is why that
- struct is not to be edited. False for a null or unusable one, for an
- allocator of the caller's own, even one that wipes, and for the wiping
- allocator of another copy of the library linked into the same process.
+ Whether `alloc` sets `GUATIAO_ALLOC_WIPES` in its `flags`: its `free`
+ overwrites every block before releasing it. That is the
+ allocator `guatiao_alloc_wiping` writes, and any of the caller's own
+ that claims it. False for a null or unusable one.
 
  # Safety
 
@@ -4486,7 +4496,7 @@ static inline double guatiao_float_or(const guatiao_value *v, double fallback) {
  */
 #define GUATIAO_ALLOC_MALLOC \
   { (uint32_t)sizeof(guatiao_alloc), NULL, \
-    guatiao_malloc_alloc, guatiao_malloc_free, NULL }
+    guatiao_malloc_alloc, guatiao_malloc_free, NULL, 0 }
 
 static inline void *guatiao_malloc_alloc(void *ctx, size_t size, size_t align) {
   (void)ctx;

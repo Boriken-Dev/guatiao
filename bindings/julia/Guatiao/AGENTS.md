@@ -217,7 +217,10 @@ or plain data; the answer is a new `Value`. `WrongKind` for a schema that
 is not a map.
 
 - `wiping_alloc()`: the library's wiping allocator, kept for the process;
-  every block freed through it is overwritten with zeros first.
+  every block freed through it is overwritten with zeros first. A wiping
+  allocator is recognised by `Guatiao.ALLOC_WIPES` (`GUATIAO_ALLOC_WIPES`,
+  1) in `GAlloc.flags`, which every copy of the library reads: an
+  allocator of your own whose `free` overwrites every block sets it.
 - `is_sensitive(n)`: whether any part of `n`'s tree lives in
   `wiping_alloc()`; `show` of such a `Value` prints
   `Guatiao.Value([sensitive])`.

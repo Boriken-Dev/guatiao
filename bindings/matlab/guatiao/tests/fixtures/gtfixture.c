@@ -125,7 +125,7 @@ static void vault_free_fn(void *ctx, void *ptr, size_t size, size_t align) {
   watch_free_fn(ctx, ptr, size, align);
 }
 
-static guatiao_alloc c_vault_alloc = {sizeof(guatiao_alloc), &c_vault_watch, watch_alloc_fn, vault_free_fn, NULL};
+static guatiao_alloc c_vault_alloc = {sizeof(guatiao_alloc), &c_vault_watch, watch_alloc_fn, vault_free_fn, NULL, 0};
 static fx_value_string_fn c_vault_string = NULL;
 static fx_value_map_fn c_vault_map = NULL;
 static fx_map_set_fn c_vault_set = NULL;
@@ -654,7 +654,7 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
     char buf[256];
     if (mxGetString(prhs[2], buf, sizeof buf)) return 0;
     watch_ctx w = {buf, strlen(buf), 0, 0, 0};
-    guatiao_alloc wa = {sizeof(guatiao_alloc), &w, watch_alloc_fn, watch_free_fn, NULL};
+    guatiao_alloc wa = {sizeof(guatiao_alloc), &w, watch_alloc_fn, watch_free_fn, NULL, 0};
     guatiao_value v;
     memset(&v, 0, sizeof v);
     guatiao_str s = {(const uint8_t *)buf, w.needle_len};
@@ -671,6 +671,12 @@ static int dispatch(const char *cmd, int nlhs, mxArray *plhs[], int nrhs, const 
     guatiao_status wst = alloc_wiping(&core_w);
     int ok = wst == GUATIAO_OK && w.freed >= 1 && w.cleared == 1 && w.live == 0 && v.tag == GUATIAO_NULL &&
              is_wiping(&core_w) && !is_wiping(&wa);
+    /* The same allocator claiming the bit is recognised; an unknown bit is refused. */
+    guatiao_alloc claim = wa;
+    claim.flags = GUATIAO_ALLOC_WIPES;
+    ok = ok && is_wiping(&claim);
+    claim.flags = 0x80000000u;
+    ok = ok && !is_wiping(&claim);
     plhs[0] = mxCreateLogicalScalar(ok != 0);
     return 1;
   }

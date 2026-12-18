@@ -16,7 +16,7 @@ import { inspect } from 'node:util';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { ALLOC, OWNED, PROVIDER_ERROR, SIZE, Status, Tag, VALUE } from '../src/abi.js';
+import { ALLOC, ALLOC_WIPES, OWNED, PROVIDER_ERROR, SIZE, Status, Tag, VALUE } from '../src/abi.js';
 import { describeInterfaces } from '../src/describe.js';
 import { generate } from '../src/generate.js';
 import { borrow } from '../src/ffi.js';
@@ -99,6 +99,7 @@ class Watching implements Disposable {
     n.setU32(this.alloc, ALLOC.structSize, SIZE.alloc);
     n.setPtr(this.alloc, ALLOC.alloc, onAlloc);
     n.setPtr(this.alloc, ALLOC.free, onFree);
+    n.setU32(this.alloc, ALLOC.flags, 0);
   }
 
   [Symbol.dispose](): void {
@@ -129,6 +130,7 @@ class PoisonOnFree implements Disposable {
     n.setU32(this.alloc, ALLOC.structSize, SIZE.alloc);
     n.setPtr(this.alloc, ALLOC.alloc, onAlloc);
     n.setPtr(this.alloc, ALLOC.free, onFree);
+    n.setU32(this.alloc, ALLOC.flags, 0);
   }
 
   [Symbol.dispose](): void {
@@ -144,6 +146,19 @@ describe('wipingAlloc and Value', () => {
     expect(Boolean(core.fn.guatiao_alloc_is_wiping!(wipingAlloc()))).toBe(true);
     expect(Boolean(core.fn.guatiao_alloc_is_wiping!(core.alloc))).toBe(false);
     expect(wipingAlloc()).toBe(wipingAlloc());
+  });
+
+  it('recognises an allocator the caller wrote when it claims the bit, and refuses an unknown one', () => {
+    const core = n.core();
+    using claiming = new Watching();
+    using plain = new Watching();
+    n.setU32(claiming.alloc, ALLOC.flags, ALLOC_WIPES);
+    expect(Boolean(core.fn.guatiao_alloc_is_wiping!(claiming.alloc))).toBe(true);
+    expect(Boolean(core.fn.guatiao_alloc_is_wiping!(plain.alloc))).toBe(false);
+    using secret = new Value({ password: SECRET }, { alloc: claiming.alloc });
+    expect(secret.isSensitive).toBe(true);
+    n.setU32(plain.alloc, ALLOC.flags, 0x80000000);
+    expect(Boolean(core.fn.guatiao_alloc_is_wiping!(plain.alloc))).toBe(false);
   });
 
   it('never shows a value built in the wiping allocator', () => {
