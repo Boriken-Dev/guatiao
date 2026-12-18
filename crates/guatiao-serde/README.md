@@ -46,7 +46,18 @@ guatiao-serde = { version = "=0.0.0-alpha.1", features = ["toml", "yaml"] }
 | `exact-numbers` | `json`, and `serde_json/arbitrary_precision` | reading a JSON number as its own text; **read the cost below** |
 | `toml` | `toml`, with `preserve_order` | `text::toml`; **read the note below** |
 | `yaml` | `serde-saphyr` | `text::yaml` |
+| `anycfg` | `anycfg` (a git dependency until it is published) | `anycfg::register`, below |
 | `c-header` | `cbindgen` | regenerating the committed C header |
+
+**`anycfg`** registers the formats the build has into an
+[anycfg](https://github.com/jose-pr/anycfg-rs) `Formats<Value>` you own:
+`guatiao_serde::anycfg::register(&mut formats, Presentation::new())?` adds
+`toml`, `json`, and `yaml` (also `yml`) as readers and writers. Everything
+that is a rule stays yours: other extensions, a `.cfg` file naming its format
+on a `#!` line (`register_auto`), a marker, the default format and the size
+limits. A refusal carries the parser's line and column and its words, never
+an excerpt of the document, and a repeated key is `duplicate key` in every
+format.
 
 **`exact-numbers` reaches the rest of your build.** Cargo unifies features,
 so with it on, `serde_json/arbitrary_precision` is on for every crate that

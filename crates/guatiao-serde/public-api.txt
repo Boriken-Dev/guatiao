@@ -40,6 +40,8 @@ impl<T: serde_core::ser::Serialize, S> guatiao::value::visit::Walk for guatiao_s
 pub fn guatiao_serde::adapt::Serde<T, S>::walk<V: guatiao::value::visit::Visitor>(&self, V) -> core::result::Result<<V as guatiao::value::visit::Visitor>::Ok, <V as guatiao::value::visit::Visitor>::Error>
 pub fn guatiao_serde::adapt::from_value<T: serde_core::de::DeserializeOwned>(&guatiao::value::value::Value) -> core::result::Result<T, guatiao::value::convert::MapError>
 pub fn guatiao_serde::adapt::to_value_in<T: serde_core::ser::Serialize + ?core::marker::Sized>(&T, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub mod guatiao_serde::anycfg
+pub fn guatiao_serde::anycfg::register(&mut anycfg::formats::Formats<guatiao::value::value::Value>, guatiao_serde::Presentation) -> core::result::Result<(), anycfg::error::Error>
 pub mod guatiao_serde::exports
 #[repr(C)] pub struct guatiao_serde::exports::ParseError
 pub guatiao_serde::exports::ParseError::column: u32
