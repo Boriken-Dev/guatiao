@@ -136,8 +136,9 @@ rather than as an `f64` resolved before a visitor ever runs. Without it
 the number is whatever serde_json hands the visitor: an integer that fits
 `i64`/`u64` exact, anything else an `f64`.
 
-A repeated key is replaced by JSON and refuses the document in TOML and
-YAML. A document that does not parse is `Error::Syntax`: the parser's
+A repeated key in one map refuses the document in every format, JSON
+included (`a key repeated in its map`, with a position and without the key;
+TOML's and YAML's parsers say duplicate), whichever reader is used. A document that does not parse is `Error::Syntax`: the parser's
 message and a `Position`, never a line of the document, which may hold a
 secret. TOML tables are read in document order.
 
