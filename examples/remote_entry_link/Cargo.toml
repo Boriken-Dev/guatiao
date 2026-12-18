@@ -1,0 +1,19 @@
+[package]
+name = "remote_entry_link"
+description = "A provider library that links guatiao-source-remote's rlib and writes its own C entry"
+version = "0.0.0-alpha.1"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider"] }
+greeter_kind = { path = "../greeter_kind" }
+# Without `entry`: the rlib must export no C symbol of its own.
+guatiao-source-remote = { path = "../../crates/guatiao-source-remote" }
+
+# Its own workspace: the root's `--all-features` would turn `entry` on here.
+[workspace]

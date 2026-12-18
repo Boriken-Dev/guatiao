@@ -89,7 +89,8 @@ let greeter = registry.offers::<dyn Greeter>().next().unwrap().shared().unwrap()
 greeter.greet("ana")?;
 ```
 
-A host in any other language adds the library file with a configuration
+A host in any other language adds the library file (built with the `entry`
+feature) with a configuration
 map (`{"connect": "tcp://192.0.2.21:7000", "security": "none", "key_file":
 "link.key"}`, or `{"child": [...]}` for a server in a child process), or
 names directories of peer manifests (`{"dirs": ["peers"]}`): each

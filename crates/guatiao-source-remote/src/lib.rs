@@ -21,6 +21,7 @@ extern crate alloc;
 
 pub mod client;
 pub mod config;
+#[cfg(feature = "entry")]
 #[allow(unsafe_code)]
 mod exports;
 pub mod link;

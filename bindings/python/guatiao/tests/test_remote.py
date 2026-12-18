@@ -7,7 +7,8 @@ process serving a greeter written in Rust and one written in C, called as
 any provider is; and two identical devices, each described by a manifest,
 served under their names.
 
-guatiao-source-remote is a workspace member: its library and its server are
+guatiao-source-remote is a workspace member: its library (built with the
+`entry` feature, as `--all-features` does) and its server are
 looked for beside the other libraries (`GUATIAO_LIBRARY`), and these skip,
 saying so, when the workspace was not built."""
 

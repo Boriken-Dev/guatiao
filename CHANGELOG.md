@@ -2025,6 +2025,12 @@ write now.
 
 ### Changed
 
+- **Breaking for a build without `--all-features`: guatiao-source-remote's
+  library file is built with the `entry` feature, and its rlib exports no C
+  symbol, so a Rust program linking it beside its own provider libraries
+  links.** Before, the rlib carried `guatiao_declares` and `guatiao_source`,
+  and a cdylib written with `guatiao::providers!` that depended on the crate
+  failed to link with a multiple definition.
 - **Breaking: a sensitive slot's refusal reaches a caller in Python, Dart,
   Node, Go, Julia, R, MATLAB and Octave, Fortran or C++, or a script or
   WebAssembly guest, as its status and `[sensitive]`.** The provider's words

@@ -31,7 +31,8 @@ registry.refresh();
 for greeter in registry.offers::<dyn Greeter>() { /* … */ }
 ```
 
-In any language, add the crate's library file as a source, with a
+In any language, add the crate's library file (built with the `entry` feature)
+as a source, with a
 configuration map. The keys are the schema the file declares
 (`crates/guatiao-source-remote/include/remote.settings.json`, `RemoteSettings`
 in Rust), which a host reads with `Registry::source_file_settings` before it maps the

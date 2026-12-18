@@ -610,8 +610,9 @@ bytes.
 
 ## Gotchas
 
-- **The library file exports `guatiao_source`**: a binary linking this
-  crate's rlib beside another crate that exports it does not link.
+- **The library file exports `guatiao_source` only with `entry`**: build
+  the library file with the `entry` feature; the rlib exports no C symbol,
+  so a program linking it beside its own provider libraries links.
 - **A server serves a kind only with its description**: a hand-written
   C provider carries none, so pass the kind crate's `<crate>.kinds.json`
   (or serve a provider that describes the kind beside it).
