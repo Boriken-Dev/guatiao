@@ -49,6 +49,11 @@ toml = ["dep:toml"]
 # for reading a document somebody else wrote at an FFI boundary.
 yaml = ["dep:serde-saphyr"]
 
+# Registers this crate's formats into a caller's `anycfg::Formats<Value>`
+# (`guatiao_serde::anycfg::register`). The caller keeps every rule: which
+# extension or first line chooses a format, the default, the limits.
+anycfg = ["dep:anycfg"]
+
 # Renders `include/guatiao_serde.h` from the Rust that declares it. NOT the
 # `extern "C"` surface, which is always compiled -- this is about the file
 # that DECLARES it, which is committed and which most builds only read.
@@ -68,6 +73,9 @@ serde_json = { version = "1", optional = true }
 # JSON and YAML are, rather than sorted.
 toml = { version = "1", optional = true, features = ["preserve_order"] }
 serde-saphyr = { version = "1", optional = true }
+# Named only by `anycfg`. A git dependency until anycfg is published, which
+# comes before this crate's release.
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11", optional = true }
 
 [build-dependencies]
 # Optional, enabled only by `c-header`, so an ordinary build renders

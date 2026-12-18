@@ -229,78 +229,13 @@ fn parse() -> Result<Args, String> {
 mod documents {
     use std::sync::OnceLock;
 
-    use anycfg::{Callbacks, CodecError, Formats, Options};
-    use guatiao::{Alloc, Value};
-    use guatiao_serde::{Presentation, text};
-
-    /// The parser's words and position, without the format name or a
-    /// position of its own (anycfg adds the position), and never an excerpt.
-    fn failure(error: text::Error) -> CodecError {
-        match error {
-            text::Error::Syntax {
-                position, detail, ..
-            } => match position {
-                Some(p) if p.line > 0 => {
-                    let at = CodecError::new().line(p.line);
-                    // Columns count from 1; the end of the input is not column 0.
-                    (if p.column > 0 {
-                        at.column(p.column)
-                    } else {
-                        at
-                    })
-                    .message(detail)
-                }
-                _ => CodecError::new().message(detail),
-            },
-            text::Error::Format { detail, .. } | text::Error::Unsupported { detail, .. } => {
-                CodecError::new().message(detail)
-            }
-            other => CodecError::new().message(other.to_string()),
-        }
-    }
-
-    fn utf8(bytes: &[u8]) -> Result<&str, CodecError> {
-        core::str::from_utf8(bytes)
-            .map_err(|e| CodecError::at_offset(bytes, e.valid_up_to()).message("not valid UTF-8"))
-    }
-
-    fn read_only(_: &Value) -> Result<Vec<u8>, CodecError> {
-        Err(CodecError::new().message("documents are only read here"))
-    }
+    use anycfg::{Formats, Options};
+    use guatiao::Value;
+    use guatiao_serde::Presentation;
 
     fn build() -> Result<Formats<Value>, anycfg::Error> {
-        let how = Presentation::new;
         let mut formats = Formats::new();
-        formats.register(
-            "toml",
-            ["toml"],
-            Callbacks::new(
-                move |b: &[u8]| {
-                    text::toml::from_str(utf8(b)?, Alloc::rust(), how()).map_err(failure)
-                },
-                read_only,
-            ),
-        )?;
-        formats.register(
-            "json",
-            ["json"],
-            Callbacks::new(
-                move |b: &[u8]| {
-                    text::json::from_str(utf8(b)?, Alloc::rust(), how()).map_err(failure)
-                },
-                read_only,
-            ),
-        )?;
-        formats.register(
-            "yaml",
-            ["yaml", "yml"],
-            Callbacks::new(
-                move |b: &[u8]| {
-                    text::yaml::from_str(utf8(b)?, Alloc::rust(), how()).map_err(failure)
-                },
-                read_only,
-            ),
-        )?;
+        guatiao_serde::anycfg::register(&mut formats, Presentation::new())?;
         formats.register_auto(["cfg"], "toml")?;
         Ok(formats)
     }

@@ -66,39 +66,18 @@ reads the same way in every language
 ## Reading the file
 
 ```rust
-use anycfg::{Callbacks, CodecError, Formats, Options};
+use anycfg::{Formats, Options};
 use guatiao::schema::SchemaRef;
 use guatiao::schema::validate::validate_map;
 use guatiao::{Alloc, FromValue, Schema, Value};
 use guatiao_serde::Presentation;
-use guatiao_serde::text::{Error, toml};
 
-// anycfg chooses the format by the file's name and bounds its size. A codec
-// passes on a position and the parser's words, never an excerpt of the file.
+// guatiao-serde's `anycfg` feature registers the formats the build has, TOML,
+// JSON and YAML, as codecs over a value. The rules are the caller's: here a
+// `.cfg` file names its format on its first line, and is TOML without one.
 let mut formats = Formats::<Value>::new();
-formats.register(
-    "toml",
-    ["toml"],
-    Callbacks::new(
-        |bytes: &[u8]| {
-            let text = core::str::from_utf8(bytes).map_err(|e| {
-                CodecError::at_offset(bytes, e.valid_up_to()).message("not UTF-8")
-            })?;
-            toml::from_str(text, Alloc::rust(), Presentation::new()).map_err(|e| match e {
-                Error::Syntax {
-                    position: Some(at),
-                    detail,
-                    ..
-                } => CodecError::new()
-                    .line(at.line)
-                    .column(at.column)
-                    .message(detail),
-                other => CodecError::new().message(other.to_string()),
-            })
-        },
-        |_: &Value| Err(CodecError::new().message("only read here")),
-    ),
-)?;
+guatiao_serde::anycfg::register(&mut formats, Presentation::new())?;
+formats.register_auto(["cfg"], "toml")?;
 let value = formats.from_str(&text, Options::new().name("daemon.toml"))?;
 
 // The schema refuses what the type does not declare, a misspelled key
@@ -109,13 +88,17 @@ validate_map(SchemaRef::new(&schema).ok_or("not a schema")?, &value)?;
 let daemon = Daemon::from_value(&value)?;
 ```
 
-[anycfg](https://github.com/jose-pr/anycfg-rs) names no format: register
-`json` (`["json"]`) and `yaml` (`["yaml", "yml"]`) the same way over
-`guatiao_serde::text::json` and `text::yaml`, and
-`formats.register_auto(["cfg"], "toml")?` makes a `.cfg` file name its format
-on its first line (`#!json`, `#!yaml`, `#!toml`), TOML when it has none.
-guatiao's own libraries are described by `<name>.guatiao` files read
-this way.
+[anycfg](https://github.com/jose-pr/anycfg-rs) names no format, and guatiao
+names no rule. guatiao-serde's `anycfg` feature registers each format its build
+has into a `Formats<Value>` you own: `toml` (`.toml`), `json` (`.json`) and
+`yaml` (`.yaml`, `.yml`), each a reader and a writer, with a refusal that
+carries the parser's line and column and never an excerpt of the file. Every
+rule is set on your `Formats`: more extensions, `register_auto` so a `.cfg`
+file names its format on its first line (`#!json`, `#!yaml`, `#!toml`),
+`register_marker` for a `%YAML` document, the default format and the size
+limits (`Options::max_bytes`). guatiao's own libraries are described by
+`<name>.guatiao` files read this way, with the rule that the file's name never
+chooses and a first line does, else TOML.
 
 A refusal names where it happened, `tls`, `listen` or `peers[0]`, and
 never quotes the value: a configuration can hold a secret. A TOML date

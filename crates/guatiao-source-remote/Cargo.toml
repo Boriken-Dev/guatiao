@@ -90,8 +90,8 @@ guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load",
 # The kind tables it serves and calls through: libffi's closures and calls.
 guatiao-libffi = { path = "../guatiao-libffi", version = "=0.0.0-alpha.1" }
 # Kind descriptions read from their JSON documents, and peer manifests.
-guatiao-bridge = { path = "../guatiao-bridge", version = "=0.0.0-alpha.1", features = ["json", "yaml"] }
-guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default-features = false, features = ["json", "toml", "yaml"] }
+guatiao-bridge = { path = "../guatiao-bridge", version = "=0.0.0-alpha.1", features = ["yaml"] }
+guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default-features = false, features = ["anycfg", "json", "toml", "yaml"] }
 # The server binary reads its `--acl` and `--policy` files through it. A git
 # dependency until anycfg is published, which comes before this crate's
 # release.

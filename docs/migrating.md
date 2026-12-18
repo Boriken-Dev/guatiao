@@ -1573,8 +1573,9 @@ a manifest without one is TOML. A `.guatiao.toml` file is not found. guatiao
 reads these files through [anycfg](https://github.com/jose-pr/anycfg-rs), as it
 reads the files `guatiao-remote-server` takes with `--acl` and `--policy`
 (`.toml`, `.json`, `.yaml` and `.yml` by extension, `.cfg` by its first line,
-no other extension). JSON and YAML manifests need guatiao-bridge's `json` and
-`yaml` features, which guatiao's own sources turn on.
+no other extension). YAML manifests need guatiao-bridge's `yaml` feature,
+which guatiao's own sources turn on; JSON is always read. The codecs are the
+ones guatiao-serde's `anycfg` feature registers into a caller's `anycfg::Formats`.
 
 The types are `python`, `js`, `lua`, `wasm` and `rhai`
 ([the format](encodings.md#a-library-manifest)). A bridge on
@@ -1601,6 +1602,19 @@ let code = manifest.read_file(&file)?;   // not std::fs::read(&file)
 A test that builds a source over a `Registry` creates the registry first and
 passes `registry.host()`. `BridgeError` has a `Refused` variant
 (`GUATIAO_ERR_REFUSED`) for a file the host's check refused.
+
+### guatiao-bridge has no `json` feature
+
+JSON manifests are always read: kind descriptions are JSON, so the reader is
+built whatever the features. A `json` feature on `guatiao-bridge` is refused
+now; `yaml` stays and decides whether YAML manifests are read.
+
+```toml
+# before
+guatiao-bridge = { version = "=0.0.0-alpha.1", features = ["json", "yaml"] }
+# now
+guatiao-bridge = { version = "=0.0.0-alpha.1", features = ["yaml"] }
+```
 
 ### A bridge's settings are typed, and its source refuses an unknown key
 

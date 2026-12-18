@@ -16,13 +16,12 @@ use alloc::collections::BTreeMap;
 use core::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
-use anycfg::{Callbacks, CodecError, Formats, Options};
+use anycfg::{Formats, Options};
 use guatiao::schema::read::{Kind, SchemaRef};
 use guatiao::schema::validate::validate_map;
 use guatiao::{Alloc, FromValue, Map, MapError, Schema, ToValue, Value};
 use guatiao_intake::{Form, FormRef, Screen, check};
 use guatiao_serde::Presentation;
-use guatiao_serde::text::toml as toml_text;
 
 /// The certificate a listener presents.
 #[derive(ToValue, FromValue, Schema, Debug, PartialEq, Clone)]
@@ -140,37 +139,11 @@ fn expected() -> Daemon {
     }
 }
 
-/// TOML over guatiao's value, read through anycfg: `.toml` by its extension, and
-/// `.cfg` by its first line, else TOML.
+/// guatiao-serde's formats registered into anycfg, with `.cfg` choosing by its
+/// first line, else TOML.
 fn formats() -> Formats<Value> {
     let mut formats = Formats::new();
-    formats
-        .register(
-            "toml",
-            ["toml"],
-            Callbacks::new(
-                |bytes: &[u8]| {
-                    let text = core::str::from_utf8(bytes).map_err(|e| {
-                        CodecError::at_offset(bytes, e.valid_up_to()).message("not UTF-8")
-                    })?;
-                    toml_text::from_str(text, Alloc::rust(), Presentation::new()).map_err(|e| {
-                        match e {
-                            guatiao_serde::text::Error::Syntax {
-                                position: Some(at),
-                                detail,
-                                ..
-                            } => CodecError::new()
-                                .line(at.line)
-                                .column(at.column)
-                                .message(detail),
-                            other => CodecError::new().message(other.to_string()),
-                        }
-                    })
-                },
-                |_: &Value| Err(CodecError::new().message("only read here")),
-            ),
-        )
-        .unwrap();
+    guatiao_serde::anycfg::register(&mut formats, Presentation::new()).unwrap();
     formats.register_auto(["cfg"], "toml").unwrap();
     formats
 }
@@ -198,13 +171,12 @@ fn a_cfg_file_is_toml_unless_its_first_line_names_another_format() {
     );
     let named = Daemon::from_value(&document("daemon.cfg", &named).unwrap()).unwrap();
     assert_eq!(named, expected());
-    let error = document(
-        "daemon.cfg",
-        "#!json
-{}",
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("registered: toml"), "{error}");
+    // JSON is registered too; a format nobody registered is refused, naming
+    // the ones that are.
+    let json = document("daemon.cfg", "#!json\n{}").unwrap();
+    assert!(<&Map>::try_from(&json).is_ok());
+    let error = document("daemon.cfg", "#!ini\nlisten = 1\n").unwrap_err();
+    assert!(error.to_string().contains("registered: "), "{error}");
     // The first line is removed and still counted; the position is given once.
     let error = document("daemon.cfg", "#!toml\nlisten 5\n")
         .unwrap_err()
@@ -214,7 +186,7 @@ fn a_cfg_file_is_toml_unless_its_first_line_names_another_format() {
     assert!(!error.contains("toml:"), "{error}");
     let error = document("daemon.conf", DOCUMENT).unwrap_err();
     assert!(
-        error.to_string().contains("registered: cfg, toml"),
+        error.to_string().contains("registered: cfg, json, toml"),
         "{error}"
     );
 }

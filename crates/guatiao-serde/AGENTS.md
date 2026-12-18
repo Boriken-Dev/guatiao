@@ -17,6 +17,7 @@ which format you should use.
 | `exact-numbers` | `json` and `serde_json/arbitrary_precision` | reading a JSON number as its own text | no |
 | `toml` | `toml` (with `preserve_order`) | `text::toml` | no |
 | `yaml` | `serde-saphyr` | `text::yaml` | no |
+| `anycfg` | `anycfg` (git dependency, rev pinned, until published) | `anycfg::register` | no |
 | `c-header` | `cbindgen` | regenerating `include/guatiao_serde.h` | no |
 
 **`exact-numbers` is not additive for the rest of your build.** Cargo
@@ -107,6 +108,24 @@ text::yaml::{NAME, to_string, from_str}                     // feature `yaml`
 //       from_str_as::<T: FromWalk>(&str, Presentation) -> Result<T, Error>
 //       visit_str<S: Sink>(&str, &mut S, Presentation) -> Result<(), BridgeError<Error, S::Error>>
 ```
+
+```rust
+// feature `anycfg` (src/anycfg.rs): the formats above, as codecs in the caller's anycfg
+anycfg::register(&mut anycfg::Formats<Value>, Presentation) -> Result<(), ::anycfg::Error>
+```
+
+`register` adds `toml` (`["toml"]`), `json` (`["json"]`) and `yaml`
+(`["yaml", "yml"]`), each only when its feature is on, as readers and
+writers over a `Value` (read into the Rust allocator under the given
+`Presentation`; JSON is written pretty, ending in a newline). A format the
+build lacks is not registered and anycfg refuses a document naming it. The
+caller owns every rule: other extensions, `register_auto(["cfg"], ..)` for a
+first line `#!json`, `register_marker`, `set_default`, `Options` limits. A
+failure carries the parser's line, its column when it gave one and its
+words, never an excerpt of the document and never the format's name (anycfg
+adds that); a repeated key reads `duplicate key` in every format; a value a
+format cannot write is `the value has no <format> form`, never quoted.
+Registering a name or extension twice is anycfg's `InvalidRegistration`.
 
 The `_of`/`_as` forms write and read the same text and the same value as
 the tree forms (`to_string(&x.to_value()?)`, `T::from_value(&from_str(..)?)`),

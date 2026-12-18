@@ -114,8 +114,8 @@ the runtime goes.
 
 A library is a manifest, a small file named `<name>.guatiao` (or
 `<name>.guatiao.<major>[.<minor>]`) beside its code, TOML unless a `#!json`
-or `#!yaml` first line says otherwise (a bridge reads those when guatiao-bridge
-is built with its `json` and `yaml` features, which guatiao's own sources do)
+or `#!yaml` first line says otherwise (a bridge always reads JSON, and YAML when guatiao-bridge
+is built with its `yaml` feature, which guatiao's own sources do)
 ([the format](encodings.md#a-library-manifest)):
 
 ```toml
@@ -201,8 +201,8 @@ directory scan reads only names of this form, and a file named in
 
 The first line of the file may name the format: `#!toml`, `#!json` or
 `#!yaml` (one byte order mark before it is skipped), else it is TOML. The
-file's name never chooses the format. JSON and YAML are read when
-guatiao-bridge is built with its `json` and `yaml` features, which every
+file's name never chooses the format. JSON is always read, and YAML when
+guatiao-bridge is built with its `yaml` feature, which every
 guatiao source is. A repeated key in one table is refused in every
 format. `type` is required and names the source that serves the library
 (`python`, `js`, `lua`, `wasm`, `rhai`).

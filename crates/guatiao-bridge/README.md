@@ -23,7 +23,7 @@ value conversion, and nothing else.
   or pinned to one engine thread the bridge starts and queues calls to.
 - **Manifests and stamps** — a library is described by a small file
   (`<name>.guatiao[.<major>[.<minor>]]`: TOML, or JSON or YAML under a `#!`
-  first line with the `json` and `yaml` features)
+  first line, YAML with the `yaml` feature)
   read without running any code; its stamp follows the manifest and the
   newest code file, so a refresh serves an edit and an old instance keeps
   working on the old build.
