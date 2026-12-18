@@ -171,12 +171,12 @@ fn a_cfg_file_is_toml_unless_its_first_line_names_another_format() {
     );
     let named = Daemon::from_value(&document("daemon.cfg", &named).unwrap()).unwrap();
     assert_eq!(named, expected());
-    // JSON is registered too, and YAML is not: this build did not ask for it.
+    // JSON is registered too; a format nobody registered is refused, naming
+    // the ones that are.
     let json = document("daemon.cfg", "#!json\n{}").unwrap();
     assert!(<&Map>::try_from(&json).is_ok());
-    let error = document("daemon.cfg", "#!yaml\nlisten: 1\n").unwrap_err();
+    let error = document("daemon.cfg", "#!ini\nlisten = 1\n").unwrap_err();
     assert!(error.to_string().contains("registered: "), "{error}");
-    assert!(!error.to_string().contains("registered: yaml"), "{error}");
     // The first line is removed and still counted; the position is given once.
     let error = document("daemon.cfg", "#!toml\nlisten 5\n")
         .unwrap_err()
