@@ -71,6 +71,7 @@ fn an_allocator_that_cannot_allocate_says_so() {
         alloc: None,
         free: None,
         release: None,
+        flags: 0,
     };
     // SAFETY: as above, with a present but incomplete allocator.
     let status = unsafe { guatiao_intake_layout(&schema, &form, &empty, &mut out) };

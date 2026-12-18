@@ -197,6 +197,7 @@ static HOST_ALLOC: VTable = VTable(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 fn host_alloc() -> Alloc {

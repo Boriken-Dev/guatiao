@@ -102,11 +102,12 @@ int main(void) {
   guatiao_alloc wiping, plain;
   CHECK(guatiao_alloc_wiping(&wiping) == GUATIAO_OK, "guatiao_alloc_wiping");
   CHECK(guatiao_alloc_default(&plain) == GUATIAO_OK, "guatiao_alloc_default");
-  guatiao_alloc mine = {(uint32_t)sizeof(guatiao_alloc), NULL, mine_alloc, mine_free, NULL};
+  guatiao_alloc mine = {(uint32_t)sizeof(guatiao_alloc), NULL, mine_alloc, mine_free, NULL, 0};
 
   CHECK(guatiao_alloc_is_wiping(&wiping), "the wiping allocator is recognised");
   CHECK(!guatiao_alloc_is_wiping(&plain), "the default one is not");
-  CHECK(!guatiao_alloc_is_wiping(&mine), "nor one of the caller's own");
+  CHECK(!guatiao_alloc_is_wiping(&mine), "nor one of the caller's own that does not claim it");
+  CHECK((wiping.flags & GUATIAO_ALLOC_WIPES) != 0, "the wiping allocator carries the bit");
   CHECK(!guatiao_alloc_is_wiping(NULL), "nor a null one");
   CHECK(!guatiao_value_is_sensitive(NULL), "a null value is not sensitive");
 
@@ -117,11 +118,19 @@ int main(void) {
   CHECK(!sensitive, "a tree in the default allocator is not");
 
   build_and_free(&mine, &sensitive);
-  CHECK(!sensitive, "a tree in the caller's own allocator is not recognised");
+  CHECK(!sensitive, "a tree in the caller's own allocator is not recognised without the bit");
   CHECK(allocated >= 4, "the string grew through the caller's allocator");
   CHECK(freed == allocated, "every block came back to free");
   CHECK(wrong_size == 0, "every block came back with the size it was allocated with");
   CHECK(still_secret == 0, "the caller's wipe covered every block");
+
+  /* The same allocator claiming the bit is recognised, and its trees are secrets. */
+  mine.flags = GUATIAO_ALLOC_WIPES;
+  CHECK(guatiao_alloc_is_wiping(&mine), "one of the caller's own that claims the bit is recognised");
+  build_and_free(&mine, &sensitive);
+  CHECK(sensitive, "a tree in the caller's own allocator is sensitive once it claims the bit");
+  CHECK(freed == allocated, "every block came back to free, claiming the bit too");
+  CHECK(still_secret == 0, "the caller's wipe covered every block, claiming the bit too");
 
   if (failures) {
     printf("%d check(s) failed\n", failures);

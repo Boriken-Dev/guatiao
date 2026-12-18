@@ -4594,6 +4594,8 @@ pub guatiao::value::alloc::AllocError::TooLarge
 pub guatiao::value::alloc::AllocError::TooSmall
 pub guatiao::value::alloc::AllocError::TooSmall::declared: usize
 pub guatiao::value::alloc::AllocError::TooSmall::need: usize
+pub guatiao::value::alloc::AllocError::UnknownFlags
+pub guatiao::value::alloc::AllocError::UnknownFlags::unknown: u32
 impl core::clone::Clone for guatiao::value::alloc::AllocError
 pub fn guatiao::value::alloc::AllocError::clone(&self) -> Self
 impl core::cmp::Eq for guatiao::value::alloc::AllocError
@@ -4629,6 +4631,7 @@ impl core::marker::Copy for guatiao::value::alloc::Alloc
 #[repr(C)] pub struct guatiao::value::alloc::Allocator
 pub guatiao::value::alloc::Allocator::alloc: core::option::Option<fn(*mut core::ffi::c_void, usize, usize) -> *mut core::ffi::c_void>
 pub guatiao::value::alloc::Allocator::ctx: *mut core::ffi::c_void
+pub guatiao::value::alloc::Allocator::flags: u32
 pub guatiao::value::alloc::Allocator::free: core::option::Option<fn(*mut core::ffi::c_void, *mut core::ffi::c_void, usize, usize)>
 pub guatiao::value::alloc::Allocator::release: core::option::Option<fn(*mut core::ffi::c_void)>
 pub guatiao::value::alloc::Allocator::struct_size: u32
@@ -4636,6 +4639,7 @@ impl guatiao::value::alloc::Allocator
 pub const fn guatiao::value::alloc::Allocator::floor() -> usize
 impl core::fmt::Debug for guatiao::value::alloc::Allocator
 pub fn guatiao::value::alloc::Allocator::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const guatiao::value::alloc::ALLOC_WIPES: u32
 pub const fn guatiao::value::alloc::rust_alloc() -> guatiao::value::alloc::Allocator
 pub const fn guatiao::value::alloc::wiping_alloc() -> guatiao::value::alloc::Allocator
 pub type guatiao::value::alloc::AllocFn = fn(*mut core::ffi::c_void, usize, usize) -> *mut core::ffi::c_void
@@ -8344,6 +8348,8 @@ pub guatiao::value::AllocError::TooLarge
 pub guatiao::value::AllocError::TooSmall
 pub guatiao::value::AllocError::TooSmall::declared: usize
 pub guatiao::value::AllocError::TooSmall::need: usize
+pub guatiao::value::AllocError::UnknownFlags
+pub guatiao::value::AllocError::UnknownFlags::unknown: u32
 impl core::clone::Clone for guatiao::value::alloc::AllocError
 pub fn guatiao::value::alloc::AllocError::clone(&self) -> Self
 impl core::cmp::Eq for guatiao::value::alloc::AllocError
@@ -8484,6 +8490,7 @@ impl core::marker::Copy for guatiao::value::alloc::Alloc
 #[repr(C)] pub struct guatiao::value::Allocator
 pub guatiao::value::Allocator::alloc: core::option::Option<fn(*mut core::ffi::c_void, usize, usize) -> *mut core::ffi::c_void>
 pub guatiao::value::Allocator::ctx: *mut core::ffi::c_void
+pub guatiao::value::Allocator::flags: u32
 pub guatiao::value::Allocator::free: core::option::Option<fn(*mut core::ffi::c_void, *mut core::ffi::c_void, usize, usize)>
 pub guatiao::value::Allocator::release: core::option::Option<fn(*mut core::ffi::c_void)>
 pub guatiao::value::Allocator::struct_size: u32
@@ -9595,6 +9602,7 @@ impl<T: core::convert::Into<guatiao::value::types::number::Number>> core::conver
 pub fn guatiao::value::value::Value::from(T) -> guatiao::value::value::Value
 impl<T: core::convert::Into<guatiao::value::value::Value>> core::convert::From<core::option::Option<T>> for guatiao::value::value::Value
 pub fn guatiao::value::value::Value::from(core::option::Option<T>) -> guatiao::value::value::Value
+pub const guatiao::value::ALLOC_WIPES: u32
 pub const guatiao::value::MAX_DEPTH: u32
 pub trait guatiao::value::FromValue: core::marker::Sized
 pub const guatiao::value::FromValue::KINDS: guatiao::Kinds
@@ -10210,6 +10218,8 @@ pub guatiao::AllocError::TooLarge
 pub guatiao::AllocError::TooSmall
 pub guatiao::AllocError::TooSmall::declared: usize
 pub guatiao::AllocError::TooSmall::need: usize
+pub guatiao::AllocError::UnknownFlags
+pub guatiao::AllocError::UnknownFlags::unknown: u32
 impl core::clone::Clone for guatiao::value::alloc::AllocError
 pub fn guatiao::value::alloc::AllocError::clone(&self) -> Self
 impl core::cmp::Eq for guatiao::value::alloc::AllocError

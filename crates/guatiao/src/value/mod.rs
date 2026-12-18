@@ -37,7 +37,7 @@ pub(crate) mod walk;
 #[allow(clippy::module_inception)]
 pub mod value;
 
-pub use alloc::{Alloc, AllocError, Allocator, rust_alloc, wiping_alloc};
+pub use alloc::{ALLOC_WIPES, Alloc, AllocError, Allocator, rust_alloc, wiping_alloc};
 pub use convert::{Bytes, FromValue, MapError, ToValue, TryAsMut, TryAsRef};
 pub use error::{MAX_DEPTH, ValueError};
 pub use read::{Dump, bool_or, bytes_or, float_or, int_or, str_or};

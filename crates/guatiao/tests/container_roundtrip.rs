@@ -84,6 +84,7 @@ fn vtable(c: &Counter) -> Allocator {
         alloc: Some(c_alloc),
         free: Some(c_free),
         release: None,
+        flags: 0,
     }
 }
 

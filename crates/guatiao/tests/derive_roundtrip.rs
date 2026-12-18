@@ -52,6 +52,7 @@ fn with_alloc(body: impl FnOnce(Alloc)) {
         alloc: Some(c_alloc),
         free: Some(c_free),
         release: None,
+        flags: 0,
     };
     // SAFETY: `vt` is fully initialised and outlives the closure.
     let alloc = unsafe { Alloc::from_raw(&vt) }.expect("a complete vtable");

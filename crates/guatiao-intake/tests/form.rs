@@ -916,6 +916,7 @@ fn a_form_built_through_a_named_allocator_frees_every_block() {
         alloc: Some(counted_alloc),
         free: Some(counted_free),
         release: None,
+        flags: 0,
     };
     // SAFETY: `vt` is fully initialised and outlives every use below.
     let alloc = unsafe { Alloc::from_raw(&vt) }.expect("a complete vtable");

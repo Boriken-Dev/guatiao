@@ -87,8 +87,8 @@ pub unsafe extern "C" fn guatiao_value_clone(
 /// another allocator made is moved into one from `alloc` and the old one
 /// overwritten with zeros and freed through the allocator that made it.
 /// A block in this library's wiping allocator stays where it is, a secret
-/// kept a secret, its container pointed at the library's own wiping
-/// allocator if it recorded a copy `guatiao_alloc_wiping` filled.
+/// kept a secret; one in any other allocator setting
+/// `GUATIAO_ALLOC_WIPES` moves into the library's own wiping allocator.
 /// Allocates nothing when everything already records `alloc` or the
 /// library's own wiping allocator.
 ///
@@ -757,22 +757,19 @@ pub unsafe extern "C" fn guatiao_alloc_default(out: *mut Allocator) -> Status {
 /// side receiving it moves a message into this allocator, overwrites the
 /// provider's copy, and a printer shows `[sensitive]` in its place.
 ///
-/// **Not to be edited**: use `out` as it is filled, or copy it whole. A
-/// struct is taken for this allocator by its `ctx` alone, so one with
-/// this `ctx` and an `alloc` or `free` of the caller's would have the
-/// blocks it made freed through the library's own `free` once a settle
-/// points their container at the library's own wiping allocator.
-///
-/// **Recognised within one copy of the library**: another library
-/// linking its own copy has its own wiping allocator, which wipes just
-/// the same, but which this copy does not tell apart from any other, so
-/// `guatiao_value_is_sensitive` and a printer's placeholder here say
-/// nothing of what lives there.
+/// **Recognised everywhere**: `out.flags` carries `GUATIAO_ALLOC_WIPES`,
+/// which every copy of the library and every binding reads, so
+/// `guatiao_value_is_sensitive` and a printer's placeholder know what
+/// lives here whichever library asks. A settle moves a node recorded in
+/// any allocator with that bit into the library's own wiping allocator,
+/// so the tree no longer needs `out`.
 ///
 /// **Your own allocator can do the same**: a `free` that overwrites the
 /// `size` bytes it is given (with stores the compiler keeps, such as a
 /// `volatile` loop or `memset_explicit`) before releasing them wipes
-/// everything guatiao frees through it.
+/// everything guatiao frees through it, and setting `GUATIAO_ALLOC_WIPES`
+/// in its `flags` makes every copy of the library treat what lives there
+/// as a secret.
 ///
 /// # Safety
 ///
@@ -786,12 +783,10 @@ pub unsafe extern "C" fn guatiao_alloc_wiping(out: *mut Allocator) -> Status {
     })
 }
 
-/// Whether `alloc` is the allocator `guatiao_alloc_wiping` writes,
-/// recognised by its `ctx` alone, the address of a static of this copy of
-/// the library: its other fields are not looked at, which is why that
-/// struct is not to be edited. False for a null or unusable one, for an
-/// allocator of the caller's own, even one that wipes, and for the wiping
-/// allocator of another copy of the library linked into the same process.
+/// Whether `alloc` sets `GUATIAO_ALLOC_WIPES` in its `flags`: its `free`
+/// overwrites every block before releasing it. That is the
+/// allocator `guatiao_alloc_wiping` writes, and any of the caller's own
+/// that claims it. False for a null or unusable one.
 ///
 /// # Safety
 ///

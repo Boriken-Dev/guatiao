@@ -111,6 +111,7 @@ static LIBRARY_ALLOC: VTable = VTable(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 /// An `Allocator` holds a `*mut c_void`, so it is not `Sync` and cannot
