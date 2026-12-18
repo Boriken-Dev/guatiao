@@ -19,7 +19,6 @@ members = [
     "examples/app_library",
     "examples/app_host",
     "examples/remote_pool",
-    "examples/remote_entry_link",
     "examples/channel_echo",
     "examples/channel_echo/kind",
     "examples/wire_over_webtransport/server",
@@ -33,6 +32,8 @@ members = [
 # libffi, and the WebAssembly source, its Rust guest crate and example
 # build wasmtime or for wasm32, which nothing else here needs; the RDMA
 # transport's device tests need an RDMA device and fail without one.
+# `remote_entry_link` is built alone by a test: `--all-features` would turn on
+# `entry` for it.
 exclude = [
     "examples/wire_over_webtransport/client",
     "crates/guatiao-source-py",
@@ -42,6 +43,7 @@ exclude = [
     "crates/guatiao-source-wasm/guest",
     "examples/wasm_greeter_rust",
     "crates/guatiao-source-remote/rdma-tests",
+    "examples/remote_entry_link",
     "crates/guatiao-source-rhai",
     "bindings/lua/guatiao",
 ]
