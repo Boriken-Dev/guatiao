@@ -20,10 +20,8 @@ path = "src/lib.rs"
 
 [features]
 default = []
-# Manifests written as JSON or YAML under a `#!json` or `#!yaml` first line.
-# TOML manifests are always read, and JSON too: kind descriptions are JSON, so
-# guatiao-serde's `json` is on whether or not this is named.
-json = ["guatiao-serde/json"]
+# Manifests written as YAML under a `#!yaml` first line. TOML and JSON
+# manifests are always read.
 yaml = ["guatiao-serde/yaml"]
 
 [dependencies]

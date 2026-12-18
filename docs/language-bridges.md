@@ -114,8 +114,8 @@ the runtime goes.
 
 A library is a manifest, a small file named `<name>.guatiao` (or
 `<name>.guatiao.<major>[.<minor>]`) beside its code, TOML unless a `#!json`
-or `#!yaml` first line says otherwise (a bridge reads those when guatiao-bridge
-is built with its `json` and `yaml` features, which guatiao's own sources do)
+or `#!yaml` first line says otherwise (a bridge always reads JSON, and YAML when guatiao-bridge
+is built with its `yaml` feature, which guatiao's own sources do)
 ([the format](encodings.md#a-library-manifest)):
 
 ```toml

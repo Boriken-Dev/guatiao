@@ -9,10 +9,9 @@ Depends on `guatiao`, `guatiao-serde` (`anycfg`, `json`, `toml`) and `anycfg`
 (by git revision until it is published). Manifest formats are the ones
 `guatiao_serde::anycfg::register` adds to the bridge's `Formats`: TOML and
 JSON always (kind descriptions are JSON, so `guatiao-serde`'s `json` is on
-anyway), YAML with the `yaml` feature (`guatiao-serde`'s YAML reader). The
-`json` feature is off by default and forwards to `guatiao-serde/json`. A
-manifest naming a format not built in is `Found::Broken` in anycfg's words.
-Every guatiao source crate turns both on.
+anyway), YAML with the `yaml` feature (off by default; `guatiao-serde`'s YAML
+reader). A manifest naming a format not built in is `Found::Broken` in anycfg's words.
+Every guatiao source crate turns `yaml` on.
 
 Providers an engine declares are served through tables built from their
 kinds' descriptions by a `guatiao::library::kind::Mechanism` the source is

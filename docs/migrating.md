@@ -1603,6 +1603,19 @@ A test that builds a source over a `Registry` creates the registry first and
 passes `registry.host()`. `BridgeError` has a `Refused` variant
 (`GUATIAO_ERR_REFUSED`) for a file the host's check refused.
 
+### guatiao-bridge has no `json` feature
+
+JSON manifests are always read: kind descriptions are JSON, so the reader is
+built whatever the features. A `json` feature on `guatiao-bridge` is refused
+now; `yaml` stays and decides whether YAML manifests are read.
+
+```toml
+# before
+guatiao-bridge = { version = "=0.0.0-alpha.1", features = ["json", "yaml"] }
+# now
+guatiao-bridge = { version = "=0.0.0-alpha.1", features = ["yaml"] }
+```
+
 ### A bridge's settings are typed, and its source refuses an unknown key
 
 `Engine` gains `type Settings`: the keys the engine reads beside the ones

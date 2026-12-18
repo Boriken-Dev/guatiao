@@ -22,9 +22,7 @@ write now.
   default format and the limits stay yours. A refusal carries the parser's
   line and column and its words, never an excerpt of the document, and a
   repeated key reads `duplicate key` in every format. guatiao-bridge, the
-  remote server and the greeter host read their files this way; guatiao-bridge
-  now always reads JSON manifests (its `json` feature only forwards to
-  guatiao-serde's, which kind descriptions already need).
+  remote server and the greeter host read their files this way.
 - **`Registry::remove_peer(&other)` takes a peer back.** It answers whether
   `other` was a peer; from the next lookup, every host the registry handed
   out, scoped ones included, stops finding the peer's providers and a key it
@@ -2036,6 +2034,10 @@ write now.
 
 ### Changed
 
+- **Breaking: guatiao-bridge's `json` feature is gone, and JSON manifests are
+  always read.** Kind descriptions are JSON, so the reader was always built;
+  the feature decided nothing. Naming `json` among the crate's features is an
+  error now: take it out, and keep `yaml` where YAML manifests are wanted.
 - **Breaking for a build without `--all-features`: guatiao-source-remote's
   library file is built with the `entry` feature, and its rlib exports no C
   symbol, so a Rust program linking it beside its own provider libraries

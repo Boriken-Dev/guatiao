@@ -9,9 +9,9 @@
 //! `<name>.guatiao.<major>.<minor>` (ASCII digits, like a versioned shared
 //! object), beside or above the library's code, its `type` naming the
 //! source that serves it. A `#!toml`, `#!json` or `#!yaml` first line names
-//! the format and is removed; a manifest with no such line is TOML. JSON and
-//! YAML are read when this crate is built with its `json` and `yaml`
-//! features. The name never chooses the format, also when a file is named
+//! the format and is removed; a manifest with no such line is TOML. JSON is
+//! always read, and YAML when this crate is built with its `yaml`
+//! feature. The name never chooses the format, also when a file is named
 //! explicitly (`find`'s `files`), which is read whatever it is called.
 //!
 //! When the manifest states a `version`, its major (and its minor, when the
