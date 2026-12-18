@@ -255,10 +255,10 @@ bindings/python/guatiao-serde -e bindings/python/guatiao-intake`); each suite al
 alone:
 
 ```bash
-GUATIAO_LIBRARY=target/debug dotagents py -- -m pytest bindings/python/guatiao/tests \
+GUATIAO_LIBRARY=target/debug python -m pytest bindings/python/guatiao/tests \
   bindings/python/guatiao-serde/tests bindings/python/guatiao-intake/tests -rs
 MYPYPATH=bindings/python/guatiao/src:bindings/python/guatiao-serde/src:bindings/python/guatiao-intake/src:examples/greeter_kind/python \
-  dotagents py -- -m mypy --strict bindings/python/guatiao/src/guatiao \
+  python -m mypy --strict bindings/python/guatiao/src/guatiao \
   bindings/python/guatiao-serde/src/guatiao_serde bindings/python/guatiao-intake/src/guatiao_intake \
   examples/greeter_kind/python examples/python_host \
   examples/python_provider/py_greeter examples/python_provider/py_tally
