@@ -338,19 +338,19 @@ releasing it, and a secret built there leaves nothing readable behind.
 - **Every move overwrites what it leaves**, whatever the target: `into_alloc`,
   `into_local`, `make_local_in`, `guatiao_value_make_local` and a kind's
   answer moving into the caller's carrier overwrite each block they leave
-  before its own allocator frees it. A target this copy of the library
-  does not recognise (another copy's wiping allocator, a C author's own)
-  may still be keeping a secret.
+  before its own allocator frees it. A target that does not set
+  `GUATIAO_ALLOC_WIPES` may still be keeping a secret.
 - **A secret stays where it lives**: `into_local`, `into_alloc`,
   `make_local_in`, `guatiao_value_make_local` and the settle after a
   call that was lent a tree `&mut` count this copy's wiping allocator as
   home, so a node there stays there, is still wiped when freed, and a
   second `into_local()` changes nothing. A kind's answer is the
-  exception (below). Home is the library's own wiping allocator: a node
-  recording a copy of it (a `guatiao_alloc` that `guatiao_alloc_wiping`
-  filled in memory of yours) is pointed at the library's own by
-  `make_local_in` and `guatiao_value_make_local`, and copied there by
-  `into_local` and `into_alloc`, so the tree no longer needs your copy.
+  exception (below). A node recording any other allocator that sets
+  `GUATIAO_ALLOC_WIPES` (a `guatiao_alloc` that `guatiao_alloc_wiping`
+  filled in memory of yours, another copy's wiping allocator, your own)
+  is moved into the library's own wiping allocator by every one of those
+  moves, so the tree no longer needs your allocator and is still wiped
+  when freed.
 - **A copy of a secret stays one**: `clone()`, `clone_in` and
   `guatiao_value_clone` make a copy of a node that lives in the wiping
   allocator there, whatever allocator was asked for. A kind's answer is
@@ -361,9 +361,15 @@ releasing it, and a secret built there leaves nothing readable behind.
   provider's block is overwritten, but the caller's is not wiped when
   freed. Mark the slot `#[sensitive]` and its caller names the wiping
   allocator, so the answer stays a secret.
-- **One copy of the library at a time**: `is_sensitive` and the
-  `[sensitive]` placeholder know this copy's wiping allocator only, so a
-  library printing what the host built in the host's can show it.
+- **A wiping allocator is recognised by its flag, in every copy**: the
+  `GUATIAO_ALLOC_WIPES` bit of `guatiao_alloc.flags` says its `free`
+  overwrites every block before releasing it. Every copy of the library
+  and every binding reads the bit, so `is_sensitive` and the `[sensitive]`
+  placeholder see what a host built in its wiping allocator from inside a
+  library linking its own copy, and the reverse. The bit is a claim,
+  trusted as a loaded library is: an allocator of your own that wipes sets
+  it, and one that sets it must wipe. A bit this build does not know is
+  refused.
 - A kind's method marked `#[sensitive]` answers in the wiping allocator:
   its proxy names it in the carrier unless the caller names another
   (`<method>_in`), and a provider building through `<method>_in`, or a C

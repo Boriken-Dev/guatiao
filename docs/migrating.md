@@ -1087,6 +1087,39 @@ together. `guatiao_status` gains `GUATIAO_ERR_REFUSED` (15); a `switch` over
 the statuses names it, and every binding has it as `CheckRefused` (C++
 `status::refused`).
 
+### `guatiao_alloc` has a `flags` word
+
+`guatiao_alloc` gained a last field, `uint32_t flags`, and `ABI_VERSION`
+is 3: a library built against the old header is refused as another ABI,
+and an allocator whose `struct_size` is below the new struct is refused
+naming both sizes. Rebuild hosts and libraries together. Where you filled
+the struct by hand, set the new field:
+
+```c
+/* before */
+guatiao_alloc mine = {(uint32_t)sizeof(guatiao_alloc), NULL, my_alloc, my_free, NULL};
+/* now: flags is 0, or GUATIAO_ALLOC_WIPES when my_free overwrites every block */
+guatiao_alloc mine = {(uint32_t)sizeof(guatiao_alloc), NULL, my_alloc, my_free, NULL, 0};
+```
+
+`GUATIAO_ALLOC_WIPES` (1) says the allocator's `free` overwrites every block
+before releasing it. Every copy of the library and every binding reads the
+bit, so a tree built in such an allocator is sensitive wherever it is looked
+at, and a copy or a move of it stays in a wiping allocator. The bit is a
+claim, trusted as a loaded library is. A bit the build does not know is
+refused. In Rust, `Allocator` has the field and `guatiao::value::ALLOC_WIPES`
+is the bit:
+
+```rust
+use guatiao::value::{ALLOC_WIPES, Allocator, wiping_alloc};
+
+let mine = Allocator { flags: ALLOC_WIPES, ..wiping_alloc() };
+assert_eq!(mine.flags, ALLOC_WIPES);
+```
+
+`guatiao_alloc_is_wiping` answers for any allocator carrying the bit, where
+it answered only for the one `guatiao_alloc_wiping` fills.
+
 ### A registry handle answers BUSY while another call changes it
 
 A call that changes a registry (`guatiao_registry_load_file`, a scan,

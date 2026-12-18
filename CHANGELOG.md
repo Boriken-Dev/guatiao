@@ -2034,6 +2034,16 @@ write now.
 
 ### Changed
 
+- **Breaking: `guatiao_alloc` gains a trailing `flags` word, and
+  `ABI_VERSION` is 3.** A C caller filling a `guatiao_alloc` by hand sets
+  `flags` (0 for an allocator that does not wipe; `GUATIAO_ALLOC_WIPES`, 1,
+  for one whose `free` overwrites every block before releasing it), and
+  `sizeof(guatiao_alloc)` is six words. A `struct_size` below the new struct
+  is refused naming both sizes, and so is a `flags` bit the build does not
+  know. Rust's `Allocator` has the field and `ALLOC_WIPES`; `wiping_alloc()`
+  sets the bit and `rust_alloc()` does not. `GUATIAO_ALLOC_MALLOC` is
+  updated. Every binding mirrors the field. A library and a host are rebuilt
+  together; see the migration page.
 - **Breaking: guatiao-bridge's `json` feature is gone, and JSON manifests are
   always read.** Kind descriptions are JSON, so the reader was always built;
   the feature decided nothing. Naming `json` among the crate's features is an
@@ -2681,6 +2691,14 @@ write now.
 
 ### Fixed
 
+- **Sensitive values are recognised across copies of the library.** A
+  wiping allocator was recognised by the address of a static in one copy of
+  the crate, so a host and a library each linking guatiao disagreed about
+  what was a secret: `is_sensitive`, the `[sensitive]` placeholder and the
+  rule that a node in the wiping allocator stays in one held within one copy
+  only. The allocator now says so itself, with the `GUATIAO_ALLOC_WIPES` bit
+  of `guatiao_alloc.flags`, which every copy and binding reads, and any
+  allocator of a host's own that wipes may set it.
 - **guatiao-source-py: two copies of the Python source in one process no
   longer reset each other's open libraries, or take each other's paths off
   `sys.path`.** Each copy runs its own module, and the lock, the `sys.path`
