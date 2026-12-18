@@ -32,7 +32,7 @@ guatiao-intake = { path = "../../crates/guatiao-intake", features = ["derive"] }
 # The configuration page: a configuration read from TOML text through
 # guatiao, holding plugin tables of `toml`'s own type through
 # `guatiao_serde::adapt`.
-guatiao-serde = { path = "../../crates/guatiao-serde", features = ["toml"] }
+guatiao-serde = { path = "../../crates/guatiao-serde", features = ["toml", "anycfg"] }
 toml = "1"
 # Reads a configuration file by its extension or its first line; a git
 # dependency until anycfg is published.

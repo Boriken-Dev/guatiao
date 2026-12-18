@@ -5,11 +5,14 @@ and its thread, manifests and stamps, the glue to guatiao's `Source`,
 kinds served from their descriptions, a library's code calling a host's
 objects, limits and error mapping, and value conversion checked against
 shared vectors. `#![forbid(unsafe_code)]`.
-Depends on `guatiao`, `guatiao-serde` (`json`, `toml`) and `anycfg` (by git
-revision until it is published). Features, both off by default: `json` and
-`yaml` read JSON and YAML manifests (`yaml` brings `guatiao-serde`'s YAML
-reader); TOML is always read. A manifest naming a format not built in is
-`Found::Broken`, saying so. Every guatiao source crate turns both on.
+Depends on `guatiao`, `guatiao-serde` (`anycfg`, `json`, `toml`) and `anycfg`
+(by git revision until it is published). Manifest formats are the ones
+`guatiao_serde::anycfg::register` adds to the bridge's `Formats`: TOML and
+JSON always (kind descriptions are JSON, so `guatiao-serde`'s `json` is on
+anyway), YAML with the `yaml` feature (`guatiao-serde`'s YAML reader). The
+`json` feature is off by default and forwards to `guatiao-serde/json`. A
+manifest naming a format not built in is `Found::Broken` in anycfg's words.
+Every guatiao source crate turns both on.
 
 Providers an engine declares are served through tables built from their
 kinds' descriptions by a `guatiao::library::kind::Mechanism` the source is

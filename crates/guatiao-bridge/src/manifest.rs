@@ -774,7 +774,6 @@ mod tests {
     }
 
     const TOML: &str = "type = \"python\"\nmodule = \"m\"\nkinds = [\"greeter\", \"tally\"]\n";
-    #[cfg(feature = "json")]
     const JSON: &str =
         "{\"type\": \"python\", \"module\": \"m\", \"kinds\": [\"greeter\", \"tally\"]}\n";
     #[cfg(feature = "yaml")]
@@ -789,11 +788,8 @@ mod tests {
             ("toml", format!("#!toml\n{TOML}")),
             ("bom", format!("\u{feff}#!toml\n{TOML}")),
         ];
-        #[cfg(feature = "json")]
-        {
-            cases.push(("json", format!("#!json\n{JSON}")));
-            cases.push(("bomjson", format!("\u{feff}#!json\n{JSON}")));
-        }
+        cases.push(("json", format!("#!json\n{JSON}")));
+        cases.push(("bomjson", format!("\u{feff}#!json\n{JSON}")));
         #[cfg(feature = "yaml")]
         {
             cases.push(("yaml", format!("#!yaml\n{YAML}")));
@@ -948,7 +944,6 @@ mod tests {
         assert!(!why.contains("secret-value"), "{why}");
     }
 
-    #[cfg(feature = "json")]
     #[test]
     fn a_json_error_names_the_file_and_the_position_once_and_quotes_nothing() {
         let why = broken_text(
@@ -971,19 +966,18 @@ mod tests {
     fn a_key_repeated_in_a_manifest_is_broken_in_every_format() {
         let why = broken_text("dup_toml", "type = \"python\"\ntype = \"python\"\n");
         assert!(!why.is_empty(), "{why}");
-        #[cfg(feature = "json")]
         {
             let why = broken_text(
                 "dup_json",
                 "#!json\n{\"type\": \"python\", \"secret-value\": 1, \"secret-value\": 2}\n",
             );
-            assert!(why.contains("a key repeated in its map"), "{why}");
+            assert!(why.contains("duplicate key"), "{why}");
             assert!(!why.contains("secret-value"), "{why}");
             let why = broken_text(
                 "dup_json_type",
                 "#!json\n{\"type\": \"python\", \"type\": \"python\"}\n",
             );
-            assert!(why.contains("a key repeated in its map"), "{why}");
+            assert!(why.contains("duplicate key"), "{why}");
         }
         #[cfg(feature = "yaml")]
         {
@@ -1004,17 +998,9 @@ mod tests {
     #[test]
     fn a_format_that_is_not_built_in_is_broken_and_says_so() {
         let why = broken_text("yaml", "#!yaml\ntype: python\nmodule: m\n");
-        assert!(why.contains("not built in"), "{why}");
+        assert!(why.contains("registered: json, toml"), "{why}");
     }
 
-    #[cfg(not(feature = "json"))]
-    #[test]
-    fn json_that_is_not_built_in_is_broken_and_says_so() {
-        let why = broken_text("json", "#!json\n{}\n");
-        assert!(why.contains("not built in"), "{why}");
-    }
-
-    #[cfg(feature = "json")]
     #[test]
     fn a_file_named_explicitly_is_read_whatever_it_is_called_and_the_name_never_picks_the_format() {
         let dir = scratch("explicit");

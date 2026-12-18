@@ -21,18 +21,21 @@ path = "src/lib.rs"
 [features]
 default = []
 # Manifests written as JSON or YAML under a `#!json` or `#!yaml` first line.
-# TOML manifests are always read.
-json = []
+# TOML manifests are always read, and JSON too: kind descriptions are JSON, so
+# guatiao-serde's `json` is on whether or not this is named.
+json = ["guatiao-serde/json"]
 yaml = ["guatiao-serde/yaml"]
 
 [dependencies]
 guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["derive"] }
-# TOML for manifests, JSON for kind descriptions and the shared vectors.
+# TOML for manifests, JSON for kind descriptions and the shared vectors, and its
+# formats registered into the reader below.
 guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default-features = false, features = [
+    "anycfg",
     "json",
     "toml",
 ] }
-# Reads a manifest in the format its first line names. A git
+# Reads a manifest in the format its first line names (`Formats`, `Options`). A git
 # dependency until anycfg is published, which comes before this crate's
 # release.
 anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11" }

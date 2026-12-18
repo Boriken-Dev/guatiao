@@ -1573,8 +1573,9 @@ a manifest without one is TOML. A `.guatiao.toml` file is not found. guatiao
 reads these files through [anycfg](https://github.com/jose-pr/anycfg-rs), as it
 reads the files `guatiao-remote-server` takes with `--acl` and `--policy`
 (`.toml`, `.json`, `.yaml` and `.yml` by extension, `.cfg` by its first line,
-no other extension). JSON and YAML manifests need guatiao-bridge's `json` and
-`yaml` features, which guatiao's own sources turn on.
+no other extension). YAML manifests need guatiao-bridge's `yaml` feature,
+which guatiao's own sources turn on; JSON is always read. The codecs are the
+ones guatiao-serde's `anycfg` feature registers into a caller's `anycfg::Formats`.
 
 The types are `python`, `js`, `lua`, `wasm` and `rhai`
 ([the format](encodings.md#a-library-manifest)). A bridge on

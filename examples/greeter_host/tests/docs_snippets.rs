@@ -991,39 +991,18 @@ fn the_configuration_page_reads_and_describes_a_daemon() -> Result<(), Box<dyn c
     );
 
     // CONFIG-READ-BEGIN
-    use anycfg::{Callbacks, CodecError, Formats, Options};
+    use anycfg::{Formats, Options};
     use guatiao::schema::SchemaRef;
     use guatiao::schema::validate::validate_map;
     use guatiao::{Alloc, FromValue, Schema, Value};
     use guatiao_serde::Presentation;
-    use guatiao_serde::text::{Error, toml};
 
-    // anycfg chooses the format by the file's name and bounds its size. A codec
-    // passes on a position and the parser's words, never an excerpt of the file.
+    // guatiao-serde's `anycfg` feature registers the formats the build has, TOML,
+    // JSON and YAML, as codecs over a value. The rules are the caller's: here a
+    // `.cfg` file names its format on its first line, and is TOML without one.
     let mut formats = Formats::<Value>::new();
-    formats.register(
-        "toml",
-        ["toml"],
-        Callbacks::new(
-            |bytes: &[u8]| {
-                let text = core::str::from_utf8(bytes).map_err(|e| {
-                    CodecError::at_offset(bytes, e.valid_up_to()).message("not UTF-8")
-                })?;
-                toml::from_str(text, Alloc::rust(), Presentation::new()).map_err(|e| match e {
-                    Error::Syntax {
-                        position: Some(at),
-                        detail,
-                        ..
-                    } => CodecError::new()
-                        .line(at.line)
-                        .column(at.column)
-                        .message(detail),
-                    other => CodecError::new().message(other.to_string()),
-                })
-            },
-            |_: &Value| Err(CodecError::new().message("only read here")),
-        ),
-    )?;
+    guatiao_serde::anycfg::register(&mut formats, Presentation::new())?;
+    formats.register_auto(["cfg"], "toml")?;
     let value = formats.from_str(&text, Options::new().name("daemon.toml"))?;
 
     // The schema refuses what the type does not declare, a misspelled key
