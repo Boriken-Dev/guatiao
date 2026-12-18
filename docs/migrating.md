@@ -1089,9 +1089,7 @@ the statuses names it, and every binding has it as `CheckRefused` (C++
 
 ### `guatiao_alloc` has a `flags` word
 
-`guatiao_alloc` gained a last field, `uint32_t flags`, and `ABI_VERSION`
-is 3: a library built against the old header is refused as another ABI,
-and an allocator whose `struct_size` is below the new struct is refused
+`guatiao_alloc` gained a last field, `uint32_t flags`. An allocator whose `struct_size` is below the new struct is refused
 naming both sizes. Rebuild hosts and libraries together. Where you filled
 the struct by hand, set the new field:
 
@@ -1519,8 +1517,8 @@ building a `Refreshed` or a `SourceInfo` by hand adds `notes: Vec::new()` or
 `guatiao_provider_error *err`, which a source that returns a non-OK status
 fills with its words as `open` does (`err` is never null), and the registry
 reports those words in the refresh's refusal instead of the status alone.
-A slot's signature cannot be told by `struct_size`, so `ABI_VERSION` is 2:
-a source file built against the old header is refused as another ABI.
+A slot's signature cannot be told by `struct_size`, so a source file built
+against the old header is not refused: rebuild it.
 Rebuild a source written in C against the new header and add the argument;
 leave `err` untouched when the status is `GUATIAO_OK`. A Rust source, and
 one exported with `guatiao::source!`, is unchanged: the `ProviderError` a

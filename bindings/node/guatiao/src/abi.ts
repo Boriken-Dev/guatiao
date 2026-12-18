@@ -46,7 +46,7 @@ export const Status = {
 export type Status = (typeof Status)[keyof typeof Status];
 
 /** `GUATIAO_ABI_VERSION`: the envelope version this binding speaks. */
-export const ABI_VERSION = 3;
+export const ABI_VERSION = 1;
 
 /** The 32-bit platforms Node runs on: every other one has 8-byte pointers. */
 const THIRTY_TWO_BIT: ReadonlySet<string> = new Set(['arm', 'ia32', 'mips', 'mipsel', 'ppc', 's390']);

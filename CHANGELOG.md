@@ -2053,8 +2053,7 @@ write now.
   handshake's frames, order and bytes are unchanged and the shared vectors
   hold; a key is held zeroed on drop, and an empty key is no key (the trusted
   level refuses to start without one) instead of an HMAC over nothing.
-- **Breaking: `guatiao_alloc` gains a trailing `flags` word, and
-  `ABI_VERSION` is 3.** A C caller filling a `guatiao_alloc` by hand sets
+- **Breaking: `guatiao_alloc` gains a trailing `flags` word.** A C caller filling a `guatiao_alloc` by hand sets
   `flags` (0 for an allocator that does not wipe; `GUATIAO_ALLOC_WIPES`, 1,
   for one whose `free` overwrites every block before releasing it), and
   `sizeof(guatiao_alloc)` is six words. A `struct_size` below the new struct
@@ -2139,8 +2138,7 @@ write now.
   S3 `destroy` method. A Fortran kind remote's and provider type's
   type-bound `close` is `destroy`. *Migration:* rename the calls and the
   hook; regenerate Go and Fortran kind code with `guatiao-kind`.
-- **Breaking: a source table's `list` and `notes` carry the source's words,
-  and `ABI_VERSION` is 2.** Both slots of `guatiao_source_info` gained a last
+- **Breaking: a source table's `list` and `notes` carry the source's words.** Both slots of `guatiao_source_info` gained a last
   argument, `guatiao_provider_error *err`, filled as `open`'s is; an exported
   Rust source's `Err(ProviderError)` from `Source::list` or `Source::notes`
   reaches the registry's refusal with its words instead of a status alone.

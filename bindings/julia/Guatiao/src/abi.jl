@@ -8,7 +8,7 @@
 # size_t), as the header states them, and every offset is compared with
 # the header's text by the test suite.
 
-const GUATIAO_ABI_VERSION = UInt32(3)
+const GUATIAO_ABI_VERSION = UInt32(1)
 
 "`GUATIAO_ALLOC_WIPES`, a bit of `GAlloc.flags`: its `free` overwrites every block before releasing it. A claim every copy of the library reads."
 const ALLOC_WIPES = UInt32(1)

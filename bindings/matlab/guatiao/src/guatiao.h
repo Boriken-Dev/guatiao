@@ -270,7 +270,7 @@ typedef struct guatiao_entry guatiao_entry;
 
  Bumped only for a change appending a field cannot express.
  */
-#define GUATIAO_ABI_VERSION 3
+#define GUATIAO_ABI_VERSION 1
 
 /*
  The most bytes a source's settings schema may take, its terminating

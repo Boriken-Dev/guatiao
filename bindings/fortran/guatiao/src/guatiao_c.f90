@@ -28,7 +28,7 @@ module guatiao_c
                                    GUATIAO_ERR_UNSUPPORTED = 13, GUATIAO_ERR_BUSY = 14, &
                                    GUATIAO_ERR_REFUSED = 15, GUATIAO_ERR_INTERNAL = 100
 
-  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 3
+  integer(c_int32_t), parameter :: GUATIAO_ABI_VERSION = 1
 
   !> `GUATIAO_ALLOC_WIPES`, a bit of `gt_alloc%flags`: the allocator's `free`
   !> overwrites every block before releasing it. A claim every copy of the

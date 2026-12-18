@@ -2831,7 +2831,7 @@ class GuatiaoBindings {
       .asFunction<int Function(guatiao_bytes, ffi.Pointer<guatiao_visitor>)>();
 }
 
-const int GUATIAO_ABI_VERSION = 3;
+const int GUATIAO_ABI_VERSION = 1;
 
 const int GUATIAO_ALLOC_WIPES = 1;
 

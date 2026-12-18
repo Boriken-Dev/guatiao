@@ -1499,7 +1499,7 @@ vtable, ctx, meta, version, available, tables, create, destroy }`;
 `HostInfo { struct_size,
 abi_version, host_id, host_version, alloc, meta, services }`;
 `HostServices { struct_size, ctx, get, list, alloc, get_pinned, list_pinned,
-pin, unpin, read_file }`. `ABI_VERSION` is 3.
+pin, unpin, read_file }`. `ABI_VERSION` is 1.
 
 `Providers { ptr, len, stride }` and `Kinds { ptr, len }` — the provider
 array states its stride and the kind array does not, because a `Str`
@@ -3653,7 +3653,6 @@ Any allocator may set the bit (a C host's own secure allocator, a
 binding's), and one that does overwrites every block in `free`. A
 `struct_size` below this build's struct is refused naming both sizes, and
 so is a `flags` bit this build does not know (`AllocError::UnknownFlags`).
-`ABI_VERSION` is 3.
 
 ```rust
 Alloc::wiping() -> Alloc;  alloc.is_wiping() -> bool   // any allocator with ALLOC_WIPES set
