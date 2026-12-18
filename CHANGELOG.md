@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **guatiao-serde's `anycfg` feature registers its formats into your
+  anycfg.** `guatiao_serde::anycfg::register(&mut formats, Presentation::new())`
+  adds `toml`, `json` and `yaml` (`yml` too), each only when the build has
+  it, as readers and writers over a value, into an `anycfg::Formats<Value>`
+  you own; the extensions beyond those, a `.cfg` first line, a marker, the
+  default format and the limits stay yours. A refusal carries the parser's
+  line and column and its words, never an excerpt of the document, and a
+  repeated key reads `duplicate key` in every format. guatiao-bridge, the
+  remote server and the greeter host read their files this way; guatiao-bridge
+  now always reads JSON manifests (its `json` feature only forwards to
+  guatiao-serde's, which kind descriptions already need).
 - **`Registry::remove_peer(&other)` takes a peer back.** It answers whether
   `other` was a peer; from the next lookup, every host the registry handed
   out, scoped ones included, stops finding the peer's providers and a key it
