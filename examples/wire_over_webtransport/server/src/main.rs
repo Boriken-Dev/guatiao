@@ -41,7 +41,7 @@ fn main() -> Result<(), Failure> {
     let port = u16::try_from(env_u64("WIRE_PORT", 4433))?;
     let interval = Duration::from_millis(env_u64("WIRE_INTERVAL_MS", 1000));
 
-    let identity = Identity::generate_valid_for(VALID_FOR)?;
+    let identity = Identity::builder().valid_for(VALID_FOR).generate()?;
     let hash = identity.fingerprint();
     println!("certificate-sha256={}", hash.hex());
     let bytes: Vec<String> = hash.as_bytes().iter().map(u8::to_string).collect();
@@ -50,9 +50,12 @@ fn main() -> Result<(), Failure> {
         bytes.join(", ")
     );
 
-    let tls =
-        coqui_peer_tls::server_config_without_client_auth_with(&identity, &[], &Policy::modern())?
-            .config;
+    let tls = coqui_peer_tls::ServerBuilder::new()
+        .identity(&identity)
+        .client_auth(coqui_peer_tls::ClientAuth::None)
+        .policy(Policy::modern())
+        .build()?
+        .config;
     // A client that resolves `localhost` to `::1` first falls back to
     // the IPv4 address (coqui-web-channel dials each address a name resolves to).
     let bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));

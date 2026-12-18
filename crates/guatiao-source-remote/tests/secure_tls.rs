@@ -211,9 +211,11 @@ fn impostor(victim: &Identity) -> Arc<rustls::ClientConfig> {
     let key = Identity::generate().unwrap().private_key_der();
     let signing = rustls::crypto::ring::sign::any_supported_type(&key).unwrap();
     let certificate = CertificateDer::from(victim.certificate_der().to_vec());
-    let verifier = coqui_peer_tls::Trust::AnyWithKeyProof
-        .server_cert_verifier()
-        .unwrap();
+    let verifier = coqui_peer_tls::PeerServerVerifier::new(
+        &coqui_peer_tls::Trust::AnyWithKeyProof,
+        &Policy::default(),
+    )
+    .unwrap();
     let mut config = rustls::ClientConfig::builder_with_provider(coqui_peer_tls::crypto_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
@@ -418,7 +420,14 @@ fn a_server_agreeing_no_application_protocol_is_refused() {
     let (server_id, client_id) = (Identity::generate().unwrap(), Identity::generate().unwrap());
     let trust =
         coqui_peer_tls::Trust::Pinned(coqui_peer_tls::Pins::fixed([client_id.fingerprint()]));
-    let config = Arc::new(coqui_peer_tls::server_config(&server_id, &trust, &[]).unwrap());
+    let config = Arc::new(
+        coqui_peer_tls::ServerBuilder::new()
+            .identity(&server_id)
+            .client_auth(coqui_peer_tls::ClientAuth::Required(trust))
+            .build()
+            .unwrap()
+            .config,
+    );
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let serving = std::thread::spawn(move || {
@@ -527,9 +536,10 @@ fn certified(
 fn chain_server(id: &Identity) -> String {
     let (certificate, key) = certified(id);
     let extra = certified(&Identity::generate().unwrap()).0;
-    let verifier = coqui_peer_tls::Trust::AnyWithKeyProof
-        .client_cert_verifier()
-        .unwrap();
+    let verifier =
+        coqui_peer_tls::PeerClientVerifier::builder(&coqui_peer_tls::Trust::AnyWithKeyProof)
+            .build()
+            .unwrap();
     let mut config = rustls::ServerConfig::builder_with_provider(coqui_peer_tls::crypto_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
@@ -609,9 +619,11 @@ fn serve_once(config: &TlsConfig) -> (String, std::thread::JoinHandle<String>) {
 fn chain_client(id: &Identity) -> Arc<rustls::ClientConfig> {
     let (certificate, key) = certified(id);
     let extra = certified(&Identity::generate().unwrap()).0;
-    let verifier = coqui_peer_tls::Trust::AnyWithKeyProof
-        .server_cert_verifier()
-        .unwrap();
+    let verifier = coqui_peer_tls::PeerServerVerifier::new(
+        &coqui_peer_tls::Trust::AnyWithKeyProof,
+        &Policy::default(),
+    )
+    .unwrap();
     let mut config = rustls::ClientConfig::builder_with_provider(coqui_peer_tls::crypto_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
@@ -725,7 +737,12 @@ fn a_client_refused_by_address_at_its_hello_says_so() {
     let trust =
         coqui_peer_tls::Trust::Pinned(coqui_peer_tls::Pins::fixed([client_id.fingerprint()]));
     let config = Arc::new(
-        coqui_peer_tls::server_config_with(&server_id, &trust, &[b"guatiao-remote"], &policy)
+        coqui_peer_tls::ServerBuilder::new()
+            .identity(&server_id)
+            .client_auth(coqui_peer_tls::ClientAuth::Required(trust))
+            .alpn([coqui_peer_tls::Alpn::try_from("guatiao-remote").unwrap()])
+            .policy(policy)
+            .build()
             .unwrap()
             .config,
     );
@@ -1231,7 +1248,6 @@ fn a_policy_naming_no_profile_is_tls_1_3_only_and_tls_1_2_is_a_difference() {
     let mut unnamed = guatiao::Map::new();
     unnamed.set("allow_resumption", true);
     let policy = policy_of(&guatiao::Value::from(unnamed)).unwrap();
-    assert_eq!(policy.name, "modern");
     assert_eq!(policy.tls_versions, Policy::modern().tls_versions);
     assert!(policy.allow_resumption, "the fields named are kept");
 

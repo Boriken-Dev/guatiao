@@ -275,13 +275,13 @@ fn a_resumed_session_still_names_the_client() {
     let at = listener.local_addr().unwrap();
     // One client configuration for every dial, so its session cache is
     // shared and a later dial can resume an earlier one.
-    let built = coqui_peer_tls::client_config_with(
-        &client_id,
-        &Pinned::Pinned(Pins::fixed([server_id.fingerprint()])),
-        &[b"http/1.1"],
-        &resuming,
-    )
-    .unwrap();
+    let built = coqui_peer_tls::ClientBuilder::new()
+        .server(Pinned::Pinned(Pins::fixed([server_id.fingerprint()])))
+        .identity(&client_id)
+        .alpn([coqui_peer_tls::Alpn::try_from("http/1.1").unwrap()])
+        .policy(resuming.clone())
+        .build()
+        .unwrap();
     let config = Arc::new(built.config);
     for _ in 0..3 {
         let config = Arc::clone(&config);

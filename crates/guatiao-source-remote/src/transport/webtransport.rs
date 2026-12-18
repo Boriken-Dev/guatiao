@@ -42,7 +42,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use coqui_net_acl::Acl;
-use coqui_peer_tls::{ConnectionConfig, Identity, PeerId};
+use coqui_peer_tls::{ConnectionConfig, Identity, KeyAlgorithm, PeerId};
 use coqui_web_channel::webtransport::{Dialer as WtDialer, Listener};
 use coqui_web_channel::{Channel, Dialer as _, Failure, Kind, Limits};
 use rustls::ServerConfig;
@@ -107,26 +107,14 @@ impl Presented {
     }
 }
 
-/// A self-signed identity valid from `from` to `until` that a browser takes
-/// pinned by its hash, which requires a P-256 key. coqui-peer-tls's
-/// `Identity::generate_with` keys with rcgen's default curve, P-384 from
-/// rcgen 0.14.12, so this makes the same certificate on P-256 itself.
+/// A self-signed identity valid from `from` to `until`, keyed on P-256 as a
+/// browser pinning a certificate by its hash requires.
 fn pinnable(from: SystemTime, until: SystemTime) -> io::Result<Identity> {
-    let failed = |e: rcgen::Error| invalid(format!("a certificate cannot be made: {e}"));
-    let mut parameters =
-        rcgen::CertificateParams::new(vec![coqui_peer_tls::SERVER_NAME.to_owned()])
-            .map_err(failed)?;
-    parameters
-        .distinguished_name
-        .push(rcgen::DnType::CommonName, "coqui-peer");
-    // rcgen writes the subjectKeyIdentifier only beside basicConstraints, and
-    // a browser refuses a pinned certificate with no extensions.
-    parameters.is_ca = rcgen::IsCa::ExplicitNoCa;
-    parameters.not_before = from.into();
-    parameters.not_after = until.into();
-    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(failed)?;
-    let certificate = parameters.self_signed(&key).map_err(failed)?;
-    Identity::from_pem(&format!("{}{}", certificate.pem(), key.serialize_pem()))
+    Identity::builder()
+        .not_before(from)
+        .not_after(until)
+        .key_algorithm(KeyAlgorithm::P256)
+        .generate()
         .map_err(|e| invalid(words(&e)))
 }
 
@@ -425,10 +413,7 @@ impl WtConnect {
         // The URL's host is the name the server's certificate is checked
         // for under roots.
         server_name(host_of(&authority(url)?), config.by_roots())?;
-        let verifier = config
-            .server_trust()?
-            .server_cert_verifier_with(config.tls_policy())
-            .map_err(|e| unbuilt(&e))?;
+        let verifier = config.server_verifier()?;
         Ok(WtConnect {
             url: url.to_string(),
             tls: config.client_naming(H3)?,
