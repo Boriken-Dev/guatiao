@@ -54,7 +54,7 @@ guatiao-source-remote = { version = "=0.0.0-alpha.1", features = ["tcp"] }
 
 | Flag | Adds | Needed for |
 | --- | --- | --- |
-| `tcp` | `hmac`, `sha2`, `getrandom`, `coqui-net-acl`, `windows-sys` (Windows only) | TCP with no TLS |
+| `tcp` | `coqui-peer-psk`, `sha2`, `getrandom`, `coqui-net-acl`, `windows-sys` (Windows only) | TCP with no TLS |
 | `tls` | `tcp`, `coqui-peer`, `coqui-peer-tls`, `rustls` (ring) | TLS 1.3, and 1.2 where a policy allows it: server TLS and mutual TLS (over TCP, `wss://` with `ws`, and WebTransport) |
 | `platform-roots` | `tls`, `rustls-platform-verifier` | a server verified by the operating system's certificate authorities (`roots = "platform"`) |
 | `quic` | `tls`, `quinn`, `tokio` | QUIC, with datagrams |
@@ -67,6 +67,19 @@ guatiao-source-remote = { version = "=0.0.0-alpha.1", features = ["tcp"] }
 [coqui-web-channel](https://github.com/Boriken-Dev/coqui-web-channel), a git dependency
 until it is released, which keeps this crate from being published to
 crates.io before then.
+
+Until the coqui crates are released, `tls` (and so `ws`' `wss://` and
+`webtransport`) builds against coqui-peer-tls, coqui-peer and coqui-net-acl
+by git revision, and `tcp` against coqui-peer-psk, which is itself a git
+dependency. A project depending on this crate with `tls` adds the patch the
+workspace manifest holds:
+
+```toml
+[patch.crates-io]
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "8244831bf9904413f0ddcd68e27bcd5528ceada1" }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "77490317988a2e90b72f3a877e321f16a7f6271b" }
+coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "7c0698359da28a177a159d0f25e25ed0ae5eae7c" }
+```
 
 Kind tables are built at run time through `guatiao-libffi` (libffi, built
 from C).

@@ -10,7 +10,10 @@ listed by `tests/unsafe_stays_in_exports.rs`. Depends on `guatiao`
 C), `guatiao-bridge` (kind descriptions and configuration files) and `guatiao-serde` (`json`,
 `toml`). The network features depend on coqui-net-acl, coqui-peer and
 coqui-peer-tls: coqui-net-acl at `=0.0.0-alpha.0`, coqui-peer and coqui-peer-tls at
-`=0.0.0-alpha.1`.
+`=0.0.0-alpha.1`; `tcp` also on coqui-peer-psk, a git dependency. Until the coqui
+crates are released the workspace patches coqui-peer-tls, coqui-peer and
+coqui-net-acl to git revisions (`[patch.crates-io]` in the root `Cargo.toml`);
+a project building with `tls` needs the same patch (README).
 
 **Not publishable yet.** `ws` and `webtransport` take their channels from
 [coqui-web-channel](https://github.com/Boriken-Dev/coqui-web-channel), a git dependency
@@ -21,7 +24,7 @@ names none of them.
 
 | feature | adds |
 | --- | --- |
-| `tcp` | TCP with no TLS: `transport::tcp`, the HMAC-SHA256 key proof (`hmac`, `sha2`, `getrandom`), admission by access control list (`coqui-net-acl`, re-exported as `acl`) |
+| `tcp` | TCP with no TLS: `transport::tcp`, the HMAC-SHA256 key proof (`coqui-peer-psk`, `sha2`, `getrandom`), admission by access control list (`coqui-net-acl`, re-exported as `acl`) |
 | `tls` | `tcp` and `transport::tls`: TLS over TCP (1.3, and 1.2 where the policy allows), mutual TLS or server TLS (`coqui-peer`, `coqui-peer-tls`, `rustls` with ring); with `ws`, `wss://` |
 | `platform-roots` | `tls` and coqui-peer-tls's `platform-roots` (rustls-platform-verifier): `Roots::platform()`, `roots = "platform"`, a server verified by the operating system's authorities and verifier |
 | `quic` | `tls` and `transport::quic`: QUIC, at mutual TLS or no security, with datagrams (`quinn` with rustls on ring, `tokio` inside the transport) |
