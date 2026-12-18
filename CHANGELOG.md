@@ -2681,6 +2681,15 @@ write now.
 
 ### Fixed
 
+- **A verified load on macOS shows the check the imports a library names
+  beside itself.** A library whose imports are `@loader_path/...`, or
+  `@rpath/...` with an `LC_RPATH` of `@loader_path` or `@loader_path/<dir>`,
+  loaded from a copy used to have dyld look beside the copy and fail to find
+  them, and the check never saw them. Each such file beside the original,
+  and the files those import in turn, is now read, shown to the check as an
+  import and mapped before the library, so the load either runs exactly the bytes the check accepted or is refused
+  naming the import. `@executable_path`, absolute names, system libraries
+  and a source file's `import_dirs` are still left to dyld.
 - **guatiao-source-py: two copies of the Python source in one process no
   longer reset each other's open libraries, or take each other's paths off
   `sys.path`.** Each copy runs its own module, and the lock, the `sys.path`
