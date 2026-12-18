@@ -41,8 +41,8 @@ entry = []
 
 # Trusted TCP: no encryption, peers admitted by an access control list
 # (coqui-net-acl), and a pre-shared key proved both ways in the handshake
-# (HMAC-SHA256).
-tcp = ["dep:hmac", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
+# (HMAC-SHA256, through coqui-peer-psk).
+tcp = ["dep:coqui-peer-psk", "dep:sha2", "dep:getrandom", "dep:coqui-net-acl", "dep:windows-sys"]
 
 # TLS over TCP, the secure level: mutual TLS through coqui-peer-tls
 # (rustls, ring), each side known by its certificate's fingerprint,
@@ -96,8 +96,11 @@ guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default
 # dependency until anycfg is published, which comes before this crate's
 # release.
 anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11" }
-# The trusted level's handshake proof. RustCrypto, pure Rust.
-hmac = { version = "0.12", optional = true }
+# The pre-shared key's proofs, byte for byte this crate's: HMAC-SHA256 over a
+# label and both nonces, compared in constant time. A git dependency until the
+# coqui family is released, which keeps this crate from publishing.
+coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "98c0ea291d7351bf71b777186b6307d7aa3b52d8", optional = true }
+# The digest a required token is compared by. RustCrypto, pure Rust.
 sha2 = { version = "0.10", optional = true }
 # The handshake's nonces.
 getrandom = { version = "0.3", optional = true }

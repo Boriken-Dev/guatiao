@@ -9,12 +9,25 @@
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{Map, Value};
 
-/// What a server proves with.
+/// A link's pre-shared key: held as coqui-peer-psk holds one, zeroed when
+/// dropped and never shown, and never empty.
 #[cfg(feature = "tcp")]
-pub(crate) const SERVER: &[u8] = b"guatiao-remote server";
-/// What a client proves with.
+pub(crate) type Key = coqui_peer_psk::PskKey;
+/// Without `tcp` no proof is made, and a key is only whether one was given.
+#[cfg(not(feature = "tcp"))]
+pub(crate) type Key = alloc::sync::Arc<[u8]>;
+
+/// `bytes` as a link's key; none for an empty one, which proves nothing.
+pub(crate) fn key_of(bytes: &[u8]) -> Option<Key> {
+    #[cfg(feature = "tcp")]
+    return Key::new(bytes).ok();
+    #[cfg(not(feature = "tcp"))]
+    return (!bytes.is_empty()).then(|| Key::from(bytes));
+}
+
+/// Which end of the link a proof is of.
 #[cfg(feature = "tcp")]
-pub(crate) const CLIENT: &[u8] = b"guatiao-remote client";
+pub(crate) use coqui_peer_psk::Side;
 
 /// Sixteen bytes no peer can predict, where the build can make them.
 pub(crate) fn nonce() -> [u8; 16] {
@@ -29,32 +42,22 @@ pub(crate) fn nonce() -> [u8; 16] {
     [0u8; 16]
 }
 
-/// The proof of `key` for `label` over both nonces.
+/// The proof of `key` for `side` over both nonces.
 #[cfg(feature = "tcp")]
-pub(crate) fn proof(key: &[u8], label: &[u8], client: &[u8; 16], server: &[u8; 16]) -> Vec<u8> {
-    use hmac::{Hmac, Mac};
-    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key length");
-    mac.update(label);
-    mac.update(client);
-    mac.update(server);
-    mac.finalize().into_bytes().to_vec()
+pub(crate) fn proof(side: Side, key: &Key, client: &[u8; 16], server: &[u8; 16]) -> Vec<u8> {
+    coqui_peer_psk::proof(side, key, client, server).to_vec()
 }
 
 /// Whether `given` is the proof of `key`, compared in constant time.
 #[cfg(feature = "tcp")]
 pub(crate) fn proves(
-    key: &[u8],
-    label: &[u8],
+    side: Side,
+    key: &Key,
     client: &[u8; 16],
     server: &[u8; 16],
     given: &[u8],
 ) -> bool {
-    use hmac::{Hmac, Mac};
-    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key length");
-    mac.update(label);
-    mac.update(client);
-    mac.update(server);
-    mac.verify_slice(given).is_ok()
+    coqui_peer_psk::verify(side, key, client, server, given)
 }
 
 /// The token a server requires, kept as it compares a client's with it:
@@ -165,15 +168,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_proof_holds_only_for_its_key_label_and_nonces() {
+    fn a_proof_holds_only_for_its_key_side_and_nonces() {
         let (c, s) = ([1u8; 16], [2u8; 16]);
-        let p = proof(b"key", SERVER, &c, &s);
+        let key = key_of(b"key").unwrap();
+        let p = proof(Side::Server, &key, &c, &s);
         assert_eq!(p.len(), 32);
-        assert!(proves(b"key", SERVER, &c, &s, &p));
-        assert!(!proves(b"other", SERVER, &c, &s, &p));
-        assert!(!proves(b"key", CLIENT, &c, &s, &p));
-        assert!(!proves(b"key", SERVER, &s, &c, &p));
-        assert!(!proves(b"key", SERVER, &c, &s, &p[..31]));
+        assert!(proves(Side::Server, &key, &c, &s, &p));
+        assert!(!proves(
+            Side::Server,
+            &key_of(b"other").unwrap(),
+            &c,
+            &s,
+            &p
+        ));
+        assert!(!proves(Side::Client, &key, &c, &s, &p));
+        assert!(!proves(Side::Server, &key, &s, &c, &p));
+        assert!(!proves(Side::Server, &key, &c, &s, &p[..31]));
+    }
+
+    #[test]
+    fn an_empty_key_is_no_key() {
+        assert!(key_of(b"").is_none());
+    }
+
+    /// The shared vectors every language's proofs are checked against.
+    #[test]
+    fn proofs_match_the_shared_vectors() {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/vectors/remote.json"
+        ))
+        .unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let unhex = |s: &str| -> Vec<u8> {
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        for v in doc["proofs"].as_array().unwrap() {
+            let side = match v["label"].as_str().unwrap() {
+                "guatiao-remote server" => Side::Server,
+                "guatiao-remote client" => Side::Client,
+                other => panic!("a label no side has: {other}"),
+            };
+            let key = key_of(&unhex(v["key"].as_str().unwrap())).unwrap();
+            let nonce =
+                |name: &str| -> [u8; 16] { unhex(v[name].as_str().unwrap()).try_into().unwrap() };
+            let (client, server) = (nonce("client"), nonce("server"));
+            let hex = unhex(v["hex"].as_str().unwrap());
+            assert_eq!(proof(side, &key, &client, &server), hex, "{}", v["name"]);
+            assert!(proves(side, &key, &client, &server, &hex));
+        }
     }
 
     #[test]
