@@ -16,24 +16,34 @@ import threading
 import types
 
 
-def _shared_lock():
+def _shared():
     # The interpreter's, not this copy's: every copy of this module in the
     # process (one per source file, one per binding) opens and closes
-    # libraries through the same lock, since they share `sys.path`,
-    # `sys.modules`, `sys.meta_path` and the import caches. `setdefault` is
-    # one step under the GIL, so the copy that gets there first decides.
-    name = "_guatiao_py_open_lock"
+    # libraries through the same lock, and counts the `sys.path` entries and
+    # the `sys.dont_write_bytecode` hold in the same place, since what they
+    # change (`sys.path`, `sys.modules`, `sys.meta_path`, the import caches,
+    # the flag) is what every copy sees. The open libraries and their
+    # handles stay per copy: a handle belongs to the copy that made it, and
+    # the host calls back into that copy. `setdefault` is one step under the
+    # GIL, so the copy that gets there first decides.
+    name = "_guatiao_py_shared"
     holder = types.ModuleType(name)
+    # Reentrant, so an import that reaches `open_library` again on its own
+    # thread does not wait for itself; blocking on it releases the GIL.
     holder.lock = threading.RLock()
-    return sys.modules.setdefault(name, holder).lock
+    # How many open libraries use each `sys.path` entry.
+    holder.path_users = {}
+    # How many libraries hold `sys.dont_write_bytecode` on, and its value
+    # from before the first hold.
+    holder.bytecode_holds = [0, False]
+    return sys.modules.setdefault(name, holder)
 
 
-# Reentrant, so an import that reaches `open_library` again on its own
-# thread does not wait for itself; blocking on it releases the GIL.
-_LOCK = _shared_lock()
+_SHARED = _shared()
+_LOCK = _SHARED.lock
 
+# A handle belongs to the copy that made it: the host calls back into it.
 _open = {}
-_path_users = {}
 _next = [1]
 
 
@@ -52,21 +62,21 @@ def _under(file, roots):
 
 def _use_paths(paths):
     for path in reversed(paths):
-        users = _path_users.get(path, 0)
+        users = _SHARED.path_users.get(path, 0)
         if users == 0 and path not in sys.path:
             sys.path.insert(0, path)
-        _path_users[path] = users + 1
+        _SHARED.path_users[path] = users + 1
 
 
 def _release_paths(paths):
     for path in paths:
-        users = _path_users.get(path, 0) - 1
+        users = _SHARED.path_users.get(path, 0) - 1
         if users <= 0:
-            _path_users.pop(path, None)
+            _SHARED.path_users.pop(path, None)
             if path in sys.path:
                 sys.path.remove(path)
         else:
-            _path_users[path] = users
+            _SHARED.path_users[path] = users
 
 
 def _drop_modules(roots, only=None):
@@ -249,18 +259,18 @@ class _NoBytecode:
     default importer then loads its modules, and must not write `__pycache__`
     beside them while the library is open."""
 
-    _held = [0, False]
-
     def __init__(self):
-        if not _NoBytecode._held[0]:
-            _NoBytecode._held[1] = sys.dont_write_bytecode
-        _NoBytecode._held[0] += 1
+        held = _SHARED.bytecode_holds
+        if not held[0]:
+            held[1] = sys.dont_write_bytecode
+        held[0] += 1
         sys.dont_write_bytecode = True
 
     def release(self):
-        _NoBytecode._held[0] -= 1
-        if not _NoBytecode._held[0]:
-            sys.dont_write_bytecode = _NoBytecode._held[1]
+        held = _SHARED.bytecode_holds
+        held[0] -= 1
+        if not held[0]:
+            sys.dont_write_bytecode = held[1]
 
 
 def _unhook(finder):
@@ -364,9 +374,12 @@ def close_library(handle):
     them."""
     with _LOCK:
         library, modules, roots, paths, scope, finder = _open.pop(handle)
-        try:
-            library.close()
-        finally:
+    try:
+        # Outside the lock: the library's own close may wait on a thread
+        # that opens or closes a library.
+        library.close()
+    finally:
+        with _LOCK:
             _unhook(finder)
             _forget_host(scope)
             _drop_modules(roots, only=modules)

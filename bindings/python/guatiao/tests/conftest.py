@@ -29,4 +29,8 @@ def pytest_configure(config: pytest.Config) -> None:
     and the system temp may grant that.
     """
     if config.option.basetemp is None:
-        config.option.basetemp = _REPO_ROOT / "target" / "tmp" / "python-tests"
+        base = _REPO_ROOT / "target" / "tmp" / "python-tests"
+        # pytest makes the directory itself, not its parents: a build whose
+        # target directory is elsewhere leaves none here.
+        base.parent.mkdir(parents=True, exist_ok=True)
+        config.option.basetemp = base

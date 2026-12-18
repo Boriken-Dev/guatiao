@@ -2668,6 +2668,12 @@ write now.
 
 ### Fixed
 
+- **guatiao-source-py: two copies of the Python source in one process no
+  longer reset each other's open libraries, or take each other's paths off
+  `sys.path`.** Each copy runs its own module, and the lock, the `sys.path`
+  entries libraries use and the `sys.dont_write_bytecode` hold are kept once
+  for the interpreter; closing a library lets go of the library's own
+  instances without holding the interpreter's lock.
 - **guatiao-source-py: libraries opened at once in one interpreter no
   longer fail now and then with a `KeyError` from the import caches.**
   Opening and closing a library change the interpreter's `sys.path`,
