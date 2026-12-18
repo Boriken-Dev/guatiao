@@ -55,6 +55,7 @@ static HAND: Counting = Counting(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 static DERIVED_COUNT: Count = Count(AtomicIsize::new(0));
@@ -64,6 +65,7 @@ static DERIVED: Counting = Counting(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 fn alloc_of(counting: &'static Counting) -> Alloc {
@@ -136,6 +138,7 @@ static PINNED: Counting = Counting(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 /// A host's own library whose schema and meta are built in `alloc`.

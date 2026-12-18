@@ -45,7 +45,7 @@ function Counting()
     a = Ptr{GAlloc}(Libc.calloc(1, sizeof(GAlloc)))
     unsafe_store!(a, GAlloc(sizeof(GAlloc), Ptr{Cvoid}(index),
         @cfunction(counting_alloc, Ptr{Cvoid}, (Ptr{Cvoid}, Csize_t, Csize_t)),
-        @cfunction(counting_free, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t, Csize_t)), C_NULL))
+        @cfunction(counting_free, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t, Csize_t)), C_NULL, UInt32(0)))
     return Counting(a, index)
 end
 live(c::Counting) = COUNTS[c.index][]

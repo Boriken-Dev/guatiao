@@ -149,6 +149,9 @@ buffers, so whoever frees it needs nothing else. `system_alloc()` is one
 over the C heap, one per binary, alive for the process;
 `wiping_alloc()` is the library's wiping allocator, overwriting every
 block it frees with zeros first, one per binary, alive for the process;
+a `guatiao_alloc` of your own whose `free` overwrites every block sets
+`flags = GUATIAO_ALLOC_WIPES` and is recognised as wiping by every copy of
+the library;
 `default_alloc()` is the one a call builds in when given none:
 `system_alloc()`, unless every file of a program defines
 `GUATIAO_CPP_DEFAULT_ALLOC` as the name of a function answering another

@@ -227,7 +227,9 @@ read_length(list(90, 500000000))                    # exact_length
 
 `wiping_alloc()` returns the library's wiping allocator, which
 overwrites every block with zeros before releasing it (on `close()`, on
-growth and on moves). `is_sensitive(x)` says whether any buffer of a
+growth and on moves). A wiping allocator is recognised by the
+`GUATIAO_ALLOC_WIPES` bit (1) of `guatiao_alloc.flags`, which every copy of
+the library reads; the C allocators this package builds set `flags` to 0. `is_sensitive(x)` says whether any buffer of a
 node's tree lives there; `print()`, `format()` and `str()` show
 `[sensitive]` without reading the secret into R. `reveal(x, f)` passes
 `f` a read-only `guatiao_revealed` view of a string, number or bytes

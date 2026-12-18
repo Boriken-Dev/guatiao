@@ -870,6 +870,7 @@ Pointer<guatiao_alloc> _refusingAlloc() {
   a.ref.struct_size = sizeOf<guatiao_alloc>();
   a.ref.alloc = Pointer.fromFunction(_refusingAllocFn);
   a.ref.free = Pointer.fromFunction(_refusingFreeFn);
+  a.ref.flags = 0;
   return a;
 }
 

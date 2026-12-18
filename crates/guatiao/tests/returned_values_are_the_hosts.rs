@@ -48,6 +48,7 @@ static PROVIDERS: Counting = Counting(Allocator {
     alloc: Some(counted_alloc),
     free: Some(counted_free),
     release: None,
+    flags: 0,
 });
 
 fn providers() -> Alloc {
@@ -228,6 +229,7 @@ const fn counting(counter: &'static Counter) -> Counting {
         alloc: Some(counter_alloc),
         free: Some(counter_free),
         release: None,
+        flags: 0,
     })
 }
 

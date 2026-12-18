@@ -660,7 +660,11 @@ Local `$ref`s are followed. `WrongKind` for a schema that is not a map.
 
 **Where a secret lives.** `wipingAlloc()` is the library's wiping
 allocator: every block freed through it is overwritten with zeros first,
-the one a growing string or list leaves included.
+the one a growing string or list leaves included. A wiping allocator is
+recognised by the `ALLOC_WIPES` bit (`guatiao/ffi`, `GUATIAO_ALLOC_WIPES`,
+1) of the allocator's `flags` word (`ALLOC.flags`), which every copy of
+the library reads: an allocator you build whose `free` overwrites every
+block sets it, and a tree built in it is sensitive everywhere.
 
 ```ts
 using secret = new Value({ token: 't0ken' }, { alloc: wipingAlloc() });

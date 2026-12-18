@@ -80,7 +80,14 @@ class Alloc(ctypes.Structure):
         ("alloc", ctypes.CFUNCTYPE(c_void_p, c_void_p, c_size_t, c_size_t)),
         ("free", ctypes.CFUNCTYPE(None, c_void_p, c_void_p, c_size_t, c_size_t)),
         ("release", ctypes.CFUNCTYPE(None, c_void_p)),
+        ("flags", c_uint32),
     ]
+
+
+#: `GUATIAO_ALLOC_WIPES`, a bit of `Alloc.flags`: the allocator's `free`
+#: overwrites every block before releasing it. A claim every copy of the
+#: library reads, so a tree built there is sensitive to all of them.
+ALLOC_WIPES = 1
 
 
 class Str(ctypes.Structure):
@@ -448,7 +455,7 @@ class HostServices(ctypes.Structure):
 
 
 #: `GUATIAO_ABI_VERSION`: the envelope version this binding speaks.
-ABI_VERSION = 2
+ABI_VERSION = 3
 
 
 def _offset(struct: type, field: str) -> int:
@@ -482,7 +489,7 @@ assert _offset(Value, "_pad") == 4
 assert _offset(Value, "payload") == 8
 assert _offset(Entry, "key") == 0
 assert _offset(Entry, "value") == 4 * _W
-assert ctypes.sizeof(Alloc) == 5 * _W
+assert ctypes.sizeof(Alloc) == 6 * _W
 assert ctypes.sizeof(DateFields) == 8
 assert ctypes.sizeof(TimeFields) == 8
 assert _offset(TimeFields, "nanosecond") == 4

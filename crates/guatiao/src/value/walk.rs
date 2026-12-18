@@ -350,9 +350,11 @@ fn list_home(list: &List, alloc: Home) -> bool {
 /// exact, this build's wiping allocator, where a secret stays.
 ///
 /// The wiping allocator counts as home by its address, [`Alloc::wiping`]'s
-/// static: a container recording another struct with its `ctx` (a copy
-/// `guatiao_alloc_wiping` filled in a caller's memory, which may go away)
-/// is not home, and the settle points it at the static instead.
+/// static: a container recording any other allocator that declares
+/// [`ALLOC_WIPES`](crate::value::alloc::ALLOC_WIPES) (a copy
+/// `guatiao_alloc_wiping` filled in a caller's memory, which may go away,
+/// or another copy of the library's) is not home, and the settle moves
+/// its blocks into the static's allocator.
 #[derive(Clone, Copy)]
 struct Home {
     alloc: *const crate::value::alloc::Allocator,
@@ -364,9 +366,9 @@ struct Home {
 enum Settle {
     /// Home: left as it is.
     Keep,
-    /// In this build's wiping allocator through a struct other than its
-    /// static: left where it is, the container pointed at the static.
-    Repoint,
+    /// In a wiping allocator other than this build's static: moved into
+    /// that static's, so a secret stays one.
+    MoveWiping,
     /// Moved into the allocator named.
     Move,
 }
@@ -396,7 +398,7 @@ impl Home {
         if self.holds(recorded) {
             Settle::Keep
         } else if !self.wiping.is_null() && super::types::lives_in_wiping(recorded) {
-            Settle::Repoint
+            Settle::MoveWiping
         } else {
             Settle::Move
         }
@@ -532,8 +534,8 @@ fn drain(mut stack: Vec<&Value>, alloc: Home) -> bool {
 /// Moves every block of the tree that `alloc` did not make into one it
 /// did, overwriting the old block and freeing it through its own
 /// allocator; a block in this build's wiping allocator stays where it is,
-/// a secret kept a secret, its container pointed at [`Alloc::wiping`]'s
-/// static when it recorded another copy of that vtable: a container's
+/// and one in any other allocator declaring `ALLOC_WIPES` moves into
+/// [`Alloc::wiping`], a secret kept a secret: a container's
 /// array with its elements moved bitwise, a key's or a leaf's bytes. A
 /// node whose tag this build does not know owns nothing it can see and is
 /// left as it is. One loop over a heap stack, so any depth.
@@ -565,7 +567,7 @@ pub(crate) fn settle_text(text: &mut Text, alloc: Alloc) -> Result<(), ValueErro
     let home = Home::keeping(alloc.as_raw());
     match home.settle(text.alloc) {
         Settle::Keep => {}
-        Settle::Repoint => text.alloc = home.wiping,
+        Settle::MoveWiping => text.rehome(Alloc::wiping())?,
         Settle::Move => text.rehome(alloc)?,
     }
     Ok(())
@@ -576,7 +578,7 @@ pub(crate) fn settle_buffer(buffer: &mut Buffer, alloc: Alloc) -> Result<(), Val
     let home = Home::keeping(alloc.as_raw());
     match home.settle(buffer.alloc) {
         Settle::Keep => {}
-        Settle::Repoint => buffer.alloc = home.wiping,
+        Settle::MoveWiping => buffer.rehome(Alloc::wiping())?,
         Settle::Move => buffer.rehome(alloc)?,
     }
     Ok(())
@@ -607,7 +609,7 @@ fn settle_map_into<'a>(
     let home = Home::keeping(alloc.as_raw());
     match settle_array(map.alloc, map.len, map.cap, home) {
         Settle::Keep => {}
-        Settle::Repoint => map.alloc = home.wiping,
+        Settle::MoveWiping => map.rehome(Alloc::wiping())?,
         Settle::Move => map.rehome(alloc)?,
     }
     for entry in map.entries_mut() {
@@ -625,7 +627,7 @@ fn settle_list_into<'a>(
     let home = Home::keeping(alloc.as_raw());
     match settle_array(list.alloc, list.len, list.cap, home) {
         Settle::Keep => {}
-        Settle::Repoint => list.alloc = home.wiping,
+        Settle::MoveWiping => list.rehome(Alloc::wiping())?,
         Settle::Move => list.rehome(alloc)?,
     }
     for item in list.iter_mut() {

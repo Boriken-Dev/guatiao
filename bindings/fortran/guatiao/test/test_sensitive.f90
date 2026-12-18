@@ -151,6 +151,7 @@ contains
     state%table%alloc = c_funloc(watch_alloc)
     state%table%free = c_funloc(watch_free)
     state%table%release = c_funloc(watch_release)
+    state%table%flags = 0
     watching_allocator%ptr = c_loc(state%table)
   end function
 
@@ -547,6 +548,7 @@ program test_sensitive
 
   call setup()
   call test_wiping_allocator()
+  call test_claimed_wiping_allocator()
   call test_sensitive_values()
   call test_wipe_overwrites_secret()
   call test_reveal()
@@ -573,6 +575,25 @@ contains
     call check(.not. c_associated(w1%ptr, def%ptr), 'wiping allocator differs from default allocator')
     call check(gt_alloc_is_wiping(def%ptr) == GUATIAO_C_FALSE, 'default allocator is not wiping')
     call check(gt_alloc_is_wiping(c_null_ptr) == GUATIAO_C_FALSE, 'null pointer is not wiping')
+  end subroutine
+
+  subroutine test_claimed_wiping_allocator()
+    type(watch_state), target, save :: claim_state
+    type(guatiao_allocator) :: mine
+    type(guatiao_value) :: plain, secret
+
+    mine = watching_allocator(claim_state)
+    call check(gt_alloc_is_wiping(mine%ptr) == GUATIAO_C_FALSE, 'an allocator with no flags is not wiping')
+    plain = guatiao_of('secret', alloc=mine)
+    call check(.not. plain%is_sensitive(), 'a tree in an allocator that does not claim the bit is not sensitive')
+    call plain%close()
+    claim_state%table%flags = GUATIAO_ALLOC_WIPES
+    call check(gt_alloc_is_wiping(mine%ptr) == GUATIAO_C_TRUE, 'an allocator claiming the bit is wiping')
+    secret = guatiao_of('secret', alloc=mine)
+    call check(secret%is_sensitive(), 'a tree in an allocator claiming the bit is sensitive')
+    call secret%close()
+    claim_state%table%flags = int(z'40000000', c_int32_t)
+    call check(gt_alloc_is_wiping(mine%ptr) == GUATIAO_C_FALSE, 'an unknown flag bit is refused')
   end subroutine
 
   subroutine test_sensitive_values()

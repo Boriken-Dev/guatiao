@@ -130,6 +130,26 @@ case("reveal and lent mutually block close, wipe, mutations, and handing over", 
   reg$close()
 }))
 
+case("an allocator the caller wrote is wiping when it claims the bit", with_library({
+  if (is.null(fixture())) {
+    skip_case("no C compiler: the fixture is not built")
+  } else {
+    lib <- core_library()
+    mine <- fx("fx_watching_new", lib, SECRET)
+    expect_true(!fx("fx_alloc_is_wiping", lib, mine))
+    plain <- value(list(password = SECRET), alloc = mine)
+    expect_true(!is_sensitive(plain))
+    close(plain)
+    fx("fx_watching_flags", mine, 1L)
+    expect_true(fx("fx_alloc_is_wiping", lib, mine))
+    claimed <- value(list(password = SECRET), alloc = mine)
+    expect_true(is_sensitive(claimed))
+    close(claimed)
+    fx("fx_watching_flags", mine, 2L)
+    expect_true(!fx("fx_alloc_is_wiping", lib, mine))
+  }
+}))
+
 case("wipe overwrites a tree in an allocator that does not", with_library({
   if (is.null(fixture())) {
     skip_case("no C compiler: the fixture is not built")

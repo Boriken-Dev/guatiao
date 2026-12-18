@@ -326,7 +326,7 @@ contains
     w = int(c_sizeof(word))
     call size_is(c_sizeof(v), 8 + 4 * w, 'guatiao_value')
     call size_is(c_sizeof(e), 8 + 8 * w, 'guatiao_entry')
-    call size_is(c_sizeof(a), 5 * w, 'guatiao_alloc')
+    call size_is(c_sizeof(a), 6 * w, 'guatiao_alloc')
     call size_is(c_sizeof(pe), 5 * w, 'guatiao_provider_error')
     call size_is(c_sizeof(k), 2 * w, 'guatiao_kinds')
     call size_is(c_sizeof(kt), 8 + 3 * w, 'guatiao_kind_table')

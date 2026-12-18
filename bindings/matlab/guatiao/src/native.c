@@ -189,7 +189,7 @@ static void gt_malloc_free(void *ctx, void *p, size_t size, size_t align) {
 }
 
 const guatiao_alloc gt_binding_alloc = {(uint32_t)sizeof(guatiao_alloc), NULL, gt_malloc_alloc, gt_malloc_free,
-                                        NULL};
+                                        NULL, 0};
 
 void *gt_malloc(size_t n) { return n ? malloc(n) : NULL; }
 
@@ -253,6 +253,7 @@ gt_counting *gt_counting_new(void) {
   c->alloc.alloc = gt_counting_alloc;
   c->alloc.free = gt_counting_release;
   c->alloc.release = NULL;
+  c->alloc.flags = 0;
   return c;
 }
 

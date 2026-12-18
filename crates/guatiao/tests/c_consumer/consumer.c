@@ -43,7 +43,7 @@ _Static_assert(sizeof(guatiao_map) == 4 * P, "owned is four words");
 _Static_assert(sizeof(guatiao_payload) == 4 * P, "the union is its widest arm");
 _Static_assert(sizeof(guatiao_value) == 8 + 4 * P, "tag, pad, payload");
 _Static_assert(sizeof(guatiao_entry) == 4 * P + sizeof(guatiao_value), "key plus value");
-_Static_assert(sizeof(guatiao_alloc) == 5 * P, "size padded to a word, ctx, three callbacks");
+_Static_assert(sizeof(guatiao_alloc) == 6 * P, "size padded to a word, ctx, three callbacks, flags");
 #undef P
 
 _Static_assert(_Alignof(guatiao_value) == _Alignof(void *), "pointer aligned");
@@ -65,6 +65,8 @@ _Static_assert(offsetof(guatiao_alloc, ctx) == 8, "then ctx");
 _Static_assert(offsetof(guatiao_alloc, alloc) == 16, "then the callbacks");
 _Static_assert(offsetof(guatiao_alloc, free) == 24, "then the callbacks");
 _Static_assert(offsetof(guatiao_alloc, release) == 32, "then release");
+_Static_assert(offsetof(guatiao_alloc, flags) == 40, "then flags");
+_Static_assert(GUATIAO_ALLOC_WIPES == 1, "the wipes bit");
 
 /* The tag numbers are frozen: a consumer compiled today must keep reading
    a producer built tomorrow, and that works only if numbers never move. */

@@ -572,9 +572,12 @@ per node: `serde.Unmarshal` and `serde.Emit` of Go data do.
 
 `WipingAlloc() (unsafe.Pointer, error)` gives an allocator for
 `InAllocator(alloc)`. Guatiao overwrites each block it releases through
-this allocator, including during growth. `(Ref).IsSensitive()` checks
-whether the node's tree holds a buffer in this copy of the library's
-wiping allocator. `String()` and Go-syntax formatting show `[sensitive]`
+this allocator, including during growth. `AllocWipes` is the bit
+(`GUATIAO_ALLOC_WIPES`) of a `guatiao_alloc`'s `flags` that says its
+`free` does the same: an allocator of your own that sets it is a wiping
+allocator in every copy of the library. `(Ref).IsSensitive()` checks
+whether the node's tree holds a buffer in a wiping allocator: any
+allocator whose `flags` carry `AllocWipes` (`GUATIAO_ALLOC_WIPES`). `String()` and Go-syntax formatting show `[sensitive]`
 for that tree. `(Value).Wipe()` overwrites owned bytes in any allocator,
 then closes the value. Use `Close()` for regular release.
 

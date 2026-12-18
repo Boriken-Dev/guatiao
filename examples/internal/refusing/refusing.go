@@ -43,6 +43,7 @@ static rf_alloc *rf_new(void) {
   a->alloc.ctx = a;
   a->alloc.alloc = rf_alloc_fn;
   a->alloc.free = rf_free_fn;
+  a->alloc.flags = 0;
   return a;
 }
 */

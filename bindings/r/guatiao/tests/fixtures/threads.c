@@ -469,10 +469,18 @@ SEXP fx_watching_new(SEXP lib, SEXP needle) {
   w->alloc.alloc = fx_watch_alloc;
   w->alloc.free = fx_watch_free;
   w->alloc.release = NULL;
+  w->alloc.flags = 0;
   SEXP xp = PROTECT(R_MakeExternalPtr(&w->alloc, R_NilValue, R_NilValue));
   R_RegisterCFinalizerEx(xp, fx_watch_finalize, TRUE);
   UNPROTECT(1);
   return xp;
+}
+
+/* Sets the allocator's `flags` word: what a caller claiming GUATIAO_ALLOC_WIPES writes. */
+SEXP fx_watching_flags(SEXP xp, SEXP flags) {
+  fx_watching *w = (fx_watching *)R_ExternalPtrAddr(xp);
+  w->alloc.flags = (uint32_t)Rf_asInteger(flags);
+  return R_NilValue;
 }
 
 SEXP fx_watching_hits(SEXP xp) {

@@ -492,6 +492,7 @@ mod tests {
             alloc: Some(counting_alloc),
             free: Some(counting_free),
             release: None,
+            flags: 0,
         }
     }
 

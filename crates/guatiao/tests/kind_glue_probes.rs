@@ -360,6 +360,7 @@ fn a_text_a_shim_wrote_that_is_not_utf8_is_refused_and_freed() {
         alloc: Some(count_alloc),
         free: Some(count_free),
         release: None,
+        flags: 0,
     };
     // SAFETY: a complete vtable that outlives every block it hands out.
     let alloc = unsafe { Alloc::from_raw(&vtable) }.expect("a complete vtable");
@@ -756,6 +757,7 @@ fn a_tree_handed_to_a_refusing_slot_is_freed_by_it() {
         alloc: Some(count_alloc),
         free: Some(count_free),
         release: None,
+        flags: 0,
     };
     // SAFETY: a complete vtable that outlives every block it hands out.
     let alloc = unsafe { Alloc::from_raw(&vtable) }.expect("a complete vtable");
@@ -917,6 +919,7 @@ fn counting(count: &Count) -> Allocator {
         alloc: Some(count_alloc),
         free: Some(count_free),
         release: None,
+        flags: 0,
     }
 }
 

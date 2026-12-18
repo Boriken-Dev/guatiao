@@ -114,7 +114,11 @@ exact text, JSON's grammar), `guatiao_of(x, alloc)` for a `logical`,
 the address of a `guatiao_alloc` that outlives every tree built through
 it); without it trees are built on guatiao's own heap
 (`guatiao_default_allocator()`), and secrets belong in
-`guatiao_wiping_alloc()` (overwritten with zeros when freed).
+`guatiao_wiping_alloc()` (overwritten with zeros when freed). The
+`gt_alloc` mirror of `guatiao_alloc` ends in `flags`, and
+`GUATIAO_ALLOC_WIPES` (1) says an allocator's `free` overwrites every
+block: one you fill in sets it, and every copy of the library then treats
+what lives there as a secret.
 
 **Places**: `v%key(k)`, `v%item(i)` (from 1; 0 the last, -1 the one
 before), `v%at(s1, ..., s8)` (each step text or an integer). Fortran

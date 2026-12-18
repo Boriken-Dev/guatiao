@@ -46,6 +46,7 @@ const (
 	OffsetEntryVal  = unsafe.Offsetof(C.guatiao_entry{}.value)
 	Word            = unsafe.Sizeof(uintptr(0))
 	ABIVersion      = C.GUATIAO_ABI_VERSION
+	AllocWipes      = C.GUATIAO_ALLOC_WIPES
 )
 
 // The status codes and tags, as the header defines them.

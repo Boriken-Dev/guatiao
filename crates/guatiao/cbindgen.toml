@@ -478,7 +478,7 @@ static inline double guatiao_float_or(const guatiao_value *v, double fallback) {
  */
 #define GUATIAO_ALLOC_MALLOC \
   { (uint32_t)sizeof(guatiao_alloc), NULL, \
-    guatiao_malloc_alloc, guatiao_malloc_free, NULL }
+    guatiao_malloc_alloc, guatiao_malloc_free, NULL, 0 }
 
 static inline void *guatiao_malloc_alloc(void *ctx, size_t size, size_t align) {
   (void)ctx;
@@ -627,6 +627,7 @@ exclude = [
 # over time, which is what a handle is for and what a repr(C) struct is not.
 "HostRegistry" = "guatiao_registry"
 "ABI_VERSION" = "GUATIAO_ABI_VERSION"
+"ALLOC_WIPES" = "GUATIAO_ALLOC_WIPES"
 "SOURCE_SETTINGS_MAX" = "GUATIAO_SOURCE_SETTINGS_MAX"
 "MergeOverride" = "guatiao_merge_override"
 # The date, time and span forms as plain structs; their text is fixed on

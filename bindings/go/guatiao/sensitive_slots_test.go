@@ -12,6 +12,41 @@ import (
 	"github.com/Boriken-Dev/guatiao/bindings/go/guatiao/internal/native"
 )
 
+func TestAnAllocatorClaimingTheWipesBitIsWipingAndItsTreesAreSensitive(t *testing.T) {
+	if _, err := WipingAlloc(); err != nil {
+		t.Fatal(err)
+	}
+	mine := native.NewCounting()
+	defer mine.Close()
+	if native.AllocIsWiping(mine.Alloc()) {
+		t.Fatal("an allocator with no flags was taken for a wiping one")
+	}
+	plain, err := NewValue("x", InAllocator(mine.Alloc()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.IsSensitive() {
+		t.Fatal("a tree in an allocator that does not claim the bit is sensitive")
+	}
+	plain.Close()
+	mine.SetFlags(AllocWipes)
+	if !native.AllocIsWiping(mine.Alloc()) {
+		t.Fatal("an allocator claiming the bit was not recognised")
+	}
+	secret, err := NewValue("x", InAllocator(mine.Alloc()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !secret.IsSensitive() {
+		t.Fatal("a tree in an allocator claiming the bit is not sensitive")
+	}
+	secret.Close()
+	mine.SetFlags(0x80000000)
+	if native.AllocIsWiping(mine.Alloc()) {
+		t.Fatal("an unknown bit was accepted")
+	}
+}
+
 func TestSensitiveCallerLocalizesAnAnswerThatIgnoredTheCarrier(t *testing.T) {
 	alloc, err := WipingAlloc()
 	if err != nil {

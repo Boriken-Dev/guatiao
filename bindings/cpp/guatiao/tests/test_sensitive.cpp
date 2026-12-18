@@ -129,8 +129,11 @@ class watching {
     a_.alloc = &watching::alloc_fn;
     a_.free = &watching::free_fn;
     a_.release = nullptr;
+    a_.flags = 0;
   }
   const guatiao_alloc* get() const noexcept { return &a_; }
+  /// Sets the allocator's `flags` word.
+  void set_flags(std::uint32_t flags) noexcept { a_.flags = flags; }
   int held() const noexcept { return held_; }
   void reset_held() noexcept { held_ = 0; }
 
@@ -624,6 +627,23 @@ void wipe_overwrites_non_wiping_trees() {
   CHECK(w.held() == 0);
 }
 
+void an_allocator_claiming_the_wipes_bit_is_wiping() {
+  watching w;
+  CHECK(!guatiao_alloc_is_wiping(w.get()));
+  {
+    guatiao::value v = MUST(guatiao::try_make(item::map({{"password", kSecret}}), w.get()));
+    CHECK(!v.is_sensitive());
+  }
+  w.set_flags(GUATIAO_ALLOC_WIPES);
+  CHECK(guatiao_alloc_is_wiping(w.get()));
+  {
+    guatiao::value v = MUST(guatiao::try_make(item::map({{"password", kSecret}}), w.get()));
+    CHECK(v.is_sensitive());
+  }
+  w.set_flags(0x80000000u);
+  CHECK(!guatiao_alloc_is_wiping(w.get()));
+}
+
 void sensitive_slots_keep_answers_in_wiping_alloc() {
   guatiao::registry reg = MUST(guatiao::registry::try_open("cpp-vault", "0.1", counted().get()));
   MUST(reg.try_register_library<&vault_lib>("cpp_vault"));
@@ -883,6 +903,7 @@ int main() {
   reveal_refuses_changes_while_it_runs();
   item_buffers_are_zeroed();
   wipe_overwrites_non_wiping_trees();
+  an_allocator_claiming_the_wipes_bit_is_wiping();
   sensitive_slots_keep_answers_in_wiping_alloc();
   sensitive_refusals_are_not_read();
   schemas_and_settle_with_secrets();

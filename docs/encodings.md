@@ -643,11 +643,13 @@ in memory guatiao manages.
   `[sensitive]` in its place: Rust's `Dump` and `Display`, Python's `repr`
   and `str`, Dart's `toString`, Node's `util.inspect` and `toString()`, Go's
   `String` and Go-syntax formatting, Julia's `show`, R's `print`, `format`
-  and `str`, MATLAB and Octave's `disp`, C++'s `operator<<`. **Within one
-  copy of the library**: a library linking its own copy has a wiping
-  allocator of its own, which wipes just the same but which the other
-  copy cannot tell apart, so a library printing an argument the host
-  built in the host's wiping allocator can show it.
+  and `str`, MATLAB and Octave's `disp`, C++'s `operator<<`. **In every
+  copy of the library**: a wiping allocator is one whose
+  `guatiao_alloc.flags` carries `GUATIAO_ALLOC_WIPES` (1), a bit every
+  copy and binding reads, so a library printing an argument the host
+  built in the host's wiping allocator shows `[sensitive]` too. Any
+  allocator may set the bit, and one that does must overwrite every block
+  in its `free`; a bit this build does not know is refused.
 - **Wiping on demand.** `guatiao_value_wipe` overwrites every byte a tree
   holds, in whatever allocator, and frees it, leaving null.
 - **Your own allocator can wipe too**: a `free` that overwrites the

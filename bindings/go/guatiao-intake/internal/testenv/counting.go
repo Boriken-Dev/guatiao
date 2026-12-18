@@ -51,6 +51,7 @@ static te_counting *te_counting_new(void) {
   c->alloc.ctx = c;
   c->alloc.alloc = te_alloc;
   c->alloc.free = te_free;
+  c->alloc.flags = 0;
   return c;
 }
 

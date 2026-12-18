@@ -2831,7 +2831,9 @@ class GuatiaoBindings {
       .asFunction<int Function(guatiao_bytes, ffi.Pointer<guatiao_visitor>)>();
 }
 
-const int GUATIAO_ABI_VERSION = 2;
+const int GUATIAO_ABI_VERSION = 3;
+
+const int GUATIAO_ALLOC_WIPES = 1;
 
 const int GUATIAO_FRAME_CLOSE = 2;
 
@@ -3018,6 +3020,9 @@ final class guatiao_alloc extends ffi.Struct {
   >
   release;
 
+  @ffi.Uint32()
+  external int flags;
+
   static ffi.Pointer<guatiao_alloc> $allocate(
     ffi.Allocator $allocator, {
     required int struct_size,
@@ -3047,12 +3052,14 @@ final class guatiao_alloc extends ffi.Struct {
       ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void> ctx)>
     >
     release,
+    required int flags,
   }) => $allocator<guatiao_alloc>()
     ..ref.struct_size = struct_size
     ..ref.ctx = ctx
     ..ref.alloc = alloc
     ..ref.free = free
-    ..ref.release = release;
+    ..ref.release = release
+    ..ref.flags = flags;
 }
 
 final class guatiao_buffer extends ffi.Struct {

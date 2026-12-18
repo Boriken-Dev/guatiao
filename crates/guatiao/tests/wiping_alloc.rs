@@ -19,7 +19,7 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use guatiao::value::{Allocator, Dump, rust_alloc, wiping_alloc};
+use guatiao::value::{ALLOC_WIPES, Allocator, Dump, rust_alloc, wiping_alloc};
 use guatiao::{Alloc, Buffer, List, Map, Secret, Text, Value, Wipe};
 
 const SECRET: &[u8] = b"hunter2-SECRET";
@@ -477,8 +477,9 @@ fn the_c_export_wipes_a_tree_in_any_allocator() {
     assert_eq!(status, guatiao::Status::GUATIAO_ERR_NULL);
 }
 
-/// An allocator this build does not know that wipes on its own: what
-/// another copy's wiping allocator, or a C author's, looks like from here.
+/// An allocator this build does not know that wipes on its own and says
+/// so with the flag: what another copy's wiping allocator, or a C
+/// author's, looks like from here.
 mod foreign {
     use core::alloc::Layout;
     use core::ffi::c_void;
@@ -509,6 +510,7 @@ mod foreign {
             alloc: Some(alloc),
             free: Some(free),
             release: None,
+            flags: super::ALLOC_WIPES,
         }
     }
 
@@ -521,19 +523,20 @@ mod foreign {
     pub fn plain() -> Allocator {
         Allocator {
             free: Some(plain_free),
+            flags: 0,
             ..wiping()
         }
     }
 }
 
 /// A move between allocators overwrites the block it leaves, whatever the
-/// target: here one this build does not recognise as wiping.
+/// target: here an allocator of another copy's.
 #[test]
 fn a_move_into_an_allocator_this_build_does_not_know_leaves_nothing_behind() {
     let raw = foreign::wiping();
     // SAFETY: `raw` outlives every tree built through it, in this test.
     let other = unsafe { Alloc::from_raw(&raw) }.unwrap();
-    assert!(!other.is_wiping());
+    assert!(other.is_wiping());
     let tree = || {
         let r = Alloc::rust();
         let mut map = Map::new_in(r);
@@ -706,6 +709,77 @@ fn a_secret_kept_through_a_move_records_this_builds_own_wiping_allocator() {
         assert!(map.get("token").unwrap().is_sensitive());
         drop(map);
     }
+}
+
+/// An allocator built by hand as another copy would build it, with its
+/// own `ctx` and functions and the bit set, is the wiping allocator to
+/// this build: the tree built in it is sensitive, and a copy or a move of
+/// it stays wiped. The same allocator without the bit is not.
+#[test]
+fn an_allocator_another_copy_built_with_the_bit_is_wiping_here() {
+    let mut raw = foreign::wiping();
+    let mut marker = 0u8;
+    raw.ctx = core::ptr::addr_of_mut!(marker).cast();
+    // SAFETY: `raw` outlives every tree built through it, in this test.
+    let theirs = unsafe { Alloc::from_raw(&raw) }.unwrap();
+    assert!(theirs.is_wiping());
+    assert!(!core::ptr::eq(theirs.as_raw(), Alloc::wiping().as_raw()));
+    // SAFETY: a valid allocator.
+    assert!(unsafe { guatiao::exports::value::guatiao_alloc_is_wiping(&raw) });
+
+    let mut map = Map::new_in(theirs);
+    map.set_in("token", Text::new_in(theirs, secret()).unwrap(), theirs)
+        .unwrap();
+    let tree = Value::from(map);
+    assert!(tree.is_sensitive());
+    assert!(format!("{:?}", Dump(&tree)).contains("[sensitive]"));
+
+    let copy = tree.clone();
+    assert!(copy.is_sensitive());
+    assert!(copy.alloc().unwrap().is_wiping());
+    assert!(tree.clone_in(Alloc::rust()).unwrap().is_sensitive());
+
+    assert_eq!(
+        seen(|| {
+            let moved = tree.into_alloc(Alloc::rust()).unwrap();
+            assert!(moved.is_sensitive());
+            drop(moved);
+        }),
+        0
+    );
+
+    raw.flags = 0;
+    // SAFETY: as above.
+    let plain = unsafe { Alloc::from_raw(&raw) }.unwrap();
+    assert!(!plain.is_wiping());
+    let text = Value::from(Text::new_in(plain, "x").unwrap());
+    assert!(!text.is_sensitive());
+}
+
+/// `struct_size` one word short of this build's struct is refused naming
+/// both sizes; a flag bit this build does not know is refused naming it.
+#[test]
+fn a_short_struct_and_an_unknown_bit_are_refused() {
+    let mut raw = wiping_alloc();
+    raw.struct_size -= size_of::<usize>() as u32;
+    let why = unsafe { Alloc::from_raw(&raw) }.unwrap_err();
+    let words = why.to_string();
+    assert!(
+        words.contains(&raw.struct_size.to_string())
+            && words.contains(&size_of::<Allocator>().to_string()),
+        "{words}"
+    );
+
+    let mut raw = wiping_alloc();
+    raw.flags |= 0x8000_0000;
+    let why = unsafe { Alloc::from_raw(&raw) }.unwrap_err();
+    assert_eq!(
+        why,
+        guatiao::AllocError::UnknownFlags {
+            unknown: 0x8000_0000
+        }
+    );
+    assert!(why.to_string().contains("0x80000000"), "{why}");
 }
 
 /// A secret found wherever it lies: at the bottom of a tree nested past the

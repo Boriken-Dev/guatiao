@@ -139,6 +139,7 @@ static int th_greet_in_carrier(const char *library, void *table, uintptr_t ctx, 
   counting.struct_size = (uint32_t)sizeof(guatiao_alloc);
   counting.alloc = th_count_alloc;
   counting.free = th_count_free;
+  counting.flags = 0;
   th_greet greet = *(th_greet *)((char *)table + sizeof(guatiao_kind_header));
   guatiao_map out;
   memset(&out, 0, sizeof out);

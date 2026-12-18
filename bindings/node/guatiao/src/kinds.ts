@@ -428,7 +428,7 @@ const binding = (): bigint => n.core().alloc;
 /** Whether `ptr` names an allocator that can build. */
 function complete(ptr: bigint | null): boolean {
   if (!ptr) return false;
-  return n.u32(ptr, ALLOC.structSize) >= ALLOC.free + WORD && n.ptrAt(ptr, ALLOC.alloc) !== 0n && n.ptrAt(ptr, ALLOC.free) !== 0n;
+  return n.u32(ptr, ALLOC.structSize) >= SIZE.alloc && n.ptrAt(ptr, ALLOC.alloc) !== 0n && n.ptrAt(ptr, ALLOC.free) !== 0n;
 }
 
 const TAG_NAMES: Readonly<Record<number, string>> = Object.fromEntries(

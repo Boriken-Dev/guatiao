@@ -46,8 +46,9 @@ const int entrySize = 4 * wordSize + valueSize;
 /// Where an entry's value starts.
 const int entryValueAt = 4 * wordSize;
 
-/// `sizeof(guatiao_alloc)`: a `uint32_t` and four pointers.
-const int allocSize = 4 + 4 * wordSize;
+/// `sizeof(guatiao_alloc)`: a `uint32_t`, four pointers and the `uint32_t`
+/// `flags`.
+const int allocSize = 4 + 4 * wordSize + 4;
 
 /// `sizeof(guatiao_str)` and `sizeof(guatiao_bytes)`.
 const int viewSize = 2 * wordSize;

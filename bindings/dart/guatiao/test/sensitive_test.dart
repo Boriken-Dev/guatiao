@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:guatiao/ffi.dart'
     show
+        GUATIAO_ALLOC_WIPES,
         guatiao_kind_header,
         guatiao_list,
         guatiao_map,
@@ -70,6 +71,20 @@ final Pointer<guatiao_alloc> _watching = () {
   a.ref.struct_size = sizeOf<guatiao_alloc>();
   a.ref.alloc = Pointer.fromFunction(_watchAlloc);
   a.ref.free = Pointer.fromFunction(_watchFree);
+  a.ref.flags = 0;
+  return a;
+}();
+
+/// The same allocator claiming `GUATIAO_ALLOC_WIPES`, with a `ctx` of its
+/// own: what another copy of the library, or a host's own wiping
+/// allocator, looks like.
+final Pointer<guatiao_alloc> _claiming = () {
+  final a = calloc<guatiao_alloc>();
+  a.ref.struct_size = sizeOf<guatiao_alloc>();
+  a.ref.ctx = Pointer.fromAddress(0x1234);
+  a.ref.alloc = Pointer.fromFunction(_watchAlloc);
+  a.ref.free = Pointer.fromFunction(_watchFree);
+  a.ref.flags = GUATIAO_ALLOC_WIPES;
   return a;
 }();
 
@@ -193,6 +208,21 @@ void main() {
     expect(core.bindings.guatiao_alloc_is_wiping(core.alloc), isFalse);
     expect(identical(core.wipingAlloc, core.wipingAlloc), isTrue);
   });
+
+  test(
+    'an allocator that claims the bit is recognised, and its trees are secrets',
+    () {
+      final core = native.core();
+      expect(core.bindings.guatiao_alloc_is_wiping(_claiming), isTrue);
+      expect(core.bindings.guatiao_alloc_is_wiping(_watching), isFalse);
+      final secret = Value.fromDart({'password': _secret}, alloc: _claiming);
+      addTearDown(secret.close);
+      expect(secret.isSensitive, isTrue);
+      final plain = Value.fromDart({'password': _secret}, alloc: _watching);
+      addTearDown(plain.close);
+      expect(plain.isSensitive, isFalse);
+    },
+  );
 
   test('a value built as a secret is never shown', () {
     final secret = Value.sensitive({'user': 'alice', 'password': _secret});

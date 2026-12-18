@@ -28,6 +28,12 @@ var wipingAlloc = sync.OnceValues(func() (unsafe.Pointer, error) {
 	return alloc, nil
 })
 
+// AllocWipes is the bit of an allocator's `flags` that claims its free
+// overwrites every block before releasing it: a tree built in such an
+// allocator is sensitive in every copy of the library. An allocator
+// handed to InAllocator may set it.
+const AllocWipes = native.AllocWipes
+
 // WipingAlloc returns the library's wiping allocator for use with
 // InAllocator, or the error opening the library or obtaining the allocator.
 // The allocator lives for the process and overwrites blocks it releases.

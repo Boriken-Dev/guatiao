@@ -37,7 +37,7 @@ void main() {
     final first = lib.alloc;
     expect(identical(first, lib.alloc), isTrue);
     // A uint32_t, then four pointers aligned to their width.
-    expect(first.ref.struct_size, 5 * sizeOf<IntPtr>());
+    expect(first.ref.struct_size, 6 * sizeOf<IntPtr>());
     expect(first.ref.alloc, isNot(equals(nullptr)));
     expect(first.ref.free, isNot(equals(nullptr)));
   });

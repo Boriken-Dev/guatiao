@@ -98,6 +98,7 @@ fn with_arena(body: impl FnOnce(Alloc, &Arena)) {
         alloc: Some(arena_alloc),
         free: Some(arena_free),
         release: None,
+        flags: 0,
     };
     // SAFETY: a complete vtable that outlives the closure.
     let alloc = unsafe { Alloc::from_raw(&vtable) }.expect("a complete vtable");

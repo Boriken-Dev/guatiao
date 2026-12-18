@@ -398,6 +398,7 @@ struct refusing {
       --static_cast<refusing*>(ctx)->live;
       std::free(p);
     };
+    a.flags = 0;
   }
 };
 

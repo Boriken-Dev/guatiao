@@ -74,7 +74,21 @@ pub struct Allocator {
         Option<unsafe extern "C" fn(ctx: *mut c_void, ptr: *mut c_void, size: usize, align: usize)>,
     /// Optional: null for an allocator with nothing to tear down.
     pub release: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+    /// Bits describing the allocator; every bit this build does not know
+    /// is refused. [`ALLOC_WIPES`] (`GUATIAO_ALLOC_WIPES`) says `free`
+    /// overwrites every block before releasing it. The bit is a claim,
+    /// trusted as a loaded library is: any allocator may set it, in any
+    /// copy of the crate or any language, and every copy reads it.
+    pub flags: u32,
 }
+
+/// [`Allocator::flags`] bit: this allocator's `free` overwrites every
+/// block with zeros before releasing it, so a tree built in it is a
+/// secret and stays in such an allocator when copied or moved.
+pub const ALLOC_WIPES: u32 = 1;
+
+/// Every [`Allocator::flags`] bit this build knows.
+const KNOWN_FLAGS: u32 = ALLOC_WIPES;
 
 impl Allocator {
     /// The smallest `struct_size` this build reads: every field it knows.
@@ -96,6 +110,11 @@ pub enum AllocError {
         declared: usize,
         /// What it must be at least.
         need: usize,
+    },
+    /// `flags` carries bits this build does not know.
+    UnknownFlags {
+        /// The bits set that this build does not know.
+        unknown: u32,
     },
     /// The `alloc` slot was null. It is not optional.
     NoAllocFn,
@@ -120,6 +139,10 @@ impl core::fmt::Display for AllocError {
                 f,
                 "the allocator declared struct_size {declared}, below the {need} bytes of \
                  this build's guatiao_alloc"
+            ),
+            AllocError::UnknownFlags { unknown } => write!(
+                f,
+                "the allocator sets flag bits this build does not know: {unknown:#x}"
             ),
             AllocError::NoAllocFn => f.write_str("the allocator's `alloc` callback was null"),
             AllocError::NoFreeFn => f.write_str("the allocator's `free` callback was null"),
@@ -148,6 +171,7 @@ pub struct Alloc {
     alloc: AllocFn,
     free: FreeFn,
     release: Option<ReleaseFn>,
+    flags: u32,
     raw: *const Allocator,
 }
 
@@ -159,6 +183,7 @@ impl core::fmt::Debug for Alloc {
         f.debug_struct("Alloc")
             .field("ctx_is_null", &self.ctx.is_null())
             .field("has_release", &self.release.is_some())
+            .field("wipes", &self.is_wiping())
             .finish_non_exhaustive()
     }
 }
@@ -202,6 +227,12 @@ impl Alloc {
             return Err(AllocError::NoFreeFn);
         };
         let release = unsafe { ptr::addr_of!((*raw).release).read() };
+        let flags = unsafe { ptr::addr_of!((*raw).flags).read() };
+        if flags & !KNOWN_FLAGS != 0 {
+            return Err(AllocError::UnknownFlags {
+                unknown: flags & !KNOWN_FLAGS,
+            });
+        }
 
         // An allocator a foreign library supplied is called through stubs.
         let callable = crate::library::raw::host_callable;
@@ -222,6 +253,7 @@ impl Alloc {
             alloc,
             free,
             release,
+            flags,
             raw,
         })
     }
@@ -272,20 +304,19 @@ impl Alloc {
     /// `into_local`, `into_alloc` and `make_local_in` leave it here; a
     /// kind's answer alone moves into exactly the carrier named.
     ///
-    /// **Its address is home.** A container recording another struct with
-    /// this allocator's `ctx` (one `guatiao_alloc_wiping` filled in a
-    /// caller's memory) is pointed at this one by `make_local_in`, and
-    /// copied here by `into_local` and `into_alloc`, so it outlives that
-    /// struct. That struct is recognised by its `ctx` alone, so it is not
-    /// to be edited: one whose `alloc` or `free` was changed would have
-    /// what it made freed through this one's.
+    /// **Recognised everywhere.** It carries [`ALLOC_WIPES`], which every
+    /// copy of the crate and every binding reads, so a tree built here
+    /// is a secret to a library linking its own copy, and the reverse.
+    /// A container recording another allocator with the bit set is
+    /// moved into this one by `make_local_in`, `into_local` and
+    /// `into_alloc`, never into a plain one.
     pub fn wiping() -> Alloc {
         /// As in [`Alloc::rust`].
         struct Vtable(Allocator);
 
         // SAFETY: as for `Alloc::rust`'s vtable: a never-written
-        // constant whose `ctx` addresses an immutable static nothing
-        // dereferences, over Rust's thread-safe global allocator.
+        // constant with a null `ctx`, over Rust's thread-safe global
+        // allocator.
         unsafe impl Sync for Vtable {}
 
         static WIPING: Vtable = Vtable(wiping_alloc());
@@ -296,15 +327,11 @@ impl Alloc {
             .expect("the constant vtable this crate writes is complete")
     }
 
-    /// Whether this is [`Alloc::wiping`], recognised by its `ctx`, which
-    /// is the address of a static of this build's and nothing else's.
-    ///
-    /// Only this build's wiping allocator answers `true`: one another
-    /// copy of the library linked into the same process hands out, or an
-    /// allocator a caller wrote whose `free` wipes too, wipes as well but
-    /// is not recognised here.
+    /// Whether this allocator declared [`ALLOC_WIPES`]: its `free`
+    /// overwrites every block before releasing it. A read of one cached
+    /// field, whichever copy of the crate, or language, built it.
     pub fn is_wiping(&self) -> bool {
-        core::ptr::eq(self.ctx.cast_const(), wiping_mark())
+        self.flags & ALLOC_WIPES != 0
     }
 
     /// The allocator's own address, which is what an owned container
@@ -445,25 +472,18 @@ unsafe extern "C" fn rust_wiping_free_fn(
     unsafe { rust_free_fn(ctx, p, size, align) }
 }
 
-/// What the wiping allocator's `ctx` points at, never read or written:
-/// its address is how [`Alloc::is_wiping`] tells that allocator apart. A
-/// function's address cannot do that job, since one function may have
-/// several.
-static WIPING_MARK: u8 = 0;
-
-const fn wiping_mark() -> *const c_void {
-    ptr::addr_of!(WIPING_MARK).cast::<c_void>()
-}
-
 /// [`Alloc::wiping`] as a raw vtable: Rust's global allocator, with a
-/// `free` that overwrites every block with zeros before releasing it.
+/// `free` that overwrites every block with zeros before releasing it,
+/// and [`ALLOC_WIPES`] set. A Rust caller building its own wiping
+/// allocator sets the same bit: `Allocator { flags: ALLOC_WIPES, .. }`.
 pub const fn wiping_alloc() -> Allocator {
     Allocator {
         struct_size: size_of::<Allocator>() as u32,
-        ctx: wiping_mark().cast_mut(),
+        ctx: ptr::null_mut(),
         alloc: Some(rust_alloc_fn),
         free: Some(rust_wiping_free_fn),
         release: None,
+        flags: ALLOC_WIPES,
     }
 }
 
@@ -478,6 +498,7 @@ pub const fn rust_alloc() -> Allocator {
         alloc: Some(rust_alloc_fn),
         free: Some(rust_free_fn),
         release: None,
+        flags: 0,
     }
 }
 

@@ -54,6 +54,31 @@ def test_the_wiping_allocator_is_the_librarys_and_the_default_is_not():
     assert wiping_alloc() is wiping_alloc(), "filled once, kept for every tree built there"
 
 
+def test_an_allocator_the_caller_wrote_is_wiping_when_it_claims_the_bit():
+    core = _lib.core()
+    base = wiping_alloc()
+    alloc_type = _abi.Alloc._fields_[2][1]
+    free_type = _abi.Alloc._fields_[3][1]
+    release_type = _abi.Alloc._fields_[4][1]
+    callbacks = (
+        alloc_type(lambda _c, size, align: base.alloc(base.ctx, size, align)),
+        free_type(lambda _c, ptr, size, align: base.free(base.ctx, ptr, size, align)),
+    )
+
+    def make(flags: int) -> "_abi.Alloc":
+        return _abi.Alloc(
+            ctypes.sizeof(_abi.Alloc), 1234, callbacks[0], callbacks[1], release_type(), flags
+        )
+
+    claiming, plain = make(_abi.ALLOC_WIPES), make(0)
+    assert core.guatiao_alloc_is_wiping(ctypes.byref(claiming))
+    assert not core.guatiao_alloc_is_wiping(ctypes.byref(plain))
+    assert Value({"token": SECRET}, alloc=claiming).is_sensitive
+    assert not Value({"token": SECRET}, alloc=plain).is_sensitive
+    unknown = make(0x8000_0000)
+    assert not core.guatiao_alloc_is_wiping(ctypes.byref(unknown)), "an unknown bit is refused"
+
+
 def test_a_value_built_in_the_wiping_allocator_is_never_shown():
     secret = Value({"user": "alice", "password": SECRET}, alloc=wiping_alloc())
     assert secret.is_sensitive
@@ -237,7 +262,9 @@ class Watching:
             base.free(base.ctx, ptr, size, align)
 
         self._callbacks = (alloc_type(_alloc), free_type(_free))
-        self.alloc = _abi.Alloc(ctypes.sizeof(_abi.Alloc), None, self._callbacks[0], self._callbacks[1], release_type())
+        self.alloc = _abi.Alloc(
+            ctypes.sizeof(_abi.Alloc), None, self._callbacks[0], self._callbacks[1], release_type(), 0
+        )
 
 
 def test_sensitive_refusal_keeps_only_status_and_placeholder():

@@ -35,6 +35,7 @@ static const layout_entry ENTRIES[] = {
     AT(guatiao_alloc, alloc),
     AT(guatiao_alloc, free),
     AT(guatiao_alloc, release),
+    AT(guatiao_alloc, flags),
     SIZE(guatiao_string),
     AT(guatiao_string, ptr),
     AT(guatiao_string, len),

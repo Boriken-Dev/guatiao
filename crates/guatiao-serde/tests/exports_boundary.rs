@@ -85,6 +85,7 @@ fn an_allocator_that_cannot_allocate_says_so() {
         alloc: None,
         free: None,
         release: None,
+        flags: 0,
     };
     let (status, text) = emit(&value, 0, &empty);
     assert_eq!(status, Status::GUATIAO_ERR_ALLOC);

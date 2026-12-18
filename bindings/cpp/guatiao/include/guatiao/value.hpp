@@ -348,7 +348,7 @@ inline void system_free_fn(void*, void* p, std::size_t, std::size_t align) {
 inline const guatiao_alloc* system_alloc() noexcept {
   static const guatiao_alloc a = {
       static_cast<std::uint32_t>(sizeof(guatiao_alloc)), nullptr, &detail::system_alloc_fn,
-      &detail::system_free_fn, nullptr};
+      &detail::system_free_fn, nullptr, 0};
   return &a;
 }
 

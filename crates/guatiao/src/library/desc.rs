@@ -72,7 +72,7 @@ use crate::value::types::{List, Map, MaybeNull, Str, Value};
 /// The envelope's own version. A descriptor naming another is refused.
 ///
 /// Bumped only for a change appending a field cannot express.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// What the host tells a library about itself, on the way in.
 ///
