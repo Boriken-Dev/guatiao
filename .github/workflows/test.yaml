@@ -2142,7 +2142,7 @@ jobs:
             --features guatiao/load,guatiao/derive,guatiao/provider,guatiao/regex,guatiao-serde/exact-numbers,guatiao-serde/toml,guatiao-serde/yaml
           case "$SUITE" in
             python) cargo build --target armv7-unknown-linux-gnueabihf -p guatiao-source-remote \
-                      --features guatiao-source-remote/tcp,guatiao-source-remote/local,guatiao-source-remote/shm,guatiao-source-remote/ws ;;
+                      --features guatiao-source-remote/tcp,guatiao-source-remote/local,guatiao-source-remote/shm,guatiao-source-remote/ws,guatiao-source-remote/entry ;;
             go)     cargo build --target armv7-unknown-linux-gnueabihf -p greeter_host ;;
           esac
       - name: Build the guatiao-source-py bridge for armv7, for the Python greeters

@@ -19,6 +19,7 @@ members = [
     "examples/app_library",
     "examples/app_host",
     "examples/remote_pool",
+    "examples/remote_entry_link",
     "examples/channel_echo",
     "examples/channel_echo/kind",
     "examples/wire_over_webtransport/server",

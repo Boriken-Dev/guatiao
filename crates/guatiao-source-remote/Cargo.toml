@@ -17,8 +17,9 @@ all-features = true
 [lib]
 name = "guatiao_source_remote"
 path = "src/lib.rs"
-# The rlib is what a Rust host or server links; the cdylib is the source
-# file any host adds (`add_source_file`), in any language.
+# The rlib is what a Rust host or server links; the cdylib, built with
+# `entry`, is the source file any host adds (`add_source_file`), in any
+# language.
 crate-type = ["rlib", "cdylib"]
 
 # The server a device runs. Not `guatiao-source-remote`: on Windows its debug
@@ -33,6 +34,10 @@ required-features = ["webtransport"]
 
 [features]
 default = []
+
+# Writes the C entry (`guatiao_source` and its declarations) the crate's
+# library file needs; without it the rlib exports no C symbol.
+entry = []
 
 # Trusted TCP: no encryption, peers admitted by an access control list
 # (coqui-net-acl), and a pre-shared key proved both ways in the handshake
