@@ -3,68 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `guatiao_status` as JavaScript errors, and the binding's own.
+ * The binding's errors: `guatiao_status` as JavaScript errors (defined in
+ * `status.ts`, which guatiao-remote shares) and the ones only a native
+ * library can raise.
  *
  * @module
  */
 
-import { Status } from './abi.js';
+import { BadValue, Status, errorFor } from './status.js';
 
-/**
- * One `guatiao_status` failure. `status` is the raw code and `message` the
- * other side's own words, empty when it gave none.
- *
- * Thrown with a message alone (`new BadValue('nobody to greet')`), a class
- * carries its own status: that is how a provider written here refuses a
- * call with the status and words its caller reads.
- */
-export class GuatiaoError extends Error {
-  /** The status of an error thrown with a message alone. */
-  static readonly STATUS: number = Status.ERR_INTERNAL;
-  readonly status: number;
-
-  constructor(message?: string);
-  constructor(status: number, message?: string);
-  constructor(first?: number | string, second = '') {
-    super(typeof first === 'string' ? first : second);
-    this.name = new.target.name;
-    this.status = typeof first === 'number' ? first : (new.target as typeof GuatiaoError).STATUS;
-  }
-}
-
-export class BadValue extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_BAD_VALUE;
-}
-export class AllocFailed extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_ALLOC;
-}
-export class WrongKind extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_WRONG_KIND;
-}
-export class NotFound extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_NOT_FOUND;
-}
-export class NullArgument extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_NULL;
-}
-export class Gone extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_GONE;
-}
-/** What was asked is not something the other side offers. */
-export class Unsupported extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_UNSUPPORTED;
-}
-/** Not now: something is still in use. */
-export class Busy extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_BUSY;
-}
-/** The host's check refused a file a library asked it to read. */
-export class CheckRefused extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_REFUSED;
-}
-export class Internal extends GuatiaoError {
-  static override readonly STATUS: number = Status.ERR_INTERNAL;
-}
+export * from './status.js';
 
 /**
  * A date, time, instant or span whose text its grammar refused. `form` is
@@ -118,25 +66,6 @@ export class FloorMismatch extends Error {
     super(message);
     this.name = 'FloorMismatch';
   }
-}
-
-const BY_STATUS: Readonly<Record<number, new (status: number, message?: string) => GuatiaoError>> = {
-  [Status.ERR_BAD_VALUE]: BadValue,
-  [Status.ERR_ALLOC]: AllocFailed,
-  [Status.ERR_WRONG_KIND]: WrongKind,
-  [Status.ERR_NOT_FOUND]: NotFound,
-  [Status.ERR_NULL]: NullArgument,
-  [Status.ERR_GONE]: Gone,
-  [Status.ERR_UNSUPPORTED]: Unsupported,
-  [Status.ERR_BUSY]: Busy,
-  [Status.ERR_REFUSED]: CheckRefused,
-  [Status.ERR_INTERNAL]: Internal,
-};
-
-/** The error a failing `status` is, carrying `message`. */
-export function errorFor(status: number, message = ''): GuatiaoError {
-  const Class = BY_STATUS[status] ?? GuatiaoError;
-  return new Class(status, message);
 }
 
 /** Throws unless `status` is `GUATIAO_OK`. */

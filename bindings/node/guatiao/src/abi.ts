@@ -29,21 +29,7 @@ export const Tag = {
 } as const;
 export type Tag = (typeof Tag)[keyof typeof Tag];
 
-/** `guatiao_status`: what an entry point reports. 0 is success. */
-export const Status = {
-  OK: 0,
-  ERR_BAD_VALUE: 7,
-  ERR_ALLOC: 8,
-  ERR_WRONG_KIND: 9,
-  ERR_NOT_FOUND: 10,
-  ERR_NULL: 11,
-  ERR_GONE: 12,
-  ERR_UNSUPPORTED: 13,
-  ERR_BUSY: 14,
-  ERR_REFUSED: 15,
-  ERR_INTERNAL: 100,
-} as const;
-export type Status = (typeof Status)[keyof typeof Status];
+export { Status } from './status.js';
 
 /** `GUATIAO_ABI_VERSION`: the envelope version this binding speaks. */
 export const ABI_VERSION = 1;
