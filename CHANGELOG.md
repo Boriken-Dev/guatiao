@@ -2708,6 +2708,13 @@ write now.
 
 ### Fixed
 
+- **The Fortran greeter library builds with Intel ifx on Windows and imports
+  no Intel runtime DLL.** `examples/fortran_greeter` asked for the static
+  runtime on the library alone, so the binding and kinds archives linked the
+  dynamic one and the link failed on a duplicate `frexp`. Every target now
+  takes the static runtime, and the library imports only `KERNEL32.dll` and
+  `imagehlp.dll`.
+
 - **A verified load on macOS shows the check the imports a library names
   beside itself.** A library whose imports are `@loader_path/...`, or
   `@rpath/...` with an `LC_RPATH` of `@loader_path` or `@loader_path/<dir>`,
