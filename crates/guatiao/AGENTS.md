@@ -917,6 +917,9 @@ at.checked_add(span: Span) -> Option<DateTime>
 Timestamp::from_unix(seconds: i64, nanoseconds: u32) -> Result<Timestamp, ValueError>
 t.seconds() -> i64; t.nanoseconds() -> u32      // nanoseconds counted forward
 Timestamp::try_from(SystemTime) / SystemTime::try_from(Timestamp)
+t.to_utc() -> DateTime; t.date_utc() -> Date           // read as UTC; also DateTime::from(t)
+at.to_timestamp() -> Timestamp                          // `at` read as UTC; also Timestamp::from(at)
+date.to_timestamp() -> Timestamp                        // midnight UTC
 ```
 
 - **Text**: `Date` `YYYY-MM-DD`; `Time` `HH:MM:SS[.f]`; `DateTime` the
@@ -2167,6 +2170,10 @@ drop(s);                                                             // the libr
   would see.
 - **`ProviderError { status, message: Text }`** is the one error type
   both sides share: `From<Status>`, `From<ValueError>`, `message()`.
+  `ProviderError::{unsupported, not_found, bad_value, busy, gone,
+  refused, internal}(message: &str) -> ProviderError` build one for each
+  status, and `is_unsupported()`, `is_not_found()`, `is_bad_value()`,
+  `is_busy()`, `is_gone()`, `is_refused()`, `is_internal()` read it back.
 - **An infallible method is a promise, and breaking it panics the host.**
   A method with no `Result` has nowhere to put a failure, so when its
   slot answers a status other than OK the generated proxy panics — in
