@@ -10,4 +10,8 @@ redact <- function(schema, value, placeholder = "[redacted]", alloc = NULL) {
   .gt_root(.Call(C_redact, schema, value, enc2utf8(placeholder), alloc))
 }
 
+unredact <- function(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL) {
+  .gt_root(.Call(C_unredact, schema, submitted, stored, enc2utf8(placeholder), alloc))
+}
+
 validate <- function(schema, value) .Call(C_schema_validate, schema, value)

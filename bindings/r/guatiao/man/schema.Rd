@@ -4,6 +4,7 @@
 \alias{field}
 \alias{from_value}
 \alias{redact}
+\alias{unredact}
 \alias{validate}
 \title{Schemas from S4 classes, typed reading, checks and redaction}
 \usage{
@@ -12,6 +13,7 @@ config_class(Class, ..., where = topenv(parent.frame()))
 field(type, default, doc = "", ...)
 from_value(x, type)
 redact(schema, value, placeholder = "[redacted]", alloc = NULL)
+unredact(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL)
 validate(schema, value)
 }
 \arguments{
@@ -27,13 +29,14 @@ For \code{field}, the slot's class.}
 \item{doc}{The field's \code{description}.}
 \item{x}{A value, a view or R data.}
 \item{schema, value}{Values, views or R data.}
+\item{submitted, stored}{Values, views or R data: what a form returned, and the value it was made from.}
 \item{placeholder}{What replaces each secret.}
 \item{alloc}{The allocator the answer is built through.}
 }
 \value{
 \code{schema_of}: the JSON Schema (2020-12) as a list. \code{config_class}: the
 class generator, invisibly. \code{field}: a field description.
-\code{from_value}: an object of \code{type}. \code{redact}: a new value.
+\code{from_value}: an object of \code{type}. \code{redact}, \code{unredact}: a new value.
 \code{validate}: \code{NULL} when the schema accepts the value, else the
 refusal as a list (\code{key}, \code{message}, ...), which never quotes the value.
 }
@@ -51,6 +54,11 @@ ignored; a refusal is a \code{guatiao_error} \code{BadValue} naming the path
 
 \code{redact} replaces every field a schema marks (\code{x-sensitive} or
 \code{writeOnly}) at any depth, and whatever the schema does not describe.
+
+\code{unredact} is its write-back half: every such position of \code{submitted} that holds
+\code{placeholder} takes the value at the same position in \code{stored}, a secret
+retyped is kept, and a placeholder with nothing stored there is a
+\code{guatiao_error} \code{BadValue}.
 }
 \examples{
 if (nzchar(Sys.getenv("GUATIAO_LIBRARY"))) {
