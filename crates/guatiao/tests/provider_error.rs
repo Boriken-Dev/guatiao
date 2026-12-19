@@ -6,11 +6,13 @@
 //! back with the matching predicate.
 
 use guatiao::Status;
+
+type Make = fn(&str) -> ProviderError;
 use guatiao::library::ProviderError;
 
 #[test]
 fn each_constructor_carries_its_status_and_message() {
-    let cases: [(fn(&str) -> ProviderError, Status); 7] = [
+    let cases: [(Make, Status); 7] = [
         (ProviderError::unsupported, Status::GUATIAO_ERR_UNSUPPORTED),
         (ProviderError::not_found, Status::GUATIAO_ERR_NOT_FOUND),
         (ProviderError::bad_value, Status::GUATIAO_ERR_BAD_VALUE),
@@ -37,7 +39,7 @@ fn each_predicate_is_true_for_its_own_status_only() {
         ProviderError::is_refused,
         ProviderError::is_internal,
     ];
-    let makers: [fn(&str) -> ProviderError; 7] = [
+    let makers: [Make; 7] = [
         ProviderError::unsupported,
         ProviderError::not_found,
         ProviderError::bad_value,
