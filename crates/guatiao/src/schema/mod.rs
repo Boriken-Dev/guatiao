@@ -118,7 +118,7 @@ pub use differences::{
 };
 pub use doc::{DocError, SchemaDoc};
 pub use read::{ArmRef, ChoiceRef, FieldRef, Kind as KindRef, SchemaRef};
-pub use redact::{redact, redact_in};
+pub use redact::{redact, redact_in, unredact, unredact_in};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
 

@@ -7,7 +7,7 @@
 
 #![cfg(feature = "derive")]
 
-use guatiao::exports::schema::guatiao_schema_redact;
+use guatiao::exports::schema::{guatiao_schema_redact, guatiao_schema_unredact};
 use guatiao::schema::read::SchemaRef;
 use guatiao::schema::redact;
 use guatiao::value::status::Status;
@@ -203,6 +203,101 @@ fn redaction_crosses_the_c_surface() {
         guatiao_schema_redact(
             core::ptr::null(),
             &config,
+            Str::new("*"),
+            alloc.as_raw(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_NULL);
+}
+
+/// The write-back export puts a form's untouched secrets back, keeps a
+/// retyped one, follows a local `$ref`, and refuses a placeholder with
+/// nothing stored.
+#[test]
+fn unredaction_crosses_the_c_surface() {
+    let schema = Login::schema().unwrap();
+    let stored = login().to_value().unwrap();
+    let alloc = Alloc::rust();
+    let shown = redact(SchemaRef::new(&schema).unwrap(), &stored, "[hidden]").unwrap();
+    let mut out = Value::absent();
+    // SAFETY: well-formed values, a readable view, a writable out.
+    let status = unsafe {
+        guatiao_schema_unredact(
+            &schema,
+            &shown,
+            &stored,
+            Str::new("[hidden]"),
+            alloc.as_raw(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_OK);
+    assert_eq!(out, stored);
+
+    // A mark on a definition reached through `$ref`; one secret retyped.
+    let mut def = Map::new();
+    def.set("type", "string");
+    def.set("x-sensitive", true);
+    let mut defs = Map::new();
+    defs.set("Pass", def);
+    let mut by_ref = Map::new();
+    by_ref.set("$ref", "#/$defs/Pass");
+    let mut props = Map::new();
+    props.set("p", by_ref.clone());
+    props.set("q", by_ref);
+    let mut doc = Map::new();
+    doc.set("type", "object");
+    doc.set("properties", props);
+    doc.set("$defs", defs);
+    let referring = Value::from(doc);
+    let mut kept = Map::new();
+    kept.set("p", "old");
+    kept.set("q", "older");
+    let kept = Value::from(kept);
+    let mut form = Map::new();
+    form.set("p", "*");
+    form.set("q", "typed");
+    let form = Value::from(form);
+    let mut restored = Value::absent();
+    // SAFETY: as above.
+    let status = unsafe {
+        guatiao_schema_unredact(
+            &referring,
+            &form,
+            &kept,
+            Str::new("*"),
+            alloc.as_raw(),
+            &mut restored,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_OK);
+    assert_eq!(text_at(&restored, "p"), "old");
+    assert_eq!(text_at(&restored, "q"), "typed");
+
+    // A placeholder with nothing stored under it.
+    let nothing = Value::from(Map::new());
+    let mut out = Value::from(true);
+    // SAFETY: as above.
+    let status = unsafe {
+        guatiao_schema_unredact(
+            &referring,
+            &form,
+            &nothing,
+            Str::new("*"),
+            alloc.as_raw(),
+            &mut out,
+        )
+    };
+    assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
+    assert_eq!(out.tag(), Ok(Tag::GUATIAO_ABSENT));
+
+    // SAFETY: null is the case under test.
+    let status = unsafe {
+        guatiao_schema_unredact(
+            &referring,
+            &form,
+            core::ptr::null(),
             Str::new("*"),
             alloc.as_raw(),
             &mut out,

@@ -3204,6 +3204,41 @@ guatiao_status guatiao_schema_redact(const struct guatiao_value *schema,
                                      struct guatiao_value *out);
 
 /*
+ `submitted` with each secret a form left as `placeholder` put back from
+ `stored`, written to `out` through `alloc`.
+
+ The write-back half of `guatiao_schema_redact`: the value shown through
+ it, edited and submitted, holds `placeholder` wherever the person did not
+ retype a secret. Every secret position (exactly those `guatiao_schema_redact`
+ replaces) holding that text takes the value at the same position in
+ `stored`; a secret holding anything else is kept as typed, and a value
+ that is not at a secret position is kept as it is. Positions pair by
+ object key, by list index and by the arm a variant selects. A value the
+ schema stops describing (an undeclared key, a union no arm accepts) is
+ hidden whole by `guatiao_schema_redact` and comes back whole. Passing the
+ result of `guatiao_schema_redact` on `stored` returns `stored`. Local
+ `$ref`s are followed first.
+
+ `GUATIAO_ERR_BAD_VALUE` for a placeholder at a secret position `stored`
+ has no value for (a key it lacks, a list too short, another arm), for a
+ placeholder that is not UTF-8 or a tree nested past `GUATIAO_MAX_DEPTH`;
+ `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map;
+ `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
+ ABSENT first.
+
+ # Safety
+
+ Every non-null pointer addresses what its type says, the view's bytes
+ are readable, and `out` addresses writable storage for one value.
+ */
+guatiao_status guatiao_schema_unredact(const struct guatiao_value *schema,
+                                       const struct guatiao_value *submitted,
+                                       const struct guatiao_value *stored,
+                                       struct guatiao_str placeholder,
+                                       const struct guatiao_alloc *alloc,
+                                       struct guatiao_value *out);
+
+/*
  Where `value` differs from `baseline`, or from the schema's defaults
  when `baseline` is null, written to `out` as a list through `alloc`.
 

@@ -50,6 +50,10 @@ pub enum ValueError {
     /// write, or a [`Span`](crate::Span) with calendar units or a sign,
     /// which a `Duration` cannot hold.
     Unrepresentable,
+    /// A placeholder stood where a secret was to be put back and the
+    /// stored value has nothing there. See
+    /// [`unredact`](crate::schema::unredact).
+    Unpaired,
     /// Text was refused by the grammar it was read with, at byte `at`.
     /// Says what was expected there and never quotes the text.
     Unparsed {
@@ -79,6 +83,9 @@ impl core::fmt::Display for ValueError {
             ValueError::DuplicateKey => f.write_str("a key was declared twice"),
             ValueError::Unrepresentable => {
                 f.write_str("the value has no spelling in the form it is written as")
+            }
+            ValueError::Unpaired => {
+                f.write_str("a placeholder stands where the stored value has nothing")
             }
             ValueError::Unparsed { at, expected } => {
                 write!(f, "refused at byte {at}: expected {expected}")
