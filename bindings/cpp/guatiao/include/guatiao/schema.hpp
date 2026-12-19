@@ -54,6 +54,26 @@ inline result<value> try_redact(view schema, view v, std::string_view placeholde
   return value::adopt(out);
 }
 
+/// `submitted` with the secrets a form left untouched put back from
+/// `stored`: the write-back half of `try_redact`. Every secret position
+/// (exactly those `try_redact` replaces, and what the schema does not
+/// describe) holding `placeholder` takes the value at the same position in
+/// `stored`; a secret holding anything else is kept as typed, and everything
+/// else is kept as submitted. Positions pair by key, by list index and by the
+/// arm a variant selects. `bad_value` for a placeholder at a secret position
+/// `stored` has no value for.
+inline result<value> try_unredact(view schema, view submitted, view stored, std::string_view placeholder,
+                                  const guatiao_alloc* alloc = default_alloc()) {
+  guatiao_value out = detail::blank();
+  guatiao_status s = guatiao_schema_unredact(schema.raw(), submitted.raw(), stored.raw(),
+                                             detail::str(placeholder), alloc, &out);
+  if (s != GUATIAO_OK) {
+    guatiao_value_free(&out);
+    return detail::error_of(s, "the value could not be unredacted");
+  }
+  return value::adopt(out);
+}
+
 /// How two maps layer.
 enum class merge_mode : std::uint32_t {
   /// Top-level keys replace; nested maps are not recursed into.
@@ -102,6 +122,10 @@ inline result<value> try_merge(merge_mode mode, view earlier, view later, const 
 inline void validate(view schema, view config) { try_validate(schema, config).value(); }
 inline value redact(view schema, view v, std::string_view placeholder, const guatiao_alloc* alloc = default_alloc()) {
   return try_redact(schema, v, placeholder, alloc).value();
+}
+inline value unredact(view schema, view submitted, view stored, std::string_view placeholder,
+                       const guatiao_alloc* alloc = default_alloc()) {
+  return try_unredact(schema, submitted, stored, placeholder, alloc).value();
 }
 inline value merge(merge_mode mode, view earlier, view later, const merge_options& options = {},
                    const guatiao_alloc* alloc = default_alloc()) {

@@ -216,6 +216,15 @@ void schemas() {
   guatiao::value shown = MUST(guatiao::try_redact(schema, good, "***"));
   CHECK(shown["secret"].string_or("") == "***");
   CHECK(shown["name"].string_or("") == "ana");
+  guatiao::value same = MUST(guatiao::try_unredact(schema, shown, good, "***"));
+  CHECK(same["secret"].string_or("") == "hunter2");
+  CHECK(same["name"].string_or("") == "ana");
+  guatiao::value typed = MUST(guatiao::try_make(item::map({{"name", "bo"}, {"secret", "new"}})));
+  guatiao::value kept = MUST(guatiao::try_unredact(schema, typed, good, "***"));
+  CHECK(kept["secret"].string_or("") == "new");
+  CHECK(kept["name"].string_or("") == "bo");
+  guatiao::value nothing = MUST(guatiao::try_make(item::map({{"name", "ana"}})));
+  CHECK(guatiao::try_unredact(schema, shown, nothing, "***").code() == guatiao::status::bad_value);
 
   guatiao::value earlier = MUST(guatiao::try_make(item::map({{"a", 1}, {"n", item::map({{"x", 1}, {"y", 2}})}})));
   guatiao::value later = MUST(guatiao::try_make(item::map({{"n", item::map({{"y", 3}})}, {"b", 2}})));
