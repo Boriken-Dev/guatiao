@@ -603,6 +603,22 @@ What honours the marks:
   a list, in a variant's arm. Where the schema stops describing the
   value (a key it does not declare, say), the value is hidden too,
   since nothing says it is not a secret.
+- **Writing the secrets back.** A form that showed a redacted value
+  returns the placeholder wherever the person left a secret alone.
+  `guatiao_schema_unredact` in C, and `unredact` in Rust, Python, Dart,
+  Node, Julia and R, `Unredact` in Go, `guatiao.unredact` in MATLAB and
+  Octave, `guatiao::unredact` in C++ and `guatiao_unredact` in Fortran,
+  take the schema, the submitted value, the stored value and the
+  placeholder, and answer the submitted value with every secret position
+  (the ones redaction replaces, hidden-for-lack-of-a-description places
+  included) holding the placeholder replaced by the value at the same
+  position in the stored one. Positions pair by object key, by list index
+  and by the arm a variant selects. A secret holding anything else was
+  retyped and is kept, and so is any value that is not at a secret
+  position. A placeholder at a position the stored value has nothing for (a
+  missing key, a shorter list, another arm) is `BadValue`, since nobody can
+  have meant it literally. Redacting a value and unredacting the
+  unchanged result returns the value.
 - **A form.** The form a schema implies shows a marked text field with
   the `password` widget, masked while it is typed.
 
@@ -1240,7 +1256,8 @@ A secret is the value it holds in every language; what each offers is
 redaction, `guatiao_schema_redact`, `guatiao.redact` in Python, MATLAB
 and Octave, `redact` in Dart, Node, Julia and R, `guatiao.Redact` in
 Go, `guatiao::redact` in C++ and `guatiao_redact` in Fortran, with a
-placeholder of the caller's choosing.
+placeholder of the caller's choosing. Each has an `unredact` beside it
+that puts the stored secrets back into a submitted form.
 
 ## In Rust
 

@@ -372,7 +372,8 @@ One value is not lent twice, nor lent and borrowed, in one call: the
 second use returns `ErrBusy`. Go strings, copies made by Go or
 its runtime, and data held by providers or other libraries stay outside
 the allocator's reach. Clear a Go byte buffer you own when finished with
-it. Use `Redact` for schema-driven redaction of data prepared for display.
+it. Use `Redact` for schema-driven redaction of data prepared for display, and
+`Unredact` to put the stored secrets back into the form that returns.
 
 A slot marked `"sensitive": true` names the wiping allocator in its tree
 carrier. A generated Go method returns a `*guatiao.Value` for a sensitive
