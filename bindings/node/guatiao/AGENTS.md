@@ -14,7 +14,7 @@ ships no native code of its own.
 
 | import | what |
 | --- | --- |
-| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `wipingAlloc`, `RevealedBytes`, `useLibrary`, the errors |
+| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `unredact`, `wipingAlloc`, `RevealedBytes`, `useLibrary`, the errors |
 | `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer`, `SensitiveText` |
 | `guatiao/describe` | `describeInterfaces`, `floorHashOf`, `DescribeError`: a kind written as TypeScript interfaces, read into its description (needs `typescript` 7.0 or newer, and the library for the floor hash) |
 | `guatiao-kind` (bin) | writes `<base>.js` and `<base>.d.ts` from a kinds description, or from TypeScript interfaces |
@@ -657,6 +657,15 @@ using shown = redact(schema, value, '[redacted]');
 Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced at
 any depth, and whatever the schema does not describe is hidden too.
 Local `$ref`s are followed. `WrongKind` for a schema that is not a map.
+
+`unredact(schema, submitted, stored, placeholder = '[redacted]')` puts them
+back: `submitted` is what a form returned from a `redact`ed `stored`, and the
+copy has every secret position holding `placeholder` replaced by the value
+at the same position in `stored` (positions pair by key, list index and the
+arm a variant selects); a retyped secret is kept, and a value not at a
+secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. `BadValue` for a placeholder with nothing
+stored there. A new `Value`; close it.
 
 **Where a secret lives.** `wipingAlloc()` is the library's wiping
 allocator: every block freed through it is overwritten with zeros first,

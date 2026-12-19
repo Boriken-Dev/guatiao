@@ -38,7 +38,7 @@ export {
   type RegistrableLibrary,
   type ScanOptions,
 } from './registry.js';
-export { redact } from './schema.js';
+export { redact, unredact } from './schema.js';
 export type { Check, Checked, Placement, Role, VerifyOptions, Allowance } from './verify.js';
 export {
   ListRef,
