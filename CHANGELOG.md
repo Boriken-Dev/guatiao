@@ -14,6 +14,15 @@ write now.
 
 ### Added
 
+- **`ProviderError` has a constructor and a predicate per status.**
+  `ProviderError::unsupported(msg)`, `not_found`, `bad_value`, `busy`,
+  `gone`, `refused` and `internal` build one, and `is_unsupported()` and
+  the other six read the status back.
+- **A `Timestamp` converts to and from a `DateTime` and a `Date`, read as
+  UTC.** `Timestamp::to_utc()` and `date_utc()`, `DateTime::to_timestamp()`
+  and `Date::to_timestamp()` (midnight), with `From<Timestamp> for
+  DateTime` and `From<DateTime> for Timestamp`; every one is total, the
+  two cover the same years.
 - **guatiao-serde's `anycfg` feature registers its formats into your
   anycfg.** `guatiao_serde::anycfg::register(&mut formats, Presentation::new())`
   adds `toml`, `json` and `yaml` (`yml` too), each only when the build has
