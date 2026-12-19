@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Value classes written from a schema**: `dart run guatiao:kind types
+  SCHEMA -o FILE [--name NAME] [--check]` and `generateTypes` in
+  `package:guatiao/types.dart` write, from a JSON Schema document of the
+  vocabulary guatiao's `Schema` derive writes, a final class per object, a
+  Dart `enum` per choice of texts and a sealed class per variant, each with
+  `fromValue`, `fromDart`, `toDart`, `toValue`, `==`, `hashCode` and
+  `toString`. A schema construct with no Dart type is refused naming its
+  path. Pure Dart: the same on the VM and the web.
 - **Where a value differs from its schema's defaults or from a baseline**:
   `differences(schema, value, baseline: ..)` answers a list of maps
   `{path, key, value, default}`, on the VM and the web, run against the

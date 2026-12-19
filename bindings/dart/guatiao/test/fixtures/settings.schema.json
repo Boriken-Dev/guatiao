@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Settings",
+  "description": "What a server is configured with.\nRead at start.",
+  "type": "object",
+  "properties": {
+    "host": {"type": "string", "description": "The address to listen on."},
+    "port": {"type": "integer", "minimum": 0, "maximum": 65535, "default": 8080},
+    "id": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "ratio": {"type": "number"},
+    "verbose": {"type": "boolean"},
+    "level": {"$ref": "#/$defs/Level"},
+    "fallback": {"anyOf": [{"$ref": "#/$defs/Level"}, {"type": "null"}]},
+    "nickname": {"type": ["string", "null"]},
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "limits": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Limit"}
+    },
+    "auth": {"$ref": "#/$defs/Auth"},
+    "started": {"type": "string", "format": "date-time"},
+    "day": {"type": "string", "format": "date"},
+    "at": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?$"
+    },
+    "when": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?$"
+    },
+    "every": {"type": "string", "format": "duration"},
+    "blob": {"type": "bytes"},
+    "token": {
+      "type": ["string", "null"],
+      "x-sensitive": true,
+      "writeOnly": true
+    },
+    "root": {"$ref": "#/$defs/Node"},
+    "tls": {
+      "type": "object",
+      "description": "Transport security.",
+      "properties": {
+        "cert": {"type": "string"},
+        "pins": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["cert"],
+      "additionalProperties": false
+    },
+    "class": {"type": "string"}
+  },
+  "required": ["host", "level", "auth", "limits", "fallback"],
+  "additionalProperties": false,
+  "$defs": {
+    "Level": {
+      "type": "string",
+      "description": "How much is logged.",
+      "enum": ["off", "warn", "server-tls", "default", "name"],
+      "x-enum-labels": {
+        "off": "Nothing at all.",
+        "warn": "Warnings only.\nAnd errors.",
+        "server-tls": "A name that is not an identifier."
+      }
+    },
+    "Limit": {
+      "type": "object",
+      "properties": {
+        "max": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "soft_max": {"type": "integer"}
+      },
+      "required": ["max"],
+      "additionalProperties": false
+    },
+    "Auth": {
+      "type": "object",
+      "description": "How a caller proves itself.",
+      "x-variant-tag": "kind",
+      "oneOf": [
+        {
+          "description": "The ambient credential.",
+          "properties": {"kind": {"const": "ambient"}},
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "title": "Username and password",
+          "properties": {
+            "kind": {"const": "user-pass"},
+            "username": {"type": "string"},
+            "password": {
+              "type": ["string", "null"],
+              "x-sensitive": true,
+              "writeOnly": true
+            }
+          },
+          "required": ["kind", "username"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Node": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}},
+        "parent": {"anyOf": [{"$ref": "#/$defs/Node"}, {"type": "null"}]}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    }
+  }
+}

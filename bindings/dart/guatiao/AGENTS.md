@@ -557,6 +557,70 @@ the process: `entry` (the `guatiao_library_entry`), `info`, `kinds`,
 answers null from then on). Its `unload` slot answers `GUATIAO_ERR_BUSY`
 while an instance lives.
 
+## Value classes from a schema (`package:guatiao/types.dart`)
+
+Pure Dart, the same on the VM and the web: the generated file imports
+`package:guatiao/guatiao.dart` (`Ref`, `Value`), `package:guatiao/time.dart`
+and this library's helpers (prefix `g`), never `dart:ffi`. A type is
+described once, by the schema a server's `Schema` derive writes; the
+classes a Flutter or Dart client reads its values into are written from it:
+
+```text
+dart run guatiao:kind types SCHEMA -o FILE [--name NAME] [--check]
+```
+
+`SCHEMA` is a JSON Schema document (commit it beside the Rust type's
+rendering of it); `--name` is the root's class when the schema has no
+`title`; `--check` writes nothing and exits 1 when `FILE` is stale. From
+code, `generateTypes(schema, {name, source, command})` answers the text
+(`schema` a `Map` or a `Ref`). The file starts with `// dart format off`;
+commit it. A construct the generator does not read is a `FormatException`
+naming its place (`#/properties/policy`), never a field typed `Object?`.
+
+A class per object (the root and each `$defs` entry, an inline nested
+object named by its parents: `SettingsTls`), a Dart `enum` per `enum` of
+texts, a `sealed class` per `x-variant-tag` with a `final class` per arm
+(`AuthUserPass`). Each class has:
+
+- `const Name({required ..})`, final fields, named by the key in
+  lowerCamelCase (`soft_max` is `softMax`; a Dart reserved word or a name
+  the class itself uses gets a trailing `_`: `class_`);
+- `Name.fromValue(Ref value)` and `Name.fromDart(Object? plain, [path])`,
+  strict: a missing required field or a node of another kind throws
+  `BadValue` naming its path (`$.limits['cpu'].max: expected an integer,
+  found text`) and never quoting the value; keys the schema does not
+  declare are ignored;
+- `toDart()` (plain `Map`/`List` data, an absent optional left out) and
+  `toValue()` (a `Value` to close);
+- `==`, `hashCode` (lists and maps by contents) and `toString` (a field the
+  schema marks `x-sensitive` or `writeOnly` prints `[sensitive]`).
+
+An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
+`x-enum-labels` are the constants' doc comments.
+
+| schema | Dart |
+| --- | --- |
+| `string` | `String` |
+| `string`, `format: date` / `date-time` / `duration` | `time.PlainDate` / `DateTime` (UTC) / `time.Span` |
+| `string`, the time-of-day / civil date-time `pattern` of the encodings page | `time.PlainTime` / `time.PlainDateTime` |
+| `integer` | `int`; `BigInt` when `minimum` or `maximum` leaves the signed 64-bit range (a `u64`) |
+| `number`, `boolean`, `bytes` | `double`, `bool`, `Uint8List` |
+| `array` with `items` | `List<T>` (`uniqueItems` too) |
+| `object` with `additionalProperties` a schema | `Map<String, T>` |
+| `object` with `properties` | a class; a field is `T?` unless it is in `required` |
+| `enum` of texts | an `enum` |
+| `oneOf` with `x-variant-tag` | a sealed class and one subclass per arm |
+| `type: [T, "null"]`, `anyOf: [T, null]`, `enum` with `null` | `T?` (a required one is written as `null`, an optional one left out) |
+| `$ref: "#/$defs/Name"`, a lone `allOf` | that definition's type |
+
+Refused: any value (`{}`, `additionalProperties: {}`), a tuple
+(`prefixItems`), an `anyOf` of several alternatives, a `oneOf` without
+`x-variant-tag`, an `enum` or `const` that is not text, a remote `$ref`, a
+`$ref` cycle through no class, an arm that pins no `const` tag, two names
+that make one Dart name, a class named as a core type (`String`). The
+generated file holds no bounds check: the schema's `minimum`, `pattern` and
+the like are the server's to enforce.
+
 ## time: dates, times, instants, spans, exact lengths
 
 The forms are text in a value (an exact length is `[seconds,
