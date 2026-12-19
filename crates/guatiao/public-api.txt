@@ -138,6 +138,7 @@ pub const guatiao::exports::merge::GUATIAO_MERGE_SUBSTITUTE: u32
 pub mod guatiao::exports::schema
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_differences(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_redact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_unredact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_validate(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub unsafe fn guatiao::exports::schema::schema_export<T: guatiao::schema::describe::Schema>(*const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::span
@@ -4608,6 +4609,8 @@ pub fn guatiao::schema::inline_refs(&guatiao::value::value::Value) -> core::resu
 pub fn guatiao::schema::inline_refs_in(&guatiao::value::value::Value, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::unredact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::unredact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_text(guatiao::schema::read::FieldRef<'_>, &str) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_value(guatiao::schema::read::FieldRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
@@ -5441,6 +5444,7 @@ pub guatiao::value::error::ValueError::NotUtf8
 pub guatiao::value::error::ValueError::OutOfRange
 pub guatiao::value::error::ValueError::TooDeep
 pub guatiao::value::error::ValueError::UnknownTag(u32)
+pub guatiao::value::error::ValueError::Unpaired
 pub guatiao::value::error::ValueError::Unparsed
 pub guatiao::value::error::ValueError::Unparsed::at: usize
 pub guatiao::value::error::ValueError::Unparsed::expected: &'static str
@@ -8472,6 +8476,7 @@ pub guatiao::value::ValueError::NotUtf8
 pub guatiao::value::ValueError::OutOfRange
 pub guatiao::value::ValueError::TooDeep
 pub guatiao::value::ValueError::UnknownTag(u32)
+pub guatiao::value::ValueError::Unpaired
 pub guatiao::value::ValueError::Unparsed
 pub guatiao::value::ValueError::Unparsed::at: usize
 pub guatiao::value::ValueError::Unparsed::expected: &'static str
@@ -10413,6 +10418,7 @@ pub guatiao::ValueError::NotUtf8
 pub guatiao::ValueError::OutOfRange
 pub guatiao::ValueError::TooDeep
 pub guatiao::ValueError::UnknownTag(u32)
+pub guatiao::ValueError::Unpaired
 pub guatiao::ValueError::Unparsed
 pub guatiao::ValueError::Unparsed::at: usize
 pub guatiao::ValueError::Unparsed::expected: &'static str

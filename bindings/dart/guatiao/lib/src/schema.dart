@@ -65,6 +65,67 @@ Value redact(
   return Value.adopt(out, alloc: allocator);
 }
 
+/// [submitted] with the secrets a form left untouched put back from
+/// [stored]: the write-back half of [redact].
+///
+/// Every secret position (exactly those [redact] replaces, what the schema
+/// does not describe included) holding [placeholder] takes the value at the
+/// same position in [stored]; a secret holding anything else is kept as
+/// typed, and everything else is kept as submitted. Positions pair by
+/// object key, by list index and by the arm a variant selects. [redact]
+/// then [unredact] with the form unchanged returns [stored]. Local `$ref`s
+/// are followed.
+///
+/// [schema], [submitted] and [stored] are [Ref]s or [Value]s, or what
+/// [Value.fromDart] takes. The copy is a new [Value] the caller closes.
+/// Throws [BadValue] for a placeholder at a secret position [stored] has no
+/// value for, and [WrongKind] for a schema that is not a map.
+Value unredact(
+  Object? schema,
+  Object? submitted,
+  Object? stored, {
+  String placeholder = '[redacted]',
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = native.core();
+  final allocator = alloc ?? lib.alloc;
+  final built = <Value>[];
+  Pointer<guatiao_value> nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = calloc<guatiao_value>();
+  try {
+    final schemaNode = nodeOf(schema);
+    final submittedNode = nodeOf(submitted);
+    final storedNode = nodeOf(stored);
+    using((arena) {
+      checkStatus(
+        lib.bindings.guatiao_schema_unredact(
+          schemaNode,
+          submittedNode,
+          storedNode,
+          strOf(arena, placeholder).ref,
+          allocator,
+          out,
+        ),
+      );
+    });
+  } catch (_) {
+    lib.bindings.guatiao_value_free(out);
+    calloc.free(out);
+    rethrow;
+  } finally {
+    for (final v in built) {
+      v.close();
+    }
+  }
+  return Value.adopt(out, alloc: allocator);
+}
+
 /// Where [value] differs from [baseline], or from the schema's defaults
 /// when [baseline] is null.
 ///

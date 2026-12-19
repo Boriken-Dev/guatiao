@@ -979,6 +979,20 @@ fn out_parameter_cases() -> Vec<(&'static str, fn())> {
                 )
             });
         }),
+        ("guatiao_schema_unredact", || {
+            let (schema, value) = (Value::from(Map::new()), Value::from(Map::new()));
+            // SAFETY: a null allocator is the failure under test.
+            leaves_absent("schema_unredact", Status::GUATIAO_ERR_ALLOC, |out| unsafe {
+                guatiao::exports::schema::guatiao_schema_unredact(
+                    &schema,
+                    &value,
+                    &value,
+                    Str::new("*"),
+                    core::ptr::null(),
+                    out,
+                )
+            });
+        }),
         ("guatiao_schema_differences", || {
             let (schema, value) = (Value::from(Map::new()), Value::from(Map::new()));
             // SAFETY: a null allocator is the failure under test.

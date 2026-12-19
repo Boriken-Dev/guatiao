@@ -15,7 +15,7 @@ own: guatiao is loaded at run time.
 
 | import | what |
 | --- | --- |
-| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `WipingAlloc`, `Redact`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
+| `.../bindings/go/guatiao` (package `guatiao`) | `Value`, `Ref`, `MapRef`, `ListRef`, `Number`, `Tag`, `Status`, the errors, `NewValue`, `SchemaOf`, `WipingAlloc`, `Redact`, `Unredact`, `UseLibrary`; `FromWire`, `MarshalWire`, `UnmarshalWire`, `WireAnnounce`, `WireSend`, `WireClose`, `Receiver`; `Registry`, `Instance`; `Kind`, `Remote`; `Single`, `Configured`, `Library`, `LibraryOf`; `Load`, `Adopt`, `WithNodes`, `NodeOf`, `Borrow`, `StatusError`, `Surface` for a package over another guatiao library |
 | `.../bindings/go/guatiao/civil` | `Date`, `Time`, `DateTime`, `Span`, `Length`, instants as `time.Time` |
 | `.../bindings/go/guatiao/cmd/guatiao-kind` | the command writing a kind package's glue, run by `go generate` |
 
@@ -615,6 +615,15 @@ shown, err := guatiao.Redact(schema, value, "[redacted]")
 Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced at
 any depth, and whatever the schema does not describe is hidden too. Local
 `$ref`s are followed. `ErrWrongKind` for a schema that is not a map.
+
+`guatiao.Unredact(schema, submitted, stored, "[redacted]")` puts them back:
+`submitted` is what a form returned from a `Redact`ed `stored`, and the
+copy has every secret position holding the placeholder replaced by the
+value at the same position in `stored` (positions pair by key, list index
+and the arm a variant selects); a retyped secret is kept, and a value not
+at a secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. `ErrBadValue` for a placeholder with
+nothing stored there. A `*Value` to close.
 
 ## For a package over another guatiao library
 

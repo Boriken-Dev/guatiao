@@ -322,4 +322,48 @@ void main() {
     });
     expect(() => redact(5, {}), throwsA(isA<WrongKind>()));
   });
+
+  test('unredaction puts untouched secrets back and keeps retyped ones', () {
+    final schema = {
+      'type': 'object',
+      'properties': {
+        'user': {'type': 'string'},
+        'password': {'type': 'string', 'writeOnly': true, 'x-sensitive': true},
+        'recovery': {
+          'type': 'array',
+          'items': {'type': 'string', 'x-sensitive': true},
+        },
+      },
+    };
+    final stored = {
+      'user': 'ana',
+      'password': 'hunter2',
+      'recovery': ['r1', 'r2'],
+    };
+    final shown = redact(schema, stored);
+    addTearDown(shown.close);
+    final same = unredact(schema, shown, stored);
+    addTearDown(same.close);
+    expect(same.toDart(), stored);
+
+    final form = {
+      'user': 'ana',
+      'password': 'new password',
+      'recovery': ['[redacted]', 'typed'],
+    };
+    final back = unredact(schema, form, stored);
+    addTearDown(back.close);
+    expect(back.toDart(), {
+      'user': 'ana',
+      'password': 'new password',
+      'recovery': ['r1', 'typed'],
+    });
+    expect(
+      () => unredact(schema, {
+        'recovery': ['[redacted]', '[redacted]', '[redacted]'],
+      }, stored),
+      throwsA(isA<BadValue>()),
+    );
+    expect(() => unredact(5, {}, {}), throwsA(isA<WrongKind>()));
+  });
 }

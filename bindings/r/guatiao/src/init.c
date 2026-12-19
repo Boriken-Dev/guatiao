@@ -74,6 +74,7 @@ SEXP C_registry_retire(SEXP, SEXP);
 SEXP C_registry_scan(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_registry_set_import_search(SEXP, SEXP);
 SEXP C_registry_set_verify(SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP C_unredact(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_verify_live(void);
 SEXP C_registry_set_priority(SEXP, SEXP, SEXP);
 SEXP C_registry_unload(SEXP, SEXP, SEXP);
@@ -177,6 +178,7 @@ static const R_CallMethodDef calls[] = {
     {"C_registry_scan", (DL_FUNC)(void (*)(void)) & C_registry_scan, 5},
     {"C_registry_set_import_search", (DL_FUNC)(void (*)(void)) & C_registry_set_import_search, 2},
     {"C_registry_set_verify", (DL_FUNC)(void (*)(void)) & C_registry_set_verify, 5},
+    {"C_unredact", (DL_FUNC)(void (*)(void)) & C_unredact, 5},
     {"C_verify_live", (DL_FUNC)(void (*)(void)) & C_verify_live, 0},
     {"C_registry_set_priority", (DL_FUNC)(void (*)(void)) & C_registry_set_priority, 3},
     {"C_registry_unload", (DL_FUNC)(void (*)(void)) & C_registry_unload, 3},

@@ -199,3 +199,33 @@ func Redact(schema, value any, placeholder string) (*Value, error) {
 	})
 	return out, err
 }
+
+// Unredact is submitted with the secrets a form left untouched put back
+// from stored, as a Value to close: the write-back half of Redact. Every
+// secret position (exactly those Redact replaces, whatever the schema does
+// not describe included) holding placeholder takes the value at the same
+// position in stored; a secret holding anything else is kept as typed, and
+// everything else is kept as submitted. Positions pair by object key, by
+// list index and by the arm a variant selects. Redact then Unredact with
+// the form unchanged returns stored. Local $refs are followed.
+// ErrBadValue for a placeholder at a secret position stored has no value
+// for, ErrWrongKind for a schema that is not a map. schema, submitted and
+// stored are Values, views or plain data.
+func Unredact(schema, submitted, stored any, placeholder string) (*Value, error) {
+	lib, err := core()
+	if err != nil {
+		return nil, err
+	}
+	var out *Value
+	err = withNodes([]any{schema, submitted, stored}, func(nodes []unsafe.Pointer) error {
+		root := native.Calloc(native.SizeValue)
+		if err := check(native.SchemaUnredact(nodes[0], nodes[1], nodes[2], placeholder, lib.Alloc(), root), ""); err != nil {
+			native.ValueFree(root)
+			native.Free(root)
+			return err
+		}
+		out = adopt(root, lib.Alloc())
+		return nil
+	})
+	return out, err
+}

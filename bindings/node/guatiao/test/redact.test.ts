@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { Value, WrongKind, redact } from '../src/index.js';
+import { BadValue, Value, WrongKind, redact, unredact } from '../src/index.js';
 
 const SCHEMA = {
   type: 'object',
@@ -52,5 +52,36 @@ describe('redact', () => {
     using shown = redact(SCHEMA, { user: 'ana', extra: '?' }, '*');
     expect(shown.toJS()).toEqual({ user: 'ana', extra: '*' });
     expect(() => redact(5, LOGIN)).toThrow(WrongKind);
+  });
+});
+
+describe('unredact', () => {
+  it('puts untouched secrets back and keeps retyped ones', () => {
+    let form: Record<string, any>;
+    {
+      using shown = redact(SCHEMA, LOGIN);
+      form = shown.toJS() as Record<string, any>;
+    }
+    {
+      using same = unredact(SCHEMA, form, LOGIN);
+      expect(same.toJS()).toEqual(LOGIN);
+    }
+    form.password = 'new password';
+    form.recovery[1] = 'typed';
+    using back = unredact(SCHEMA, form, LOGIN);
+    expect(back.toJS()).toEqual({ ...LOGIN, password: 'new password', recovery: ['r1', 'typed'] });
+  });
+
+  it('takes values and refs as they are, with a placeholder of its own', () => {
+    using schema = new Value(SCHEMA);
+    using doc = new Value({ inner: { user: 'ana', token: '*' } });
+    using back = unredact(schema, doc.asMap().get('inner'), LOGIN, '*');
+    expect(back.toJS()).toEqual({ user: 'ana', token: 'tok-9f' });
+  });
+
+  it('refuses a placeholder with nothing stored, and a schema that is not a map', () => {
+    const form = { user: 'ana', recovery: ['[redacted]', '[redacted]', '[redacted]'] };
+    expect(() => unredact(SCHEMA, form, LOGIN)).toThrow(BadValue);
+    expect(() => unredact(5, form, LOGIN)).toThrow(WrongKind);
   });
 });

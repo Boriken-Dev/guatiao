@@ -214,6 +214,13 @@ or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional).
 a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
 replaced, local `$ref`s followed, and whatever it does not describe
 hidden too.
+`call guatiao_unredact(schema, submitted, stored, placeholder, restored,
+stat, errmsg)`: `submitted` (what a form returned from the redacted
+`stored`) with every secret position holding `placeholder` replaced by the
+value at the same position in `stored`, paired by key, list index and the
+arm a variant selects; a retyped secret is kept, and a value not at a
+secret position is kept as submitted. `GUATIAO_ERR_BAD_VALUE` for a
+placeholder with nothing stored there.
 
 ## Values on the wire, and channels
 

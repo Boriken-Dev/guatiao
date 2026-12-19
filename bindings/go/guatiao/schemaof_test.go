@@ -49,6 +49,52 @@ func TestRedactHidesEverySecret(t *testing.T) {
 	}
 }
 
+func TestUnredactPutsUntouchedSecretsBack(t *testing.T) {
+	secret := map[string]any{"type": "string", "x-sensitive": true}
+	schema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"user":     map[string]any{"type": "string"},
+			"password": map[string]any{"type": "string", "writeOnly": true},
+			"recovery": map[string]any{"type": "array", "items": secret},
+		},
+	}
+	stored := map[string]any{"user": "ana", "password": "hunter2", "recovery": []string{"r1", "r2"}}
+	shown, err := guatiao.Redact(schema, stored, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shown.Close()
+	same, err := guatiao.Unredact(schema, shown, stored, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer same.Close()
+	got, _ := same.Any()
+	if want := map[string]any{"user": "ana", "password": "hunter2", "recovery": []any{"r1", "r2"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%#v", got)
+	}
+
+	form := map[string]any{"user": "ana", "password": "new", "recovery": []string{"*", "typed"}}
+	back, err := guatiao.Unredact(schema, form, stored, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer back.Close()
+	got, _ = back.Any()
+	if want := map[string]any{"user": "ana", "password": "new", "recovery": []any{"r1", "typed"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%#v", got)
+	}
+
+	more := map[string]any{"recovery": []string{"*", "*", "*"}}
+	if _, err := guatiao.Unredact(schema, more, stored, "*"); !errors.Is(err, guatiao.ErrBadValue) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := guatiao.Unredact(5, form, stored, "*"); !errors.Is(err, guatiao.ErrWrongKind) {
+		t.Fatalf("%v", err)
+	}
+}
+
 type Listen struct {
 	Host    string        `guatiao:"host" schema:"minLength=1,title=Host"`
 	Port    uint16        `guatiao:"port" schema:"default=5900"`

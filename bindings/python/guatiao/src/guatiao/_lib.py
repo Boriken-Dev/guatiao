@@ -353,6 +353,11 @@ _CORE_EXPORTS: dict[str, tuple[list[Any], Any, str | None]] = {
         c_uint32,
         None,
     ),
+    "guatiao_schema_unredact": (
+        [_P(Value), _P(Value), _P(Value), Str, _P(Alloc), _P(Value)],
+        c_uint32,
+        None,
+    ),
     "guatiao_schema_differences": (
         [_P(Value), _P(Value), _P(Value), Str, _P(Alloc), _P(Value)],
         c_uint32,

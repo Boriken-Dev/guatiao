@@ -216,7 +216,8 @@ What R cannot wipe: any character string read into R (R interns every
 string in its global `CHARSXP` cache, shared and kept), copies made by
 `value_data()`, `as.raw()` or any element read of a revealed view, and whatever a provider keeps of its own.
 `redact(schema, value)` replaces every field a schema marks
-(`x-sensitive` or `writeOnly`) at any depth.
+(`x-sensitive` or `writeOnly`) at any depth; `unredact(schema, submitted,
+stored)` puts the untouched ones back into a form that came from it.
 
 ## Threads
 

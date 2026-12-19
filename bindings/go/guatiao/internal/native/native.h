@@ -76,6 +76,10 @@
     (const guatiao_value *schema, const guatiao_value *value, guatiao_str placeholder,          \
      const guatiao_alloc *alloc, guatiao_value *out),                                           \
     (schema, value, placeholder, alloc, out), "")                                               \
+  X(guatiao_status, guatiao_schema_unredact,                                                   \
+    (const guatiao_value *schema, const guatiao_value *submitted, const guatiao_value *stored, \
+     guatiao_str placeholder, const guatiao_alloc *alloc, guatiao_value *out),                 \
+    (schema, submitted, stored, placeholder, alloc, out), "")                                  \
   X(guatiao_status, guatiao_wire_encode,                                                       \
     (const guatiao_alloc *alloc, const guatiao_value *value, guatiao_value *out), (alloc, value, out), "") \
   X(guatiao_status, guatiao_wire_decode,                                                       \

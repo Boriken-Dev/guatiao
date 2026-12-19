@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from guatiao import Value, WrongKind, redact
+from guatiao import BadValue, Value, WrongKind, redact, unredact
 
 SCHEMA = {
     "type": "object",
@@ -60,3 +60,32 @@ def test_an_undeclared_key_is_hidden_and_a_non_schema_refused():
         assert shown.to_python() == {"user": "ana", "extra": "*"}
     with pytest.raises(WrongKind):
         redact(5, LOGIN)
+
+
+def test_unredact_puts_untouched_secrets_back_and_keeps_retyped_ones():
+    with redact(SCHEMA, LOGIN) as shown:
+        form = shown.to_python()
+    with unredact(SCHEMA, form, LOGIN) as same:
+        assert same.to_python() == LOGIN
+    form["password"] = "new password"
+    form["recovery"][1] = "typed"
+    with unredact(SCHEMA, form, LOGIN) as back:
+        assert back.to_python() == {
+            **LOGIN,
+            "password": "new password",
+            "recovery": ["r1", "typed"],
+        }
+
+
+def test_unredact_follows_values_refs_and_a_custom_placeholder():
+    with Value(SCHEMA) as schema, Value({"inner": {"user": "ana", "token": "*"}}) as doc:
+        with unredact(schema, doc.as_map()["inner"], LOGIN, "*") as back:
+            assert back.to_python() == {"user": "ana", "token": "tok-9f"}
+
+
+def test_unredact_refuses_a_placeholder_with_nothing_stored():
+    form = {"user": "ana", "recovery": ["[redacted]", "[redacted]", "[redacted]"]}
+    with pytest.raises(BadValue):
+        unredact(SCHEMA, form, LOGIN)
+    with pytest.raises(WrongKind):
+        unredact(5, form, LOGIN)

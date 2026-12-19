@@ -18,7 +18,7 @@ library: one is opened at run time.
 | --- | --- |
 | library | `use_library`, `has_export` |
 | values | `value`, `absent`, `number`, `is_open`, `tag`, `is_absent`, `is_null`, `value_data`, `node_path`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` |
-| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact` |
+| typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact`, `unredact` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
 | kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
@@ -245,6 +245,15 @@ answers a new value with every field the schema marks (`x-sensitive` or
 `writeOnly`) replaced at any depth, and whatever the schema does not
 describe hidden too. Local `$ref`s are followed. `WrongKind` for a
 schema that is not a map.
+
+`unredact(schema, submitted, stored, placeholder = "[redacted]", alloc =
+NULL)` puts them back: `submitted` is what a form returned from a
+`redact`ed `stored`, and the answer, a new value, has every secret position
+holding the placeholder replaced by the value at the same position in
+`stored` (positions pair by key, list index and the arm a variant
+selects); a retyped secret is kept, and a value not at a secret position is
+kept as submitted. Redacting then unredacting an unchanged form returns
+`stored`. `BadValue` for a placeholder with nothing stored there.
 
 ## Values as bytes, and channels
 

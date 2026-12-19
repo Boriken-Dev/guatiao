@@ -241,7 +241,7 @@ hosts in any language.
 
 ```python
 import datetime as dt
-from guatiao import redact, time as gt
+from guatiao import redact, unredact, time as gt
 
 gt.parse_timestamp("2026-10-21T19:15:00+05:30")    # aware datetime in UTC
 gt.format_date(dt.date(2026, 10, 21))              # "2026-10-21"
@@ -249,6 +249,7 @@ gt.Span.parse("P1M").add_to(dt.date(2026, 1, 31))  # date(2026, 2, 28)
 gt.to_timedelta([90, 500_000_000])                 # timedelta(seconds=90.5)
 
 shown = redact(schema, value)                      # secrets replaced by "[redacted]"
+stored = unredact(schema, form, value)             # the untouched ones put back
 ```
 
 Text a form's grammar refuses raises `guatiao.Unparsed`, a `ValueError`

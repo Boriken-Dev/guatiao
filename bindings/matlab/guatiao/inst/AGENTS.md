@@ -299,6 +299,15 @@ wiping allocator.
 depth, and whatever the schema does not describe hidden too. Local
 `$ref`s are followed. `WrongKind` for a schema that is not a map.
 
+`guatiao.unredact(schema, submitted, stored, placeholder, 'Alloc', a)`: a
+new `guatiao.Value`, `submitted` (what a form returned from a
+`guatiao.redact`ed `stored`) with every secret position holding
+`placeholder` (default `'[redacted]'`) replaced by the value at the same
+position in `stored`; positions pair by key, list index and the arm a
+variant selects. A retyped secret is kept, and a value not at a secret
+position is kept as submitted. Redacting then unredacting an unchanged form
+returns `stored`. `BadValue` for a placeholder with nothing stored there.
+
 ## Serde: JSON, TOML, YAML
 
 `[v, problem] = guatiao.serde.parse(text, format, 'ReadDataUris', tf,

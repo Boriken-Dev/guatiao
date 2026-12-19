@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `unredact`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,7 +23,7 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `wiping_alloc`, `is_sensitive`, `reveal`,
+`absent`, `decode`, `schema`, `redact`, `unredact`, `wiping_alloc`, `is_sensitive`, `reveal`,
 `wipe!`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
 `Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
@@ -215,6 +215,15 @@ Every field a schema marks (`x-sensitive` or `writeOnly`) is replaced by
 too. Local `$ref`s are followed. `schema` and `value` are Values, views
 or plain data; the answer is a new `Value`. `WrongKind` for a schema that
 is not a map.
+
+`unredact(schema, submitted, stored; placeholder = "[redacted]")` puts them
+back: `submitted` is what a form returned from a `redact`ed `stored`, and the
+answer has every secret position holding `placeholder` replaced by the value
+at the same position in `stored` (positions pair by key, list index and the
+arm a variant selects); a retyped secret is kept, and a value not at a
+secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. `BadValue` for a placeholder with nothing
+stored there. A new `Value`.
 
 - `wiping_alloc()`: the library's wiping allocator, kept for the process;
   every block freed through it is overwritten with zeros first. A wiping

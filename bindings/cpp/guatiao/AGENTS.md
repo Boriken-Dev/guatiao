@@ -200,6 +200,12 @@ receiver keeps. One caller at a time.
 known, message}`, never the refused value. `redact(schema, value,
 placeholder, alloc)`: a copy with every secret (`x-sensitive`,
 `writeOnly`) and everything the schema does not describe replaced.
+`unredact(schema, submitted, stored, placeholder, alloc)` (`try_unredact`):
+`submitted` (what a form returned from the redacted `stored`) with every
+secret position holding `placeholder` replaced by the value at the same
+position in `stored`, paired by key, list index and the arm a variant
+selects; a retyped secret is kept, and a value not at a secret position is
+kept as submitted. BAD_VALUE for a placeholder with nothing stored there.
 `merge(merge_mode::{simple, deep, substitute}, earlier, later,
 merge_options{merge_lists, overrides}, alloc)`: a new tree, later winning;
 a disagreement's detail is the map describing it.

@@ -31,6 +31,18 @@ write now.
   writing itself back (`toValue`), with `==` and `hashCode`. Constructs with
   no Dart type (any value, a tuple, a union of several kinds) are refused
   naming where. Plain Dart, on the web too.
+- **`schema::unredact`, the write-back half of `redact`.** A form that
+  showed a value through `redact` returns the placeholder wherever the
+  person left a secret alone; `unredact(schema, &submitted, &stored,
+  placeholder)` (and `unredact_in`) answers `submitted` with each secret
+  position holding the placeholder replaced by the value at the same
+  position in `stored`, paired by object key, list index and a variant's
+  selected arm. A retyped secret is kept; a placeholder with nothing
+  stored under it is the new `ValueError::Unpaired`. From C,
+  `guatiao_schema_unredact`; every binding that has `redact` has
+  `unredact` beside it (`guatiao.unredact` in Python and MATLAB, `unredact`
+  in Node, Dart, Julia and R, `Unredact` in Go, `guatiao::unredact` in C++,
+  `guatiao_unredact` in Fortran).
 - **guatiao-serde's `anycfg` feature registers its formats into your
   anycfg.** `guatiao_serde::anycfg::register(&mut formats, Presentation::new())`
   adds `toml`, `json` and `yaml` (`yml` too), each only when the build has

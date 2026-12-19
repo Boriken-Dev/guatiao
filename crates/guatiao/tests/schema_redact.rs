@@ -4,13 +4,14 @@
 
 //! A value is shown without its secrets: everything its schema marks
 //! `x-sensitive` or `writeOnly`, at any depth, and anything the schema
-//! does not describe.
+//! does not describe; and put back from the stored value where a form
+//! returns the placeholder.
 
 use guatiao::schema::build::{ArmBuilder, FieldBuilder, KindBuilder, SchemaBuilder};
 use guatiao::schema::read::SchemaRef;
-use guatiao::schema::{inline_refs, redact};
+use guatiao::schema::{inline_refs, redact, unredact};
 use guatiao::value::convert::TryAsRef;
-use guatiao::{List, Map, Value};
+use guatiao::{List, Map, Value, ValueError};
 
 const HIDDEN: &str = "***";
 
@@ -397,4 +398,248 @@ fn a_discriminant_that_is_not_text_is_hidden() {
     )]);
     let out = redacted(&schema, &value);
     assert!(is_text(at(&out, &["auth", "kind"]), HIDDEN));
+}
+
+fn unredacted(schema: &Value, submitted: &Value, stored: &Value) -> Result<Value, ValueError> {
+    unredact(SchemaRef::new(schema).unwrap(), submitted, stored, HIDDEN)
+}
+
+/// Every value the redact tests above show, as a form shows it and gives
+/// it back untouched.
+fn forms() -> Vec<Value> {
+    vec![
+        secret_value(),
+        map(vec![(
+            "auth",
+            map(vec![("kind", text("key")), ("token", text("tok"))]),
+        )]),
+        map(vec![(
+            "auth",
+            map(vec![
+                ("kind", text("key")),
+                ("pass", text("leak")),
+                ("extra", text("also")),
+            ]),
+        )]),
+        map(vec![(
+            "auth",
+            map(vec![("kind", text("future")), ("anything", text("x"))]),
+        )]),
+        map(vec![
+            ("undeclared", text("maybe a secret")),
+            ("tls", map(vec![("surprise", text("x")), ("ca", text("c"))])),
+            ("name", map(vec![("deep", text("secret"))])),
+            ("either", list(vec![text("neither arm")])),
+        ]),
+        map(vec![("password", Value::null()), ("name", Value::null())]),
+        map(vec![(
+            "auth",
+            map(vec![("kind", map(vec![("pass", text("hunter2"))]))]),
+        )]),
+    ]
+}
+
+#[test]
+fn a_form_given_back_untouched_restores_the_stored_value_exactly() {
+    let schema = schema();
+    for (i, stored) in forms().into_iter().enumerate() {
+        let form = redacted(&schema, &stored);
+        let back = unredacted(&schema, &form, &stored).unwrap();
+        assert_eq!(back, stored, "form {i}");
+    }
+}
+
+#[test]
+fn a_secret_the_person_retyped_is_kept() {
+    let schema = schema();
+    let stored = secret_value();
+    // Edit the form: a new password and a new name, the rest as shown.
+    let mut edited = Map::new();
+    for entry in TryAsRef::<Map>::try_as_ref(&redacted(&schema, &stored)).unwrap() {
+        edited.set(entry.key(), entry.value().clone());
+    }
+    edited.set("password", text("new password"));
+    edited.set("name", text("renamed"));
+    let form = Value::from(edited);
+    let out = unredacted(&schema, &form, &stored).unwrap();
+    assert!(is_text(at(&out, &["password"]), "new password"));
+    assert!(is_text(at(&out, &["name"]), "renamed"));
+    // The untouched secrets come from the stored value.
+    for (path, back) in [
+        (&["api_token"][..], "t0k3n"),
+        (&["tls", "inner", "pin"], "1234"),
+        (&["peers", "0", "secret"], "s1"),
+        (&["peers", "1", "secret"], "s2"),
+        (&["auth", "pass"], "toor"),
+    ] {
+        assert!(is_text(at(&out, path), back), "{path:?}");
+    }
+    assert_eq!(at(&out, &["tokens"]), at(&stored, &["tokens"]));
+    assert_eq!(at(&out, &["either"]), at(&stored, &["either"]));
+}
+
+#[test]
+fn text_equal_to_the_placeholder_where_nothing_is_secret_is_kept() {
+    let schema = schema();
+    let stored = secret_value();
+    let form = map(vec![
+        ("name", text(HIDDEN)),
+        ("tls", map(vec![("ca", text(HIDDEN))])),
+    ]);
+    let out = unredacted(&schema, &form, &stored).unwrap();
+    assert!(is_text(at(&out, &["name"]), HIDDEN));
+    assert!(is_text(at(&out, &["tls", "ca"]), HIDDEN));
+}
+
+#[test]
+fn a_placeholder_with_nothing_stored_is_refused() {
+    let schema = schema();
+    let stored = secret_value();
+    // A key the stored value lacks.
+    let bare = map(vec![("name", text("srv"))]);
+    let form = map(vec![("password", text(HIDDEN))]);
+    assert_eq!(unredacted(&schema, &form, &bare), Err(ValueError::Unpaired));
+
+    // A list longer than the stored one: a peer added in the form.
+    let mut peers = Vec::new();
+    for _ in 0..3 {
+        peers.push(map(vec![("host", text("c")), ("secret", text(HIDDEN))]));
+    }
+    let form = map(vec![("peers", list(peers))]);
+    assert_eq!(
+        unredacted(&schema, &form, &stored),
+        Err(ValueError::Unpaired)
+    );
+
+    // Another arm: the person switched the variant but kept the mask.
+    let form = map(vec![(
+        "auth",
+        map(vec![("kind", text("key")), ("token", text(HIDDEN))]),
+    )]);
+    assert_eq!(
+        unredacted(&schema, &form, &stored),
+        Err(ValueError::Unpaired)
+    );
+
+    // A new typed secret in a position nothing is stored for is fine.
+    let form = map(vec![(
+        "auth",
+        map(vec![("kind", text("key")), ("token", text("typed"))]),
+    )]);
+    let out = unredacted(&schema, &form, &stored).unwrap();
+    assert!(is_text(at(&out, &["auth", "token"]), "typed"));
+}
+
+#[test]
+fn a_subtree_hidden_for_lack_of_a_description_comes_back_whole() {
+    let schema = schema();
+    let stored = map(vec![
+        ("undeclared", map(vec![("a", text("b"))])),
+        ("either", list(vec![text("neither arm")])),
+    ]);
+    let form = map(vec![("undeclared", text(HIDDEN)), ("either", text(HIDDEN))]);
+    let out = unredacted(&schema, &form, &stored).unwrap();
+    assert_eq!(out, stored);
+    // Retyped as a new tree, it is kept.
+    let form = map(vec![("undeclared", map(vec![("c", text("d"))]))]);
+    let out = unredacted(&schema, &form, &stored).unwrap();
+    assert_eq!(out, form);
+}
+
+/// Lists in lists, a variant in a list, an optional and an `allOf`.
+#[test]
+fn nested_lists_variants_optionals_and_all_of_are_paired() {
+    let marked = || {
+        map(vec![
+            ("type", text("string")),
+            ("writeOnly", Value::from(true)),
+        ])
+    };
+    let object = |fields: Vec<(&str, Value)>| {
+        map(vec![("type", text("object")), ("properties", map(fields))])
+    };
+    let schema = document(
+        vec![
+            (
+                "grid",
+                map(vec![
+                    ("type", text("array")),
+                    (
+                        "items",
+                        map(vec![("type", text("array")), ("items", marked())]),
+                    ),
+                ]),
+            ),
+            (
+                "nullable",
+                map(vec![("anyOf", list(vec![marked(), typed("null")]))]),
+            ),
+            (
+                "documented",
+                map(vec![
+                    ("description", text("d")),
+                    ("allOf", list(vec![marked()])),
+                ]),
+            ),
+            (
+                "rows",
+                map(vec![
+                    ("type", text("array")),
+                    (
+                        "items",
+                        object(vec![
+                            ("id", typed("string")),
+                            ("inner", object(vec![("pw", marked())])),
+                        ]),
+                    ),
+                ]),
+            ),
+        ],
+        vec![],
+    );
+    let stored = map(vec![
+        (
+            "grid",
+            list(vec![
+                list(vec![text("a"), text("b")]),
+                list(vec![text("c")]),
+            ]),
+        ),
+        ("nullable", text("n")),
+        ("documented", text("d")),
+        (
+            "rows",
+            list(vec![
+                map(vec![
+                    ("id", text("1")),
+                    ("inner", map(vec![("pw", text("p1"))])),
+                ]),
+                map(vec![
+                    ("id", text("2")),
+                    ("inner", map(vec![("pw", text("p2"))])),
+                ]),
+            ]),
+        ),
+    ]);
+    let form = redacted(&schema, &stored);
+    assert!(is_text(at(&form, &["grid", "1", "0"]), HIDDEN));
+    assert!(is_text(at(&form, &["rows", "1", "inner", "pw"]), HIDDEN));
+    assert_eq!(unredacted(&schema, &form, &stored).unwrap(), stored);
+
+    // The person drops the first row: the rows shift under their index, so
+    // the second takes the first's counterpart. Index is the pairing.
+    let shifted = map(vec![(
+        "rows",
+        list(vec![map(vec![
+            ("id", text("2")),
+            ("inner", map(vec![("pw", text(HIDDEN))])),
+        ])]),
+    )]);
+    let out = unredacted(&schema, &shifted, &stored).unwrap();
+    assert!(is_text(at(&out, &["rows", "0", "inner", "pw"]), "p1"));
+
+    // An optional set in the form but stored null: nothing to put back.
+    let unset = map(vec![("nullable", Value::null())]);
+    let form = map(vec![("nullable", text(HIDDEN))]);
+    assert_eq!(unredacted(&schema, &form, &unset), Ok(unset.clone()));
 }
