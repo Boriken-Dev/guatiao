@@ -185,6 +185,33 @@ end
     close(r)
 end
 
+@testset "unredact puts untouched secrets back" begin
+    schema = Dict("type" => "object", "properties" => Dict(
+        "user" => Dict("type" => "string"),
+        "password" => Dict("type" => "string", "x-sensitive" => true),
+        "recovery" => Dict("type" => "array", "items" => Dict("type" => "string", "x-sensitive" => true))))
+    stored = Dict("user" => "ana", "password" => "hunter2", "recovery" => ["r1", "r2"])
+    shown = redact(schema, stored)
+    same = unredact(schema, shown, stored)
+    @test same["password"][] == "hunter2" && same["recovery"][2][] == "r2" && same["user"][] == "ana"
+    close(same); close(shown)
+
+    form = Dict("user" => "ana", "password" => "new", "recovery" => ["[redacted]", "typed"])
+    back = unredact(schema, form, stored)
+    @test back["password"][] == "new" && back["recovery"][1][] == "r1" && back["recovery"][2][] == "typed"
+    close(back)
+
+    star = unredact(schema, Dict("password" => "*"), stored; placeholder = "*")
+    @test star["password"][] == "hunter2"
+    close(star)
+
+    more = Dict("recovery" => ["[redacted]", "[redacted]", "[redacted]"])
+    e = try unredact(schema, more, stored); nothing catch e; e end
+    @test e isa GuatiaoError && e.status == Guatiao.BadValue
+    e = try unredact(5, form, stored); nothing catch e; e end
+    @test e isa GuatiaoError && e.status == Guatiao.WrongKind
+end
+
 @testset "reveal reads without copying and ends with the block" begin
     secret = Value(SENSITIVE_SECRET; alloc = wiping_alloc())
     ptr = GC.@preserve secret unsafe_load(Guatiao.payload_ptr(Guatiao.GString, Guatiao.root_node(secret))).ptr
