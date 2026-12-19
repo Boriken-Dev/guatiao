@@ -783,6 +783,15 @@ schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and
 whatever the schema does not describe is hidden too. Local `$ref`s are
 followed. `WrongKind` for a schema that is not a map.
 
+`unredact(schema, submitted, stored, {placeholder = '[redacted]'})` puts them
+back: `submitted` is what a form returned from a `redact`ed `stored`, and the
+copy has every secret position holding `placeholder` replaced by the value
+at the same position in `stored` (positions pair by key, list index and the
+arm a variant selects); a retyped secret is kept, and a value not at a
+secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. `BadValue` for a placeholder with nothing
+stored there. A new `Value`; close it. The same on the web.
+
 **Where a value differs**: `differences(schema, value, {baseline,
 placeholder = '***'})` lists where `value` departs from `baseline`, or from
 the schema's defaults when there is none. A new `Value` to close: a list of

@@ -50,6 +50,53 @@ Value redact(
   return Value.adopt(out, alloc: allocator);
 }
 
+/// [submitted] with the secrets a form left untouched put back from
+/// [stored]; see the VM's `unredact`, which this matches.
+Value unredact(
+  Object? schema,
+  Object? submitted,
+  Object? stored, {
+  String placeholder = '[redacted]',
+  Address? alloc,
+}) {
+  final m = WasmModule.current;
+  final allocator = alloc ?? m.defaultAlloc;
+  final built = <Value>[];
+  Address nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = m.alloc(valueSize);
+  try {
+    final schemaNode = nodeOf(schema);
+    final submittedNode = nodeOf(submitted);
+    final storedNode = nodeOf(stored);
+    withScratch(
+      (s) => checkStatus(
+        m.call('guatiao_schema_unredact', [
+          schemaNode,
+          submittedNode,
+          storedNode,
+          s.str(placeholder),
+          allocator,
+          out,
+        ]),
+      ),
+    );
+  } catch (_) {
+    freeRoot(out);
+    rethrow;
+  } finally {
+    for (final v in built) {
+      v.close();
+    }
+  }
+  return Value.adopt(out, alloc: allocator);
+}
+
 /// Where [value] differs from [baseline], or from the schema's defaults;
 /// see the VM's `differences`, which this matches.
 Value differences(

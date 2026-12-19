@@ -148,6 +148,8 @@ files:
         name: guatiao_schema_differences
       c:@F@guatiao_schema_redact:
         name: guatiao_schema_redact
+      c:@F@guatiao_schema_unredact:
+        name: guatiao_schema_unredact
       c:@F@guatiao_schema_validate:
         name: guatiao_schema_validate
       c:@F@guatiao_span_format:

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **The write-back half of `redact`**: `unredact(schema, submitted, stored,
+  placeholder: ..)` answers `submitted` with every secret a form left as the
+  placeholder put back from `stored`, on the VM and the web.
 - **Where a value differs from its schema's defaults or from a baseline**:
   `differences(schema, value, baseline: ..)` answers a list of maps
   `{path, key, value, default}`, on the VM and the web, run against the

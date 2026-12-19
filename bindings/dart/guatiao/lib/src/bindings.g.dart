@@ -1837,6 +1837,49 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_schema_unredact(
+    ffi.Pointer<guatiao_value> schema,
+    ffi.Pointer<guatiao_value> submitted,
+    ffi.Pointer<guatiao_value> stored,
+    guatiao_str placeholder,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_schema_unredact(
+      schema,
+      submitted,
+      stored,
+      placeholder,
+      alloc,
+      out,
+    );
+  }
+
+  late final _guatiao_schema_unredactPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            guatiao_str,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_schema_unredact');
+  late final _guatiao_schema_unredact = _guatiao_schema_unredactPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_value>,
+          guatiao_str,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
   int guatiao_schema_validate(
     ffi.Pointer<guatiao_value> schema,
     ffi.Pointer<guatiao_value> config,
