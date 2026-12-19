@@ -219,6 +219,76 @@ impl ProviderError {
         &self.message
     }
 
+    /// `GUATIAO_ERR_UNSUPPORTED`: the provider does not offer what was asked.
+    pub fn unsupported(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_UNSUPPORTED, message)
+    }
+
+    /// `GUATIAO_ERR_NOT_FOUND`: a key, index or name asked for is not there.
+    pub fn not_found(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, message)
+    }
+
+    /// `GUATIAO_ERR_BAD_VALUE`: an argument could not be stored or used.
+    pub fn bad_value(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, message)
+    }
+
+    /// `GUATIAO_ERR_BUSY`: not now, something is still in use.
+    pub fn busy(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_BUSY, message)
+    }
+
+    /// `GUATIAO_ERR_GONE`: the thing asked about no longer exists.
+    pub fn gone(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_GONE, message)
+    }
+
+    /// `GUATIAO_ERR_REFUSED`: a check refused what was asked.
+    pub fn refused(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_REFUSED, message)
+    }
+
+    /// `GUATIAO_ERR_INTERNAL`: the provider failed in a way it did not expect.
+    pub fn internal(message: &str) -> ProviderError {
+        ProviderError::new(Status::GUATIAO_ERR_INTERNAL, message)
+    }
+
+    /// Whether the status is `GUATIAO_ERR_UNSUPPORTED`.
+    pub fn is_unsupported(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_UNSUPPORTED
+    }
+
+    /// Whether the status is `GUATIAO_ERR_NOT_FOUND`.
+    pub fn is_not_found(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_NOT_FOUND
+    }
+
+    /// Whether the status is `GUATIAO_ERR_BAD_VALUE`.
+    pub fn is_bad_value(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_BAD_VALUE
+    }
+
+    /// Whether the status is `GUATIAO_ERR_BUSY`.
+    pub fn is_busy(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_BUSY
+    }
+
+    /// Whether the status is `GUATIAO_ERR_GONE`.
+    pub fn is_gone(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_GONE
+    }
+
+    /// Whether the status is `GUATIAO_ERR_REFUSED`.
+    pub fn is_refused(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_REFUSED
+    }
+
+    /// Whether the status is `GUATIAO_ERR_INTERNAL`.
+    pub fn is_internal(&self) -> bool {
+        self.status == Status::GUATIAO_ERR_INTERNAL
+    }
+
     /// What `Debug` and `Display` may show of the message: the words, or
     /// `[sensitive]` when they live in the wiping allocator.
     fn shown(&self) -> &str {
