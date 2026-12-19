@@ -76,17 +76,57 @@ impl Timestamp {
     }
 
     /// The date and time of day in UTC.
-    fn utc(self) -> DateTime {
+    pub fn to_utc(self) -> DateTime {
         let date = Date::from_days(self.seconds.div_euclid(DAY));
         let time = Time::from_seconds_of_day(self.seconds.rem_euclid(DAY), self.nanoseconds);
         DateTime::new(date, time)
+    }
+
+    /// The calendar date in UTC.
+    pub fn date_utc(self) -> Date {
+        Date::from_days(self.seconds.div_euclid(DAY))
+    }
+}
+
+impl DateTime {
+    /// The instant this date and time name when read as UTC. Both cover
+    /// the years 0000 to 9999, so every `DateTime` has one.
+    pub fn to_timestamp(self) -> Timestamp {
+        Timestamp {
+            seconds: self.date().days() * DAY + self.time().seconds_of_day(),
+            nanoseconds: self.time().nanosecond(),
+        }
+    }
+}
+
+impl Date {
+    /// Midnight UTC at the start of this date.
+    pub fn to_timestamp(self) -> Timestamp {
+        Timestamp {
+            seconds: self.days() * DAY,
+            nanoseconds: 0,
+        }
+    }
+}
+
+/// The date and time in UTC, as [`Timestamp::to_utc`].
+impl From<Timestamp> for DateTime {
+    fn from(t: Timestamp) -> DateTime {
+        t.to_utc()
+    }
+}
+
+/// The instant a UTC date and time name, as [`DateTime::to_timestamp`].
+impl From<DateTime> for Timestamp {
+    fn from(at: DateTime) -> Timestamp {
+        at.to_timestamp()
     }
 }
 
 /// The instant in UTC: the date, `T`, the time, `Z`.
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}Z", self.utc())
+        write!(f, "{}Z", self.to_utc())
     }
 }
 
