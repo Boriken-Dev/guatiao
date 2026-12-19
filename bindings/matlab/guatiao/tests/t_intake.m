@@ -149,6 +149,22 @@ function redaction()
   expect_equal(r.at('password').data(), '***');
   doc.close();
   expect_error(@() guatiao.redact({1}, login), 'guatiao:WrongKind');
+  shown = guatiao.redact(s, login);
+  same = guatiao.unredact(s, shown, login);
+  expect_equal(same.data(), login);
+  same.close();
+  form = shown.data();
+  form.password = 'new password';
+  form.recovery{2} = 'typed';
+  back = guatiao.unredact(s, form, login);
+  expect_equal(back.at('password').data(), 'new password');
+  expect_equal(back.at('recovery').data(), {'r1', 'typed'});
+  expect_equal(back.at('tls').at('key').data(), 'k');
+  back.close();
+  shown.close();
+  more = struct('recovery', {{'[redacted]', '[redacted]', '[redacted]'}});
+  expect_error(@() guatiao.unredact(s, more, login), 'guatiao:BadValue');
+  expect_error(@() guatiao.unredact({1}, login, login), 'guatiao:WrongKind');
   s.close();
 end
 
