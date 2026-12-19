@@ -19,6 +19,12 @@
 /// floor hash no declaration pins comes from the guatiao library, found as
 /// the package finds it (`GUATIAO_LIBRARY` among the places).
 ///
+/// `dart run guatiao:kind types SCHEMA -o FILE [--name NAME] [--check]`
+/// writes the value classes a JSON Schema document describes: a class per
+/// object, an enum per choice of texts, a sealed class per variant, each
+/// reading itself from a guatiao value and writing itself back. `--name`
+/// is the root's class where the schema has no `title`.
+///
 /// `--check` writes nothing and exits 1 when the file is not what it would
 /// write.
 library;
@@ -28,11 +34,13 @@ import 'dart:io';
 
 import 'package:guatiao/src/kind_describer.dart';
 import 'package:guatiao/src/kind_generator.dart';
+import 'package:guatiao/src/type_generator.dart';
 
 const _usage =
     'usage: dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]... [--check]\n'
     '       dart run guatiao:kind identity [-o FILE] [--pubspec FILE] [--check]\n'
-    '       dart run guatiao:kind describe FILE.dart -o DOCUMENT [--check]';
+    '       dart run guatiao:kind describe FILE.dart -o DOCUMENT [--check]\n'
+    '       dart run guatiao:kind types SCHEMA -o FILE [--name NAME] [--check]';
 
 List<String> _segments(String path) =>
     File(path).absolute.uri.pathSegments.where((s) => s.isNotEmpty).toList();
@@ -86,8 +94,11 @@ void main(List<String> argv) {
   }
   final out = option('-o') ?? option('--out');
   final pubspec = option('--pubspec');
+  final typeName = option('--name');
   final describing = args.length == 2 && args.first == 'describe';
   if (describing) args.removeAt(0);
+  final typing = args.length == 2 && args.first == 'types';
+  if (typing) args.removeAt(0);
   if (args.length != 1) {
     stderr.writeln(_usage);
     exit(2);
@@ -106,6 +117,24 @@ void main(List<String> argv) {
           File(args.single).readAsStringSync(),
           file: args.single,
         ),
+      );
+    } else if (typing) {
+      if (out == null) {
+        stderr.writeln(_usage);
+        exit(2);
+      }
+      target = out;
+      final here = _segments(target)..removeLast();
+      final root = _packageOf(target);
+      text = generateTypes(
+        jsonDecode(File(args.single).readAsStringSync()),
+        name: typeName,
+        source: _relative(here, args.single),
+        command: [
+          'dart run guatiao:kind types ${_relative(root, args.single)}',
+          '-o ${_relative(root, target)}',
+          if (typeName != null) '--name $typeName',
+        ].join(' '),
       );
     } else if (args.single == 'identity') {
       target = out ?? 'lib/src/library_identity.g.dart';

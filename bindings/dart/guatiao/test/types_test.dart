@@ -1,0 +1,674 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// Value classes written from a schema: the committed file is what the
+/// committed schema writes, a value reads into the classes and back, a
+/// value that is not what the schema says is refused with its path, and a
+/// schema the generator cannot type is refused naming where.
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:guatiao/guatiao.dart';
+import 'package:guatiao/time.dart' as time;
+import 'package:guatiao/types.dart';
+import 'package:test/test.dart';
+
+import 'fixtures/settings_types.dart';
+import 'support.dart';
+
+const _fixtures = ['bindings', 'dart', 'guatiao', 'test', 'fixtures'];
+
+Settings _full() => Settings(
+  host: '10.0.0.1',
+  port: 8080,
+  id: BigInt.parse('18446744073709551615'),
+  ratio: 0.5,
+  verbose: true,
+  level: Level.serverTls,
+  fallback: null,
+  nickname: 'ana',
+  tags: const ['a', 'b'],
+  limits: const {'cpu': Limit(max: 4), 'mem': Limit(max: 64, softMax: 32)},
+  auth: const AuthUserPass(username: 'ana', password: 'hunter2'),
+  started: DateTime.utc(2026, 10, 21, 13, 45, 0, 500),
+  day: time.PlainDate(2026, 10, 21),
+  at: time.PlainTime(13, 45, 0, 500000000),
+  when: time.PlainDateTime(
+    time.PlainDate(2026, 10, 21),
+    time.PlainTime(13, 45, 0),
+  ),
+  every: time.Span(days: 1, hours: 2),
+  blob: Uint8List.fromList([0, 1, 255]),
+  token: 'hunter2',
+  root: const Node(
+    name: 'a',
+    children: [
+      Node(name: 'b'),
+      Node(
+        name: 'c',
+        parent: Node(name: 'a'),
+      ),
+    ],
+  ),
+  tls: const SettingsTls(cert: 'c.pem', pins: ['sha256:00']),
+  class_: 'x',
+);
+
+Settings _read(Object? plain) {
+  final value = Value.fromDart(plain);
+  try {
+    return Settings.fromValue(value);
+  } finally {
+    value.close();
+  }
+}
+
+Map<String, Object?> _minimal() => {
+  'host': 'h',
+  'level': 'off',
+  'auth': {'kind': 'ambient'},
+  'limits': <String, Object?>{},
+  'fallback': null,
+};
+
+/// The message of the refusal [read] throws.
+String _refused(void Function() read) {
+  try {
+    read();
+  } on BadValue catch (e) {
+    return e.message;
+  }
+  fail('nothing was refused');
+}
+
+String _generated(Object? schema, {String? name}) =>
+    generateTypes(schema, name: name);
+
+String _refusedSchema(Object? schema, {String? name}) {
+  try {
+    _generated(schema, name: name);
+  } on FormatException catch (e) {
+    return e.message;
+  }
+  fail('the schema was typed');
+}
+
+Map<String, Object?> _root(Map<String, Object?> properties, {List? required}) =>
+    {
+      'title': 'Root',
+      'type': 'object',
+      'properties': properties,
+      'required': ?required,
+    };
+
+void main() {
+  setUpAll(setUpLibrary);
+
+  test('the committed classes are what the committed schema writes', () async {
+    final schema = await readRepoText([..._fixtures, 'settings.schema.json']);
+    final committed = await readRepoText([..._fixtures, 'settings_types.dart']);
+    expect(
+      generateTypes(
+        jsonDecode(schema),
+        source: 'settings.schema.json',
+        command:
+            'dart run guatiao:kind types test/fixtures/settings.schema.json '
+            '-o test/fixtures/settings_types.dart',
+      ),
+      committed,
+    );
+    expect(committed, isNot(contains('dart:ffi')));
+  });
+
+  test('a schema given as a value writes the same classes', () async {
+    final text = await readRepoText([..._fixtures, 'settings.schema.json']);
+    final plain = jsonDecode(text);
+    final value = Value.fromDart(plain);
+    addTearDown(value.close);
+    expect(generateTypes(value), generateTypes(plain));
+  });
+
+  group('a value read into the classes and written back', () {
+    test('every field kind round-trips through a value', () {
+      final settings = _full();
+      final value = settings.toValue();
+      addTearDown(value.close);
+      final back = Settings.fromValue(value);
+      expect(back, settings);
+      expect(back.hashCode, settings.hashCode);
+      expect(back.id, BigInt.parse('18446744073709551615'));
+      expect(back.started, DateTime.utc(2026, 10, 21, 13, 45, 0, 500));
+      expect(back.auth, isA<AuthUserPass>());
+      expect(back.root!.children![1].parent!.name, 'a');
+    });
+
+    test('a field left out is null and is written as left out', () {
+      final settings = _read(_minimal());
+      expect(settings.port, isNull);
+      expect(settings.tags, isNull);
+      expect(settings.fallback, isNull);
+      expect(settings.auth, const AuthAmbient());
+      expect(settings.toDart(), _minimal());
+      expect(settings, _read(settings.toDart()));
+    });
+
+    test('a nullable field written as null reads as null', () {
+      final settings = _read({..._minimal(), 'nickname': null});
+      expect(settings.nickname, isNull);
+      expect(settings.toDart().containsKey('nickname'), isFalse);
+      expect(settings.toDart().containsKey('fallback'), isTrue);
+    });
+
+    test('the wire keys are kept, the Dart names are camelCase', () {
+      final settings = _read({
+        ..._minimal(),
+        'limits': {
+          'cpu': {'max': 1, 'soft_max': 2},
+        },
+        'class': 'c',
+      });
+      expect(settings.limits['cpu']!.softMax, 2);
+      expect(settings.class_, 'c');
+      expect(settings.toDart()['class'], 'c');
+      expect((settings.toDart()['limits'] as Map)['cpu'], {
+        'max': 1,
+        'soft_max': 2,
+      });
+    });
+
+    test('a choice named as a Dart word or not an identifier', () {
+      expect(Level.serverTls.wire, 'server-tls');
+      expect(Level.default_.wire, 'default');
+      expect(Level.name_.wire, 'name');
+      for (final level in Level.values) {
+        final value = level.toValue();
+        addTearDown(value.close);
+        expect(Level.fromValue(value), level);
+      }
+    });
+
+    test('an arm of a variant is told by its tag', () {
+      final settings = _read({
+        ..._minimal(),
+        'auth': {'kind': 'user-pass', 'username': 'u'},
+      });
+      expect(settings.auth, const AuthUserPass(username: 'u'));
+      expect(settings.auth.toDart(), {'kind': 'user-pass', 'username': 'u'});
+      final value = const AuthAmbient().toValue();
+      addTearDown(value.close);
+      expect(Auth.fromValue(value), const AuthAmbient());
+      expect(const AuthAmbient() == const AuthUserPass(username: 'u'), isFalse);
+    });
+
+    test('a class compares by contents, lists and maps included', () {
+      expect(_full(), _full());
+      expect(_full().hashCode, _full().hashCode);
+      final other = _full().toDart()..['tags'] = ['a', 'c'];
+      expect(_read(other) == _full(), isFalse);
+    });
+
+    test('a secret is not shown by toString', () {
+      final shown = _full().toString();
+      expect(shown, isNot(contains('hunter2')));
+      expect(shown, contains('[sensitive]'));
+      expect(shown, contains('host: 10.0.0.1'));
+    });
+  });
+
+  group('a value that is not what the schema says', () {
+    test('a missing required field names its path', () {
+      final plain = _minimal()..remove('host');
+      expect(_refused(() => _read(plain)), r'$.host: the field is missing');
+      final nested = {..._minimal(), 'tls': <String, Object?>{}};
+      expect(
+        _refused(() => _read(nested)),
+        r'$.tls.cert: the field is missing',
+      );
+    });
+
+    test('a field of the wrong kind says what it found, never the value', () {
+      final message = _refused(
+        () => _read({..._minimal(), 'host': 'ok', 'port': 'hunter2'}),
+      );
+      expect(message, r'$.port: expected an integer, found text');
+      expect(message, isNot(contains('hunter2')));
+      expect(
+        _refused(() => _read({..._minimal(), 'ratio': 'x'})),
+        r'$.ratio: expected a number, found text',
+      );
+      expect(
+        _refused(() => _read({..._minimal(), 'verbose': 1})),
+        r'$.verbose: expected a boolean, found a number',
+      );
+      expect(
+        _refused(() => _read({..._minimal(), 'port': 1.5})),
+        r'$.port: expected an integer, found a number',
+      );
+      expect(
+        _refused(() => _read({..._minimal(), 'blob': 'x'})),
+        r'$.blob: expected bytes, found text',
+      );
+    });
+
+    test('a root that is not a map', () {
+      final value = Value.fromDart([1]);
+      addTearDown(value.close);
+      expect(
+        _refused(() => Settings.fromValue(value)),
+        r'$: expected a map, found a list',
+      );
+    });
+
+    test('null is refused where the schema does not allow it', () {
+      expect(
+        _refused(() => _read({..._minimal(), 'port': null})),
+        r'$.port: expected an integer, found null',
+      );
+      expect(
+        _refused(() => _read({..._minimal(), 'host': null})),
+        r'$.host: expected text, found null',
+      );
+    });
+
+    test('an unknown choice or tag names what would be accepted', () {
+      expect(
+        _refused(() => _read({..._minimal(), 'level': 'loud'})),
+        r'$.level: expected one of off, warn, server-tls, default, name',
+      );
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'auth': {'kind': 'other'},
+          }),
+        ),
+        r'$.auth.kind: expected one of ambient, user-pass',
+      );
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'auth': {'username': 'u'},
+          }),
+        ),
+        r'$.auth.kind: the field is missing',
+      );
+    });
+
+    test('an element of a list or a map is named by its position', () {
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'tags': ['a', 2],
+          }),
+        ),
+        r'$.tags[1]: expected text, found a number',
+      );
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'limits': {
+              'cpu': {'max': 'x'},
+            },
+          }),
+        ),
+        r"$.limits['cpu'].max: expected an integer, found text",
+      );
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'root': {
+              'name': 'a',
+              'children': [
+                {
+                  'name': 'b',
+                  'children': [{}],
+                },
+              ],
+            },
+          }),
+        ),
+        r'$.root.children[0].children[0].name: the field is missing',
+      );
+    });
+
+    test('text that is no date, time or length is refused', () {
+      for (final field in ['day', 'at', 'when', 'every', 'started']) {
+        final message = _refused(
+          () => _read({..._minimal(), field: 'not a time'}),
+        );
+        expect(message, startsWith('\$.$field: expected '));
+        expect(message, isNot(contains('not a time')));
+      }
+    });
+
+    test('an integer past its width is a BigInt, never truncated', () {
+      expect(
+        _read({..._minimal(), 'id': BigInt.parse('9223372036854775808')}).id,
+        BigInt.parse('9223372036854775808'),
+      );
+    });
+  });
+
+  group('a schema the generator cannot type', () {
+    test('any value, a tuple, an anyOf of several, a oneOf with no tag', () {
+      expect(
+        _refusedSchema(_root({'x': <String, Object?>{}})),
+        contains('#/properties/x'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'type': 'object',
+              'additionalProperties': <String, Object?>{},
+            },
+          }),
+        ),
+        contains('#/properties/x'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'type': 'array',
+              'prefixItems': [
+                {'type': 'integer'},
+              ],
+              'items': false,
+            },
+          }),
+        ),
+        contains('#/properties/x/prefixItems'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'anyOf': [
+                {'type': 'string'},
+                {'type': 'integer'},
+              ],
+            },
+          }),
+        ),
+        allOf(contains('#/properties/x/anyOf'), contains('2 alternatives')),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'oneOf': [
+                {'type': 'string'},
+              ],
+            },
+          }),
+        ),
+        contains('#/properties/x/oneOf'),
+      );
+    });
+
+    test('a remote reference, a missing definition, a choice of numbers', () {
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {r'$ref': 'https://example.com/a.json'},
+          }),
+        ),
+        contains('#/properties/x'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {r'$ref': r'#/$defs/Missing'},
+          }),
+        ),
+        allOf(contains('#/properties/x'), contains('names no definition')),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'enum': [1, 2],
+            },
+          }),
+        ),
+        contains('#/properties/x/enum'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {'type': 'null'},
+          }),
+        ),
+        contains('#/properties/x'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {'type': 'wombat'},
+          }),
+        ),
+        contains('#/properties/x/type'),
+      );
+    });
+
+    test('a root with no name, one that is not a class, a clashing name', () {
+      expect(
+        _refusedSchema({
+          'type': 'object',
+          'properties': {
+            'x': {'type': 'string'},
+          },
+        }),
+        contains('--name'),
+      );
+      expect(
+        _refusedSchema({'title': 'T', 'type': 'string'}),
+        contains('root'),
+      );
+      expect(
+        _refusedSchema({
+          'title': 'A',
+          'type': 'object',
+          'properties': {
+            'x': {'type': 'string'},
+          },
+          r'$defs': {
+            'A': {
+              'type': 'object',
+              'properties': {
+                'y': {'type': 'string'},
+              },
+            },
+          },
+        }),
+        contains('already made'),
+      );
+      expect(
+        _refusedSchema({
+          'title': 'String',
+          'type': 'object',
+          'properties': {
+            'x': {'type': 'string'},
+          },
+        }),
+        contains('`String`'),
+      );
+    });
+
+    test('two fields that make one name, a choice that does', () {
+      expect(
+        _refusedSchema(
+          _root({
+            'a_b': {'type': 'string'},
+            'aB': {'type': 'string'},
+          }),
+        ),
+        contains('both make the field `aB`'),
+      );
+      expect(
+        _refusedSchema(
+          _root({
+            'x': {
+              'enum': ['a-b', 'a_b'],
+            },
+          }),
+        ),
+        contains('both make the name `aB`'),
+      );
+    });
+
+    test('a variant arm that pins no tag, one tag twice', () {
+      Object? variant(List<Object?> arms) => _root({
+        'x': {'type': 'object', 'x-variant-tag': 't', 'oneOf': arms},
+      });
+      expect(
+        _refusedSchema(
+          variant([
+            {
+              'properties': {
+                'u': {'type': 'string'},
+              },
+            },
+          ]),
+        ),
+        contains('#/properties/x/oneOf/0/properties/t'),
+      );
+      Map<String, Object?> arm(String tag) => {
+        'properties': {
+          't': {'const': tag},
+        },
+        'required': ['t'],
+      };
+      expect(
+        _refusedSchema(variant([arm('a'), arm('a')])),
+        contains('two arms are tagged `a`'),
+      );
+    });
+
+    test('a reference cycle through no class', () {
+      expect(
+        _refusedSchema({
+          'title': 'R',
+          'type': 'object',
+          'properties': {
+            'x': {r'$ref': r'#/$defs/A'},
+          },
+          r'$defs': {
+            'A': {r'$ref': r'#/$defs/A'},
+          },
+        }),
+        contains('cycle'),
+      );
+    });
+  });
+
+  group('what the generator accepts', () {
+    test('the root named by --name, a nullable root field, a def alias', () {
+      final text = generateTypes({
+        'type': 'object',
+        'properties': {
+          'when': {r'$ref': r'#/$defs/Stamp'},
+          'size': {
+            'anyOf': [
+              {'type': 'integer', 'minimum': -1, 'maximum': 1},
+              {'type': 'null'},
+            ],
+          },
+        },
+        r'$defs': {
+          'Stamp': {'type': 'string', 'format': 'date-time'},
+        },
+      }, name: 'event log');
+      expect(text, contains('final class EventLog {'));
+      expect(text, contains('final DateTime? when;'));
+      expect(text, contains('final int? size;'));
+      expect(text, isNot(contains('class Stamp')));
+      expect(text, contains('// dart format off'));
+    });
+
+    test('a root that is a reference to a definition', () {
+      final text = generateTypes({
+        r'$ref': r'#/$defs/Pair',
+        r'$defs': {
+          'Pair': {
+            'type': 'object',
+            'properties': {
+              'a': {'type': 'boolean'},
+            },
+            'required': ['a'],
+          },
+        },
+      });
+      expect(text, contains('final class Pair {'));
+    });
+
+    test('an enumeration and a variant at the root', () {
+      expect(
+        generateTypes({
+          'title': 'Mode',
+          'type': 'string',
+          'enum': ['a', 'b'],
+        }),
+        contains('enum Mode {'),
+      );
+      expect(
+        generateTypes({
+          'title': 'Shape',
+          'type': 'object',
+          'x-variant-tag': 'type',
+          'oneOf': [
+            {
+              'properties': {
+                'type': {'const': 'square'},
+                'side': {'type': 'number'},
+              },
+              'required': ['type', 'side'],
+            },
+          ],
+        }),
+        allOf(
+          contains('sealed class Shape {'),
+          contains('final class ShapeSquare extends Shape {'),
+        ),
+      );
+    });
+
+    test('a map of lists, a list of maps, a list of optionals', () {
+      final text = generateTypes(
+        _root({
+          'a': {
+            'type': 'object',
+            'additionalProperties': {
+              'type': 'array',
+              'items': {'type': 'integer'},
+            },
+          },
+          'b': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'additionalProperties': {'type': 'string'},
+            },
+          },
+          'c': {
+            'type': 'array',
+            'items': {
+              'type': ['string', 'null'],
+            },
+          },
+        }),
+      );
+      expect(text, contains('final Map<String, List<int>>? a;'));
+      expect(text, contains('final List<Map<String, String>>? b;'));
+      expect(text, contains('final List<String?>? c;'));
+    });
+  });
+}
