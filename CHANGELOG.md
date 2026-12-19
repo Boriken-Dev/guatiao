@@ -14,6 +14,14 @@ write now.
 
 ### Added
 
+- **Dart: value classes from a schema.** `dart run guatiao:kind types
+  SCHEMA -o FILE` writes, from the JSON Schema a type's `Schema` derive
+  renders, a class per object, an enum per choice of texts and a sealed
+  class per variant, each reading itself from a `Value` (`fromValue`,
+  strict, refusing a missing field or a wrong kind with its path) and
+  writing itself back (`toValue`), with `==` and `hashCode`. Constructs with
+  no Dart type (any value, a tuple, a union of several kinds) are refused
+  naming where. Plain Dart, on the web too.
 - **guatiao-serde's `anycfg` feature registers its formats into your
   anycfg.** `guatiao_serde::anycfg::register(&mut formats, Presentation::new())`
   adds `toml`, `json` and `yaml` (`yml` too), each only when the build has
