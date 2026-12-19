@@ -792,7 +792,9 @@ one of `BadValue`, `AllocFailed`, `WrongKind`, `NotFound`,
 refused a file a library asked it to read), `Internal`.
 `new BadValue('why')` carries its class's status. `Unparsed` extends
 `BadValue`. `LibraryNotFound`, `MissingSymbol` and
-`FloorMismatch` are this binding's own.
+`FloorMismatch` are this binding's own. The codes and every class but those
+three live in `src/status.ts`, which imports nothing, and guatiao-remote
+compiles it in.
 
 ## Threads
 
