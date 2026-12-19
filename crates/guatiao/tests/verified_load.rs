@@ -139,15 +139,58 @@ fn verifying(
     verifying_as(Placement::Held, check)
 }
 
-/// A registry checking every file with `check`, placed as `placement`.
+/// Whether this platform offers `Placement::Held`. Elsewhere (macOS,
+/// FreeBSD) the loader maps by path only, so a test that wants "the file
+/// held" gets a copy, which that platform maps by its path and reports as
+/// `Allowance::CopyByPath`.
+const HELD_OFFERED: bool = cfg!(any(windows, target_os = "linux"));
+
+/// What a strict load reports as allowances: nothing where the placement
+/// can be mapped by descriptor or by a held handle, `CopyByPath` where a
+/// copy can only be mapped by its path.
+fn strict_allowances() -> Vec<Allowance> {
+    if cfg!(any(windows, target_os = "linux")) {
+        Vec::new()
+    } else {
+        vec![Allowance::CopyByPath]
+    }
+}
+
+/// A copy directory of its own, for a placement that stands in for `Held`.
+fn stand_in_copies() -> PathBuf {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "verified-stand-in-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// `Placement::Held` where it is offered, else a copy in a fresh directory.
+fn held_or_copy() -> Placement {
+    if HELD_OFFERED {
+        Placement::Held
+    } else {
+        Placement::Copy(stand_in_copies())
+    }
+}
+
+/// A registry checking every file with `check`, placed as `placement`
+/// (`Held` becomes `held_or_copy()`).
 fn verifying_as(
     placement: Placement,
     check: impl Fn(&guatiao::library::Checked<'_>) -> Result<(), String> + Send + Sync + 'static,
 ) -> Registry {
+    let placement = if placement == Placement::Held {
+        held_or_copy()
+    } else {
+        placement
+    };
     let mut registry = Registry::new("verified-load-tests", "1.0");
     registry
         .set_verify(Some(Verify::new(placement, check)))
-        .expect("offered on Windows and Linux");
+        .expect("offered here");
     registry
 }
 
@@ -362,11 +405,12 @@ fn a_refusing_check_maps_nothing_and_an_accepting_one_loads() {
     assert_eq!(loaded.id, "verified_checked");
     let verified = loaded.verified().expect("loaded under a check");
     assert_eq!(verified.sha256, digest);
-    assert_eq!(verified.copy, None);
+    assert_eq!(verified.copy.is_some(), !HELD_OFFERED);
     assert!(!verified.reused);
-    assert!(
-        verified.allowances.is_empty(),
-        "a strict load allowances nothing"
+    assert_eq!(
+        verified.allowances,
+        strict_allowances(),
+        "a strict load allowances only what its placement implies"
     );
     assert_eq!(loaded.digest().unwrap(), Some(digest));
     assert_eq!(
@@ -490,7 +534,7 @@ fn a_file_open_for_writing_loads_strictly_from_its_sealed_copy() {
         .expect("held through its copy")
         .loaded()
         .expect("one provider");
-    assert!(loaded.verified().unwrap().allowances.is_empty());
+    assert_eq!(loaded.verified().unwrap().allowances, strict_allowances());
 }
 
 /// A scanned file replaced between its probe and its read: the filter
@@ -533,7 +577,7 @@ fn a_scanned_file_that_changes_its_declaration_is_unverifiable_unless_allowed() 
     let mut registry = Registry::new("verified-load-declaration", "1.0");
     registry
         .set_verify(Some(
-            Verify::new(Placement::Held, |_| Ok(())).allow(Allowance::ChangedDeclaration),
+            Verify::new(held_or_copy(), |_| Ok(())).allow(Allowance::ChangedDeclaration),
         ))
         .unwrap();
     let mut seen: Vec<String> = Vec::new();
@@ -559,10 +603,9 @@ fn a_scanned_file_that_changes_its_declaration_is_unverifiable_unless_allowed() 
     assert_eq!(report.loaded.len(), 1, "{report:?}");
     let loaded = registry.loaded().last().unwrap();
     assert_eq!(loaded.id, "verified_b", "the bytes read are what loaded");
-    assert_eq!(
-        loaded.verified().unwrap().allowances,
-        [Allowance::ChangedDeclaration]
-    );
+    let mut want = vec![Allowance::ChangedDeclaration];
+    want.extend(strict_allowances());
+    assert_eq!(loaded.verified().unwrap().allowances, want);
     assert_eq!(ran(&marker), ["verified_b"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -815,7 +858,7 @@ fn a_copy_is_written_once_and_reused_by_a_second_registry() {
     let verified = loaded.verified().unwrap();
     assert_eq!(verified.copy.as_deref(), Some(expected.as_path()));
     assert!(!verified.reused, "written by this load");
-    assert!(verified.allowances.is_empty(), "{:?}", verified.allowances);
+    assert_eq!(verified.allowances, strict_allowances());
     assert_eq!(std::fs::read(&expected).unwrap(), bytes);
     let written = std::fs::metadata(&expected).unwrap().modified().unwrap();
 
@@ -899,7 +942,7 @@ fn a_copy_needs_no_hold_on_the_original() {
         .expect("copied from the bytes read")
         .loaded()
         .expect("one provider");
-    assert!(loaded.verified().unwrap().allowances.is_empty());
+    assert_eq!(loaded.verified().unwrap().allowances, strict_allowances());
 }
 
 /// `copies` lists exactly the copies a directory holds, and
@@ -1127,10 +1170,9 @@ fn a_shared_copy_directory_is_unverifiable_unless_allowed() {
         ))
         .unwrap();
     let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
-    assert_eq!(
-        loaded.verified().unwrap().allowances,
-        [Allowance::SharedCopyDir]
-    );
+    let mut want = vec![Allowance::SharedCopyDir];
+    want.extend(strict_allowances());
+    assert_eq!(loaded.verified().unwrap().allowances, want);
     assert_eq!(ran(&p.marker), ["verified_checked"]);
 }
 
@@ -1205,6 +1247,18 @@ fn c_settings<'a>(seen: &mut Seen, placement: u32, allow: u32, dir: &'a str) -> 
     }
 }
 
+/// The C placement and directory standing for "held": `HELD` where it is
+/// offered, else a copy in a directory of its own, which that platform
+/// maps by its path.
+fn c_held(name: &str) -> (u32, String) {
+    if HELD_OFFERED {
+        (GUATIAO_PLACEMENT_HELD, String::new())
+    } else {
+        let dir = scratch(name).join("copies");
+        (GUATIAO_PLACEMENT_COPY, dir.to_string_lossy().into_owned())
+    }
+}
+
 fn c_registry() -> *mut guatiao::exports::library::HostRegistry {
     // SAFETY: the names are readable for the call.
     let reg = unsafe {
@@ -1226,7 +1280,8 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
     // SAFETY: every call below hands a live registry (or null on purpose)
     // and a settings struct readable for its size.
     unsafe {
-        let held = c_settings(&mut seen, GUATIAO_PLACEMENT_HELD, 0, "");
+        let (placement_held, dir_held) = c_held("c-setting");
+        let held = c_settings(&mut seen, placement_held, 0, &dir_held);
         assert_eq!(
             guatiao_registry_set_verify(core::ptr::null_mut(), &held),
             Status::GUATIAO_ERR_NULL
@@ -1268,6 +1323,16 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
         );
         assert_eq!(seen.released, 0, "a refused setting is never released");
 
+        if !HELD_OFFERED {
+            let mut refused = Seen::default();
+            let unoffered = c_settings(&mut refused, GUATIAO_PLACEMENT_HELD, 0, "");
+            assert_eq!(
+                guatiao_registry_set_verify(reg, &unoffered),
+                Status::GUATIAO_ERR_UNSUPPORTED
+            );
+            assert_eq!(refused.released, 0, "a refused setting is never released");
+        }
+
         let mut copying = Seen::default();
         let copy = c_settings(&mut copying, GUATIAO_PLACEMENT_COPY, 0, "copies");
         assert_eq!(guatiao_registry_set_verify(reg, &copy), Status::GUATIAO_OK);
@@ -1279,7 +1344,7 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
 
         assert_eq!(guatiao_registry_set_verify(reg, &held), Status::GUATIAO_OK);
         let mut second = Seen::default();
-        let replacing = c_settings(&mut second, GUATIAO_PLACEMENT_HELD, 0, "");
+        let replacing = c_settings(&mut second, placement_held, 0, &dir_held);
         assert_eq!(
             guatiao_registry_set_verify(reg, &replacing),
             Status::GUATIAO_OK
@@ -1296,7 +1361,7 @@ fn the_c_setting_refuses_what_it_cannot_take_and_releases_once() {
         );
 
         let mut third = Seen::default();
-        let kept = c_settings(&mut third, GUATIAO_PLACEMENT_HELD, 0, "");
+        let kept = c_settings(&mut third, placement_held, 0, &dir_held);
         assert_eq!(guatiao_registry_set_verify(reg, &kept), Status::GUATIAO_OK);
         guatiao_registry_free(reg);
         assert_eq!(third.released, 1, "freed with the registry");
@@ -1338,7 +1403,8 @@ fn a_c_check_refuses_and_accepts_and_the_report_says_so() {
         refuse: true,
         ..Seen::default()
     };
-    let settings = c_settings(&mut refusing, GUATIAO_PLACEMENT_HELD, 0, "");
+    let (placement_held, dir_held) = c_held("c-check-copies");
+    let settings = c_settings(&mut refusing, placement_held, 0, &dir_held);
     // SAFETY: a live registry and readable settings.
     assert_eq!(
         unsafe { guatiao_registry_set_verify(reg, &settings) },
@@ -1357,9 +1423,9 @@ fn a_c_check_refuses_and_accepts_and_the_report_says_so() {
     let mut accepting = Seen::default();
     let settings = c_settings(
         &mut accepting,
-        GUATIAO_PLACEMENT_HELD,
+        placement_held,
         GUATIAO_VERIFY_ALLOW_UNHELD,
-        "",
+        &dir_held,
     );
     // SAFETY: as above.
     assert_eq!(
@@ -1377,12 +1443,16 @@ fn a_c_check_refuses_and_accepts_and_the_report_says_so() {
         .and_then(|v| TryAsRef::try_as_ref(v))
         .expect("a verified load says so");
     assert_eq!(text(verified, "digest"), digest);
-    assert!(verified.get("copy").is_none());
+    assert_eq!(verified.get("copy").is_some(), !HELD_OFFERED);
     let allowances: &List = verified
         .get("allowances")
         .and_then(|v| TryAsRef::try_as_ref(v))
-        .expect("the allowances, empty");
-    assert!(allowances.is_empty(), "allowed, but nothing needed it");
+        .expect("the allowances");
+    assert_eq!(
+        allowances.len(),
+        strict_allowances().len(),
+        "allowed, but nothing needed it"
+    );
     assert_eq!(ran(&p.marker), ["verified_checked"]);
     drop(answer);
     // SAFETY: live and used nowhere else.
@@ -1966,11 +2036,12 @@ fn a_check_or_release_calling_its_own_registry_is_answered_busy() {
         from_check: Mutex::new(Vec::new()),
         from_release: Mutex::new(Vec::new()),
     }));
+    let (placement_held, dir_held) = c_held("c-reentry-copies");
     let settings = VerifySettings {
         struct_size: size_of::<VerifySettings<'_>>() as u32,
-        placement: GUATIAO_PLACEMENT_HELD,
+        placement: placement_held,
         allow: 0,
-        dir: Str::new(""),
+        dir: Str::new(&dir_held),
         ctx: (r as *const Reentry).cast_mut().cast(),
         check: Some(reentering_check),
         release: Some(reentering_release),
@@ -2220,10 +2291,9 @@ fn a_windows_copy_directory_others_may_write_is_unverifiable_unless_allowed() {
         ))
         .unwrap();
     let loaded = registry.load_file(&p.library).unwrap().loaded().unwrap();
-    assert_eq!(
-        loaded.verified().unwrap().allowances,
-        [Allowance::SharedCopyDir]
-    );
+    let mut want = vec![Allowance::SharedCopyDir];
+    want.extend(strict_allowances());
+    assert_eq!(loaded.verified().unwrap().allowances, want);
     assert_eq!(ran(&p.marker), ["verified_checked"]);
     drop(registry);
 
@@ -2350,8 +2420,9 @@ fn a_unix_copy_directory_is_judged_with_every_directory_above_it() {
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o1777)).unwrap();
     let mut sticky = verifying_as(Placement::Copy(dir.clone()), |_| Ok(()));
     let loaded = sticky.load_file(&p.library).unwrap().loaded().unwrap();
-    assert!(
-        loaded.verified().unwrap().allowances.is_empty(),
+    assert_eq!(
+        loaded.verified().unwrap().allowances,
+        strict_allowances(),
         "sticky is safe"
     );
     let copy = loaded.verified().unwrap().copy.clone().unwrap();
