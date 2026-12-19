@@ -611,7 +611,7 @@ A secret crosses as the value it holds; its schema marks it with
 `writeOnly: true` and `x-sensitive: true`.
 
 ```python
-from guatiao import redact
+from guatiao import redact, unredact
 
 shown = redact(schema, value, placeholder="[redacted]")   # a new Value; close it
 ```
@@ -621,6 +621,16 @@ schema marks (`x-sensitive` or `writeOnly`) is replaced at any depth, and
 whatever the schema does not describe, an undeclared key say, is hidden
 too. Local `$ref`s are followed. `WrongKind` for a schema that is not a
 map.
+
+**Putting secrets back.** `unredact(schema, submitted, stored,
+placeholder="[redacted]")` is the other half: `submitted` is what a form
+returned from a `redact`ed `stored`, and the copy has every secret position
+holding `placeholder` replaced by the value at the same position in
+`stored` (positions pair by key, list index and the arm a variant
+selects); a secret the person retyped is kept, and a value not at a secret
+position is kept as submitted. Redacting then unredacting an unchanged form
+returns `stored`. `BadValue` for a placeholder with nothing stored there;
+`WrongKind` for a schema that is not a map. A new `Value`; close it.
 
 **Where a value differs.** `differences(schema, value, baseline=None,
 placeholder="***")` lists where `value` departs from `baseline`, or from the
