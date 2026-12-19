@@ -18,6 +18,13 @@ if(NOT CMAKE_Fortran_COMPILE_OPTIONS_PIC AND NOT WIN32)
   set(CMAKE_Fortran_COMPILE_OPTIONS_PIC "-fPIC")
 endif()
 
+# Intel's runtime DLLs are not beside the library, so every object in it,
+# the binding's and the kinds' included, links the static runtime: a mix
+# of the two fails to link.
+if(WIN32 AND CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+endif()
+
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../bindings/fortran/guatiao guatiao_fortran)
 
 add_library(greeter_kind_fortran STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../greeter_kind/fortran/src/greeter_kinds.F90)
@@ -40,8 +47,5 @@ if(WIN32)
   if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     # No libgfortran DLL for a host to find beside the library.
     target_link_options(fortran_greeter PRIVATE -static)
-  elseif(CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
-    # Nor Intel's runtime DLLs, which a host would look for on PATH.
-    set_target_properties(fortran_greeter PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
   endif()
 endif()
