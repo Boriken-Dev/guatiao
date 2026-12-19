@@ -15,7 +15,7 @@ module guatiao_schema
   implicit none
   private
 
-  public :: guatiao_validate, guatiao_redact, guatiao_schema_builder, &
+  public :: guatiao_validate, guatiao_redact, guatiao_unredact, guatiao_schema_builder, &
             guatiao_object_schema, guatiao_config, &
             guatiao_schema_of, guatiao_decode_config
 
@@ -113,6 +113,45 @@ contains
         st = gt_schema_redact(ps, pv, gt_view(placeholder), gt_default_alloc(), out)
         if (st == GUATIAO_OK) then
           shown = answer
+        else
+          msg = 'guatiao: the schema is not a map'
+        end if
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> `submitted` (what a form returned from `guatiao_redact` of `stored`)
+  !> with every secret position holding `placeholder` replaced by the value
+  !> at the same position in `stored`: the positions `guatiao_redact`
+  !> replaces, paired by key, list index and the arm a variant selects. A
+  !> secret holding anything else is kept as typed. `GUATIAO_ERR_BAD_VALUE`
+  !> for a placeholder with nothing stored there.
+  recursive subroutine guatiao_unredact(schema, submitted, stored, placeholder, restored, stat, errmsg)
+    type(guatiao_value), intent(in) :: schema, submitted, stored
+    character(*), intent(in), target :: placeholder
+    type(guatiao_value), intent(inout) :: restored
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: ps, pf, pt, out
+    integer :: st
+    character(:), allocatable :: msg
+    type(guatiao_value) :: answer
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) then
+      ps = gt_node(schema)
+      pf = gt_node(submitted)
+      pt = gt_node(stored)
+      if (.not. c_associated(ps) .or. .not. c_associated(pf) .or. .not. c_associated(pt)) then
+        st = GUATIAO_ERR_NOT_FOUND
+        msg = 'guatiao: nothing to unredact'
+      else
+        call gt_new_owned(answer, gt_default_alloc(), out)
+        st = gt_schema_unredact(ps, pf, pt, gt_view(placeholder), gt_default_alloc(), out)
+        if (st == GUATIAO_OK) then
+          restored = answer
+        else if (st == GUATIAO_ERR_BAD_VALUE) then
+          msg = 'guatiao: a placeholder stands where the stored value has nothing'
         else
           msg = 'guatiao: the schema is not a map'
         end if

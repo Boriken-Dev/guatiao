@@ -59,6 +59,7 @@ program test_schema
   call a_config_type_describes_itself()
   call decodes_what_fits_and_refuses_what_does_not()
   call redacts_every_secret()
+  call unredacts_untouched_secrets()
   call finish('schema')
 
 contains
@@ -111,6 +112,25 @@ contains
     call check_text(item%string_or(''), '[redacted]', 'the secret hidden')
     item = shown%key('prefix')
     call check_text(item%string_or(''), 'hey', 'the rest kept')
+  end subroutine
+
+  subroutine unredacts_untouched_secrets()
+    type(guatiao_value) :: schema, shown, same, item
+    type(shout_config) :: proto
+    integer :: st
+    schema = guatiao_schema_of(proto)
+    call guatiao_redact(schema, json('{"prefix": "hey", "token": "s3cret"}'), '[redacted]', shown)
+    call guatiao_unredact(schema, shown, json('{"prefix": "hey", "token": "s3cret"}'), '[redacted]', same)
+    item = same%key('token')
+    call check_text(item%string_or(''), 's3cret', 'the untouched secret put back')
+    call guatiao_unredact(schema, json('{"prefix": "yo", "token": "typed"}'), &
+                          json('{"prefix": "hey", "token": "s3cret"}'), '[redacted]', same)
+    item = same%key('token')
+    call check_text(item%string_or(''), 'typed', 'a retyped secret kept')
+    item = same%key('prefix')
+    call check_text(item%string_or(''), 'yo', 'the rest as submitted')
+    call guatiao_unredact(schema, shown, json('{"prefix": "hey"}'), '[redacted]', same, st)
+    call check_status(st, GUATIAO_ERR_BAD_VALUE, 'a placeholder with nothing stored')
   end subroutine
 
 end program test_schema
