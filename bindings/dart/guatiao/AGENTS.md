@@ -397,7 +397,8 @@ slots: [{name, required, fallible, args, answer}]}]}`, the format on the
 docs site's encodings page), and
 
 ```text
-dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]... [--check]
+dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]...
+  [--remote FILE [--remote-import KIND=URI]...] [--check]
 ```
 
 writes the Dart for it (commit the file; `--check` writes nothing and
@@ -418,6 +419,12 @@ kind may name itself. For each kind, named in PascalCase
 | `abstract interface class GreeterShout`, ... | one per optional slot, `<Kind><Slot>`: a provider implements the ones it serves |
 | `final class GreeterRemote extends KindRemote implements Greeter, GreeterShout, ...` | what a caller holds: a method per slot |
 | `final class GreeterKind extends Kind<GreeterRemote>` | the kind as data, and the glue that calls and serves its table |
+
+`--remote FILE` writes a second library of the same kinds for a program
+that reaches providers over a link (see "remote" below), importing no
+`dart:ffi` and so fit for a page: per kind a `GreeterClient`. `--check`
+covers both files; `--remote-import KIND=URI` is `--import` for it (the
+remote library written for the other document).
 
 What each side sees, per description type:
 
@@ -830,6 +837,25 @@ await link.close();
   it; a value in it is read as strictly as the wire encoding states (a
   length in its shortest form, the JSON number grammar, a bool byte of 0
   or 1, no key repeated).
+- **Typed clients**: `dart run guatiao:kind DOCUMENT -o FILE --remote
+  FILE` writes, per kind, `GreeterClient` (`final class ... extends
+  KindClient`; an object kind extends `ObjectClient`), a method per slot
+  with the slot's Dart types, each returning a `Future` and converting
+  as `RemoteCallee.call` does. `GreeterClient(table)` wraps a
+  `RemoteTable` (`ArgumentError` for another kind's), `GreeterClient.of(
+  provider)` answers `null` when the provider has no such table; an
+  object answered is its kind's client (`ConversationClient`), with
+  `release()` and `alive`. Types: integers `int` (an answer a 64-bit
+  `int` or `dart2js` cannot hold exactly is a `RangeError`: use
+  `call`), `f32`/`f64` `double`, `str`/`text` `String`, `bytes`
+  `List<int>`, `bytes_mut` a `Uint8List` written in place, `value`
+  `Object?`, `map` `Map<String, Object?>` and `list` `List<Object?>`
+  (lent ones written back in place), an object taken or lent `Object`: a
+  `Served` of that kind or another client. `has('greet_into')` asks
+  whether the far side fills an optional slot; one unfilled throws
+  `Unsupported`. A slot named `callee`, `has`, `invoke`, `object`,
+  `alive` or `release` is refused when writing the clients. No sync
+  interfaces here: a provider this side serves is a `Served`.
 - `RemoteKind` (`name`, `object`, `slots`, `slot(name)`), `RemoteSlot`
   (`name`, `index`, `required`, `fallible`, `args`, `answer`),
   `RemoteArg` (`name`, `type`, `kind`, `pass`, `nullable`),

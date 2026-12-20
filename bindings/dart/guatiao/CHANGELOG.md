@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Typed clients over a remote link**: `dart run guatiao:kind DOCUMENT -o
+  FILE --remote FILE` also writes, per kind, a `<Kind>Client` (a method
+  per slot with the slot's Dart types, each a `Future`, objects answered
+  as their kind's client) over `package:guatiao/remote.dart`, with no
+  `dart:ffi`, so a page calls `GreeterClient.of(provider)!.greet('web')`
+  instead of `table.call('greet', ['web'])`. `generateRemoteKinds` writes
+  the same from code; `KindClient` and `ObjectClient` are the base
+  classes, exported from `package:guatiao/remote.dart`. `--remote-import`
+  is `--import` for the second file.
 - **Value classes written from a schema**: `dart run guatiao:kind types
   SCHEMA -o FILE [--name NAME] [--check]` and `generateTypes` in
   `package:guatiao/types.dart` write, from a JSON Schema document of the

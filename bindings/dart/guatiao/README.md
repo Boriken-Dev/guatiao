@@ -272,6 +272,16 @@ final library = Library('my_greeters', '1.0.0', offers: [
 reg.registerLibrary(library);   // my_greeters_hello, for any host in the process
 ```
 
+For a page, or any program that reaches providers through a server,
+add `--remote lib/greeter_kind_remote.dart`: the same kinds as
+`GreeterClient`-style classes over `package:guatiao/remote.dart`, with no
+`dart:ffi`, a method per slot returning a `Future`:
+
+```dart
+final greeter = GreeterClient.of(provider)!;   // a RemoteProvider's table
+print(await greeter.greet('web'));             // {greeting: hello, web}
+```
+
 The analyzer refuses a provider that lacks a required method or types
 one wrongly. `dart run guatiao:kind identity` writes the library's id and
 version from `pubspec.yaml`, for `Library.of(packageLibrary, ...)`. In a
@@ -393,7 +403,7 @@ words when it gave any.
 | `package:guatiao/wasm.dart` | the same on the web: `WasmModule`, `Address`, `withScratch`, `openSurface`, `takeValue`, `freeNode`, `checkStatus` |
 | `package:guatiao/time.dart` | `PlainDate`, `PlainTime`, `PlainDateTime`, `Span`, `parseTimestamp`, `formatTimestamp`, `toDuration`, `fromDuration`, `normalize` |
 | `package:guatiao/wire.dart` | channel frames (`announce`, `send`, `close`), `Receiver`, `Event`, the refusals |
-| `package:guatiao/remote.dart` | a server's providers over WebSocket, in plain Dart (a browser page included): `RemoteLink`, `RemoteTable`, `RemoteObject`, `Served` |
+| `package:guatiao/remote.dart` | a server's providers over WebSocket, in plain Dart (a browser page included): `RemoteLink`, `RemoteTable`, `RemoteObject`, `Served`, `KindClient` (the base of the `<Kind>Client` classes `guatiao:kind --remote` writes) |
 | `package:guatiao/hook.dart` | for a package's build hook: `buildHook`, `buildLibrary`, `rustTarget`, `HookFailure` |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/bindings/dart/guatiao/AGENTS.md)
