@@ -811,7 +811,8 @@ cannot run until it does.
 
 koffi runs a synchronous native call on a stack of its own. Another
 runtime embedded in the process that judges its stack by address can
-misjudge it: on macOS, CPython 3.14 served through guatiao-source-py in a Node
-process does not free an object dropped during such a call. On Linux the
-bridge tells CPython which stack the call runs on, and it frees, as it
-does on Windows and FreeBSD.
+misjudge it: CPython 3.14 takes that stack for an overflowing one and never
+deallocates an object dropped during such a call. On Linux and macOS the
+guatiao-source-py bridge tells CPython which stack the call runs on (from
+`/proc/self/maps`, or `mach_vm_region`), and it frees, as it does on Windows
+and FreeBSD.

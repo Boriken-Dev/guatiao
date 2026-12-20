@@ -17,7 +17,7 @@ import { libraryOf } from '../src/provide.js';
 import { adopt } from '../src/value.js';
 import { Counter, Greeter } from '../../../../examples/greeter_kind/node/greeter_kind.js';
 import { Counting, REPO } from './helpers.js';
-import { PYTHON_FREES_HERE, bridge, bridgeConfig, cLibraries, workspaceLibrary } from './native.js';
+import { bridge, bridgeConfig, cLibraries, workspaceLibrary } from './native.js';
 import { libraryDir } from './setup.js';
 
 const NODE_GREETER = path.join(REPO, 'examples', 'node_provider', 'node_greeter', 'greeters.ts');
@@ -143,7 +143,7 @@ describe('a Node host calls every greeter', () => {
     if (which !== 'python') expect(liveObjects()).toBe(before);
   });
 
-  (PYTHON_FREES_HERE ? it : it.fails)('python lets go of the listener a closed conversation held', (ctx) => {
+  it('python lets go of the listener a closed conversation held', (ctx) => {
     const remote = greeter('python', (note) => ctx.skip(note));
     const before = liveObjects();
     remote.start(new Ear()).close();
@@ -267,7 +267,7 @@ describe('a Rust caller calls every greeter through its proxy', () => {
         transcript: 'hi\nagain',
         refused: {},
         heard: ['hi', 'again'],
-        dropped: which !== 'python' || PYTHON_FREES_HERE,
+        dropped: true,
       });
     }
   });
