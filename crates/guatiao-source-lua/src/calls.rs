@@ -293,7 +293,7 @@ impl Handle {
     }
 
     /// Calls slot `slot` with `args`.
-    fn call(&mut self, slot: usize, args: Vec<Arg<'_>>) -> Result<Answer, ProviderError> {
+    fn call(&self, slot: usize, args: Vec<Arg<'_>>) -> Result<Answer, ProviderError> {
         self.held.call(&self.caller, slot, args)
     }
 }
@@ -346,7 +346,10 @@ fn call_slot(lua: &Lua, name: &str, args: LuaMultiValue) -> LuaResult<LuaMultiVa
     let rest: Vec<LuaValue> = args.collect();
     let mut prepared = prepare(lua, described, rest)?;
     let answer = {
-        let mut handle = me.borrow_mut::<Handle>()?;
+        // Shared, so a table this call serves can call the same handle
+        // back while the call is open.
+        let handle = me.borrow::<Handle>()?;
+        let _open = crate::served::outgoing(lua);
         Prepared::with_args(&mut prepared, |args| handle.call(slot, args))
     };
     settle(lua, prepared)?;

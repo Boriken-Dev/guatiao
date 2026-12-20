@@ -367,3 +367,43 @@ return { providers = { word = Word, down = Down } }
     drop(lua);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The Lua greeters run on the source's own thread, and a table this host
+/// hands them is called from there while the host is inside the call:
+/// told as a lent listener, called back into the greeter, kept by a
+/// conversation and told again by a later call.
+#[test]
+fn a_lua_host_is_called_back_by_the_lua_greeters_from_their_thread() {
+    let Some(source) = artifacts::library("guatiao_source_lua") else {
+        println!("skipped: this crate's own file is not built; `cargo build` first");
+        return;
+    };
+    let args = vec![
+        repo()
+            .join("examples/greeter_kind/include/greeter_kind.kinds.json")
+            .display()
+            .to_string(),
+        "--source".into(),
+        source.display().to_string(),
+        format!(
+            "dirs={}",
+            repo().join("examples/lua_provider").display()
+        ),
+        format!(
+            "kinds={}",
+            repo()
+                .join("examples/greeter_kind/include/greeter_kind.kinds.json")
+                .display()
+        ),
+    ];
+    let lua = Lua::new();
+    let printed = run_host(&lua, &args).unwrap_or_else(|e| panic!("{e}"));
+    println!("{printed}");
+    for line in [
+        "lua_greeter_hello told a lent listener: hello, di",
+        "lua_greeter_hello answered a call from its listener: hello, zed",
+        "lua_greeter_hello held a conversation: one",
+    ] {
+        assert!(printed.contains(line), "{line} missing:\n{printed}");
+    }
+}

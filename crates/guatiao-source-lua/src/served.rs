@@ -5,14 +5,16 @@
 //! A Lua table of an object kind's methods, served as an object of that
 //! kind: what Lua code hands a slot that takes a listener.
 //!
-//! The object is called on its Lua state's thread, while that thread is
-//! inside the call that handed it over or a later one; a call from any
-//! other thread is refused, since the state cannot be reached from there.
+//! The object is called on the thread that runs its Lua state, or, while
+//! that thread is inside a call to a provider, on a thread the provider
+//! calls it from (see [`crate::baton`]). A call made when the state's
+//! thread is in no call is refused `GUATIAO_ERR_BUSY`: nothing would run
+//! the state until its thread comes back, which may be never.
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
-use core::cell::RefCell;
-use std::thread::{self, ThreadId};
+use core::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use guatiao::library::ProviderError;
 use guatiao::library::kind::{
@@ -23,23 +25,84 @@ use guatiao_bridge::Held;
 use guatiao_libffi::Libffi;
 use mlua::prelude::*;
 
+use crate::baton::{Baton, OnBaton, Outgoing};
 use crate::calls::{self, Handle, Outcome, ReadBack, Received};
 
-/// One thread's served objects, and the tables they are served through.
+/// What one Lua state serves: its objects, by the number each was served
+/// under, and who may run the state to call them.
+pub(crate) struct Shared {
+    baton: Arc<Baton>,
+    objects: Mutex<BTreeMap<usize, OnBaton<(mlua::WeakLua, LuaTable)>>>,
+    /// Objects let go from a thread that could not run the state to drop
+    /// them: the next thread that runs it does.
+    doomed: Mutex<Vec<usize>>,
+    next: AtomicUsize,
+}
+
+impl Shared {
+    fn new() -> Shared {
+        Shared {
+            baton: Arc::new(Baton::new()),
+            objects: Mutex::new(BTreeMap::new()),
+            doomed: Mutex::new(Vec::new()),
+            next: AtomicUsize::new(0),
+        }
+    }
+
+    /// Drops the objects let go. Called by the thread running the state.
+    fn reap(&self) {
+        let doomed = core::mem::take(&mut *self.doomed.lock().unwrap_or_else(|e| e.into_inner()));
+        if doomed.is_empty() {
+            return;
+        }
+        let gone: Vec<_> = {
+            let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+            doomed.iter().filter_map(|ctx| objects.remove(ctx)).collect()
+        };
+        drop(gone);
+    }
+}
+
+/// The state's served objects, made on first use.
+fn shared(lua: &Lua) -> Arc<Shared> {
+    if let Some(s) = lua.app_data_ref::<Arc<Shared>>() {
+        return Arc::clone(&s);
+    }
+    let s = Arc::new(Shared::new());
+    lua.set_app_data(Arc::clone(&s));
+    s
+}
+
+/// A call to a provider that this thread is inside: until it drops, a
+/// thread that provider calls back from may run the state's served
+/// objects. A state that serves none has nothing to hold.
+pub(crate) struct OpenCall {
+    shared: Arc<Shared>,
+    open: Option<Outgoing>,
+}
+
+impl Drop for OpenCall {
+    fn drop(&mut self) {
+        drop(self.open.take());
+        self.shared.reap();
+    }
+}
+
+/// Marks this thread as inside a call to a provider.
+pub(crate) fn outgoing(lua: &Lua) -> Option<OpenCall> {
+    let shared = Arc::clone(&*lua.app_data_ref::<Arc<Shared>>()?);
+    let open = Some(shared.baton.outgoing());
+    Some(OpenCall { shared, open })
+}
+
+/// The tables a state's objects are served through, one per kind and set of
+/// methods.
 #[derive(Default)]
-struct Served {
-    next: usize,
-    objects: BTreeMap<usize, (mlua::WeakLua, LuaTable)>,
-    tables: BTreeMap<(String, u32, String), Arc<ServedTable>>,
-}
+struct Tables(BTreeMap<(String, u32, String), Arc<ServedTable>>);
 
-std::thread_local! {
-    static SERVED: RefCell<Served> = RefCell::new(Served::default());
-}
-
-/// Serves the objects of the thread it was made on.
+/// Serves the objects of one Lua state.
 struct LuaServe {
-    thread: ThreadId,
+    shared: Arc<Shared>,
 }
 
 impl Serve for LuaServe {
@@ -50,15 +113,19 @@ impl Serve for LuaServe {
         slot: usize,
         args: Vec<Arg<'_>>,
     ) -> Result<Answer, ProviderError> {
-        if thread::current().id() != self.thread {
-            return Err(ProviderError::new(
-                Status::GUATIAO_ERR_INTERNAL,
-                "a Lua object was called from a thread other than its Lua state's",
-            ));
-        }
+        let _running = self
+            .shared
+            .baton
+            .serve(true)
+            .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BUSY, &why.words()))?;
         let gone = || ProviderError::new(Status::GUATIAO_ERR_GONE, "the Lua object is gone");
-        let (weak, table) = SERVED
-            .with(|s| s.borrow().objects.get(&ctx).cloned())
+        let (weak, table) = self
+            .shared
+            .objects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&ctx)
+            .map(|o| o.0.clone())
             .ok_or_else(gone)?;
         let lua = weak.try_upgrade().ok_or_else(gone)?;
         let described = &kind.slots()[slot];
@@ -74,9 +141,14 @@ impl Serve for LuaServe {
     }
 
     fn destroy(&self, ctx: usize) {
-        if thread::current().id() == self.thread {
-            let gone = SERVED.with(|s| s.borrow_mut().objects.remove(&ctx));
-            drop(gone);
+        self.shared
+            .doomed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(ctx);
+        // A state nobody can run now drops it when one next does.
+        if let Ok(_running) = self.shared.baton.serve(false) {
+            self.shared.reap();
         }
     }
 }
@@ -291,7 +363,7 @@ pub(crate) fn keep_pcall(lua: &Lua) -> LuaResult<()> {
     pcall(lua).map(drop)
 }
 
-/// `table` as an object of `kind`, served on this thread.
+/// `table` as an object of `kind`, served by `lua`'s state.
 pub(crate) fn object(lua: &Lua, kind: &str, table: LuaTable) -> LuaResult<RawObject> {
     let described = calls::kind(lua, kind)?;
     if !described.object() {
@@ -315,36 +387,199 @@ pub(crate) fn object(lua: &Lua, kind: &str, table: LuaTable) -> LuaResult<RawObj
         described.floor_hash(),
         implemented.join(","),
     );
-    let served = SERVED.with(|s| -> LuaResult<Arc<ServedTable>> {
-        let mut s = s.borrow_mut();
-        if let Some(t) = s.tables.get(&key) {
-            return Ok(Arc::clone(t));
+    let shared = shared(lua);
+    shared.reap();
+    let known = lua
+        .app_data_ref::<Tables>()
+        .and_then(|t| t.0.get(&key).cloned());
+    let served = match known {
+        Some(t) => t,
+        None => {
+            let made = Arc::new(
+                ServedTable::new(
+                    Arc::clone(&described),
+                    |slot| implemented.iter().any(|n| n == slot.name()),
+                    Arc::new(LuaServe {
+                        shared: Arc::clone(&shared),
+                    }),
+                    &Libffi,
+                )
+                .map_err(|e| LuaError::runtime(e.to_string()))?,
+            );
+            // An object may be destroyed after its state is gone, by
+            // whoever holds it then: its table stays for the process.
+            core::mem::forget(Arc::clone(&made));
+            if lua.app_data_ref::<Tables>().is_none() {
+                lua.set_app_data(Tables::default());
+            }
+            if let Some(mut tables) = lua.app_data_mut::<Tables>() {
+                tables.0.insert(key, Arc::clone(&made));
+            }
+            made
         }
-        let made = Arc::new(
-            ServedTable::new(
-                Arc::clone(&described),
-                |slot| implemented.iter().any(|n| n == slot.name()),
-                Arc::new(LuaServe {
-                    thread: thread::current().id(),
-                }),
-                &Libffi,
-            )
-            .map_err(|e| LuaError::runtime(e.to_string()))?,
-        );
-        // An object may be destroyed after this thread ends, by whoever
-        // holds it then: its table stays for the process.
-        core::mem::forget(Arc::clone(&made));
-        s.tables.insert(key, Arc::clone(&made));
-        Ok(made)
-    })?;
-    let ctx = SERVED.with(|s| {
-        let mut s = s.borrow_mut();
-        s.next += 1;
-        let ctx = s.next;
-        s.objects.insert(ctx, (lua.weak(), table));
-        ctx
-    });
+    };
+    let ctx = shared.next.fetch_add(1, Ordering::Relaxed) + 1;
+    shared
+        .objects
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(ctx, OnBaton((lua.weak(), table)));
     served
         .object(ctx)
         .ok_or_else(|| LuaError::runtime(format!("`{kind}` is not an object kind")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::thread;
+
+    use guatiao::library::kind::Caller;
+
+    use super::*;
+
+    /// A state that knows the example kinds, and a table of the
+    /// `listener` kind that keeps what it hears in the global `heard`.
+    fn listening() -> (Lua, RawObject) {
+        let lua = Lua::new();
+        let kinds = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/greeter_kind/include/greeter_kind.kinds.json");
+        calls::known(&lua)
+            .expect("kinds")
+            .kinds
+            .load(&kinds, None)
+            .expect("the example kinds");
+        lua.globals()
+            .set("heard", lua.create_table().expect("table"))
+            .expect("set");
+        let ear: LuaTable = lua
+            .load(
+                "return { heard = function(self, what) heard[#heard + 1] = what; \
+                 if what == 'panic' then error('on request') end end }",
+            )
+            .eval()
+            .expect("a table");
+        let raw = object(&lua, "listener", ear).expect("served");
+        (lua, raw)
+    }
+
+    /// Calls `heard(what)` on `raw` from a thread of its own.
+    fn tell_from_a_thread(
+        lua: &Lua,
+        raw: RawObject,
+        what: &'static str,
+    ) -> (RawObject, Result<Answer, ProviderError>) {
+        let kind = calls::kind(lua, "listener").expect("known");
+        let (slot, _) = kind.slot("heard").expect("a slot");
+        let caller = Caller::new(kind, &Libffi).expect("a caller");
+        thread::spawn(move || {
+            let mut raw = raw;
+            let answer = raw.call(&caller, slot, vec![Arg::Str(what)]);
+            (raw, answer)
+        })
+        .join()
+        .expect("joined")
+    }
+
+    fn heard(lua: &Lua) -> Vec<String> {
+        let t: LuaTable = lua.globals().get("heard").expect("heard");
+        t.sequence_values::<String>().map(|s| s.expect("text")).collect()
+    }
+
+    #[test]
+    fn a_thread_the_provider_calls_from_runs_the_table_while_its_owner_is_in_a_call() {
+        let (lua, raw) = listening();
+        let open = outgoing(&lua).expect("a state that serves an object");
+        let (raw, answer) = tell_from_a_thread(&lua, raw, "hello");
+        answer.expect("served");
+        drop(open);
+        assert_eq!(heard(&lua), ["hello"]);
+        drop(raw);
+    }
+
+    #[test]
+    fn a_call_when_its_owner_is_in_no_call_is_refused_not_waited_for() {
+        let (lua, raw) = listening();
+        let (raw, answer) = tell_from_a_thread(&lua, raw, "nobody");
+        let e = answer.expect_err("refused");
+        assert_eq!(e.status, Status::GUATIAO_ERR_BUSY);
+        assert!(heard(&lua).is_empty());
+        // And once the owner is in a call again, it is served.
+        let open = outgoing(&lua).expect("served");
+        let (raw, answer) = tell_from_a_thread(&lua, raw, "now");
+        answer.expect("served");
+        drop(open);
+        assert_eq!(heard(&lua), ["now"]);
+        drop(raw);
+    }
+
+    #[test]
+    fn the_owner_calling_its_own_table_runs_it_there_and_then() {
+        let (lua, mut raw) = listening();
+        let kind = calls::kind(&lua, "listener").expect("known");
+        let (slot, _) = kind.slot("heard").expect("a slot");
+        let caller = Caller::new(kind, &Libffi).expect("a caller");
+        raw.call(&caller, slot, vec![Arg::Str("here")])
+            .expect("served");
+        assert_eq!(heard(&lua), ["here"]);
+    }
+
+    #[test]
+    fn calls_from_several_threads_are_served_one_at_a_time() {
+        let (lua, first) = listening();
+        let kind = calls::kind(&lua, "listener").expect("known");
+        let (slot, _) = kind.slot("heard").expect("a slot");
+        let ear: LuaTable = lua
+            .load("return { heard = function(self, what) heard[#heard + 1] = what end }")
+            .eval()
+            .expect("a table");
+        let mut objects = vec![first];
+        for _ in 1..4 {
+            objects.push(object(&lua, "listener", ear.clone()).expect("served"));
+        }
+        let open = outgoing(&lua).expect("served");
+        let threads: Vec<_> = objects
+            .into_iter()
+            .map(|mut raw| {
+                let caller = Caller::new(Arc::clone(&kind), &Libffi).expect("a caller");
+                thread::spawn(move || {
+                    for _ in 0..25 {
+                        raw.call(&caller, slot, vec![Arg::Str("x")])
+                            .expect("served");
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().expect("joined");
+        }
+        drop(open);
+        assert_eq!(heard(&lua).len(), 100);
+    }
+
+    #[test]
+    fn a_table_that_raises_answers_a_refusal_and_the_state_goes_on() {
+        let (lua, raw) = listening();
+        let open = outgoing(&lua).expect("served");
+        let (raw, answer) = tell_from_a_thread(&lua, raw, "panic");
+        let e = answer.expect_err("the table raised");
+        assert_eq!(e.status, Status::GUATIAO_ERR_INTERNAL);
+        let (raw, answer) = tell_from_a_thread(&lua, raw, "after");
+        answer.expect("served");
+        drop(open);
+        assert_eq!(heard(&lua), ["panic", "after"]);
+        drop(raw);
+    }
+
+    #[test]
+    fn an_object_let_go_from_a_thread_that_cannot_run_the_state_is_dropped_later() {
+        let (lua, raw) = listening();
+        // Dropped on another thread while the owner is in no call: kept
+        // for the thread that next runs the state.
+        thread::spawn(move || drop(raw)).join().expect("joined");
+        let shared = shared(&lua);
+        assert_eq!(shared.objects.lock().unwrap().len(), 1);
+        shared.reap();
+        assert_eq!(shared.objects.lock().unwrap().len(), 0);
+    }
 }

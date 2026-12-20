@@ -31,10 +31,11 @@ compile_error!("LuaJIT serves no source: its operations limit does not hold for 
 #[cfg(all(feature = "module", feature = "luau"))]
 compile_error!("Luau has no loadable modules");
 
+mod baton;
 mod calls;
 #[cfg(feature = "source")]
 mod engine;
-// The `extern "C"` surface: `guatiao_source`. The one module with `unsafe`.
+// The `extern "C"` surface: `guatiao_source`. With `baton`, the modules with `unsafe`.
 #[cfg(feature = "source")]
 #[allow(unsafe_code)]
 mod exports;
