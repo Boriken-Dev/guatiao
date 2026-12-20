@@ -246,6 +246,8 @@ Uint8List dartToWire(Object? obj) {
 }
 
 final class _Writer {
+  static const _utf8 = Utf8Encoder();
+
   Uint8List _buf = Uint8List(256);
   int _len = 0;
 
@@ -279,6 +281,52 @@ final class _Writer {
     _len += data.length;
   }
 
+  /// [text] behind its length. ASCII, nearly all text, is copied a unit at a
+  /// time with no intermediate buffer; from the first other unit the rest is
+  /// encoded by the UTF-8 encoder (a lone surrogate becomes U+FFFD, as
+  /// `utf8.encode` writes it) and the length is corrected in place.
+  void text(String text) {
+    final n = text.length;
+    final mark = _len;
+    count(n);
+    final lead = _len - mark;
+    _room(n);
+    final buf = _buf;
+    var at = _len;
+    var i = 0;
+    for (; i < n; i++) {
+      final c = text.codeUnitAt(i);
+      if (c >= 0x80) break;
+      buf[at++] = c;
+    }
+    if (i == n) {
+      _len = at;
+      return;
+    }
+    final rest = _utf8.convert(text, i);
+    final total = i + rest.length;
+    final size = _countSize(total);
+    _len = at;
+    _room(size - lead + rest.length);
+    if (size != lead) {
+      _buf.setRange(mark + size, mark + size + i, _buf, mark + lead);
+    }
+    _len = mark;
+    count(total);
+    _len += i;
+    _buf.setRange(_len, _len + rest.length, rest);
+    _len += rest.length;
+  }
+
+  static int _countSize(int n) {
+    var size = 1;
+    while (n >= 0x80) {
+      n >>= 7;
+      size++;
+    }
+    return size;
+  }
+
   void ascii(String text) {
     count(text.length);
     _room(text.length);
@@ -292,7 +340,7 @@ final class _Writer {
   void value(Object? obj, int depth) {
     if (obj is String) {
       byte(4);
-      bytes(utf8.encode(obj));
+      text(obj);
     } else if (obj == null) {
       byte(1);
     } else if (obj is bool) {
@@ -322,7 +370,7 @@ final class _Writer {
         if (key is! String) {
           throw ArgumentError.value(key, 'key', 'a map key must be a String');
         }
-        bytes(utf8.encode(key));
+        text(key);
         value(entry.value, depth + 1);
       }
     } else if (obj is List) {
