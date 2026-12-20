@@ -32,6 +32,7 @@
 /// may call back while a call is open.
 library;
 
+export 'src/remote/client.dart' show KindClient, ObjectClient;
 export 'src/remote/described.dart'
     show RemoteAnswer, RemoteArg, RemoteKind, RemoteSlot;
 export 'src/remote/link.dart'

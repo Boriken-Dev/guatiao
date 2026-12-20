@@ -21,6 +21,9 @@ import 'package:guatiao/src/remote/codec.dart';
 import 'package:guatiao/src/remote/proof.dart' as proof;
 import 'package:test/test.dart';
 
+// The generated clients of the example package, which depends on this one.
+// ignore: avoid_relative_lib_imports
+import '../../../../examples/greeter_kind/dart/lib/greeter_kind_remote.dart';
 import 'remote_key.dart';
 import 'support.dart';
 
@@ -310,6 +313,60 @@ void main() {
     final counter = hello.table('counter')!;
     final first = await counter.call('count') as int;
     expect(await counter.call('count'), first + 1);
+    await link.close();
+  });
+
+  test('the greeter kinds are called through their typed clients', () async {
+    final (link, hello) = await _hello();
+    final greeter = GreeterClient.of(hello)!;
+    expect(greeter.has('greet'), isTrue);
+    expect(await greeter.greet('web'), {'greeting': 'hello, web'});
+    expect(await greeter.shout('web'), 'HELLO, WEB');
+    await expectLater(
+      greeter.greet(''),
+      throwsA(
+        isA<BadValue>().having((e) => e.message, 'message', 'nobody to greet'),
+      ),
+    );
+    expect(await greeter.greetFrom({'name': 'map'}), {
+      'greeting': 'hello, map',
+    });
+    final config = <String, Object?>{};
+    expect(await greeter.check(config), isTrue);
+    expect(config, {'name': 'world', 'greeting': 'hello, world'});
+
+    final heard = <String>[];
+    final listener = Served('listener', {
+      'heard': (args) => heard.add(args[0]! as String),
+    });
+    await greeter.greetInto('lent', listener);
+    expect(heard, ['hello, lent']);
+    heard.clear();
+
+    final chat = await greeter.start(listener);
+    expect(chat, isA<ConversationClient>());
+    await chat.say('hi');
+    expect(heard, ['hi']);
+    expect(await chat.turns(), 1);
+    final buffer = Uint8List(64);
+    final n = await chat.read(buffer);
+    expect(utf8.decode(buffer.sublist(0, n)), 'hi');
+    chat.release();
+    expect(chat.alive, isFalse);
+    await expectLater(chat.turns(), throwsA(isA<Gone>()));
+
+    final counter = CounterClient.of(hello)!;
+    final first = await counter.count();
+    expect(await counter.count(), first + 1);
+    final wide = WideClient.of(hello)!;
+    expect(await wide.echoI64(-5), -5);
+    expect(await wide.echoU64(7), 7);
+    await expectLater(wide.echoU64(-1), throwsArgumentError);
+    expect(
+      () => GreeterClient(hello.table('counter')!),
+      throwsArgumentError,
+      reason: 'a client is for its own kind',
+    );
     await link.close();
   });
 

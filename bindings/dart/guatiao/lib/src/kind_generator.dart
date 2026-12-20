@@ -137,7 +137,11 @@ const Set<String> _locals = {
 /// `arg<i>` for one with none or none Dart can spell. A keyword or one of
 /// the generated code's own names gains `_` until no other argument has
 /// it; two arguments one name in Dart (`foo_bar` and `fooBar`) are refused.
-List<String> _argNames(List<Object?> args, String where) {
+List<String> _argNames(
+  List<Object?> args,
+  String where, {
+  Set<String> also = const {},
+}) {
   final plain = <String>[];
   for (final (i, a) in args.indexed) {
     final name = a is Map ? a['name'] : null;
@@ -157,7 +161,9 @@ List<String> _argNames(List<Object?> args, String where) {
   final names = <String>[];
   for (final p in plain) {
     var name = p;
-    if (_keywords.contains(name) || _locals.contains(name)) {
+    if (_keywords.contains(name) ||
+        _locals.contains(name) ||
+        also.contains(name)) {
       do {
         name = '${name}_';
       } while (plain.contains(name) || names.contains(name));
@@ -848,6 +854,285 @@ String generateKinds(
   String? command,
   Map<String, String> imports = const {},
 }) => _Generator(document, imports).generate(source: source, command: command);
+
+/// Names a remote client's own members take, so no slot may be called one.
+const Set<String> _clientReserved = {
+  'callee',
+  'has',
+  'invoke',
+  'object',
+  'alive',
+  'release',
+  'hashCode',
+  'toString',
+  'runtimeType',
+  'noSuchMethod',
+};
+
+/// The generated remote code's own names, which no argument may be called.
+const Set<String> _clientLocals = {'invoke', 'result', 'callee'};
+
+final class _RemoteGenerator {
+  _RemoteGenerator(this.document, this.kindImports);
+
+  final Map<String, Object?> document;
+
+  /// Object kinds another document describes, with the library written
+  /// for that document's clients.
+  final Map<String, String> kindImports;
+  final Map<String, String> names = {};
+  final Set<String> declared = {};
+  final Set<String> shown = {};
+  var typedData = false;
+
+  List<Map<String, Object?>> get kinds => [
+    for (final k in document['kinds']! as List)
+      (k! as Map).cast<String, Object?>(),
+  ];
+
+  void claim(String name, String what) {
+    if (!declared.add(name)) {
+      throw FormatException('$what would declare $name twice');
+    }
+  }
+
+  String kindRef(Map<String, Object?> type, String where) {
+    final named = type['kind'];
+    final found = named is String ? names[named] : null;
+    if (found == null) {
+      throw FormatException(
+        '$where: the object kind $named is not in this document',
+      );
+    }
+    return '${found}Client';
+  }
+
+  /// The type a caller passes for [type].
+  String argType(Map<String, Object?> type, String where) {
+    final t = type['type'];
+    final scalar = _scalars[t];
+    if (scalar != null) return scalar.$2;
+    final pass = type['pass'] ?? 'borrowed';
+    switch (t) {
+      case 'str':
+        return 'String';
+      case 'bytes':
+        return 'List<int>';
+      case 'bytes_mut':
+        typedData = true;
+        return 'Uint8List';
+      case 'value':
+        return 'Object?';
+      case 'map':
+        return 'Map<String, Object?>';
+      case 'list':
+        return 'List<Object?>';
+      case 'object':
+        kindRef(type, where);
+        if (pass == 'taken' || pass == 'lent') {
+          return 'Object';
+        }
+        throw FormatException('$where: an object is passed taken or lent');
+    }
+    throw FormatException('$where: $t is not a type an argument can have');
+  }
+
+  /// The type an answer comes as, and the expression making it from the
+  /// wire's `result`.
+  (String, String) answerOf(Object? given, String where) {
+    if (given == null) return ('void', '');
+    final type = (given as Map).cast<String, Object?>();
+    final t = type['type'];
+    switch (t) {
+      case 'bool':
+        return ('bool', 'result as bool');
+      case 'f32' || 'f64':
+        return ('double', '(result as num).toDouble()');
+      case 'i64' || 'u64' || 'isize' || 'usize':
+        return ('int', 'KindClient.int64(result)');
+      case 'text':
+        return ('String', 'result as String');
+      case 'value':
+        return ('Object?', 'result');
+      case 'map':
+        return ('Map<String, Object?>', 'result as Map<String, Object?>');
+      case 'list':
+        return ('List<Object?>', 'result as List<Object?>');
+      case 'object':
+        final k = kindRef(type, where);
+        return (k, '$k(KindClient.object(result))');
+    }
+    if (_scalars.containsKey(t)) return ('int', 'result as int');
+    throw FormatException('$where: an answer cannot be $t');
+  }
+
+  String generate({String? source, String? command}) {
+    if (document['kinds'] is! List) {
+      throw const FormatException('a kinds document is {"kinds": [...]}');
+    }
+    for (final kind in kinds) {
+      final name = kind['name'];
+      if (name is! String) throw const FormatException('a kind has a name');
+      if (kindImports.containsKey(name)) continue;
+      final type = typeNameOf(name);
+      if (names.containsValue(type)) {
+        throw FormatException('two kinds are $type in Dart');
+      }
+      names[name] = type;
+    }
+    for (final MapEntry(key: kind) in kindImports.entries) {
+      final type = typeNameOf(kind);
+      if (names.containsValue(type)) {
+        throw FormatException('two kinds are $type in Dart');
+      }
+      names[kind] = type;
+    }
+    final body = <String>[
+      for (final kind in kinds)
+        if (!kindImports.containsKey(kind['name'])) ...declareKind(kind),
+    ];
+    final libraries = kindImports.values.toSet().toList()..sort();
+    final shows = shown.toList()..sort();
+    final lines = [
+      '// GENERATED by `dart run guatiao:kind`'
+          '${source == null ? '' : ' from $source'}. DO NOT EDIT.',
+      if (command != null) '// Regenerate: $command',
+      '',
+      if (typedData) "import 'dart:typed_data';",
+      if (typedData) '',
+      "import 'package:guatiao/remote.dart' show ${shows.join(', ')};",
+      if (libraries.isNotEmpty) '',
+      for (final uri in libraries) "import '$uri';",
+      '',
+      ...body,
+    ];
+    return '${lines.join('\n').trimRight()}\n';
+  }
+
+  List<String> declareKind(Map<String, Object?> kind) {
+    final kindName = kind['name']! as String;
+    final n = names[kindName]!;
+    final object = kind['object'] == true;
+    final c = '${n}Client';
+    claim(c, kindName);
+    shown.addAll([
+      'KindClient',
+      if (object) ...[
+        'ObjectClient',
+        'RemoteObject',
+      ] else ...[
+        'RemoteCallee',
+        'RemoteProvider',
+      ],
+    ]);
+    final base = object ? 'ObjectClient' : 'KindClient';
+    final slots = [
+      for (final s in kind['slots']! as List)
+        (s! as Map).cast<String, Object?>(),
+    ];
+    final methods = <String>{};
+    final out = <String>[];
+    for (final slot in slots) {
+      final slotName = slot['name']! as String;
+      final where = '$kindName.$slotName';
+      final m = memberNameOf(slotName);
+      if (_clientReserved.contains(m) ||
+          _keywords.contains(m) ||
+          !methods.add(m)) {
+        throw FormatException(
+          '$where: $m is taken in Dart (a client\'s own, a keyword, or '
+          'another slot)',
+        );
+      }
+      final isRequired = slot['required'] == true;
+      final described = slot['args'] as List? ?? const [];
+      final argNames = _argNames(described, where, also: _clientLocals);
+      final params = <String>[];
+      for (final (j, a) in described.indexed) {
+        final type = argType(
+          (a! as Map).cast<String, Object?>(),
+          '$where argument $j',
+        );
+        params.add('$type ${argNames[j]}');
+      }
+      final (type, convert) = answerOf(slot['answer'], '$where answer');
+      final call = "invoke('$slotName', [${argNames.join(', ')}])";
+      out
+        ..addAll(
+          _doc(slot['doc'], '  ', [
+            if (!isRequired)
+              'Throws `Unsupported` when the far side leaves it unfilled: `has(\'$slotName\')` asks first.',
+          ]),
+        )
+        ..add('  Future<$type> $m(${params.join(', ')}) async {');
+      if (type == 'void') {
+        out.add('    await $call;');
+      } else {
+        out
+          ..add('    final result = await $call;')
+          ..add('    return $convert;');
+      }
+      out
+        ..add('  }')
+        ..add('');
+    }
+    if (out.isNotEmpty) out.removeLast();
+    return [
+      ..._doc(kind['doc'], '', [
+        'The `$kindName` kind over a link: a method per slot, each a `Future`.',
+      ]),
+      'final class $c extends $base {',
+      if (object) ...[
+        '  /// A client over an object of the peer\'s.',
+        "  $c(RemoteObject object) : super(object, '$kindName');",
+      ] else ...[
+        '  /// A client over a provider\'s `$kindName` table.',
+        "  $c(RemoteCallee table) : super(table, '$kindName');",
+        '',
+        '  /// A client over [provider]\'s `$kindName` table; `null` when it has none.',
+        '  static $c? of(RemoteProvider provider) {',
+        "    final table = provider.table('$kindName');",
+        '    return table == null ? null : $c(table);',
+        '  }',
+      ],
+      if (out.isNotEmpty) '',
+      ...out,
+      '}',
+      '',
+    ];
+  }
+}
+
+List<String> _doc(
+  Object? text, [
+  String indent = '',
+  List<String> extra = const [],
+]) {
+  final lines = [
+    if (text is String && text.isNotEmpty) ...text.split('\n'),
+    if (text is String && text.isNotEmpty && extra.isNotEmpty) '',
+    ...extra,
+  ];
+  return [
+    for (final line in lines) line.isEmpty ? '$indent///' : '$indent/// $line',
+  ];
+}
+
+/// The Dart a program with no `dart:ffi` calls the kinds of [document]
+/// through a link: per kind a `<Kind>Client` with a method per slot
+/// returning a `Future`, built on `package:guatiao/remote.dart`. Same
+/// document and [imports] as [generateKinds], where each import is the
+/// library written for that document's clients. [FormatException] for a
+/// document it cannot write.
+String generateRemoteKinds(
+  Map<String, Object?> document, {
+  String? source,
+  String? command,
+  Map<String, String> imports = const {},
+}) => _RemoteGenerator(
+  document,
+  imports,
+).generate(source: source, command: command);
 
 /// The top-level scalars of a `pubspec.yaml` this needs: `name`,
 /// `version`, `description` (folded or literal blocks too), and the URLs.
