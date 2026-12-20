@@ -148,6 +148,7 @@ fn a_stock_lua_hosts_greeters_written_in_rust_c_python_and_lua() {
             expect.push("derived_greeter_hello greets: hello, ana");
             expect.push("derived_greeter_hello told a lent listener: hello, di");
             expect.push("derived_greeter_hello held a conversation: one");
+            expect.push("derived_greeter_hello answered a call from its listener: hello, zed");
         }
         _ => println!(
             "skipped: GUATIAO_LIBRARY names no directory holding derived_greeter (build the workspace)"
@@ -197,7 +198,9 @@ fn a_stock_lua_hosts_greeters_written_in_rust_c_python_and_lua() {
             ));
             args.push(format!("kinds={}", kinds_file()));
             expect.push("lua_greeter_hello greets: hello, ana");
-            expect.push("lua_greeter_hello cannot call a Lua table back from its thread");
+            expect.push("lua_greeter_hello told a lent listener: hello, di");
+            expect.push("lua_greeter_hello answered a call from its listener: hello, zed");
+            expect.push("lua_greeter_hello held a conversation: one");
             expect.push("lua_greeter_polite greets: good day, ana");
         }
         _ => {

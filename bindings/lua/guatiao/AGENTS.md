@@ -114,16 +114,20 @@ function, a coroutine, another userdata.
 ## Errors
 
 A refusal crossing back is a `guatiao.error`. A Lua table served as an
-object answers a call from another thread with `internal`. Wrong
+object answers a call from another thread with `busy` when this thread is
+in no call to a provider. Wrong
 arguments raise, naming the slot and the argument.
 
 ## Gotchas
 
-- **One interpreter thread.** A Lua table handed to a provider as an
-  object is called only while this thread is in a call and only from it:
-  a provider that calls it from a thread of its own (a Lua library
-  through the guatiao-source-lua source, which runs on its own thread) gets
-  `internal`. Its table is kept for the process.
+- **One interpreter, run by one thread at a time.** A Lua table handed
+  to a provider as an object is called while this thread is inside a call
+  to a provider (`h:slot(...)`): a provider that calls it from a thread of
+  its own (a Lua library through the guatiao-source-lua source) runs it on
+  that thread, this one being blocked in the call, and the handle may be
+  called again from inside the table. Called when this thread is in no
+  call (a provider pushing between calls, or during `refresh`), it
+  answers `busy` at once. Its table is kept for the process.
 - **The module carries the guatiao library**, exporting its C functions
   too: a C library that links guatiao by name finds them here.
 - **Build against the interpreter that loads it**: a module built for

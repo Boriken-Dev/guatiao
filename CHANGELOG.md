@@ -22,6 +22,17 @@ write now.
   `guatiao_taken_value`; a remote lends the node through
   `guatiao_lend_tree` and hands it over through `guatiao_hand_over`, both
   with `GUATIAO_TAG_ABSENT`, which now means a value of any kind.
+- **Lua: a table handed to a provider is called from the provider's own
+  thread.** A Lua host (the `guatiao` module, or Lua inside
+  `guatiao-source-lua`) that hands a slot a table of an object kind's
+  methods had it refused `GUATIAO_ERR_INTERNAL` when the provider called it
+  from a thread of its own, such as a Lua library behind the source. While
+  the host's thread is inside a call to a provider, the thread the provider
+  calls from now runs the table and hands the interpreter back; a call made
+  when the host's thread is in no call is refused `GUATIAO_ERR_BUSY` at
+  once, naming why, and a call that waits more than five seconds for
+  another thread's call is too. A handle may be called again from inside
+  a table it is serving.
 - **Dart: typed clients over a remote link.** `dart run guatiao:kind
   DOCUMENT -o FILE --remote FILE` also writes a `<Kind>Client` per kind
   (a method per slot, each a `Future`) over `package:guatiao/remote.dart`,

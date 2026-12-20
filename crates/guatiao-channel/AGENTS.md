@@ -88,7 +88,7 @@ own test):
 | Rust, C | yes |
 | Python | yes: the GIL lets any thread call a Python object |
 | Node | yes, while the event loop is free: koffi queues the call to the loop and the provider's thread waits for the answer, so a host blocked inside a synchronous `send` hears nothing until it returns (send a few messages, then `await`) |
-| Lua | no: a Lua host's table is called on its interpreter's thread only, and a call from a provider's own thread is refused `GUATIAO_ERR_INTERNAL` |
+| Lua | while the host's thread is inside a call to the provider (a `close` that drains, a slot that waits): the provider's thread runs the table, and a call between calls is refused `GUATIAO_ERR_BUSY` |
 | Dart | not measured: a call into a Dart-served table from a thread Dart did not start ends the process |
 
 And by the language a provider is written in, whether it can push from a

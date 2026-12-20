@@ -229,10 +229,16 @@ a sensitive slot reaches the script with its status and the message
 
 - **Build provider instances from a configuration.** A provider is one
   table; a kind's `create` is not served.
-- **Call a Lua table back from another thread.** A table handed to a slot
-  as an object is called on its interpreter's thread only, which is
-  waiting for the call: a provider that calls it from another thread,
-  such as a Lua library served by the source, is refused.
+- **Be called back between calls.** A table handed to a slot as an object
+  is called, from whichever thread the provider uses (a Lua library served
+  by the source runs on its own), while the interpreter's thread is inside
+  a call to a provider: it is waiting there, so the calling thread runs
+  the table in its place, and a table may call the same handle again.
+  Called when the interpreter is in no call (a provider pushing from a
+  thread of its own between calls, or during `refresh`), it is refused
+  `GUATIAO_ERR_BUSY` at once; so is one that waits more than five seconds
+  for another thread's call. A host that wants events drains them by
+  calling a slot, such as one that waits.
 - **Stop inside one library call.** Limits are checked between
   instructions: one long `table.sort` or `string.rep` runs to its end
   (the memory limit bounds what it builds).

@@ -24,7 +24,8 @@ workspace of its own. `crate-type = ["cdylib", "rlib"]`.
 The root re-exports everything public: `LuaEngine` (with `source`),
 `LuaValues`, `helpers`, `module`, `RegistryView`, `Handle`, `KindView`,
 `Refusal`, `BufferView`, `Exact`, `Bytes`, `Absent`, and `mlua`. The root
-is `deny(unsafe_code)`; `exports.rs` (`guatiao::source!`) alone allows it.
+is `deny(unsafe_code)`; `exports.rs` (`guatiao::source!`) and `baton.rs` (which
+lets the thread a provider calls from run the interpreter) alone allow it.
 
 ## A library (a `*.guatiao` and its module)
 
@@ -255,11 +256,22 @@ a note on the first refresh.
 - **One state, shared globals.** Each library has its own environment,
   but `_G` and the standard libraries are shared: a library that changes
   `string` changes it for every library (not under Luau's sandbox).
-- **A Lua table handed to a slot as an object is called on the Lua
-  thread only**; a call from another thread answers
-  `GUATIAO_ERR_INTERNAL`. Its table is kept for the process (one per kind
-  and set of methods), since an object may be destroyed after the thread
-  ends.
+- **A Lua table handed to a slot as an object is called while its
+  interpreter's thread is inside a call to a provider** (`handle:slot(...)`).
+  A provider that calls it from a thread of its own, such as a Lua library
+  behind the source, runs it on that thread: the interpreter's thread is
+  blocked in the call and runs no Lua, so the calling thread takes the
+  interpreter for the table's method and hands it back. Calls from several
+  threads take turns; one that waits more than five seconds, or that comes
+  when the interpreter's thread is in no call (a provider pushing from a
+  thread of its own between calls, or while the host is in `refresh`),
+  answers `GUATIAO_ERR_BUSY` at once, since nothing would run the
+  interpreter. The same handle may be called from inside the table. Lua
+  code that runs in the table sees another OS thread than the one that
+  made the state. Its served tables are kept for the process (one per
+  kind and set of methods, per state), since an object may be destroyed
+  after its state is gone; one destroyed when no thread can run the state
+  is dropped by the next thread that does.
 - **A limit is checked between instructions**: one long library call runs
   to its end.
 - **Luau on Windows ARM64**: a release build crashes creating the state
