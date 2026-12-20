@@ -2748,7 +2748,7 @@ write now.
 
 ### Fixed
 
-- **The Julia package loads on Julia 1.10 again.** One method named its
+- **The Julia package loads on Julia 1.10.** One method named its
   first parameter `_` beside a default argument, which 1.10 refuses as an
   all-underscore identifier used as a value, so `using Guatiao` failed to
   precompile on the oldest Julia the package supports.
