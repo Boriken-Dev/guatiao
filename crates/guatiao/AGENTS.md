@@ -2662,7 +2662,12 @@ reg.set_verify(None)?;                                 // off again; never Err
   and outlives its removal; a load racing a removal places its copy
   again once.
 - **A registry opening files with the foreign loader** (`Dlopen::Foreign`,
-  `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`.
+  `static-dlopen`) answers `LoadError::Unverifiable` under a `Verify`, and
+  `LoadError::Foreign { path, error: foreign::Error }` (only where
+  `library::foreign` is built; `source()` is the error) when the loader
+  refuses to start or to take the registry's settings (`AlreadyStarted`,
+  `NotALinker`, ...); a failure after it started, opening the file, stays
+  `LoadError::Open` with the loader's text.
 - **Errors**: `LoadError::Refused { path, sha256, reason }` (the check said
   no, to the file or to an import mapped first, which `path` names; nothing
   mapped, no initialiser ran); `LoadError::Unverifiable { path,

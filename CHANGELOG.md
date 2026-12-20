@@ -14,6 +14,14 @@ write now.
 
 ### Added
 
+- **A registry load keeps the foreign loader's typed error.** On a
+  statically linked Linux host, a start the foreign loader refuses (it runs
+  with other settings, the file named as `ld.so` is no dynamic linker) is
+  `LoadError::Foreign { path, error: foreign::Error }`, the error also its
+  `source()`, where it was a `LoadError::Open` holding the loader's text. A
+  caller matches `Error::AlreadyStarted` or `Error::NotALinker` instead of
+  the wording, which is as it was. `LoadError` is `#[non_exhaustive]`, and
+  the variant exists only where `library::foreign` does.
 - **`ProviderError` has a constructor and a predicate per status.**
   `ProviderError::unsupported(msg)`, `not_found`, `bad_value`, `busy`,
   `gone`, `refused` and `internal` build one, and `is_unsupported()` and
