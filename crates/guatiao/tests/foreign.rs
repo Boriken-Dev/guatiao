@@ -588,7 +588,7 @@ fn a_registry_load_keeps_the_loaders_refusal_of_settings_a_start_has_not_got() {
         ),
         "{refused:?}"
     );
-    let cause = std::error::Error::source(&refused).expect("the loader's error");
+    let cause = core::error::Error::source(&refused).expect("the loader's error");
     assert!(cause.downcast_ref::<Error>().is_some(), "{cause}");
     assert!(
         refused.to_string().contains("the foreign loader: "),
