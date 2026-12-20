@@ -2076,6 +2076,16 @@ write now.
 
 ### Changed
 
+- **A faster Dart tape writer for text.** `dartToWire` (and `render` in
+  `guatiao_serde`, which writes through it) copies ASCII text straight into
+  its buffer instead of encoding it into a list of its own first; from the
+  first other character the rest is encoded. The bytes written are
+  unchanged. Measured locally and provisionally (Windows ARM64, Dart
+  3.12.2, medians of alternating runs, the JIT then compiled code): a map
+  holding a 1 MiB ASCII string 4.0 ms to 1.3 ms and 2.8 ms to 1.0 ms; the
+  same string ending in one non-ASCII character 3.8 ms to 1.3 ms and 2.8 ms
+  to 1.0 ms; a map of fifty short strings about 2x faster in both; a 1 MiB
+  string of mixed non-ASCII text unchanged within the spread.
 - **The Node packages share one set of status errors.** `guatiao`'s
   `src/status.ts` holds the status codes, `GuatiaoError`, the per-status
   classes and `errorFor`, and `guatiao-remote` compiles it in instead of
