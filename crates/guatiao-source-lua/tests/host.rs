@@ -385,10 +385,7 @@ fn a_lua_host_is_called_back_by_the_lua_greeters_from_their_thread() {
             .to_string(),
         "--source".into(),
         source.display().to_string(),
-        format!(
-            "dirs={}",
-            repo().join("examples/lua_provider").display()
-        ),
+        format!("dirs={}", repo().join("examples/lua_provider").display()),
         format!(
             "kinds={}",
             repo()

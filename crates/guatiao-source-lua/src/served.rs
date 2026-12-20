@@ -57,7 +57,10 @@ impl Shared {
         }
         let gone: Vec<_> = {
             let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
-            doomed.iter().filter_map(|ctx| objects.remove(ctx)).collect()
+            doomed
+                .iter()
+                .filter_map(|ctx| objects.remove(ctx))
+                .collect()
         };
         drop(gone);
     }
@@ -483,7 +486,9 @@ mod tests {
 
     fn heard(lua: &Lua) -> Vec<String> {
         let t: LuaTable = lua.globals().get("heard").expect("heard");
-        t.sequence_values::<String>().map(|s| s.expect("text")).collect()
+        t.sequence_values::<String>()
+            .map(|s| s.expect("text"))
+            .collect()
     }
 
     #[test]
