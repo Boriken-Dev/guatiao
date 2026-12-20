@@ -281,7 +281,10 @@ done
 
 The TypeScript client of the remote protocol, a package of its own, after
 `cargo build -p guatiao-source-remote -p derived_greeter --features
-guatiao-source-remote/ws,guatiao-source-remote/tls` (`GUATIAO_REMOTE_SERVER` names the server when
+guatiao-source-remote/ws,guatiao-source-remote/tls` and `cargo build -p
+guatiao-source-remote --features webtransport --example datagram_echo`
+(the suite's setup starts both; without the example vitest reports a
+misleading `charCodeAt` error) (`GUATIAO_REMOTE_SERVER` names the server when
 the target directory is elsewhere; `CHROME_EXECUTABLE` the Chrome its
 browser project drives, else the platform's usual path):
 
