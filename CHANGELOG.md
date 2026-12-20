@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **Dart: typed clients over a remote link.** `dart run guatiao:kind
+  DOCUMENT -o FILE --remote FILE` also writes a `<Kind>Client` per kind
+  (a method per slot, each a `Future`) over `package:guatiao/remote.dart`,
+  with no `dart:ffi`, for a page or any program calling a server's
+  providers; `KindClient` and `ObjectClient` are exported there.
 - **`ProviderError` has a constructor and a predicate per status.**
   `ProviderError::unsupported(msg)`, `not_found`, `bad_value`, `busy`,
   `gone`, `refused` and `internal` build one, and `is_unsupported()` and

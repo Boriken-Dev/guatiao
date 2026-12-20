@@ -2,12 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// `dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]... [--check]`
+/// `dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]...
+/// [--remote FILE [--remote-import KIND=URI]...] [--check]`
 /// writes the Dart for a document of kinds, the `<crate>.kinds.json` a kind
 /// crate commits beside its C header, each kind read by the guatiao library
 /// first; `--import` names an object kind a slot
 /// takes or answers that another document describes, with the library
-/// written for that document.
+/// written for that document. `--remote` writes a second library of the
+/// same kinds, `<Kind>Client` classes over `package:guatiao/remote.dart`
+/// that import no `dart:ffi` (a page's); its `--remote-import` names, as
+/// `--import` does, the remote library written for another document.
 ///
 /// `dart run guatiao:kind identity [-o FILE] [--pubspec FILE] [--check]`
 /// writes this package's library identity from its `pubspec.yaml`
@@ -37,7 +41,7 @@ import 'package:guatiao/src/kind_generator.dart';
 import 'package:guatiao/src/type_generator.dart';
 
 const _usage =
-    'usage: dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]... [--check]\n'
+    'usage: dart run guatiao:kind DOCUMENT -o FILE [--import KIND=URI]... [--remote FILE [--remote-import KIND=URI]...] [--check]\n'
     '       dart run guatiao:kind identity [-o FILE] [--pubspec FILE] [--check]\n'
     '       dart run guatiao:kind describe FILE.dart -o DOCUMENT [--check]\n'
     '       dart run guatiao:kind types SCHEMA -o FILE [--name NAME] [--check]';
@@ -92,6 +96,18 @@ void main(List<String> argv) {
     }
     kindImports[one.substring(0, at)] = one.substring(at + 1);
   }
+  final remoteImports = <String, String>{};
+  for (String? one; (one = option('--remote-import')) != null;) {
+    final at = one!.indexOf('=');
+    if (at <= 0 || at == one.length - 1) {
+      stderr.writeln(
+        'guatiao:kind: --remote-import is KIND=URI, not $one\n$_usage',
+      );
+      exit(2);
+    }
+    remoteImports[one.substring(0, at)] = one.substring(at + 1);
+  }
+  final remote = option('--remote');
   final out = option('-o') ?? option('--out');
   final pubspec = option('--pubspec');
   final typeName = option('--name');
@@ -103,8 +119,16 @@ void main(List<String> argv) {
     stderr.writeln(_usage);
     exit(2);
   }
+  if ((remote != null || remoteImports.isNotEmpty) &&
+      (describing || typing || args.single == 'identity')) {
+    stderr.writeln(
+      'guatiao:kind: --remote goes with a kinds document\n$_usage',
+    );
+    exit(2);
+  }
   final String target;
   final String text;
+  (String, String)? extra;
   try {
     if (describing) {
       if (out == null) {
@@ -161,30 +185,50 @@ void main(List<String> argv) {
       final here = _segments(target)..removeLast();
       final root = _packageOf(target);
       checkKinds(document);
+      final command = [
+        'dart run guatiao:kind ${_relative(root, args.single)}',
+        '-o ${_relative(root, target)}',
+        for (final MapEntry(:key, :value) in kindImports.entries)
+          '--import $key=$value',
+        if (remote != null) '--remote ${_relative(root, remote)}',
+        for (final MapEntry(:key, :value) in remoteImports.entries)
+          '--remote-import $key=$value',
+      ].join(' ');
       text = generateKinds(
         document,
         source: _relative(here, args.single),
-        command: [
-          'dart run guatiao:kind ${_relative(root, args.single)}',
-          '-o ${_relative(root, target)}',
-          for (final MapEntry(:key, :value) in kindImports.entries)
-            '--import $key=$value',
-        ].join(' '),
+        command: command,
         imports: kindImports,
       );
+      if (remote != null) {
+        final remoteHere = _segments(remote)..removeLast();
+        extra = (
+          remote,
+          generateRemoteKinds(
+            document,
+            source: _relative(remoteHere, args.single),
+            command: command,
+            imports: remoteImports,
+          ),
+        );
+      }
     }
   } on Object catch (e) {
     stderr.writeln('guatiao:kind: $e');
     exit(1);
   }
-  final file = File(target);
-  if (check) {
-    if (!file.existsSync() || file.readAsStringSync() != text) {
-      stderr.writeln('guatiao:kind: $target is not what it would write');
-      exit(1);
+  var stale = false;
+  for (final (path, content) in [(target, text), ?extra]) {
+    final file = File(path);
+    if (check) {
+      if (!file.existsSync() || file.readAsStringSync() != content) {
+        stderr.writeln('guatiao:kind: $path is not what it would write');
+        stale = true;
+      }
+      continue;
     }
-    return;
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(content);
   }
-  file.parent.createSync(recursive: true);
-  file.writeAsStringSync(text);
+  if (stale) exit(1);
 }

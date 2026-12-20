@@ -43,27 +43,28 @@ Map<String, Object?> _one(
 
 void main() {
   test('the greeter kinds are what their description writes', () {
-    final committed = File(
-      repoPath([
-        'examples',
-        'greeter_kind',
-        'dart',
-        'lib',
-        'greeter_kind.dart',
-      ]),
-    ).readAsStringSync();
+    final dir = ['examples', 'greeter_kind', 'dart', 'lib'];
+    const command =
+        'dart run guatiao:kind ../include/greeter_kind.kinds.json -o '
+        'lib/greeter_kind.dart --remote lib/greeter_kind_remote.dart';
+    const regenerate = 'regenerate: in examples/greeter_kind/dart, $command';
     expect(
       generateKinds(
         _document(),
         source: '../../include/greeter_kind.kinds.json',
-        command:
-            'dart run guatiao:kind ../include/greeter_kind.kinds.json -o '
-            'lib/greeter_kind.dart',
+        command: command,
       ),
-      committed,
-      reason:
-          'regenerate: in examples/greeter_kind/dart, dart run guatiao:kind '
-          '../include/greeter_kind.kinds.json -o lib/greeter_kind.dart',
+      File(repoPath([...dir, 'greeter_kind.dart'])).readAsStringSync(),
+      reason: regenerate,
+    );
+    expect(
+      generateRemoteKinds(
+        _document(),
+        source: '../../include/greeter_kind.kinds.json',
+        command: command,
+      ),
+      File(repoPath([...dir, 'greeter_kind_remote.dart'])).readAsStringSync(),
+      reason: regenerate,
     );
   });
 
@@ -98,6 +99,56 @@ void main() {
       ]),
     );
     expect(text, contains('void open(int default_, String out_);'));
+  });
+
+  test('the remote clients name Dart types and touch no dart:ffi', () {
+    final text = generateRemoteKinds(
+      _one([
+        {
+          'name': 'go_far',
+          'required': true,
+          'args': [
+            {'name': 'invoke', 'type': 'u8'},
+            {'name': 'buf', 'type': 'bytes_mut'},
+            {'name': 'who', 'type': 'object', 'kind': 'k', 'pass': 'taken'},
+          ],
+          'answer': {'type': 'object', 'kind': 'k'},
+        },
+        {
+          'name': 'size',
+          'args': [
+            {'name': 'm', 'type': 'map', 'pass': 'lent'},
+          ],
+          'answer': {'type': 'u64'},
+        },
+      ]),
+    );
+    expect(text, isNot(contains('dart:ffi')));
+    expect(text, isNot(contains('guatiao/ffi')));
+    expect(text, contains("import 'dart:typed_data';"));
+    expect(text, contains('final class KClient extends KindClient {'));
+    expect(
+      text,
+      contains(
+        'Future<KClient> goFar(int invoke_, Uint8List buf, Object who) async {',
+      ),
+    );
+    expect(text, contains('Future<int> size(Map<String, Object?> m) async {'));
+    expect(text, contains('KindClient.int64(result)'));
+    expect(
+      () => generateRemoteKinds(
+        _one([
+          {'name': 'release'},
+        ]),
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('k.release: release is taken in Dart'),
+        ),
+      ),
+    );
   });
 
   test('a document it cannot write is refused, naming where', () {
