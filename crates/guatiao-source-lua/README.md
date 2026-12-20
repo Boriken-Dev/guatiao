@@ -91,9 +91,11 @@ holds a greeter serving every slot of the example kinds.
 
 - **Build instances from a configuration.** A provider is one table; a
   kind's `create` is not served.
-- **Be called from another thread while it waits on one.** Calls are
-  queued to the Lua thread; a library that calls the host, which calls
-  back into Lua from another thread, waits on itself.
+- **Be called back between calls.** A library's Lua state runs on one
+  thread; a table the host hands it as an object is served by whichever
+  thread calls it while the library waits in the call, and a provider's
+  thread that calls a table of this state while it is in no call is
+  refused `GUATIAO_ERR_BUSY`.
 - **Stop a library function mid-call.** A limit is checked between
   instructions: one long `table.sort` or `string.rep` runs to its end (the
   memory limit bounds what it can build).

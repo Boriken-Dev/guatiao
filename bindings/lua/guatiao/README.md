@@ -62,9 +62,9 @@ calls every slot of every greeter, written in Rust, C, Python or Lua.
 - Instances built from a configuration (`create`).
 - Serving providers written in Lua from this module: that is the
   guatiao-source-lua source, which a host adds.
-- A Lua table handed to a provider as an object is called from this
-  interpreter's thread only; a provider calling it from another thread
-  is refused.
+- A Lua table handed to a provider as an object is called while this
+  interpreter is inside a call to that provider, from whichever thread
+  the provider calls it from; called between calls it is refused `busy`.
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/bindings/lua/guatiao/AGENTS.md)
 is the full reference.
