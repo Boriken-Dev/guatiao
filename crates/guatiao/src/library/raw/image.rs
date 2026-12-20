@@ -908,6 +908,24 @@ pub(crate) enum Opened {
     Loaded(LibraryView, Origin),
 }
 
+/// Why a file could not be opened.
+#[cfg(feature = "loader")]
+#[derive(Debug)]
+pub(crate) enum OpenError {
+    /// The loader's own words.
+    Text(String),
+    /// The foreign loader could not start, or refused its settings.
+    #[cfg(guatiao_foreign)]
+    Foreign(crate::library::foreign::Error),
+}
+
+#[cfg(feature = "loader")]
+impl From<String> for OpenError {
+    fn from(text: String) -> Self {
+        OpenError::Text(text)
+    }
+}
+
 /// Opens a library, calls its entry point, and hands the mapping back
 /// with what it said.
 ///
@@ -926,7 +944,7 @@ pub(crate) unsafe fn open(
     host: Host,
     search: crate::library::registry::ImportSearch,
     opener: Opener<'_>,
-) -> Result<Opened, String> {
+) -> Result<Opened, OpenError> {
     if let Opener::Foreign(settings) = opener {
         #[cfg(guatiao_foreign)]
         // SAFETY: forwarded.
@@ -934,10 +952,10 @@ pub(crate) unsafe fn open(
         #[cfg(not(guatiao_foreign))]
         {
             let _: Option<&()> = settings;
-            return Err(
+            return Err(OpenError::Text(
                 "this build has no foreign loader (`static-dlopen` on Linux, x86_64 or aarch64)"
                     .into(),
-            );
+            ));
         }
     }
     // SAFETY: the caller's side of the contract, stated above.
@@ -1361,7 +1379,7 @@ pub(crate) fn open_library(
     host: Host,
     search: crate::library::registry::ImportSearch,
     opener: Opener<'_>,
-) -> Result<Opened, String> {
+) -> Result<Opened, OpenError> {
     // SAFETY: naming a file is choosing to run it, which is the contract
     // stated on `Registry::load_file` and on `open` below.
     unsafe { open(path, host, search, opener) }
@@ -1403,7 +1421,7 @@ unsafe fn open_foreign(
     path: &std::path::Path,
     host: Host,
     settings: Option<&crate::library::foreign::Settings>,
-) -> Result<Opened, String> {
+) -> Result<Opened, OpenError> {
     use crate::library::foreign::{Error, Foreign, Settings};
     let foreign = match settings {
         Some(settings) => Foreign::start(settings),
@@ -1414,7 +1432,7 @@ unsafe fn open_foreign(
             e => Err(e),
         }),
     }
-    .map_err(|e| format!("the foreign loader: {e}"))?;
+    .map_err(OpenError::Foreign)?;
     let library = foreign.open(path).map_err(|e| e.to_string())?;
     let Some(entry) = library.entry().map_err(|e| e.to_string())? else {
         return Ok(Opened::NoEntrySymbol);
