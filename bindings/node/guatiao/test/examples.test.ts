@@ -15,7 +15,7 @@ import { describeKinds, kindsOf } from '../src/kinds.js';
 import { Echo, Page } from '../../../../examples/node_js/echo_kind.js';
 import { REPO, readText } from './helpers.js';
 import { libraryDir } from './setup.js';
-import { PYTHON_FREES_HERE, bridge, bridgeConfig, cLibraries } from './native.js';
+import { bridge, bridgeConfig, cLibraries } from './native.js';
 
 const EXAMPLES = path.join(REPO, 'examples');
 
@@ -48,10 +48,7 @@ describe('examples/node_host', () => {
       expect(out).toContain('served py_greeter from Python');
       expect(out).toMatch(/py_greeter_hello[\s\S]*greetInto: the lent listener heard \["hello, dee"\]/);
     }
-    // On Linux and macOS, CPython in this process keeps what a closed
-    // Python conversation held (see PYTHON_FREES_HERE).
-    if (py === null || PYTHON_FREES_HERE) expect(out).toContain('objects a library can still reach: 0');
-    else expect(out).toMatch(/objects a library can still reach: \d+/);
+    expect(out).toContain('objects a library can still reach: 0');
   });
 });
 

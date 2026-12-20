@@ -11,12 +11,13 @@
 //! imminent overflow and is put off for good: objects a call drops are never
 //! freed. Before each call into Python, the thread state's stack protection
 //! is pointed at the mapping the call runs on, and put back once a call runs
-//! on the thread's own stack again. Linux only: the mapping is read from
-//! `/proc/self/maps`. Before 3.14 there is nothing to do, and the functions
-//! are not there.
+//! on the thread's own stack again. Linux and macOS: the mapping is read from
+//! `/proc/self/maps` on Linux and asked of the kernel with `mach_vm_region`
+//! on macOS. Before 3.14 there is nothing to do, and the functions are not
+//! there.
 
-#[cfg(target_os = "linux")]
-mod linux {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod fitting {
     use core::cell::Cell;
     use core::ffi::{c_int, c_void};
     use std::sync::OnceLock;
@@ -65,6 +66,7 @@ mod linux {
     }
 
     /// The bounds of the calling thread's own stack.
+    #[cfg(target_os = "linux")]
     fn thread_stack() -> Option<(usize, usize)> {
         let mut attr = core::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
         // SAFETY: fills `attr` for this thread, destroyed below.
@@ -80,7 +82,22 @@ mod linux {
         (got == 0).then(|| (base as usize, base as usize + size))
     }
 
+    /// The bounds of the calling thread's own stack.
+    #[cfg(target_os = "macos")]
+    fn thread_stack() -> Option<(usize, usize)> {
+        // SAFETY: queries the calling thread.
+        let (top, size) = unsafe {
+            let this = libc::pthread_self();
+            (
+                libc::pthread_get_stackaddr_np(this) as usize,
+                libc::pthread_get_stacksize_np(this),
+            )
+        };
+        (size != 0 && top >= size).then(|| (top - size, top))
+    }
+
     /// The mapping in `/proc/self/maps` holding `address`.
+    #[cfg(target_os = "linux")]
     fn mapping_of(address: usize) -> Option<(usize, usize)> {
         let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
         maps.lines().find_map(|line| {
@@ -90,6 +107,48 @@ mod linux {
             let hi = usize::from_str_radix(hi, 16).ok()?;
             (lo <= address && address < hi).then_some((lo, hi))
         })
+    }
+
+    /// The region of this process's address space holding `address`.
+    #[cfg(target_os = "macos")]
+    fn mapping_of(address: usize) -> Option<(usize, usize)> {
+        use core::ffi::c_uint;
+
+        unsafe extern "C" {
+            fn mach_task_self() -> c_uint;
+            fn mach_vm_region(
+                task: c_uint,
+                address: *mut u64,
+                size: *mut u64,
+                flavor: c_int,
+                info: *mut c_int,
+                count: *mut c_uint,
+                object_name: *mut c_uint,
+            ) -> c_int;
+        }
+        /// `VM_REGION_BASIC_INFO_64`.
+        const BASIC_INFO_64: c_int = 9;
+        // `vm_region_basic_info_data_64_t` is nine 32-bit words.
+        let mut info = [0 as c_int; 9];
+        let mut count = info.len() as c_uint;
+        let mut start = address as u64;
+        let mut size = 0u64;
+        let mut object = 0 as c_uint;
+        // SAFETY: the task is this process; `info` holds `count` words.
+        let status = unsafe {
+            mach_vm_region(
+                mach_task_self(),
+                &mut start,
+                &mut size,
+                BASIC_INFO_64,
+                info.as_mut_ptr(),
+                &mut count,
+                &mut object,
+            )
+        };
+        let (lo, hi) = (start as usize, start.checked_add(size)? as usize);
+        // The call answers with the next region above when none holds the address.
+        (status == 0 && lo <= address && address < hi).then_some((lo, hi))
     }
 
     pub(crate) fn fit(_py: Python<'_>) {
@@ -126,9 +185,9 @@ mod linux {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) use linux::fit;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use fitting::fit;
 
 /// Nothing to do where the mapping cannot be read.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn fit(_py: pyo3::Python<'_>) {}
