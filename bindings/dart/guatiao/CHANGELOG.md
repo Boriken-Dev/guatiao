@@ -81,6 +81,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A faster tape writer for text.** `dartToWire` (and `render` in
+  `guatiao_serde`, which writes through it) copies ASCII text straight into
+  its buffer instead of encoding it into a list of its own first; from the
+  first other character the rest is encoded. The bytes written are
+  unchanged. Measured locally and provisionally (Windows ARM64, Dart
+  3.12.2, medians of alternating runs, the JIT then compiled code): a map
+  holding a 1 MiB ASCII string 4.0 ms to 1.3 ms and 2.8 ms to 1.0 ms; the
+  same string ending in one non-ASCII character 3.8 ms to 1.3 ms and 2.8 ms
+  to 1.0 ms; a map of fifty short strings about 2x faster in both; a 1 MiB
+  string of mixed non-ASCII text unchanged within the spread.
 - **Breaking: an object handle ends with `destroy()`.** `KindRemote.close()`
   and `isClosed` are `destroy()` and `isDestroyed`, so a kind may have
   slots named `close` and `isClosed`; those two leave the names a slot may

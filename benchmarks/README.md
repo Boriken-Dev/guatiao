@@ -786,8 +786,14 @@ have nothing left to take: Go's `MarshalWire` spends about 0.09 ms of a
 crossing and the library as in the value path; Fortran writes through
 `guatiao_*_emit_walker`, and a C walker handing the library the string
 measured the same as building a tree from it and emitting that (399-415
-against 399-413 us, Linux). Dart's writer was not changed: `utf8.encode`
-takes about 3 ms of its 4 ms under the JIT.
+against 399-413 us, Linux). Dart's writer
+copies ASCII straight into its buffer: `dartToWire` of a map holding that
+string 4.0 ms to 1.3 ms under the JIT and 2.8 ms to 1.0 ms compiled
+(alternating runs in one process, Windows ARM64, Dart 3.12.2; `utf8.encode`
+had taken about 3 ms of the 4). Mixed non-ASCII text of that size is
+unchanged within the spread, and growing the buffer to what a write needs
+instead of a power of two measured no faster. The documents table above
+and `results/documents-dart.json` are from before the change.
 
 ## guatiao-source-remote across a link (`remote-*.jsonl`)
 
