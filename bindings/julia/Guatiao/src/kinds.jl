@@ -159,7 +159,7 @@ function settled!(status::UInt32, out, where::String, sensitive::Bool = false)
         throw(GuatiaoError(status, "$where wrote a key that is not UTF-8 into the map it was lent; the entry was removed"))
     throw(GuatiaoError(status, "moving what $where put into a lent tree into that tree's allocator"))
 end
-drop_answer(_, ::Bool = false) = nothing
+drop_answer(::Any, ::Bool = false) = nothing
 drop_answer(out::Ref{GValue}, wipe::Bool = false) = drop_root(out[], wipe)
 drop_answer(out::Ref{GMap}, wipe::Bool = false) = drop_root(node_of(TAG_MAP, out[]), wipe)
 drop_answer(out::Ref{GList}, wipe::Bool = false) = drop_root(node_of(TAG_LIST, out[]), wipe)

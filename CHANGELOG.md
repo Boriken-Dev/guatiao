@@ -2748,6 +2748,11 @@ write now.
 
 ### Fixed
 
+- **The Julia package loads on Julia 1.10 again.** One method named its
+  first parameter `_` beside a default argument, which 1.10 refuses as an
+  all-underscore identifier used as a value, so `using Guatiao` failed to
+  precompile on the oldest Julia the package supports.
+
 - **The Fortran greeter library builds with Intel ifx on Windows and imports
   no Intel runtime DLL.** `examples/fortran_greeter` asked for the static
   runtime on the library alone, so the binding and kinds archives linked the
