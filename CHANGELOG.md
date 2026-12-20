@@ -2756,6 +2756,11 @@ write now.
 
 ### Fixed
 
+- **CPython served by `guatiao-source-py` inside a Node host frees what a call
+  drops, on macOS too.** The bridge finds the region koffi's stack lies in
+  with `mach_vm_region` and tells CPython 3.14 its bounds, as it does on
+  Linux from `/proc/self/maps`.
+
 - **The Julia package loads on Julia 1.10.** One method named its
   first parameter `_` beside a default argument, which 1.10 refuses as an
   all-underscore identifier used as a value, so `using Guatiao` failed to
@@ -3309,8 +3314,7 @@ write now.
   drops, on Linux.** koffi runs each call on a stack of its own, which
   CPython 3.14 took for an overflowing one, deferring every deallocation
   for good: a closed Python conversation kept its listener forever. The
-  bridge now tells CPython which stack the call runs on. macOS keeps the
-  old behaviour.
+  bridge now tells CPython which stack the call runs on.
 
 - **R and MATLAB name a scan of a file as no directory.** A refused scan
   always suggested a bad rule; a path that is a file or missing now says

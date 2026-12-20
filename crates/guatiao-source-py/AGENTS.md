@@ -270,6 +270,13 @@ cannot find the interpreter's symbols. `guatiao_source` reopens the
 libpython already mapped with `RTLD_GLOBAL | RTLD_NOLOAD` before starting
 the interpreter; a Python host's own symbols still come first.
 
+A host that runs its calls on a stack it maps itself (Node's koffi) leaves
+CPython 3.14 judging that stack too deep, so nothing a call drops is
+freed. On Linux and macOS, before each call into Python, `src/stack.rs`
+finds the mapping the call runs on (`/proc/self/maps`, `mach_vm_region`)
+and hands it to `PyUnstable_ThreadState_SetStackProtection`, looked up by
+symbol so older Pythons are untouched. Windows needs nothing.
+
 ## Gotchas
 
 - **One interpreter, one trust level.** A scope given by
