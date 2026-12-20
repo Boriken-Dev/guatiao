@@ -14,6 +14,14 @@ write now.
 
 ### Added
 
+- **Fortran kind modules carry a `value` lent or handed over.**
+  `guatiao-kind` no longer refuses a slot taking a whole `guatiao_value *`
+  that is lent (`"pass": "lent"`) or handed over (`"pass": "taken"`): a
+  served method receives a writable `guatiao_value` over the node, written
+  back with `guatiao_end_lent_value`, or one it owns, moved in by
+  `guatiao_taken_value`; a remote lends the node through
+  `guatiao_lend_tree` and hands it over through `guatiao_hand_over`, both
+  with `GUATIAO_TAG_ABSENT`, which now means a value of any kind.
 - **Dart: typed clients over a remote link.** `dart run guatiao:kind
   DOCUMENT -o FILE --remote FILE` also writes a `<Kind>Client` per kind
   (a method per slot, each a `Future`) over `package:guatiao/remote.dart`,
