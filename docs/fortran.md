@@ -105,6 +105,12 @@ the lent tree, or a removed key (its `stat`, worded by
 answered, after the remote frees what the slot answered. The binding's
 `AGENTS.md` lists every helper a remote uses.
 
+A `value` argument lent or handed over is the node itself where a map or
+a list is its arm: a method lent one writes it where it stands (a map
+gains a key, a list an element) and it goes back to the caller as the
+method left it; one handed over is the method's to keep, moved out of
+the caller's allocator into the binding's.
+
 ## As a host
 
 ```fortran

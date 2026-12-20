@@ -54,6 +54,8 @@ module shape_kinds
     type(c_funptr) :: poke = c_null_funptr
     type(c_funptr) :: make = c_null_funptr
     type(c_funptr) :: quiet = c_null_funptr
+    type(c_funptr) :: lend_value = c_null_funptr
+    type(c_funptr) :: take_value = c_null_funptr
   end type
 
   type, bind(c) :: session_vtable
@@ -89,6 +91,8 @@ module shape_kinds
     procedure(shapes_poke), deferred :: poke
     procedure(shapes_make), deferred :: make
     procedure :: quiet => shapes_quiet
+    procedure(shapes_lend_value), deferred :: lend_value
+    procedure(shapes_take_value), deferred :: take_value
   end type
 
   !> A session whose slots are named as an agent's are, close among them.
@@ -220,6 +224,23 @@ module shape_kinds
       class(note), allocatable, intent(out) :: answer
       type(guatiao_error), allocatable, intent(out) :: error
     end subroutine
+    !> Marks the value it was lent where it stands: a map gains `seen`, a list an element; the
+    !> tag it found.
+    subroutine shapes_lend_value(self, v, answer, error)
+      import
+      class(shapes), intent(inout) :: self
+      type(guatiao_value), intent(inout) :: v
+      integer(int64), intent(out) :: answer
+      type(guatiao_error), allocatable, intent(out) :: error
+    end subroutine
+    !> Keeps the value it was handed; its length.
+    subroutine shapes_take_value(self, v, answer, error)
+      import
+      class(shapes), intent(inout) :: self
+      type(guatiao_value), intent(inout) :: v
+      integer(int64), intent(out) :: answer
+      type(guatiao_error), allocatable, intent(out) :: error
+    end subroutine
     !> What names the session.
     subroutine session_session_id(self, answer, error)
       import
@@ -267,6 +288,8 @@ module shape_kinds
     procedure :: poke => shapes_remote_poke
     procedure :: make => shapes_remote_make
     procedure :: quiet => shapes_remote_quiet
+    procedure :: lend_value => shapes_remote_lend_value
+    procedure :: take_value => shapes_remote_take_value
     procedure :: has => shapes_remote_has
   end type
 
@@ -446,6 +469,22 @@ module shape_kinds
       type(c_ptr), value :: err
       integer(c_int32_t) :: status
     end function
+    function shapes_lend_value_c(ctx, x1, out, err) bind(c) result(status)
+      import
+      type(c_ptr), value :: ctx
+      type(c_ptr), value :: x1
+      type(c_ptr), value :: out
+      type(c_ptr), value :: err
+      integer(c_int32_t) :: status
+    end function
+    function shapes_take_value_c(ctx, x1, out, err) bind(c) result(status)
+      import
+      type(c_ptr), value :: ctx
+      type(c_ptr), value :: x1
+      type(c_ptr), value :: out
+      type(c_ptr), value :: err
+      integer(c_int32_t) :: status
+    end function
     function session_session_id_c(ctx, out) bind(c) result(status)
       import
       type(c_ptr), value :: ctx
@@ -567,6 +606,8 @@ contains
     gk_t%poke = c_funloc(shapes_poke_slot)
     gk_t%make = c_funloc(shapes_make_slot)
     if (iand(gk_bits, 2) /= 0) gk_t%quiet = c_funloc(shapes_quiet_slot)
+    gk_t%lend_value = c_funloc(shapes_lend_value_slot)
+    gk_t%take_value = c_funloc(shapes_take_value_slot)
     gk_s%table = c_loc(gk_t)
     gk_s%kind = shapes_kind()
     if (present(impl)) gk_s%impl => impl
@@ -1139,6 +1180,74 @@ contains
     status = guatiao_failed(error, err)
   end function
 
+  recursive function shapes_lend_value_slot(ctx, x1, out, err) bind(c) result(status)
+    type(c_ptr), value :: ctx
+    type(c_ptr), value :: x1
+    type(c_ptr), value :: out
+    type(c_ptr), value :: err
+    integer(c_int32_t) :: status
+    class(guatiao_impl), pointer :: impl
+    type(guatiao_value) :: a1
+    integer(int64) :: ans
+    integer(c_int64_t), pointer :: ap
+    type(guatiao_error), allocatable :: error
+    integer :: st
+    impl => guatiao_impl_at(ctx, 'shapes')
+    status = GUATIAO_ERR_GONE
+    if (.not. associated(impl)) return
+    if (.not. c_associated(x1)) then
+      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the value lent as v is null')
+      status = guatiao_failed(error, err)
+      return
+    end if
+    a1 = guatiao_lent_value(x1)
+    ans = 0
+    select type (impl)
+    class is (shapes)
+      call impl%lend_value(a1, ans, error)
+    end select
+    call guatiao_end_lent_value(a1, x1)
+    status = guatiao_failed(error, err)
+    if (status == GUATIAO_OK .and. c_associated(out)) then
+      call c_f_pointer(out, ap)
+      ap = ans
+    end if
+  end function
+
+  recursive function shapes_take_value_slot(ctx, x1, out, err) bind(c) result(status)
+    type(c_ptr), value :: ctx
+    type(c_ptr), value :: x1
+    type(c_ptr), value :: out
+    type(c_ptr), value :: err
+    integer(c_int32_t) :: status
+    class(guatiao_impl), pointer :: impl
+    type(guatiao_value) :: a1
+    integer :: st1
+    integer(int64) :: ans
+    integer(c_int64_t), pointer :: ap
+    type(guatiao_error), allocatable :: error
+    integer :: st
+    a1 = guatiao_taken_value(x1, st1)
+    if (st1 /= GUATIAO_OK) then
+      call guatiao_fail(error, st1, "the value handed over as v could not be moved into this side's allocator")
+      status = guatiao_failed(error, err)
+      return
+    end if
+    impl => guatiao_impl_at(ctx, 'shapes')
+    status = GUATIAO_ERR_GONE
+    if (.not. associated(impl)) return
+    ans = 0
+    select type (impl)
+    class is (shapes)
+      call impl%take_value(a1, ans, error)
+    end select
+    status = guatiao_failed(error, err)
+    if (status == GUATIAO_OK .and. c_associated(out)) then
+      call c_f_pointer(out, ap)
+      ap = ans
+    end if
+  end function
+
   recursive function session_session_id_slot(ctx, out) bind(c) result(status)
     type(c_ptr), value :: ctx
     type(c_ptr), value :: out
@@ -1702,6 +1811,64 @@ contains
     call guatiao_call_error(gk_st, gk_err, error)
   end subroutine
 
+  recursive subroutine shapes_remote_lend_value(self, v, answer, error)
+    class(shapes_remote), intent(inout) :: self
+    type(guatiao_value), intent(inout) :: v
+    integer(int64), intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    procedure(shapes_lend_value_c), pointer :: gk_f
+    type(gt_provider_error), target :: gk_err
+    integer(c_int32_t) :: gk_st
+    integer :: gk_ist
+    type(c_ptr) :: gk_l1, gk_h1
+    integer :: gk_s1
+    integer(c_int64_t), target :: gk_out
+    answer = 0
+    if (gk_lacks(self%r, 14, error)) return
+    call c_f_procpointer(self%r%slot(14), gk_f)
+    call guatiao_lend_tree(v, GUATIAO_TAG_ABSENT, gk_l1, gk_ist, gk_h1)
+    if (gk_ist /= GUATIAO_OK) then
+      call guatiao_fail(error, gk_ist, 'lend_value takes a writable value as v')
+      return
+    end if
+    gk_out = 0
+    gk_st = gk_f(self%r%ctx, gk_l1, c_loc(gk_out), c_loc(gk_err))
+    call guatiao_settle_lent(v, GUATIAO_TAG_ABSENT, gk_h1, gk_s1)
+    call guatiao_call_error(gk_st, gk_err, error)
+    if (gk_st /= GUATIAO_OK) return
+    if (gk_s1 /= GUATIAO_OK) then
+      call guatiao_fail(error, gk_s1, guatiao_lent_refusal(gk_s1, "lend_value", "v"))
+      return
+    end if
+    answer = gk_out
+  end subroutine
+
+  recursive subroutine shapes_remote_take_value(self, v, answer, error)
+    class(shapes_remote), intent(inout) :: self
+    type(guatiao_value), intent(inout) :: v
+    integer(int64), intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    procedure(shapes_take_value_c), pointer :: gk_f
+    type(gt_provider_error), target :: gk_err
+    integer(c_int32_t) :: gk_st
+    integer :: gk_ist
+    type(gt_value), target :: gk_n1
+    integer(c_int64_t), target :: gk_out
+    answer = 0
+    if (gk_lacks(self%r, 15, error)) return
+    call c_f_procpointer(self%r%slot(15), gk_f)
+    call guatiao_hand_over(v, GUATIAO_TAG_ABSENT, gk_n1, gk_ist)
+    if (gk_ist /= GUATIAO_OK) then
+      call guatiao_fail(error, gk_ist, 'take_value takes a value as v')
+      return
+    end if
+    gk_out = 0
+    gk_st = gk_f(self%r%ctx, c_loc(gk_n1), c_loc(gk_out), c_loc(gk_err))
+    call guatiao_call_error(gk_st, gk_err, error)
+    if (gk_st /= GUATIAO_OK) return
+    answer = gk_out
+  end subroutine
+
   !> Whether the table has the slot named `slot`.
   recursive logical function shapes_remote_has(self, slot)
     class(shapes_remote), intent(in) :: self
@@ -1721,6 +1888,8 @@ contains
     case ('poke'); i = 11
     case ('make'); i = 12
     case ('quiet'); i = 13
+    case ('lend_value'); i = 14
+    case ('take_value'); i = 15
     case default; i = 0
     end select
     shapes_remote_has = .false.

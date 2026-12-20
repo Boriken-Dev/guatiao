@@ -573,8 +573,7 @@ key, g, stat, errmsg)` and `<kind>_bind_instance(inst, g, stat,
 errmsg)`; each remote has `has(slot)`, an object kind's remote `destroy()`.
 A slot method's arguments are named as the description names them, plus
 `_in` where the module already uses the name (`listener_in`), then
-`answer`, then `error`. Not carried, and refused naming the slot: a
-`value` lent or handed over (borrow it, or pass a map or a list), more
+`answer`, then `error`. Not carried, and refused naming the slot: more
 than 12 optional slots on a provider kind, a slot named `r`, `has`,
 `destroy` or `impl`, and what the library refuses as it reads
 the document (`bytes_mut` on a provider kind). Optional and required
@@ -597,7 +596,9 @@ object with `guatiao_impl_at(ctx, kind)`, converts the arguments with the
 and `guatiao_settle_list`, `guatiao_value_carrier`
 and `guatiao_settle_value`, `guatiao_lent_map` and
 `guatiao_end_lent_map`, `guatiao_lent_list` and `guatiao_end_lent_list`,
-`guatiao_taken_map` and `guatiao_taken_list` (the tree moved into the
+`guatiao_lent_value` and `guatiao_end_lent_value` (the node itself, written
+back as the method left it), `guatiao_taken_map`, `guatiao_taken_list` and
+`guatiao_taken_value` (the tree moved into the
 binding's default allocator, so the method may keep it; pass `stat` and
 refuse the call on a non-zero one: without it a refused move answers an
 absent tree), `guatiao_borrowed_map`, `guatiao_borrowed_list`,
@@ -617,10 +618,10 @@ its answer with the remote-side helpers:
 | helper | for |
 | --- | --- |
 | `guatiao_string_in(text)` | a `guatiao_str` argument, a view of `text` for the call |
-| `guatiao_lend_tree(v, tag, ptr, stat, home)` | a lent tree: `ptr` the arm to pass, `home` the allocator it records now |
+| `guatiao_lend_tree(v, tag, ptr, stat, home)` | a lent tree: `ptr` the arm to pass (for `GUATIAO_TAG_ABSENT`, a value of any kind, the node itself), `home` the allocator it records now |
 | `guatiao_settle_lent(v, tag, home, stat)` | right after the call, answered or refused: the lent tree moved into `home`, and a lent map's keys the callee wrote that are not UTF-8 removed (`GUATIAO_ERR_BAD_VALUE`); a non-zero `stat` (optional) is the error to report when the slot itself answered, after freeing what it answered (a tree's carrier, an object) unread |
 | `guatiao_lent_refusal(stat, slot, arg)` | the words of the call's error for that `stat`: a removed key, or a refused move |
-| `guatiao_hand_over(v, tag, node, stat)` | a tree handed over: moved out of `v` (or copied), `node`'s arm passed |
+| `guatiao_hand_over(v, tag, node, stat)` | a tree handed over: moved out of `v` (or copied), `node`'s arm passed (for `GUATIAO_TAG_ABSENT`, a value of any kind, `node` itself) |
 | `guatiao_object_arg(impl, remote, kind, obj, stat)` | an object handed to the other side: a remote this side owns given, any other object served |
 | `guatiao_map_out(answer, out, alloc)` | a tree answer's carrier: an empty map naming `alloc` (the remote's `self%r%alloc`) |
 | `guatiao_list_out(answer, out, alloc)`, `guatiao_value_out(answer, out, alloc)` | the same for a list answer, and for a value answer (an absent node naming `alloc`) |

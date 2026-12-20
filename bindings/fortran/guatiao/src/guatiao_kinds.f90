@@ -30,7 +30,7 @@ module guatiao_kinds
             guatiao_borrowed_map, guatiao_borrowed_list, guatiao_borrowed_value, guatiao_string_out, &
             guatiao_sensitive_text_carrier, guatiao_sensitive_string_out, guatiao_bytes_in, &
             guatiao_list_carrier, guatiao_settle_list, guatiao_lent_list, guatiao_end_lent_list, &
-            guatiao_taken_list
+            guatiao_taken_list, guatiao_lent_value, guatiao_end_lent_value, guatiao_taken_value
   public :: guatiao_call_error, guatiao_map_out, guatiao_settle_home, guatiao_string_in, &
             guatiao_lend_tree, guatiao_settle_lent, guatiao_lent_refusal, guatiao_hand_over, guatiao_object_arg, &
             guatiao_list_out, guatiao_value_out, guatiao_borrow_tree
@@ -682,6 +682,35 @@ contains
     call gt_end_borrow(v)
   end subroutine
 
+  !> A value the caller lent for the call (`guatiao_value *`, lent): the
+  !> node itself, not an arm; writable, grown through the allocator it
+  !> records; guatiao_end_lent_value writes it back.
+  recursive function guatiao_lent_value(ptr) result(v)
+    type(c_ptr), intent(in) :: ptr
+    type(guatiao_value) :: v
+    type(gt_value), pointer :: node
+    if (.not. c_associated(ptr)) then
+      v = guatiao_absent()
+      return
+    end if
+    call c_f_pointer(ptr, node)
+    v = gt_wrap(node, .false., .false., carrier_alloc(node%payload%alloc))
+  end function
+
+  !> The call that lent the value returned: the node, as the method left
+  !> it, goes back to the caller, and every copy reads closed.
+  recursive subroutine guatiao_end_lent_value(v, ptr)
+    type(guatiao_value), intent(inout) :: v
+    type(c_ptr), intent(in) :: ptr
+    type(gt_value), pointer :: node, root
+    if (c_associated(ptr) .and. c_associated(gt_root(v))) then
+      call c_f_pointer(ptr, node)
+      call c_f_pointer(gt_root(v), root)
+      node = root
+    end if
+    call gt_end_borrow(v)
+  end subroutine
+
   !> The call that lent the list returned (guatiao_end_lent_map's twin).
   recursive subroutine guatiao_end_lent_list(v, ptr)
     type(guatiao_value), intent(inout) :: v
@@ -716,7 +745,6 @@ contains
     type(guatiao_value) :: v
     type(gt_owned), pointer :: map
     type(gt_value), target :: node
-    integer(c_int32_t) :: st
     if (present(stat)) stat = GUATIAO_OK
     if (.not. c_associated(ptr)) then
       v = guatiao_absent()
@@ -725,6 +753,34 @@ contains
     call c_f_pointer(ptr, map)
     node%tag = tag
     node%payload = map
+    v = moved_in(node, stat)
+  end function
+
+  !> A value handed over (`guatiao_value *` neither const nor lent): the
+  !> node itself, moved as guatiao_taken_map moves a map.
+  recursive function guatiao_taken_value(ptr, stat) result(v)
+    type(c_ptr), intent(in) :: ptr
+    integer, intent(out), optional :: stat
+    type(guatiao_value) :: v
+    type(gt_value), pointer :: from
+    type(gt_value), target :: node
+    if (present(stat)) stat = GUATIAO_OK
+    if (.not. c_associated(ptr)) then
+      v = guatiao_absent()
+      return
+    end if
+    call c_f_pointer(ptr, from)
+    node = from
+    v = moved_in(node, stat)
+  end function
+
+  ! The tree at `node`, handed over: moved into this binding's allocator
+  ! and owned by the handle answered.
+  recursive function moved_in(node, stat) result(v)
+    type(gt_value), intent(inout), target :: node
+    integer, intent(out), optional :: stat
+    type(guatiao_value) :: v
+    integer(c_int32_t) :: st
     if (associated(gt_value_make_local)) then
       st = gt_value_make_local(c_loc(node), gt_default_alloc())
       if (st /= GUATIAO_OK) then
@@ -1149,7 +1205,9 @@ contains
   !> A tree lent to a remote slot (`guatiao_map *`, lent): the address of
   !> the map arm of the node `v` names, or a status saying why not; and in
   !> `home` the allocator the tree records, which guatiao_settle_lent
-  !> moves it into once the call returns.
+  !> moves it into once the call returns. For GUATIAO_TAG_ABSENT, a value
+  !> lent (`guatiao_value *`), `v` may hold any kind and the node itself
+  !> is the address.
   recursive subroutine guatiao_lend_tree(v, tag, ptr, stat, home)
     type(guatiao_value), intent(in) :: v
     integer(c_int32_t), intent(in) :: tag
@@ -1164,20 +1222,21 @@ contains
     if (stat /= GUATIAO_OK) return
     if (present(home)) home = alloc
     call c_f_pointer(ptr, n)
-    ptr = c_loc(n%payload)
+    if (tag /= GUATIAO_TAG_ABSENT) ptr = c_loc(n%payload)
     call gt_claim_lent(v, 1)
   end subroutine
 
   !> A tree handed to a remote slot: moved out of `v` (which then reads
   !> closed) when `v` owns its whole tree, else a copy; `node` holds it,
-  !> and the map arm of `node` is what crosses.
+  !> and the map arm of `node` is what crosses. For GUATIAO_TAG_ABSENT, a
+  !> value handed over, `v` may hold any kind and `node` itself crosses.
   recursive subroutine guatiao_hand_over(v, tag, node, stat)
     type(guatiao_value), intent(inout) :: v
     integer(c_int32_t), intent(in) :: tag
     type(gt_value), intent(inout), target :: node
     integer, intent(out) :: stat
     type(guatiao_value) :: copy
-    if (v%tag() /= tag) then
+    if (tag /= GUATIAO_TAG_ABSENT .and. v%tag() /= tag) then
       stat = GUATIAO_ERR_WRONG_KIND
       if (v%is_absent()) stat = GUATIAO_ERR_NULL
       return

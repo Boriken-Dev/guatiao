@@ -823,7 +823,8 @@ contains
   end function
 
   ! The node, checked to be `tag`: GUATIAO_ERR_NOT_FOUND when absent,
-  ! GUATIAO_STAT_CLOSED after close, GUATIAO_ERR_WRONG_KIND otherwise.
+  ! GUATIAO_STAT_CLOSED after close, GUATIAO_ERR_WRONG_KIND otherwise;
+  ! `tag` GUATIAO_TAG_ABSENT takes a node of any kind.
   recursive subroutine reading(self, tag, n, st, msg)
     class(guatiao_value), intent(in) :: self
     integer(c_int32_t), intent(in) :: tag
@@ -845,7 +846,7 @@ contains
       return
     end if
     call c_f_pointer(p, n)
-    if (n%tag /= tag) then
+    if (n%tag /= tag .and. tag /= GUATIAO_TAG_ABSENT) then
       st = GUATIAO_ERR_WRONG_KIND
       msg = 'guatiao: at ' // where(self) // ': want ' // tag_name(tag) // ', got ' // tag_name(n%tag)
       return
