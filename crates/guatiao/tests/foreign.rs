@@ -36,7 +36,8 @@ use guatiao::library::foreign::{
 };
 use guatiao::library::kind::ProviderParts;
 use guatiao::library::{
-    Borrowed, Declared, Dlopen, Kind, KindMismatch, KindTable, Object, ObjectRaw, Registry,
+    Borrowed, Declared, Dlopen, Kind, KindMismatch, KindTable, LoadError, Object, ObjectRaw,
+    Registry,
 };
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Map, Status};
@@ -554,6 +555,70 @@ impl Listener for Heard {
 /// The done-when: a static host's registry loads `derived_greeter`, built
 /// for glibc, with no host code naming the foreign loader, and calls every
 /// shape a slot takes.
+/// A registry told to load through the foreign loader, with `settings`.
+fn foreign_registry(settings: Settings) -> Registry {
+    let mut registry = Registry::new("foreign-tests", env!("CARGO_PKG_VERSION"));
+    registry.set_dlopen(Dlopen::Foreign);
+    registry.set_foreign_settings(settings);
+    registry
+}
+
+#[test]
+fn a_registry_load_keeps_the_loaders_refusal_of_settings_a_start_has_not_got() {
+    if !in_a_fresh_process(
+        "a_registry_load_keeps_the_loaders_refusal_of_settings_a_start_has_not_got",
+    ) {
+        return;
+    }
+    let _running = shared();
+    let mut other = settings();
+    other.workers = WORKERS + 1;
+    let path = absent().join("libnothing.so");
+    let mut registry = foreign_registry(other);
+    let refused = registry
+        .load_file(&path)
+        .expect_err("the loader runs with others");
+    assert!(
+        matches!(
+            &refused,
+            LoadError::Foreign {
+                path: p,
+                error: Error::AlreadyStarted { setting },
+            } if *p == path && *setting == "workers"
+        ),
+        "{refused:?}"
+    );
+    let cause = core::error::Error::source(&refused).expect("the loader's error");
+    assert!(cause.downcast_ref::<Error>().is_some(), "{cause}");
+    assert!(
+        refused.to_string().contains("the foreign loader: "),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_registry_load_keeps_the_loaders_refusal_of_a_file_that_is_no_linker() {
+    if !in_a_fresh_process("a_registry_load_keeps_the_loaders_refusal_of_a_file_that_is_no_linker")
+    {
+        return;
+    }
+    let mut s = settings();
+    s.ld_so = Some(fixture().clone());
+    let path = absent().join("libnothing.so");
+    let mut registry = foreign_registry(s);
+    let refused = registry.load_file(&path).expect_err("not a dynamic linker");
+    assert!(
+        matches!(
+            &refused,
+            LoadError::Foreign {
+                path: p,
+                error: Error::NotALinker { path: linker, .. },
+            } if *p == path && linker == fixture()
+        ),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn the_registry_loads_a_guatiao_library_built_for_glibc() {
     let Some(dir) = library_dir() else { return };

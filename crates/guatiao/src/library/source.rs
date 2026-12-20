@@ -698,6 +698,11 @@ impl Registry {
                     reason,
                 },
                 LoadError::Open { path, reason } => SourceError::Open { path, reason },
+                #[cfg(guatiao_foreign)]
+                LoadError::Foreign { path, error } => SourceError::Open {
+                    path,
+                    reason: format!("the foreign loader: {error}"),
+                },
                 LoadError::Unverifiable { path, reason } => {
                     SourceError::Unverifiable { path, reason }
                 }

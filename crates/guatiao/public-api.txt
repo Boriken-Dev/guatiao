@@ -1585,6 +1585,9 @@ pub guatiao::library::registry::LoadError::Duplicate::key: alloc::string::String
 pub guatiao::library::registry::LoadError::Duplicate::second: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Empty
 pub guatiao::library::registry::LoadError::Empty::path: std::path::PathBuf
+pub guatiao::library::registry::LoadError::Foreign
+pub guatiao::library::registry::LoadError::Foreign::error: guatiao::library::foreign::Error
+pub guatiao::library::registry::LoadError::Foreign::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Malformed
 pub guatiao::library::registry::LoadError::Malformed::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Malformed::reason: alloc::string::String
@@ -1599,6 +1602,7 @@ pub guatiao::library::registry::LoadError::Unverifiable
 pub guatiao::library::registry::LoadError::Unverifiable::path: std::path::PathBuf
 pub guatiao::library::registry::LoadError::Unverifiable::reason: alloc::string::String
 impl core::error::Error for guatiao::library::registry::LoadError
+pub fn guatiao::library::registry::LoadError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Debug for guatiao::library::registry::LoadError
 pub fn guatiao::library::registry::LoadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for guatiao::library::registry::LoadError
@@ -2258,6 +2262,9 @@ pub guatiao::library::LoadError::Duplicate::key: alloc::string::String
 pub guatiao::library::LoadError::Duplicate::second: std::path::PathBuf
 pub guatiao::library::LoadError::Empty
 pub guatiao::library::LoadError::Empty::path: std::path::PathBuf
+pub guatiao::library::LoadError::Foreign
+pub guatiao::library::LoadError::Foreign::error: guatiao::library::foreign::Error
+pub guatiao::library::LoadError::Foreign::path: std::path::PathBuf
 pub guatiao::library::LoadError::Malformed
 pub guatiao::library::LoadError::Malformed::path: std::path::PathBuf
 pub guatiao::library::LoadError::Malformed::reason: alloc::string::String
@@ -2272,6 +2279,7 @@ pub guatiao::library::LoadError::Unverifiable
 pub guatiao::library::LoadError::Unverifiable::path: std::path::PathBuf
 pub guatiao::library::LoadError::Unverifiable::reason: alloc::string::String
 impl core::error::Error for guatiao::library::registry::LoadError
+pub fn guatiao::library::registry::LoadError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Debug for guatiao::library::registry::LoadError
 pub fn guatiao::library::registry::LoadError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for guatiao::library::registry::LoadError

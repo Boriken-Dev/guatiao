@@ -100,6 +100,19 @@ pub enum LoadError {
         /// better than any wording here could.
         reason: String,
     },
+    /// The foreign loader (`static-dlopen`) could not start, or refused the
+    /// settings this registry gave it: it runs with others
+    /// ([`Error::AlreadyStarted`](super::foreign::Error::AlreadyStarted)),
+    /// or the file named as `ld.so` is none
+    /// ([`Error::NotALinker`](super::foreign::Error::NotALinker)).
+    #[cfg(guatiao_foreign)]
+    Foreign {
+        /// The file.
+        path: PathBuf,
+        /// What the foreign loader answered; also the error's
+        /// [`source`](core::error::Error::source).
+        error: super::foreign::Error,
+    },
     /// It mapped and exported the entry symbol, but what came back was
     /// refused by a check where it entered: too small, text that is not
     /// UTF-8, a pointer that is misaligned or no address at all, an array
@@ -172,6 +185,14 @@ impl core::fmt::Display for LoadError {
             LoadError::Open { path, reason } => {
                 write!(f, "{} could not be loaded: {reason}", path.display())
             }
+            #[cfg(guatiao_foreign)]
+            LoadError::Foreign { path, error } => {
+                write!(
+                    f,
+                    "{} could not be loaded: the foreign loader: {error}",
+                    path.display()
+                )
+            }
             LoadError::Malformed { path, reason } => write!(
                 f,
                 "{} answered with a descriptor this build refuses: {reason}",
@@ -204,7 +225,15 @@ impl core::fmt::Display for LoadError {
     }
 }
 
-impl core::error::Error for LoadError {}
+impl core::error::Error for LoadError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            #[cfg(guatiao_foreign)]
+            LoadError::Foreign { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Why a file was passed over rather than loaded or failed.
 ///
@@ -902,6 +931,8 @@ impl LoadError {
         let path = path.to_path_buf();
         match self {
             LoadError::Open { reason, .. } => LoadError::Open { path, reason },
+            #[cfg(guatiao_foreign)]
+            LoadError::Foreign { error, .. } => LoadError::Foreign { path, error },
             LoadError::Unverifiable { reason, .. } => LoadError::Unverifiable { path, reason },
             LoadError::Refused { sha256, reason, .. } => LoadError::Refused {
                 path,
@@ -1650,9 +1681,16 @@ impl Registry {
         }
         let before = Identity::at(&absolute);
         let opened = super::raw::open_library(&absolute, host, self.import_search, self.opener())
-            .map_err(|reason| LoadError::Open {
-            path: path.to_path_buf(),
-            reason,
+            .map_err(|e| match e {
+            super::raw::OpenError::Text(reason) => LoadError::Open {
+                path: path.to_path_buf(),
+                reason,
+            },
+            #[cfg(guatiao_foreign)]
+            super::raw::OpenError::Foreign(error) => LoadError::Foreign {
+                path: path.to_path_buf(),
+                error,
+            },
         })?;
         let after = Identity::at(&absolute);
         let file = LibraryFile::new(absolute, before, after);
