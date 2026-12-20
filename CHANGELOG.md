@@ -2063,6 +2063,12 @@ write now.
 
 ### Changed
 
+- **The Node packages share one set of status errors.** `guatiao`'s
+  `src/status.ts` holds the status codes, `GuatiaoError`, the per-status
+  classes and `errorFor`, and `guatiao-remote` compiles it in instead of
+  keeping a copy; both constructor forms, `(message)` and `(status,
+  message)`, work in both.
+
 - **Breaking: a TLS policy's flat waiting caps are the table `waiting`.**
   `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` in a
   `policy` map, a manifest's `[policy]` table or the server's `--policy` file

@@ -145,7 +145,8 @@ call: InboundCall     // call.running
 `GuatiaoError` (`status`, `message`) and `BadValue` (7), `AllocFailed`
 (8), `WrongKind` (9), `NotFound` (10), `NullArgument` (11), `Gone` (12),
 `Unsupported` (13), `Busy` (14), `Internal` (100); `errorFor(status,
-message)`; `Status`. `MalformedFrame extends BadValue` (`fault`, `at`):
+message)`; `Status`; all of it compiled in from guatiao's
+`src/status.ts`; a class takes `(message)` or `(status, message)`. `MalformedFrame extends BadValue` (`fault`, `at`):
 bytes from the peer that are no frame.
 
 ## A channel of your own
