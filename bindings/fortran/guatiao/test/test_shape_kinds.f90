@@ -37,6 +37,7 @@ module shape_providers
 
   type, extends(shapes) :: every_shape
     class(note), allocatable :: kept
+    type(guatiao_value) :: held   ! the value take_value was handed
   contains
     procedure :: scalars => shape_scalars
     procedure :: flag => shape_flag
@@ -50,6 +51,8 @@ module shape_providers
     procedure :: poke => shape_poke
     procedure :: make => shape_make
     procedure :: echo => shape_echo
+    procedure :: lend_value => shape_lend_value
+    procedure :: take_value => shape_take_value
   end type
 
 contains
@@ -221,6 +224,25 @@ contains
     allocate(pad :: answer)
   end subroutine
 
+  recursive subroutine shape_lend_value(self, v, answer, error)
+    class(every_shape), intent(inout) :: self
+    type(guatiao_value), intent(inout) :: v
+    integer(int64), intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    answer = v%tag()
+    if (answer == GUATIAO_TAG_MAP) call v%set('seen', .true.)
+    if (answer == GUATIAO_TAG_LIST) call v%push(9_int64)
+  end subroutine
+
+  recursive subroutine shape_take_value(self, v, answer, error)
+    class(every_shape), intent(inout) :: self
+    type(guatiao_value), intent(inout) :: v
+    integer(int64), intent(out) :: answer
+    type(guatiao_error), allocatable, intent(out) :: error
+    answer = v%length()
+    self%held = v
+  end subroutine
+
   recursive subroutine shape_echo(self, s, answer, error)
     class(every_shape), intent(inout) :: self
     character(*), intent(in) :: s
@@ -262,6 +284,7 @@ program test_shape_kinds
     call text_bytes_and_flags()
     call trees_borrowed_lent_and_taken()
     call a_null_tree_is_refused()
+    call values_lent_and_taken()
     call objects_handed_lent_and_answered()
     call optional_slots()
   end if
@@ -370,6 +393,63 @@ contains
                'null: a null map is refused')
     call check(f(g%r%ctx, pm, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr) == GUATIAO_ERR_NULL, &
                'null: a null list is refused')
+  end subroutine
+
+  ! A whole value, the node itself: lent it is written back where it
+  ! stands, handed over it is moved out of the caller's allocator.
+  subroutine values_lent_and_taken()
+    type(guatiao_value) :: m, l, s, item
+    type(counting), pointer :: c
+    type(guatiao_allocator) :: a
+    integer(int64) :: tag
+    m = guatiao_map()
+    call m%set('a', 1_int64)
+    call g%lend_value(m, tag, error)
+    call check(.not. allocated(error) .and. tag == GUATIAO_TAG_MAP, 'lend_value: a map is lent as a value')
+    call check(m%has('seen') .and. m%length() == 2, 'lend_value: written where it stands')
+    l = guatiao_list()
+    call l%push(4_int64)
+    call g%lend_value(l, tag, error)
+    call check(.not. allocated(error) .and. tag == GUATIAO_TAG_LIST, 'lend_value: a list is lent as a value')
+    item = l%item(2)
+    call check(l%length() == 2 .and. item%int_or(-1_int64) == 9, 'lend_value: a list grown where it stands')
+    s = guatiao_of('text')
+    call g%lend_value(s, tag, error)
+    call check(.not. allocated(error) .and. tag == GUATIAO_TAG_STRING .and. s%string_or('') == 'text', &
+               'lend_value: a string is lent and left as it was')
+    item = m%key('a')
+    call g%lend_value(item, tag, error)
+    call check(.not. allocated(error) .and. tag == GUATIAO_TAG_NUMBER, 'lend_value: a place in a tree is lent')
+    call m%close()
+    c => counting_new()
+    a = counting_allocator(c)
+    m = guatiao_map(a)
+    call m%set('k', 'v')
+    call g%lend_value(m, tag, error)
+    call check(.not. allocated(error) .and. m%has('seen') .and. m%has('k'), 'lend_value: grown in its own allocator')
+    call m%close()
+    call check(counting_live(c) == 0, 'lend_value: nothing leaks')
+    s = guatiao_absent()
+    call g%take_value(s, tag, error)
+    call check(.not. allocated(error) .and. tag == 0, 'take_value: an absent value is handed over')
+    call provider%held%close()
+    m = guatiao_map(a)
+    call m%set('x', 1_int64)
+    call m%set('y', 'abc')
+    call g%take_value(m, tag, error)
+    call check(.not. allocated(error) .and. tag == 2, 'take_value: a map is handed over')
+    call check(m%is_closed(), 'take_value: and moved out of the caller')
+    call check(counting_live(c) == 0, 'take_value: out of the caller''s allocator')
+    call check(provider%held%has('y') .and. provider%held%length() == 2, 'take_value: the method keeps it')
+    call provider%held%close()
+    s = guatiao_of('abc')
+    call g%take_value(s, tag, error)
+    call check(.not. allocated(error) .and. tag == 3 .and. provider%held%string_or('') == 'abc', &
+               'take_value: a string is handed over')
+    call provider%held%close()
+    call g%take_value(m, tag, error)
+    call check(allocated(error), 'take_value: a closed value is refused')
+    call counting_free(c)
   end subroutine
 
   subroutine objects_handed_lent_and_answered()

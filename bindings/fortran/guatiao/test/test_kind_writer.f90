@@ -52,7 +52,6 @@ contains
                                           '"slots": [{"name": "f", "required": true, "fallible": true, "args": ['
     call refused(HEAD // '{"name": "o", "type": "object", "kind": "k", "pass": "lent"}]}]}]}', 'on a fallible slot only')
     call refused(HEAD // '{"name": "b", "type": "bytes_mut"}]}]}]}', 'on an object kind only')
-    call refused(HEAD // '{"name": "v", "type": "value", "pass": "lent"}]}]}]}', 'has no Fortran form yet')
     call refused(FALLIBLE // '{"name": "o", "type": "object", "kind": "far", "pass": "lent"}]}]}]}', &
                  'the object kind far is not in this document')
     call refused(FALLIBLE // '{"name": "o", "type": "object", "kind": "k", "pass": "lent"}]}]}]}', &
@@ -67,6 +66,9 @@ contains
                  'destroy names no method')
     call refused(HEAD // '], "answer": {"type": "bytes"}}]}]}', 'which no answer is')
     call refused(HEAD // '{"name": "a", "type": "i8"}, {"name": "A", "type": "i8"}]}]}]}', 'which ignores case')
+    call carried(HEAD // '{"name": "v", "type": "value", "pass": "lent"}]}]}]}', 'guatiao_end_lent_value')
+    call carried(HEAD // '{"name": "v", "type": "value", "pass": "taken"}]}]}]}', 'guatiao_taken_value')
+    call carried(HEAD // '{"name": "v", "type": "value", "pass": "taken"}]}]}]}', 'guatiao_hand_over(v, GUATIAO_TAG_ABSENT')
     call refused(HEAD // ']}, {"name": "kind", "required": true, "fallible": false, "args": []}]}]}', &
                  'two things in the module would be named k_kind')
     call refused('{"kinds": [{"name": "k", "floor_hash": 1, "object": false, "slots": [' // &
@@ -85,6 +87,16 @@ contains
                               '{"name": "g", "required": true, "fallible": false, "args": []}]}]}', &
                               'k_kinds', 'k.kinds.json', text, st, msg)
     call check(st == GUATIAO_OK .and. index(text, 'module k_kinds') > 0, 'an optional slot first is written: ' // msg)
+  end subroutine
+
+  ! A document the module is written from, the text holding `says`.
+  subroutine carried(document, says)
+    character(*), intent(in) :: document, says
+    character(:), allocatable :: text, msg
+    integer :: st
+    msg = ''
+    call guatiao_kinds_source(document, 'k_kinds', 'k.kinds.json', text, st, msg)
+    call check(st == GUATIAO_OK .and. index(text, says) > 0, 'written with ' // says // ': ' // msg)
   end subroutine
 
   subroutine refused(document, says)

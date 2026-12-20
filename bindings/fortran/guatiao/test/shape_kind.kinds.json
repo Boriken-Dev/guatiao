@@ -328,6 +328,38 @@
             }
           ],
           "doc": "Optional, and served by nobody."
+        },
+        {
+          "name": "lend_value",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "v",
+              "type": "value",
+              "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Marks the value it was lent where it stands: a map gains `seen`, a list an element; the tag it found."
+        },
+        {
+          "name": "take_value",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "v",
+              "type": "value",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "i64"
+          },
+          "doc": "Keeps the value it was handed; its length."
         }
       ]
     },

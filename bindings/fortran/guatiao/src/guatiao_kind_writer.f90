@@ -657,6 +657,12 @@ contains
     end select
   end function
 
+  ! A type crossing as a tree: a value, a map or a list.
+  recursive logical function is_tree(t)
+    character(*), intent(in) :: t
+    is_tree = t == 'value' .or. t == 'map' .or. t == 'list'
+  end function
+
   recursive function tag_of(t) result(r)
     character(*), intent(in) :: t
     character(:), allocatable :: r
@@ -687,8 +693,7 @@ contains
     case ('map', 'list')
       return
     case ('value')
-      if (t%pass /= 'borrowed') why = where // ': a value ' // t%pass // &
-        ' has no Fortran form yet: pass a map or a list, or borrow the value'
+      return
     case default
       why = where // ': ' // t%type // ' is not a type an argument can have'
     end select
@@ -1524,7 +1529,7 @@ contains
           call put(o, '      call guatiao_take_object(' // x // ', ' // t%kind // '_kind(), ' // a // '%r, st' // &
                    itoa(m) // ')')
           call put(o, '    end select')
-        else if ((t%type == 'map' .or. t%type == 'list') .and. t%pass == 'taken') then
+        else if (is_tree(t%type) .and. t%pass == 'taken') then
           call put(o, '    ' // a // ' = guatiao_taken_' // t%type // '(' // x // ', st' // itoa(m) // ')')
         end if
       end associate
@@ -1533,7 +1538,7 @@ contains
     ! method may keep it: a refused move refuses the call.
     do m = 1, n
       associate (t => s%args(m))
-        if ((t%type == 'map' .or. t%type == 'list') .and. t%pass == 'taken') then
+        if (is_tree(t%type) .and. t%pass == 'taken') then
           call put(o, '    if (st' // itoa(m) // ' /= GUATIAO_OK) then')
           call put(o, '      call guatiao_fail(error, st' // itoa(m) // ', "the ' // t%type // ' handed over as ' // &
                    t%name // ' could not be moved into this side''s allocator")')
@@ -1556,7 +1561,8 @@ contains
     ! reads an absent one.
     do m = 1, n
       associate (t => s%args(m))
-        if ((t%type == 'map' .or. t%type == 'list') .and. (t%pass == 'borrowed' .or. t%pass == 'lent')) then
+        if (((t%type == 'map' .or. t%type == 'list') .and. (t%pass == 'borrowed' .or. t%pass == 'lent')) .or. &
+            (t%type == 'value' .and. t%pass == 'lent')) then
           call put(o, '    if (.not. c_associated(x' // itoa(m) // ')) then')
           call put(o, "      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the " // t%type // " " // t%pass // " as " // &
                    t%name // " is null')")
@@ -1866,7 +1872,7 @@ contains
       j = itoa(m)
       x = s%args(m)%name
       associate (t => s%args(m))
-        if ((t%type == 'map' .or. t%type == 'list') .and. t%pass == 'taken') then
+        if (is_tree(t%type) .and. t%pass == 'taken') then
           call put(o, '    call guatiao_hand_over(' // x // ', ' // tag_of(t%type) // ', gk_n' // j // ', gk_ist)')
           call put(o, '    if (gk_ist /= GUATIAO_OK) then')
           call put(o, "      call guatiao_fail(error, gk_ist, '" // s%name // " takes a " // t%type // " as " // x // "')")
@@ -2111,6 +2117,8 @@ contains
               actual(at) = 'gk_p' // j2
             else if (t%pass == 'lent') then
               actual(at) = 'gk_l' // j2
+            else if (t%type == 'value') then
+              actual(at) = 'c_loc(gk_n' // j2 // ')'
             else
               actual(at) = 'c_loc(gk_n' // j2 // '%payload)'
             end if
