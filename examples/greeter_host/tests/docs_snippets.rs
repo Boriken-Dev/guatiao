@@ -1194,6 +1194,7 @@ fn the_configuration_page_s_described_type_makes_a_schema_a_form_and_a_value()
 }
 
 #[test]
+#[allow(clippy::std_instead_of_alloc)]
 fn the_configuration_page_s_rest_field_takes_the_undeclared_keys()
 -> Result<(), Box<dyn core::error::Error>> {
     // CONFIG-REST-BEGIN
