@@ -1194,6 +1194,33 @@ fn the_configuration_page_s_described_type_makes_a_schema_a_form_and_a_value()
 }
 
 #[test]
+fn the_configuration_page_s_rest_field_takes_the_undeclared_keys()
+-> Result<(), Box<dyn core::error::Error>> {
+    // CONFIG-REST-BEGIN
+    use guatiao::{FromValue, Map, Schema, ToValue, Value};
+    use std::collections::BTreeMap;
+
+    #[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+    struct Plugin {
+        name: String,
+        #[map(rest)]
+        settings: BTreeMap<String, u32>,
+    }
+
+    let mut table = Map::new();
+    table.set("name", "gzip");
+    table.set("level", 6u32);
+    let plugin = Plugin::from_value(&Value::from(table))?;
+    // CONFIG-REST-END
+    assert_eq!(plugin.name, "gzip");
+    assert_eq!(plugin.settings, BTreeMap::from([("level".to_string(), 6)]));
+    assert!(Plugin::schema().is_ok());
+
+    assert_eq!(rust_block(CONFIGURATION, 7), marked("CONFIG-REST"));
+    Ok(())
+}
+
+#[test]
 fn the_bridges_page_writes_lines_from_any_walk() -> Result<(), Box<dyn core::error::Error>> {
     // BRIDGE-WRITE-BEGIN
     use guatiao::value::visit::{Flat, Sink};

@@ -14,6 +14,16 @@ write now.
 
 ### Added
 
+- **`#[map(rest)]`: one field takes the keys no other field declares.** On a
+  struct's field of a string-keyed map type (`BTreeMap<String, T>`), the
+  derives read it from the keys left once every declared key and every
+  `flatten` member's keys are taken out, in document order, write its keys
+  after the declared ones (a clash is `ValueError::DuplicateKey`), and make
+  the struct's `additionalProperties` the map's value kind; an error inside
+  one of its entries names the key itself. Refused beside
+  `deny_unknown_fields`, `rename`, `default`, `skip`, `with`, `flatten`,
+  `as_text`, `none` and `skip_serializing_if`, on an `Option`, an enum
+  variant, a tuple or a `transparent` struct, and twice in one struct.
 - **Fortran kind modules carry a `value` lent or handed over.**
   `guatiao-kind` no longer refuses a slot taking a whole `guatiao_value *`
   that is lent (`"pass": "lent"`) or handed over (`"pass": "taken"`): a
