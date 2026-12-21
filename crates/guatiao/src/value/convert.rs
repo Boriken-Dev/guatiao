@@ -214,6 +214,12 @@ impl MapError {
         })
     }
 
+    /// The same error, about `key` instead.
+    #[must_use]
+    pub(crate) fn rooted(self, key: String) -> MapError {
+        self.rekey(&|_| key.clone())
+    }
+
     /// Re-roots this error under a list position — `"[2]"`, which a
     /// surrounding [`MapError::under`] then turns into `"tags[2]"`.
     #[must_use]

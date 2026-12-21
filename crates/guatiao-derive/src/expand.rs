@@ -209,6 +209,7 @@ fn expand_struct(
             if plain.rename.is_some()
                 || plain.default.is_some()
                 || plain.flatten
+                || plain.rest
                 || plain.with.is_some()
                 || plain.as_text
                 || plain.skip_if.is_some()
@@ -238,6 +239,26 @@ fn expand_struct(
                 )?);
             }
             reject_duplicate_keys(&plan)?;
+            if let Some(second) = plan.iter().filter(|f| f.rest).nth(1) {
+                return Err(syn::Error::new(
+                    second.ident.span(),
+                    format!(
+                        "{label} takes one `#[map(rest)]` field in a struct: two would both \
+                         claim the keys no field declares."
+                    ),
+                ));
+            }
+            if container.deny_unknown_fields
+                && let Some(rest) = plan.iter().find(|f| f.rest)
+            {
+                return Err(syn::Error::new(
+                    rest.ident.span(),
+                    format!(
+                        "{label} cannot read `deny_unknown_fields` beside a `#[map(rest)]` \
+                         field: the rest field takes the keys no field declares, so none is unknown."
+                    ),
+                ));
+            }
             if container.deny_unknown_fields
                 && let Some(flat) = plan.iter().find(|f| f.flatten)
             {
@@ -308,6 +329,9 @@ pub(crate) struct FieldPlan {
     /// `#[map(flatten)]`: the field's own map is written beside the
     /// others, and read from the whole map.
     pub(crate) flatten: bool,
+    /// `#[map(rest)]`: the field's own map holds the keys no other field
+    /// declares, read from them and written after the declared ones.
+    pub(crate) rest: bool,
     /// `#[map(with = path)]`: a module with `to_value_in`, `from_value`
     /// and `kind`, converting the field in place of its type's impls.
     pub(crate) with: Option<syn::Path>,
@@ -356,6 +380,7 @@ impl FieldPlan {
             (None, Some(owner))
                 if !attrs.skip
                     && !attrs.flatten
+                    && !attrs.rest
                     && attrs.schema.default.is_none()
                     && option_inner(&field.ty).is_none() =>
             {
@@ -373,6 +398,7 @@ impl FieldPlan {
             default,
             schema: attrs.schema,
             flatten: attrs.flatten,
+            rest: attrs.rest,
             with: attrs.with,
             skip_if: attrs.skip_if,
             as_text: attrs.as_text,
@@ -390,7 +416,7 @@ impl FieldPlan {
     /// Whether the value crosses by a path of its own, so the streaming
     /// impls go through the tree.
     pub(crate) fn goes_through_tree(&self) -> bool {
-        self.flatten || self.none.is_some() || self.items.is_some()
+        self.flatten || self.rest || self.none.is_some() || self.items.is_some()
     }
 
     pub(crate) fn optional(&self) -> bool {
@@ -429,6 +455,7 @@ pub(crate) struct FieldAttrs {
     pub(crate) skip: bool,
     default: Option<MapDefault>,
     flatten: bool,
+    rest: bool,
     with: Option<syn::Path>,
     skip_if: Option<syn::Path>,
     as_text: bool,
@@ -511,6 +538,9 @@ impl FieldAttrs {
                 } else if meta.path.is_ident("flatten") {
                     out.flatten = true;
                     Ok(())
+                } else if meta.path.is_ident("rest") {
+                    out.rest = true;
+                    Ok(())
                 } else if meta.path.is_ident("with") {
                     out.with = Some(path_value(&meta)?);
                     Ok(())
@@ -538,7 +568,7 @@ impl FieldAttrs {
                 } else {
                     Err(meta.error(format!(
                         "unrecognised `#[map(...)]` option. {label} knows `rename = \"...\"`, \
-                         `skip`, `default` or `default = <expr>`, `flatten`, `with = path`, \
+                         `skip`, `default` or `default = <expr>`, `flatten`, `rest`, `with = path`, \
                          `as_text`, `none = \"...\"` and `skip_serializing_if = path`. Not `alias`: a schema refuses \
                          every key it does not declare, so an alias would read a value \
                          its own schema refuses."
@@ -547,6 +577,29 @@ impl FieldAttrs {
             })?;
         }
 
+        if out.rest
+            && (out.skip
+                || rename_span.is_some()
+                || default_span.is_some()
+                || out.flatten
+                || out.with.is_some()
+                || out.as_text
+                || out.none.is_some()
+                || out.skip_if.is_some())
+        {
+            return Err(syn::Error::new_spanned(
+                &field.ident,
+                "`rest` stands alone: the rest field has no key of its own to rename, skip, \
+                 default or convert, since it holds the keys no other field declares.",
+            ));
+        }
+        if out.rest && option_inner(&field.ty).is_some() {
+            return Err(syn::Error::new_spanned(
+                &field.ty,
+                "`rest` takes a type that reads and writes a map, and an `Option` writes a null \
+                 when it is `None`, which has no keys to write beside the others.",
+            ));
+        }
         if out.flatten
             && (out.skip
                 || rename_span.is_some()
@@ -816,12 +869,12 @@ fn doc_comment(attrs: &[Attribute]) -> Option<String> {
 /// refused at compile time.
 fn reject_duplicate_keys(plan: &[FieldPlan]) -> syn::Result<()> {
     for (i, field) in plan.iter().enumerate() {
-        if field.skip || field.flatten {
+        if field.skip || field.flatten || field.rest {
             continue;
         }
         if let Some(earlier) = plan[..i]
             .iter()
-            .find(|other| !other.skip && !other.flatten && other.key == field.key)
+            .find(|other| !other.skip && !other.flatten && !other.rest && other.key == field.key)
         {
             return Err(syn::Error::new(
                 field.ident.span(),
@@ -902,7 +955,7 @@ fn option_inner(ty: &Type) -> Option<&Type> {
 /// Writes one field into `__map`. `access` borrows the field.
 pub(crate) fn set_field(field: &FieldPlan, access: &TokenStream) -> TokenStream {
     let ty = &field.ty;
-    if field.flatten {
+    if field.flatten || field.rest {
         return quote! {
             ::guatiao::__private::flatten_into(
                 &mut __map,
@@ -1085,6 +1138,24 @@ pub(crate) fn read_field(field: &FieldPlan) -> TokenStream {
     }
     let rest = read_keyed(field, &read);
     quote! { #ident: #rest, }
+}
+
+/// The rest field: what is left of the map once every declared key, and
+/// every key a flattened member declares, is taken out.
+fn read_rest(field: &FieldPlan, plan: &[FieldPlan]) -> TokenStream {
+    let ident = &field.ident;
+    let ty = &field.ty;
+    let keys = plan
+        .iter()
+        .filter(|f| !f.skip && !f.flatten && !f.rest)
+        .map(|f| &f.key);
+    let members = plan.iter().filter(|f| f.flatten).map(|f| {
+        let ty = &f.ty;
+        quote! { <#ty as ::guatiao::Schema>::kind }
+    });
+    quote! {
+        #ident: ::guatiao::__private::rest_from::<#ty>(__map, &[#(#keys),*], &[#(#members),*])?,
+    }
 }
 
 /// The expression reading a keyed field, given the function that reads its
@@ -1332,10 +1403,15 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
 // --- structs -----------------------------------------------------------
 
 fn emit_to(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
-    let sets = plan.iter().filter(|f| !f.skip).map(|field| {
-        let ident = &field.ident;
-        set_field(field, &quote! { &self.#ident })
-    });
+    // The rest field's keys follow every declared one.
+    let sets = plan
+        .iter()
+        .filter(|f| !f.skip && !f.rest)
+        .chain(plan.iter().filter(|f| f.rest))
+        .map(|field| {
+            let ident = &field.ident;
+            set_field(field, &quote! { &self.#ident })
+        });
 
     quote! {
         #head {
@@ -1360,7 +1436,13 @@ fn emit_from(
     plan: &[FieldPlan],
     deny_unknown: bool,
 ) -> TokenStream {
-    let reads = plan.iter().map(read_field);
+    let reads = plan.iter().map(|field| {
+        if field.rest {
+            read_rest(field, plan)
+        } else {
+            read_field(field)
+        }
+    });
     // `deny_unknown_fields`: every key is one a field declares.
     let strict = deny_unknown.then(|| {
         let keys = plan.iter().filter(|f| !f.skip).map(|f| &f.key);
@@ -1400,7 +1482,7 @@ fn emit_from(
 
 /// The schema, as builder calls.
 fn emit_schema(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
-    let fields = plan.iter().filter(|f| !f.skip).map(|field| {
+    let fields = plan.iter().filter(|f| !f.skip && !f.rest).map(|field| {
         if field.flatten {
             let ty = &field.ty;
             return quote! {
@@ -1412,6 +1494,19 @@ fn emit_schema(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
         let built = field_builder(field);
         quote! { __fields.push(#built); }
     });
+    // The rest field's values are what the struct allows beside its own keys.
+    let kind = match plan.iter().find(|f| f.rest) {
+        Some(rest) => {
+            let ty = &rest.ty;
+            quote! {
+                ::guatiao::__private::with_rest::<#ty>(
+                    ::guatiao::schema::KindBuilder::map_in(__alloc, __fields),
+                    __alloc,
+                )
+            }
+        }
+        None => quote! { ::guatiao::schema::KindBuilder::map_in(__alloc, __fields) },
+    };
 
     quote! {
         #head {
@@ -1423,7 +1518,7 @@ fn emit_schema(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
                 // more name that has to resolve at the call site.
                 let mut __fields = ::guatiao::__private::alloc::vec::Vec::new();
                 #(#fields)*
-                ::guatiao::schema::KindBuilder::map_in(__alloc, __fields)
+                #kind
             }
         }
     }
@@ -1693,6 +1788,16 @@ impl VariantPlan {
                 let mut plan = Vec::new();
                 for field in &named.named {
                     plan.push(FieldPlan::read(derive, field, None, None)?);
+                }
+                if let Some(rest) = plan.iter().find(|f| f.rest) {
+                    return Err(syn::Error::new(
+                        rest.ident.span(),
+                        format!(
+                            "{label} takes `#[map(rest)]` on a struct's field only: a variant's \
+                             fields are stored beside its tag, which a map of unknown keys would \
+                             blur."
+                        ),
+                    ));
                 }
                 reject_duplicate_keys(&plan)?;
                 plan
@@ -2426,6 +2531,83 @@ mod tests {
         // An `Option` is accepted: `None` omits the key, a null reads `None`.
         let optional = from(quote! { struct S { #[map(as_text)] a: Option<V> } });
         assert!(optional.contains("from_text_or_null"), "{optional}");
+    }
+
+    #[test]
+    fn rest_reads_writes_and_describes_the_keys_no_field_declares() {
+        let decl = quote! { struct S { a: u8, #[map(rest)] more: Map, b: u8 } };
+        let to_side = to(decl.clone());
+        assert!(!to_side.contains("compile_error"), "{to_side}");
+        // Written after every declared key, wherever the field stands.
+        let (rest, last) = (
+            to_side.find("flatten_into").expect("the rest is written"),
+            to_side.find("self . b").expect("b is written"),
+        );
+        assert!(last < rest, "{to_side}");
+        assert!(from(decl.clone()).contains("rest_from :: < Map >"));
+        assert!(schema(decl).contains("with_rest :: < Map >"));
+    }
+
+    #[test]
+    fn rest_is_refused_where_it_cannot_mean_anything() {
+        for (decl, expected) in [
+            (
+                quote! { struct S { #[map(rest)] a: M, #[map(rest)] b: M } },
+                "takes one `#[map(rest)]` field",
+            ),
+            (
+                quote! { #[map(deny_unknown_fields)] struct S { #[map(rest)] a: M } },
+                "beside a `#[map(rest)]`",
+            ),
+            (
+                quote! { struct S { #[map(rest, rename = "x")] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, default)] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, skip)] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, with = m)] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, flatten)] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, as_text)] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest, skip_serializing_if = "f")] a: M } },
+                "`rest` stands alone",
+            ),
+            (
+                quote! { struct S { #[map(rest)] a: Option<M> } },
+                "an `Option` writes a null",
+            ),
+            (
+                quote! { #[map(tag = "t")] enum E { V { #[map(rest)] a: M } } },
+                "a struct's field only",
+            ),
+            (
+                quote! { struct S(#[map(rest)] M, u8); },
+                "takes no `#[map(..)]`",
+            ),
+            (
+                quote! { #[map(transparent)] struct S { #[map(rest)] a: M } },
+                "no key of its own",
+            ),
+        ] {
+            for out in [to(decl.clone()), from(decl.clone()), schema(decl.clone())] {
+                assert!(out.contains(expected), "want {expected}: {out}");
+            }
+        }
     }
 
     #[test]
@@ -3177,7 +3359,7 @@ mod tests {
                 // Spellings this derive has beyond the vectors it shares
                 // with the other one; `an_annotation_key_starts_with_x_and_is_written_once`
                 // and `tests/schema_doc.rs` in the core crate say what they mean.
-                if ["write_only", "annotate"].contains(&key) {
+                if ["write_only", "annotate", "rest"].contains(&key) {
                     continue;
                 }
                 assert!(

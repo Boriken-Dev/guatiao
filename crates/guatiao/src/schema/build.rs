@@ -1148,6 +1148,15 @@ impl KindBuilder {
             .collect()
     }
 
+    /// The names of the fields an object kind declares; none for a kind
+    /// that is not one.
+    pub(crate) fn into_keys(self) -> Vec<String> {
+        self.into_fields()
+            .into_iter()
+            .map(|field| field.key)
+            .collect()
+    }
+
     /// Sets `key` to `value`, keeping the first error.
     pub(crate) fn keyword(mut self, key: &str, value: Result<Value, ValueError>) -> KindBuilder {
         put(&mut self.state, key, value);

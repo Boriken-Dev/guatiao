@@ -258,3 +258,38 @@ let listener = from_value_over(
     &Value::from(value),
 )?;
 ```
+
+## Keys nobody declared: `rest`
+
+A table with some keys of its own and any number of others, plugin
+settings beside a name, is one field of `#[map(rest)]`: it takes exactly
+the keys no other field declares, each read as the map's value type, and
+writes its own after the declared ones. The schema allows other keys of that
+value's kind, and the rest field is not a property. A `guatiao::Map` keeps
+them in the document's order and takes any value; a `BTreeMap<String, T>`
+sorts them and reads each as a `T`.
+
+```rust
+use guatiao::{FromValue, Map, Schema, ToValue, Value};
+use std::collections::BTreeMap;
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Plugin {
+    name: String,
+    #[map(rest)]
+    settings: BTreeMap<String, u32>,
+}
+
+let mut table = Map::new();
+table.set("name", "gzip");
+table.set("level", 6u32);
+let plugin = Plugin::from_value(&Value::from(table))?;
+```
+
+An error inside one of those keys names the key itself (`level`, not
+`settings.level`). `rest` differs from `#[map(flatten)]` on a map: a flattened
+map reads the whole table, declared keys included, where `rest` reads only
+what the others left. It stands alone on its field, once per struct, on a
+struct with named fields; it is refused beside `deny_unknown_fields`, on an
+`Option` and on an enum's variant. A `#[map(flatten)]` member beside it needs
+a `Schema` of its own, which says the keys it takes.

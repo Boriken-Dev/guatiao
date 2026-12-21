@@ -72,6 +72,7 @@
 //! | `#[map(skip)]` | never store; on read, `Default::default()` |
 //! | `#[map(default)]`, `#[map(default = <expr>)]` | an absent key reads as `Default::default()` or the expression; the schema does not require the field and carries that value as `default` |
 //! | `#[map(flatten)]` | the field's map is written beside the other keys, and read from the whole map |
+//! | `#[map(rest)]` | the field (an open map, as `BTreeMap<String, T>`) takes the keys no other field declares, and writes its own after theirs; the schema allows other keys of its values' kind |
 //! | `#[map(with = path)]` | `path::{to_value_in, from_value, kind}` convert the field |
 //! | `#[map(as_text)]` | the field crosses as its `Display` text, read with `FromStr`, described as a string; on a `Vec<T>` or `Option<Vec<T>>`, per item |
 //! | `#[map(default = <expr>, none = "text")]` | on an `Option<T>`: `None` is written as the text, which reads back as `None`; the schema is `anyOf` the text and `T`'s kind |
