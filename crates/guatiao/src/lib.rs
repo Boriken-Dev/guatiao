@@ -170,6 +170,59 @@ pub mod __private {
         Ok(())
     }
 
+    /// What `#[map(rest)]` reads: a map of the entries of `map` that are
+    /// neither in `declared` nor a key a `members` kind declares (the
+    /// flattened members' own), read as `T`. A refusal inside an entry is
+    /// reported under the entry's key, as the document spells it.
+    pub fn rest_from<T: crate::FromValue>(
+        map: &Map,
+        declared: &[&str],
+        members: &[fn(Alloc) -> KindBuilder],
+    ) -> Result<T, crate::MapError> {
+        let alloc = Alloc::rust();
+        let mut taken: alloc::vec::Vec<alloc::string::String> = alloc::vec::Vec::new();
+        for member in members {
+            taken.extend(member(alloc).into_keys());
+        }
+        let refused = |_: ValueError| crate::MapError::bad_value("a map that can be copied");
+        let mut rest = Map::new_in(alloc);
+        for entry in map {
+            let key = entry.key();
+            if declared.contains(&key) || taken.iter().any(|t| t == key) {
+                continue;
+            }
+            let value = entry.value().clone_in(alloc).map_err(refused)?;
+            rest.set_in(key, value, alloc).map_err(refused)?;
+        }
+        let rest = Value::from(rest);
+        T::from_value(&rest).map_err(|e| {
+            let key = e.key();
+            let entry = (&rest).try_into().ok().and_then(|m: &Map| {
+                m.keys().find_map(|k| {
+                    key.strip_prefix(&alloc::format!("[{k}]"))
+                        .map(|tail| alloc::format!("{k}{tail}"))
+                })
+            });
+            match entry {
+                Some(rooted) => e.rooted(rooted),
+                None => e,
+            }
+        })
+    }
+
+    /// `kind`, an object, now allowing the keys it does not declare with
+    /// the values `T` describes (`T` an open map's type).
+    pub fn with_rest<T: crate::Schema>(kind: KindBuilder, alloc: Alloc) -> KindBuilder {
+        let values = T::kind(alloc).finish().and_then(|v| {
+            <&Map>::try_from(&v)
+                .ok()
+                .and_then(|m| m.get(crate::schema::vocab::ADDITIONAL_PROPERTIES))
+                .ok_or(ValueError::WrongKind)
+                .and_then(|v| v.clone_in(alloc))
+        });
+        kind.keyword(crate::schema::vocab::ADDITIONAL_PROPERTIES, values)
+    }
+
     /// The fields an object kind declares, to be declared on another.
     pub fn fields_of(kind: KindBuilder) -> alloc::vec::Vec<FieldBuilder> {
         kind.into_fields()
