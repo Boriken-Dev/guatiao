@@ -15,9 +15,9 @@ write now.
 ### Added
 
 - **`#[map(rest)]`: one field takes the keys no other field declares.** On a
-  struct's field of a string-keyed map type (`BTreeMap<String, T>`), the
+  struct's field of a string-keyed map type (`guatiao::Map`, `BTreeMap<String, T>`), the
   derives read it from the keys left once every declared key and every
-  `flatten` member's keys are taken out, in document order, write its keys
+  `flatten` member's keys are taken out (a `Map` keeps their order), write its keys
   after the declared ones (a clash is `ValueError::DuplicateKey`), and make
   the struct's `additionalProperties` the map's value kind; an error inside
   one of its entries names the key itself. Refused beside

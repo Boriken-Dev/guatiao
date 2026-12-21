@@ -263,9 +263,11 @@ let listener = from_value_over(
 
 A table with some keys of its own and any number of others, plugin
 settings beside a name, is one field of `#[map(rest)]`: it takes exactly
-the keys no other field declares, in the document's order, each read as the
-map's value type, and writes its own after the declared ones. The schema
-allows other keys of that value's kind, and the rest field is not a property.
+the keys no other field declares, each read as the map's value type, and
+writes its own after the declared ones. The schema allows other keys of that
+value's kind, and the rest field is not a property. A `guatiao::Map` keeps
+them in the document's order and takes any value; a `BTreeMap<String, T>`
+sorts them and reads each as a `T`.
 
 ```rust
 use guatiao::{FromValue, Map, Schema, ToValue, Value};

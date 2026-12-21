@@ -229,6 +229,31 @@ fn an_error_under_a_rest_key_names_the_key_itself() {
     assert!(err.key().starts_with('y'), "{err}");
 }
 
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Open {
+    name: String,
+    #[map(rest)]
+    other: Map,
+}
+
+#[test]
+fn a_rest_map_of_this_crate_keeps_any_value_in_the_documents_order() {
+    let value = input(&[
+        ("zeta", Value::from(1)),
+        ("name", Value::from("n")),
+        ("alpha", Value::from("two")),
+    ]);
+    let read = Open::from_value(&value).unwrap();
+    assert_eq!(read.name, "n");
+    assert_eq!(read.other.keys().collect::<Vec<_>>(), ["zeta", "alpha"]);
+    let written = read.to_value().unwrap();
+    assert_eq!(keys(&written), ["name", "zeta", "alpha"]);
+    assert_eq!(Open::from_value(&written).unwrap(), read);
+
+    let schema = Open::schema().unwrap();
+    validate_map(SchemaRef::new(&schema).unwrap(), &value).unwrap();
+}
+
 #[test]
 fn a_map_type_with_no_kind_of_its_own_is_refused_by_the_schema() {
     // `Value` describes anything, not an open map's values.
