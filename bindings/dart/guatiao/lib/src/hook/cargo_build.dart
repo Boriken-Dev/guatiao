@@ -42,10 +42,13 @@ Future<void> buildHook(
 /// package `p`.
 ///
 /// [features] are the crate's own, or `dependency/feature` for one of its
-/// dependencies. The core package (`guatiao`) reads two user defines:
+/// dependencies. The core package (`guatiao`) reads three user defines:
 /// `build` set to `false` builds nothing, and `crate`, a path, builds the
 /// application's crate there instead of [crate]. Either way it tells the
 /// hooks of the packages over it, which then build nothing of their own.
+/// `threads` set to `true` (and no `crate`) builds one library carrying
+/// [crate] and guatiao-libffi's gate (`guatiao_gate.h`), so that a table
+/// served from Dart answers a call from any thread; libffi builds from C.
 ///
 /// The crate's source is the `source` user define when it names a guatiao
 /// checkout (the directory holding `crates/`), else the repository checkout
@@ -75,6 +78,7 @@ Future<void> buildLibrary(
   final checkout = input.userDefines.path('source');
   final offline = input.userDefines['offline'];
   Uri? appCrate;
+  var threads = false;
   if (package == 'guatiao') {
     final build = input.userDefines['build'];
     if (build == false || build == 'false') {
@@ -83,6 +87,8 @@ Future<void> buildLibrary(
     }
     appCrate = input.userDefines.path('crate');
     output.metadata[_builtKey] = appCrate == null ? 'guatiao' : 'app';
+    final wanted = input.userDefines['threads'];
+    threads = appCrate == null && (wanted == true || wanted == 'true');
   } else {
     final built = input.metadata['guatiao'][_builtKey];
     if (built == 'none' || built == 'app') return;
@@ -111,9 +117,9 @@ Future<void> buildLibrary(
   final List<String> selection;
   final bool Function(Map<String, Object?> artifact) isOurs;
   if (appCrate == null) {
-    workDir = _writeWrapper(input, shared, crate, features, checkout);
-    selection = <String>['-p', crate];
-    final libName = crate.replaceAll('-', '_');
+    workDir = _writeWrapper(input, shared, crate, features, checkout, threads);
+    selection = <String>['-p', threads ? _wrapperName : crate];
+    final libName = (threads ? _wrapperName : crate).replaceAll('-', '_');
     isOurs = (artifact) =>
         (artifact['target'] as Map<String, Object?>?)?['name'] == libName;
   } else {
@@ -276,15 +282,21 @@ String _dynamicSuffix(OS os) => switch (os) {
 
 String _exe(String name) => Platform.isWindows ? '$name.exe' : name;
 
+/// The crate [_writeWrapper] writes.
+const String _wrapperName = 'guatiao-hook-build';
+
 /// A crate of no code of its own, depending on [crate] from the checkout
 /// or from crates.io, so that `cargo build -p` builds the crate's library
-/// outside any workspace the application sits in.
+/// outside any workspace the application sits in. With [threads] it is
+/// itself the library, linking [crate] and guatiao-libffi with `gate`, so
+/// that one file exports both.
 Directory _writeWrapper(
   BuildInput input,
   Directory shared,
   String crate,
   List<String> features,
   Uri? checkout,
+  bool threads,
 ) {
   final dir = Directory.fromUri(shared.uri.resolve('crate/'))
     ..createSync(recursive: true);
@@ -320,7 +332,10 @@ Directory _writeWrapper(
     }
   }
 
-  final byDependency = <String, List<String>>{crate: <String>[]};
+  final byDependency = <String, List<String>>{
+    crate: <String>[],
+    if (threads) 'guatiao-libffi': <String>['gate'],
+  };
   for (final feature in features) {
     final slash = feature.indexOf('/');
     if (slash < 0) {
@@ -340,13 +355,15 @@ Directory _writeWrapper(
   final manifest = StringBuffer()
     ..writeln("# Written by guatiao's build hook: builds $crate's C library.")
     ..writeln('[package]')
-    ..writeln('name = "guatiao-hook-build"')
+    ..writeln('name = "$_wrapperName"')
     ..writeln('version = "0.0.0"')
     ..writeln('edition = "2021"')
     ..writeln('publish = false')
     ..writeln()
     ..writeln('[lib]')
-    ..writeln('path = "lib.rs"')
+    ..writeln('path = "lib.rs"');
+  if (threads) manifest.writeln('crate-type = ["cdylib"]');
+  manifest
     ..writeln()
     ..writeln('[dependencies]');
   for (final MapEntry(key: name, value: wanted) in byDependency.entries) {
@@ -360,7 +377,14 @@ Directory _writeWrapper(
     File.fromUri(dir.uri.resolve('Cargo.toml')),
     manifest.toString(),
   );
-  _writeIfChanged(File.fromUri(dir.uri.resolve('lib.rs')), '');
+  _writeIfChanged(
+    File.fromUri(dir.uri.resolve('lib.rs')),
+    threads
+        ? '// Links both crates, so this file exports both C surfaces.\n'
+              'use ${crate.replaceAll('-', '_')} as _;\n'
+              'use guatiao_libffi as _;\n'
+        : '',
+  );
   final lock = File.fromUri(repository.resolve('Cargo.lock'));
   if (inCheckout && lock.existsSync()) {
     // The checkout's own resolution: the dependency versions its tests ran
