@@ -383,8 +383,8 @@ words when it gave any.
   With it (`guatiao_gate.h`: the hook's `threads: true`, or a crate of
   your own linking guatiao-libffi with `gate`) a call from another thread
   is posted to the isolate and answered, waiting up to five seconds for
-  the isolate to take it; while the isolate is inside a call out it is
-  refused at once (`BUSY`, `available` false), an object's `destroy`
+  the isolate to take it; once the isolate has stayed inside one call out
+  for 20 ms it is refused (`BUSY`, `available` false), an object's `destroy`
   then arriving once the isolate is free; after the isolate has gone it
   is refused. The library's entry stays the isolate's own.
 - `Registry.unload` unmaps a library once its own `unload` function

@@ -1080,11 +1080,12 @@ What the calling thread sees:
   for the isolate to take it, and once taken, to its end.
 - **Another thread, the isolate inside a call out** (a remote's slot, an
   object's `destroy`, a registry call that reaches a library, each made
-  between `gateEnter` and `gateLeave`): refused at once, since the
-  isolate may be waiting for that very thread. A slot answering a status
+  between `gateEnter` and `gateLeave`): waited for as above, but refused
+  once the isolate has stayed inside that one call for `gateGrace` (20
+  ms), since it may be waiting for that very thread. A run of short calls
+  out refuses no one. A slot answering a status
   answers `BUSY` (a `Busy` to a Dart caller), one answering a bool (`available`)
-  false; a caller already waiting when the isolate goes out is refused
-  the same way. An object's `destroy` (`void(ctx)`) is never refused: it
+  false. An object's `destroy` (`void(ctx)`) is never refused: it
   is posted and runs once the isolate is free, the caller not waiting. A
   void slot with more arguments is dropped.
 - **Not taken in time**: refused as above; the call never runs later.

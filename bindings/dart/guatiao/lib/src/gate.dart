@@ -21,6 +21,11 @@ import 'value.dart' show strOf;
 /// before it is refused with `GUATIAO_ERR_BUSY`.
 const Duration gateTimeout = Duration(seconds: 5);
 
+/// How long this isolate may stay inside one call into foreign code before
+/// a call from another thread that wants an answer is refused: the isolate
+/// may be waiting for that very thread.
+const Duration gateGrace = Duration(milliseconds: 20);
+
 /// `DartApi` of `dart_api_dl.h`: what `NativeApi.initializeApiDLData`
 /// points at.
 final class _DartApi extends Struct {
@@ -38,8 +43,13 @@ final class _DartApiEntry extends Struct {
 }
 
 typedef _NewC =
-    Pointer<Void> Function(Pointer<Void> current, Pointer<Void> post, Uint32);
-typedef _NewD = Pointer<Void> Function(Pointer<Void>, Pointer<Void>, int);
+    Pointer<Void> Function(
+      Pointer<Void> current,
+      Pointer<Void> post,
+      Uint32 timeoutMs,
+      Uint32 graceMs,
+    );
+typedef _NewD = Pointer<Void> Function(Pointer<Void>, Pointer<Void>, int, int);
 typedef _WrapC =
     Pointer<Void> Function(Pointer<Void>, Pointer<Void>, guatiao_str);
 typedef _WrapD =
@@ -109,6 +119,7 @@ _Gate? _made() {
     current,
     post.nativeFunction.cast(),
     gateTimeout.inMilliseconds,
+    gateGrace.inMilliseconds,
   );
   if (handle == nullptr) {
     post.close();
@@ -143,7 +154,7 @@ Pointer<Void> gated(Pointer<Void> target, String signature) {
 
 /// This isolate is about to call foreign code that may reach a provider it
 /// serves: until [gateLeave], a call from another thread that answers
-/// something is refused at once rather than waited for.
+/// something waits no longer than [gateGrace].
 void gateEnter() {
   final gate = _gate;
   if (gate != null) gate._enter(gate.handle);

@@ -38,7 +38,7 @@ links this crate exports beside `guatiao`'s own (`use guatiao_libffi as
 _;` in a cdylib):
 
 ```c
-guatiao_gate *guatiao_gate_new(void *(*current)(void), void (*post)(guatiao_gate_call *), uint32_t timeout_ms);
+guatiao_gate *guatiao_gate_new(void *(*current)(void), void (*post)(guatiao_gate_call *), uint32_t timeout_ms, uint32_t grace_ms);
 void *guatiao_gate_wrap(guatiao_gate *, void *target, guatiao_str signature);
 void guatiao_gate_run(guatiao_gate_call *);   // home runs a posted call
 void guatiao_gate_enter(guatiao_gate *);      // home calls foreign code ...
@@ -52,9 +52,9 @@ any thread. `guatiao_gate_wrap` answers a function of `signature` that
 runs `target` at home: directly on home, else posted through `post` (which
 returns at once) and waited for until home runs it with
 `guatiao_gate_run`. It refuses (`GUATIAO_ERR_BUSY` for a status, `false`
-for a `bool`): once closed; at once, for a function that answers
-something, while home is between `enter` and `leave`, since home may be
-waiting for the caller's thread; when home has not taken the call within
+for a `bool`): once closed; for a function that answers something, once
+home has stayed between one `enter` and its `leave` for `grace_ms`, since
+home may be waiting for the caller's thread (zero refuses at once); when home has not taken the call within
 `timeout_ms`. A call home has taken is waited for to its end. A function
 returning nothing cannot refuse: `v(p)` (an object's `destroy`) is posted
 and never waited for, busy home or not, and dropped only once the gate is

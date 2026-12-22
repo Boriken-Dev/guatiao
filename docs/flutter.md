@@ -201,8 +201,8 @@ process, as Dart does for any isolate-local callback. With it
 (`guatiao_gate.h`: the hook's `threads: true`, or a crate of your own
 linking guatiao-libffi with `gate`) a call from another thread is
 posted to the isolate and answered, waiting up to five seconds for the
-isolate to take it; while the isolate is inside a call out it is
-refused at once (`BUSY`, `available` false), an object's `destroy`
+isolate to take it; once the isolate has stayed inside one call out for
+20 ms it is refused (`BUSY`, `available` false), an object's `destroy`
 then arriving once the isolate is free; after the isolate has gone it
 is refused. The library's entry stays the isolate's own. The package's
 `AGENTS.md` states each case. In a Flutter app, import the generated file with a prefix: Flutter has a `Listener` of its own.

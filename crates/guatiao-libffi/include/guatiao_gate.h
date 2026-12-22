@@ -72,7 +72,11 @@ extern "C" {
  `post` hands a call to home from any thread and returns at once, never
  running it itself; home then runs it with `guatiao_gate_run`, on its
  own thread. `timeout_ms` is the longest a caller waits for home to take
- a call before it is refused.
+ a call before it is refused. `grace_ms` is how long home may stay inside
+ one call into foreign code (`guatiao_gate_enter`) before a caller that
+ wants an answer is refused: long enough for the ordinary call out, and
+ what a call costs when home is waiting for the caller's own thread. Zero
+ refuses at once.
 
  Answers NULL when `current` or `post` is NULL, or `current` answers
  NULL. A gate lives as long as the process: close it when home goes.
@@ -84,7 +88,8 @@ extern "C" {
  */
 struct guatiao_gate *guatiao_gate_new(void *(*current)(void),
                                       void (*post)(struct guatiao_gate_call *call),
-                                      uint32_t timeout_ms);
+                                      uint32_t timeout_ms,
+                                      uint32_t grace_ms);
 
 /*
  A function of `signature` that runs `target` at home: directly when
@@ -124,7 +129,8 @@ void guatiao_gate_run(struct guatiao_gate_call *call);
 /*
  Home is about to call foreign code: until the matching
  `guatiao_gate_leave`, a call from another thread that answers something
- is refused at once, since home may be waiting for that thread. Nests.
+ waits no longer than the gate's grace, since home may be waiting for that
+ thread. Nests; a nested call out is part of the outermost one.
 
  # Safety
 

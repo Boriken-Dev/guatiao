@@ -8,11 +8,12 @@
 //!
 //! The front calls the target directly on home. Elsewhere it hands the
 //! call to home through `post` and waits for home to run it with
-//! [`guatiao_gate_run`]; it refuses at once while home is inside foreign
-//! code ([`guatiao_gate_enter`]), since home could be waiting for the very
-//! thread that called; and it refuses once home has not taken the call
-//! within the timeout, or has gone ([`guatiao_gate_close`]). The C surface
-//! is `include/guatiao_gate.h`.
+//! [`guatiao_gate_run`]; it refuses once home has stayed inside one call
+//! into foreign code ([`guatiao_gate_enter`]) for the grace the gate was
+//! made with, since home could be waiting for the very thread that called;
+//! and it refuses once home has not taken the call within the timeout, or
+//! has gone ([`guatiao_gate_close`]). The C surface is
+//! `include/guatiao_gate.h`.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -44,6 +45,11 @@ pub struct Gate {
     post: PostFn,
     home: *mut c_void,
     timeout: Duration,
+    /// How long home may stay inside one call out before a caller is refused.
+    grace: Duration,
+    /// How many times home has gone out, from not being out: which call out
+    /// a caller sees.
+    trips: AtomicU32,
     /// How deep home is in foreign code ([`guatiao_gate_enter`]).
     depth: AtomicU32,
     closed: AtomicBool,
@@ -215,7 +221,7 @@ impl Gate {
         }));
         let mut guard = self.lock();
         self.waiting.fetch_add(1, SeqCst);
-        if self.closed.load(SeqCst) || (answers && self.depth.load(SeqCst) > 0) {
+        if self.closed.load(SeqCst) {
             self.waiting.fetch_sub(1, SeqCst);
             drop(guard);
             // SAFETY: never posted, so this side owns it.
@@ -226,17 +232,30 @@ impl Gate {
         // SAFETY: `post` is callable from any thread. Posting under the
         // lock means `close` cannot slip in between the check and the post.
         unsafe { (self.post)(call) };
+        // The call out home was last seen inside, and since when.
+        let mut out: Option<(u32, Instant)> = None;
         loop {
             // SAFETY: alive until this side frees it below, or gives it up.
             let state = unsafe { &(*call).state };
             match state.load(SeqCst) {
                 DONE => break,
                 PENDING => {
-                    let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
-                    let give_up = self.closed.load(SeqCst)
-                        || (answers && self.depth.load(SeqCst) > 0)
-                        || left == Some(Duration::ZERO);
-                    if give_up {
+                    let now = Instant::now();
+                    // `None` waits without end: a timeout past the clock's.
+                    let mut left = deadline.map(|d| d.saturating_duration_since(now));
+                    if answers && self.depth.load(SeqCst) > 0 {
+                        let trip = self.trips.load(SeqCst);
+                        let since = match out {
+                            Some((seen, since)) if seen == trip => since,
+                            _ => now,
+                        };
+                        out = Some((trip, since));
+                        let grace = self.grace.saturating_sub(now.duration_since(since));
+                        left = Some(left.map_or(grace, |left| left.min(grace)));
+                    } else {
+                        out = None;
+                    }
+                    if self.closed.load(SeqCst) || left == Some(Duration::ZERO) {
                         if state
                             .compare_exchange(PENDING, GIVEN_UP, SeqCst, SeqCst)
                             .is_ok()
@@ -318,7 +337,11 @@ unsafe extern "C" fn on_call(
 /// `post` hands a call to home from any thread and returns at once, never
 /// running it itself; home then runs it with `guatiao_gate_run`, on its
 /// own thread. `timeout_ms` is the longest a caller waits for home to take
-/// a call before it is refused.
+/// a call before it is refused. `grace_ms` is how long home may stay inside
+/// one call into foreign code (`guatiao_gate_enter`) before a caller that
+/// wants an answer is refused: long enough for the ordinary call out, and
+/// what a call costs when home is waiting for the caller's own thread. Zero
+/// refuses at once.
 ///
 /// Answers NULL when `current` or `post` is NULL, or `current` answers
 /// NULL. A gate lives as long as the process: close it when home goes.
@@ -332,6 +355,7 @@ pub unsafe extern "C" fn guatiao_gate_new(
     current: Option<unsafe extern "C" fn() -> *mut c_void>,
     post: Option<unsafe extern "C" fn(call: *mut GateCall)>,
     timeout_ms: u32,
+    grace_ms: u32,
 ) -> *mut Gate {
     let (Some(current), Some(post)) = (current, post) else {
         return ptr::null_mut();
@@ -346,6 +370,8 @@ pub unsafe extern "C" fn guatiao_gate_new(
         post,
         home,
         timeout: Duration::from_millis(u64::from(timeout_ms)),
+        grace: Duration::from_millis(u64::from(grace_ms)),
+        trips: AtomicU32::new(0),
         depth: AtomicU32::new(0),
         closed: AtomicBool::new(false),
         waiting: AtomicUsize::new(0),
@@ -493,7 +519,8 @@ pub unsafe extern "C" fn guatiao_gate_run(call: *mut GateCall) {
 
 /// Home is about to call foreign code: until the matching
 /// `guatiao_gate_leave`, a call from another thread that answers something
-/// is refused at once, since home may be waiting for that thread. Nests.
+/// waits no longer than the gate's grace, since home may be waiting for that
+/// thread. Nests; a nested call out is part of the outermost one.
 ///
 /// # Safety
 ///
@@ -504,9 +531,13 @@ pub unsafe extern "C" fn guatiao_gate_enter(gate: *mut Gate) {
     let Some(gate) = (unsafe { gate.as_ref() }) else {
         return;
     };
+    if gate.depth.load(SeqCst) == 0 {
+        // Home alone writes both, so nothing comes between.
+        gate.trips.fetch_add(1, SeqCst);
+    }
     gate.depth.fetch_add(1, SeqCst);
     if gate.waiting.load(SeqCst) != 0 {
-        // Callers already waiting are refused too.
+        // Callers already waiting start counting the grace.
         let guard = gate.lock();
         gate.wake.notify_all();
         drop(guard);

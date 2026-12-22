@@ -24,6 +24,9 @@ use guatiao_libffi::gate::{
 
 const BUSY: u32 = 14;
 
+/// The grace every gate here is made with, in milliseconds.
+const GRACE_MS: u32 = 50;
+
 // ---- home --------------------------------------------------------------
 
 /// Who is running: an address only this thread has.
@@ -87,7 +90,8 @@ impl Home {
         let (made_tx, made_rx) = channel();
         let thread = thread::spawn(move || {
             // SAFETY: both functions are callable from any thread.
-            let gate = unsafe { guatiao_gate_new(Some(current), Some(POSTS[slot]), timeout_ms) };
+            let gate =
+                unsafe { guatiao_gate_new(Some(current), Some(POSTS[slot]), timeout_ms, GRACE_MS) };
             made_tx.send((gate as usize, me())).unwrap();
             while let Ok(job) = rx.recv() {
                 match job {
@@ -691,7 +695,7 @@ fn a_void_call_with_more_arguments_is_waited_for() {
 }
 
 #[test]
-fn home_inside_foreign_code_refuses_an_answering_call_at_once() {
+fn home_staying_inside_foreign_code_refuses_an_answering_call() {
     let home = Home::new(10_000);
     let f: IntsFn = home.wrap(ints as *mut c_void, INTS);
     let b: BoolFn = home.wrap(answers_bool as *mut c_void, "b(pa)");
@@ -728,8 +732,8 @@ fn home_inside_foreign_code_refuses_an_answering_call_at_once() {
     assert_eq!(status, BUSY);
     assert!(!ret_bool);
     assert!(
-        took < Duration::from_secs(2),
-        "refused at once, not after the timeout: {took:?}"
+        took >= Duration::from_millis(2 * u64::from(GRACE_MS)) && took < Duration::from_secs(2),
+        "each of the two after the grace, not the timeout: {took:?}"
     );
     assert_eq!(after, 0, "the destroy waits for home");
     home.settle();
@@ -765,7 +769,39 @@ fn home_inside_foreign_code_refuses_an_answering_call_at_once() {
 }
 
 #[test]
-fn a_waiting_caller_is_refused_when_home_enters_foreign_code() {
+fn a_run_of_short_calls_out_refuses_no_one() {
+    let home = Home::new(60_000);
+    let f: IntsFn = home.wrap(ints as *mut c_void, INTS);
+    let gate = home.gate;
+    // One long job of home's, all of it short calls into foreign code: the
+    // caller starts inside one, and waits through the rest.
+    let (tx, inside) = channel();
+    home.queue(move || {
+        for turn in 0..100 {
+            // SAFETY: on home.
+            unsafe { guatiao_gate_enter(gate as *mut Gate) };
+            if turn == 0 {
+                tx.send(()).unwrap();
+            }
+            thread::sleep(Duration::from_millis(2));
+            // SAFETY: on home.
+            unsafe { guatiao_gate_leave(gate as *mut Gate) };
+        }
+    });
+    inside.recv().unwrap();
+    let start = Instant::now();
+    let (status, _) = foreign(move || ints_from(f, 5));
+    assert_eq!(
+        status,
+        u32::MAX - 1,
+        "answered, after {:?}",
+        start.elapsed()
+    );
+    assert!(start.elapsed() >= Duration::from_millis(150));
+}
+
+#[test]
+fn a_waiting_caller_is_refused_when_home_goes_out_and_stays() {
     let home = Home::new(60_000);
     let f: IntsFn = home.wrap(ints as *mut c_void, INTS);
     let gate = home.gate;
@@ -940,9 +976,9 @@ fn null_and_malformed_are_refused_with_null() {
     unsafe extern "C" fn post(_: *mut GateCall) {}
     // SAFETY: each argument is NULL or callable from any thread.
     unsafe {
-        assert!(guatiao_gate_new(None, Some(post), 1).is_null());
-        assert!(guatiao_gate_new(Some(current), None, 1).is_null());
-        assert!(guatiao_gate_new(Some(nobody), Some(post), 1).is_null());
+        assert!(guatiao_gate_new(None, Some(post), 1, 1).is_null());
+        assert!(guatiao_gate_new(Some(current), None, 1, 1).is_null());
+        assert!(guatiao_gate_new(Some(nobody), Some(post), 1, 1).is_null());
     }
     let home = Home::new(1_000);
     for bad in [

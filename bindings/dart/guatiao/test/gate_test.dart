@@ -419,7 +419,7 @@ void main() {
     }, skip: skip());
 
     test(
-      'is refused at once while the isolate is inside the call that waits for it, '
+      'is refused while the isolate stays inside the call that waits for it, '
       'and a destroy arrives once the isolate is free',
       () async {
         final tally = Tally();

@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `create` and `destroy`. On the isolate's own thread a call runs as
   before; from another thread it is posted to the isolate and answered,
   waiting up to five seconds (`gateTimeout`) for the isolate to take it;
-  while the isolate is inside a call out, or after it has gone, it is
-  refused at once (`BUSY`, `available` false), an object's `destroy`
+  once the isolate has stayed inside one call out for 20 ms (`gateGrace`),
+  or has gone, it is refused (`BUSY`, `available` false), an object's `destroy`
   arriving once the isolate is free. The library's entry stays the
   isolate's own. Without the gate nothing changes. The hook's user define
   `threads: true` builds the core with the gate in the same file.

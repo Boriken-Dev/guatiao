@@ -19,8 +19,8 @@ write now.
   `_leave`, `_close`) puts a function in front of one only a home may run
   (a Dart isolate): on the home it calls straight through; from another
   thread it posts the call home and waits for its answer, up to a timeout
-  for the home to take it; while the home is inside a call out, or once
-  the gate is closed, it refuses at once with `BUSY` (false for a bool),
+  for the home to take it; once the home has stayed inside one call out
+  for the gate's grace, or the gate is closed, it refuses with `BUSY` (false for a bool),
   except a `void(ctx)` destroy, which is posted and runs once home is
   free. A signature is written in letters (`u(p{pz}p)`); a malformed one
   is refused with NULL. `myapp` carries it with its `gate` feature.
