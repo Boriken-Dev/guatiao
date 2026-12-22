@@ -16,8 +16,8 @@ platforms:
   windows:
 
 environment:
-  sdk: ^3.10.0
-  flutter: ">=3.38.0"
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
@@ -26,6 +26,7 @@ dependencies:
   # refuses a dependency on one version).
   guatiao: ^0.0.0-alpha.1
   guatiao_intake: ^0.0.0-alpha.1
+  material_ui: ^1.11.1
 
 dev_dependencies:
   flutter_lints: ^6.0.0
