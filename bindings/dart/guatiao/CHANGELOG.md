@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A table served from Dart answers a call from any thread** when the
+  library carries guatiao-libffi's gate (`guatiao_gate.h`): a kind's
+  slots, an object's `destroy`, a provider's `unload`, `available`,
+  `create` and `destroy`. On the isolate's own thread a call runs as
+  before; from another thread it is posted to the isolate and answered,
+  waiting up to five seconds (`gateTimeout`) for the isolate to take it;
+  while the isolate is inside a call out, or after it has gone, it is
+  refused at once (`BUSY`, `available` false), an object's `destroy`
+  arriving once the isolate is free. The library's entry stays the
+  isolate's own. Without the gate nothing changes. The hook's user define
+  `threads: true` builds the core with the gate in the same file.
 - **Typed clients over a remote link**: `dart run guatiao:kind DOCUMENT -o
   FILE --remote FILE` also writes, per kind, a `<Kind>Client` (a method
   per slot with the slot's Dart types, each a `Future`, objects answered
@@ -81,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A generated kind states each slot's C signature** (`Kind.signature`,
+  in the gate's letters) and brackets a remote's call with `gateEnter` and
+  `gateLeave` from `package:guatiao/kind_glue.dart`: regenerate a kind's
+  Dart file with `dart run guatiao:kind`.
 - **A faster tape writer for text.** `dartToWire` (and `render` in
   `guatiao_serde`, which writes through it) copies ASCII text straight into
   its buffer instead of encoding it into a list of its own first; from the

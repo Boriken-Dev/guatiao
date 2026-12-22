@@ -74,6 +74,10 @@ import 'package:guatiao/ffi.dart' show openSurface;
 final mine = openSurface('guatiao').library;   // the application's own file
 ```
 
+Without `crate`, `threads: true` under `guatiao` builds guatiao with the
+gate (see Kinds and providers as classes); a crate of its own links
+`guatiao-libffi` with its `gate` feature for the same.
+
 ## Without the hook
 
 `build: false` builds nothing, for the three packages:
@@ -192,9 +196,16 @@ Dart objects cross as objects of a kind both ways: a listener a host
 lends, a conversation a provider hands back.
 
 A table served from Dart runs on the thread of the isolate that built
-it; a library calling it from another thread ends the process, as Dart
-does for every isolate-local callback. In a Flutter app, import the
-generated file with a prefix: Flutter has a `Listener` of its own.
+it. Without the gate a library calling one from another thread ends the
+process, as Dart does for any isolate-local callback. With it
+(`guatiao_gate.h`: the hook's `threads: true`, or a crate of your own
+linking guatiao-libffi with `gate`) a call from another thread is
+posted to the isolate and answered, waiting up to five seconds for the
+isolate to take it; while the isolate is inside a call out it is
+refused at once (`BUSY`, `available` false), an object's `destroy`
+then arriving once the isolate is free; after the isolate has gone it
+is refused. The library's entry stays the isolate's own. The package's
+`AGENTS.md` states each case. In a Flutter app, import the generated file with a prefix: Flutter has a `Listener` of its own.
 
 ## Widgets
 
