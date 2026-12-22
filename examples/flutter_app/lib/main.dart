@@ -4,7 +4,6 @@
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 // Prefixed: Flutter has a `Listener` of its own.
 import 'package:greeter_kind/greeter_kind.dart' as gk;
 import 'package:guatiao/ffi.dart' show openSurface;
@@ -12,6 +11,7 @@ import 'package:guatiao/guatiao.dart';
 import 'package:guatiao/kinds.dart';
 import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 import 'package:guatiao_serde/guatiao_serde.dart' as serde;
+import 'package:material_ui/material_ui.dart';
 
 /// One call through each surface: a value built from Dart, written as JSON
 /// and read back, and a field of the copy found by its path.

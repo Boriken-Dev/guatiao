@@ -199,7 +199,9 @@ generated file with a prefix: Flutter has a `Listener` of its own.
 ## Widgets
 
 `package:guatiao_flutter` holds guatiao's Flutter widgets, depending on
-`guatiao`, `guatiao_intake` and Flutter's own SDK. Its first content is a
+`guatiao`, `guatiao_intake`, Flutter's own SDK (3.47 or later) and
+`material_ui`, the package whose Material widgets it draws with, so an app
+gives it that package's `Theme`. Its first content is a
 form renderer: `IntakeFormView` draws a `FormModel`, a schema with the
 guatiao_intake form it is shown with and the value being filled in held as a
 guatiao value, choosing each control from what the schema says (`type`,

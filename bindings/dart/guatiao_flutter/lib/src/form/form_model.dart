@@ -778,9 +778,8 @@ class FormModel extends ChangeNotifier {
     walk('', schema);
     paths.sort((a, b) => b.length.compareTo(a.length));
     for (final path in paths) {
-      if (RegExp(
-        '(^|[^A-Za-z0-9_.])${RegExp.escape(path)}(\$|[^A-Za-z0-9_])',
-      ).hasMatch(reason)) {
+      if (RegExp('(^|[^A-Za-z0-9_.])${RegExp.escape(path)}(\$|[^A-Za-z0-9_])')
+          .hasMatch(reason)) {
         return path;
       }
     }

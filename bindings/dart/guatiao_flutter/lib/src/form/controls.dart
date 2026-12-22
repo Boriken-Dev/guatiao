@@ -580,9 +580,8 @@ class _Choice extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
               heldReason,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).disabledColor),
             ),
           ),
         ],
@@ -951,9 +950,8 @@ class _ArmChoice extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
               dropsLocked,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).disabledColor),
             ),
           ),
         if (usesMembers)
@@ -1070,9 +1068,8 @@ class _VariantChoice extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
               reason,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).disabledColor,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).disabledColor),
             ),
           ),
         if (fields.isNotEmpty)
@@ -1496,9 +1493,8 @@ class _Entry extends StatelessWidget {
               Text(
                 reason!,
                 key: Key('form-entry-reason-$title'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).disabledColor,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).disabledColor),
               ),
             child,
           ],

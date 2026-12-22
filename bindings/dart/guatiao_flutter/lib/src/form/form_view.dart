@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
+import 'package:material_ui/material_ui.dart';
 
 import 'field_schema.dart';
 import 'form_model.dart';
@@ -36,8 +36,11 @@ typedef ChoicesFor = FieldChoices? Function(String format);
 typedef PickBytes = Future<Uint8List?> Function(String path, FieldSchema field);
 
 /// Hands the bytes the field at [path] holds to the person, to keep.
-typedef SaveBytes =
-    Future<void> Function(String path, Uint8List bytes, FieldSchema field);
+typedef SaveBytes = Future<void> Function(
+  String path,
+  Uint8List bytes,
+  FieldSchema field,
+);
 
 /// Draws a [FormModel]: its sections in order, each control by what the
 /// schema says the field holds, the fields the form hides left out, and
