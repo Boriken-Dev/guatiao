@@ -19,6 +19,10 @@
 //!
 //! libffi builds from C source; it does not support `wasm32`.
 //!
+//! With the feature `gate`, [`gate`] is a C surface (`guatiao_gate.h`)
+//! that puts a function of the same C signature in front of a function
+//! pointer bound to one thread, so that any thread may call it.
+//!
 //! [`ServedTable`]: guatiao::library::kind::ServedTable
 //! [`Caller`]: guatiao::library::kind::Caller
 
@@ -36,6 +40,9 @@ use guatiao::library::kind::{
 };
 use libffi::middle::{Cif, Type};
 use libffi::raw as ffi;
+
+#[cfg(feature = "gate")]
+pub mod gate;
 
 /// libffi as a [`Mechanism`]: a signature becomes a call interface, a
 /// closure a libffi closure, a call `ffi_call`.
@@ -69,33 +76,34 @@ fn type_of(c: &CType) -> Result<Type, TableError> {
     })
 }
 
+/// A libffi call interface for `args` returning `returns`, and whether it
+/// returns an integer (a status or a `bool`): what [`Libffi`] and the gate
+/// both call through.
+fn interface(args: &[CType], returns: CReturn) -> Result<(Cif, bool), TableError> {
+    let args = args.iter().map(type_of).collect::<Result<Vec<_>, _>>()?;
+    // Every return kind it knows; a newer one is refused, never guessed.
+    let (returns, answers) = match returns {
+        CReturn::Status => (Type::u32(), true),
+        // C `bool` is one byte, 0 or 1.
+        CReturn::Bool => (Type::u8(), true),
+        CReturn::Nothing => (Type::void(), false),
+        other => {
+            return Err(TableError::Mechanism(format!(
+                "libffi has no return type here for {other:?}"
+            )));
+        }
+    };
+    Ok((Cif::new(args, returns), answers))
+}
+
 // SAFETY: every closure `Signature::closure` makes is a libffi closure
 // prepared with the signature's own call interface, entering `on_call`,
 // which hands the handler libffi's argument array (one address per
 // argument, in order); `call` is `ffi_call` with the same interface.
 unsafe impl Mechanism for Libffi {
     fn prepare(&self, signature: &CSignature) -> Result<Arc<dyn Prepared>, TableError> {
-        let args = signature
-            .args()
-            .iter()
-            .map(type_of)
-            .collect::<Result<Vec<_>, _>>()?;
-        // Every return kind it knows; a newer one is refused, never guessed.
-        let (returns, answers) = match signature.returns() {
-            CReturn::Status => (Type::u32(), true),
-            // C `bool` is one byte, 0 or 1.
-            CReturn::Bool => (Type::u8(), true),
-            CReturn::Nothing => (Type::void(), false),
-            other => {
-                return Err(TableError::Mechanism(format!(
-                    "libffi has no return type here for {other:?}"
-                )));
-            }
-        };
-        Ok(Arc::new(Signature {
-            cif: Cif::new(args, returns),
-            answers,
-        }))
+        let (cif, answers) = interface(signature.args(), signature.returns())?;
+        Ok(Arc::new(Signature { cif, answers }))
     }
 }
 

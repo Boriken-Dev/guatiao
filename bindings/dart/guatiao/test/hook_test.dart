@@ -249,6 +249,30 @@ void main() {
   );
 
   test(
+    'threads: true builds the core and the gate as one file',
+    () async {
+      final (output, exported) = await _run(
+        symbols: const <String>[
+          'guatiao_value_free',
+          'guatiao_registry_new',
+          'guatiao_gate_new',
+          'guatiao_gate_wrap',
+        ],
+        defines: <String, Object?>{'threads': true},
+      );
+      expect(_metadata(output), 'library=guatiao');
+      expect(output.assets.code.single.id, 'package:guatiao/guatiao');
+      expect(exported, {
+        'guatiao_value_free',
+        'guatiao_registry_new',
+        'guatiao_gate_new',
+        'guatiao_gate_wrap',
+      });
+    },
+    timeout: const Timeout(Duration(minutes: 20)),
+  );
+
+  test(
     "builds the application's own crate when told, one file for the surfaces",
     () async {
       final crate = Directory.systemTemp.createTempSync('guatiao_app_crate');

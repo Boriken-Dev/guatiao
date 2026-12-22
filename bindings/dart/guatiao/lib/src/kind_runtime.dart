@@ -18,6 +18,7 @@ import 'package:ffi/ffi.dart';
 
 import 'bindings.g.dart';
 import 'errors.dart';
+import 'gate.dart';
 import 'kinds.dart' show FloorMismatch;
 import 'library.dart' as native;
 import 'registry.dart' show ProviderTable;
@@ -128,6 +129,11 @@ abstract class Kind<R extends KindRemote> {
   /// names. Generated.
   Pointer<Void> shim(int index);
 
+  /// Slot [index]'s C signature in `guatiao_gate.h`'s letters: `u(p{pz}p)`
+  /// for one taking a `guatiao_str` and answering through `out`.
+  /// Generated.
+  String signature(int index);
+
   /// A caller's remote over [found], checked: [FloorMismatch] for no
   /// table, one smaller than the kind's, or another kind's hash.
   R bind(ProviderTable found) => remote(found.table, found.size, found.ctx);
@@ -174,10 +180,18 @@ abstract class Kind<R extends KindRemote> {
       ..struct_size = tableSize
       ..floor_hash = floorHash;
     if (isObject) {
-      (table + _header).cast<Pointer<Void>>().value = _destroyShim.cast();
+      (table + _header).cast<Pointer<Void>>().value = gated(
+        _destroyShim.cast(),
+        'v(p)',
+      );
     }
     for (var i = 0; i < slots.length; i++) {
-      if (has[i]) (table + offsetOf(i)).cast<Pointer<Void>>().value = shim(i);
+      if (has[i]) {
+        (table + offsetOf(i)).cast<Pointer<Void>>().value = gated(
+          shim(i),
+          signature(i),
+        );
+      }
     }
     return _tables[key] = table.cast();
   }
@@ -228,7 +242,10 @@ void _destroy(Pointer<Void> table, int size, Pointer<Void> ctx) {
       .cast<Pointer<NativeFunction<_DestroyC>>>()
       .value;
   if (slot == nullptr) return;
-  slot.asFunction<_DestroyD>()(ctx);
+  final destroy = slot.asFunction<_DestroyD>();
+  gateEnter();
+  destroy(ctx);
+  gateLeave();
 }
 
 /// A caller's handle on a table of a kind: a method per slot (in the

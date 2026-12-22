@@ -9,6 +9,7 @@ publish.workspace = true
 license.workspace = true
 readme = "README.md"
 exclude = [".*", "*.local.*", "public-api.txt"]
+build = "build.rs"
 
 [lib]
 name = "guatiao_libffi"
@@ -21,6 +22,19 @@ guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1" }
 # compiler (`clang`) breaks that build, so leave `CC` unset for cargo.
 libffi = "5.2"
 
+[features]
+# `guatiao_gate_*`: a function of any slot's C signature in front of a
+# function pointer only one thread may call, so that any thread may call it
+# (`include/guatiao_gate.h`).
+gate = []
+# Renders `include/guatiao_gate.h`. Off by default, as the other crates'
+# own: the header is committed, and a build that only reads it compiles no
+# code generator.
+c-header = ["dep:cbindgen"]
+
+[build-dependencies]
+cbindgen = { version = "0.29", optional = true }
+
 [dev-dependencies]
 guatiao = { path = "../guatiao", features = ["provider", "load"] }
 # Reads the example kinds' descriptions.
@@ -29,6 +43,9 @@ guatiao-serde = { path = "../guatiao-serde", features = ["json"] }
 greeter_kind = { path = "../../examples/greeter_kind" }
 # Loads the C caller `tests/described_kinds.rs` compiles.
 libloading = "0.8"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true

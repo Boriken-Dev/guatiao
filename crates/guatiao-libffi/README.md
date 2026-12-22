@@ -17,13 +17,22 @@ What uses it: a bridge to a language with no FFI of its own (Lua,
 JavaScript, Rhai, WebAssembly) serving the providers its libraries
 declare, and anything that calls a kind it knows only by its description.
 
+With the feature `gate` it is also a C surface, `include/guatiao_gate.h`:
+a function of any slot's C signature in front of a function pointer that
+only one thread may call (a Dart isolate's callback), so that any thread
+may call it. On that thread the call goes straight through; from any
+other it is handed to that thread and waited for, or refused with
+`GUATIAO_ERR_BUSY` when waiting could deadlock or takes too long.
+
 > **Status: alpha.** Released in lockstep with `guatiao`.
 
 ## Features
 
 - **One type, `Libffi`**, guatiao's `Mechanism` over libffi: a slot's
   signature prepared once, a closure per served slot, `ffi_call` per call.
-- **No features.** libffi is the whole crate.
+- **`gate`**: the `guatiao_gate_*` C functions, exported by a library
+  that links this crate beside `guatiao`.
+- **`c-header`**: renders `include/guatiao_gate.h` (committed).
 
 ## Installation
 
@@ -55,6 +64,15 @@ served:
 
 ```rust,ignore
 let source = BridgeSource::pinned(host, settings, "lua")?.with_mechanism(Arc::new(Libffi));
+```
+
+The gate, from a C host that serves a callback bound to one thread:
+
+```c
+guatiao_gate *gate = guatiao_gate_new(current, post, 5000, 20);
+void *any_thread = guatiao_gate_wrap(gate, slot, (guatiao_str){(const uint8_t *)"u(p{pz}p)", 9});
+/* hand `any_thread` out instead of `slot`; run what `post` receives with
+   guatiao_gate_run on home; guatiao_gate_enter/leave around calls out */
 ```
 
 ## License

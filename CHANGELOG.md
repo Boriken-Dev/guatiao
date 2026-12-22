@@ -14,6 +14,16 @@ write now.
 
 ### Added
 
+- **guatiao-libffi's `gate`: a served function any thread may call.**
+  `guatiao_gate.h` (`guatiao_gate_new`, `_wrap`, `_run`, `_enter`,
+  `_leave`, `_close`) puts a function in front of one only a home may run
+  (a Dart isolate): on the home it calls straight through; from another
+  thread it posts the call home and waits for its answer, up to a timeout
+  for the home to take it; once the home has stayed inside one call out
+  for the gate's grace, or the gate is closed, it refuses with `BUSY` (false for a bool),
+  except a `void(ctx)` destroy, which is posted and runs once home is
+  free. A signature is written in letters (`u(p{pz}p)`); a malformed one
+  is refused with NULL. `myapp` carries it with its `gate` feature.
 - **`#[map(rest)]`: one field takes the keys no other field declares.** On a
   struct's field of a string-keyed map type (`guatiao::Map`, `BTreeMap<String, T>`), the
   derives read it from the keys left once every declared key and every

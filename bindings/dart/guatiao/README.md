@@ -33,7 +33,7 @@ application that carries it.
   them, so the analyzer checks every method, and a `Library` serves it to
   any host in the process, Rust and C callers included. Nothing is
   declared by hand, and it runs under AOT and in Flutter.
-- **Value classes from a schema** — `dart run guatiao:kind types
+- **Value classes from a schema** â€” `dart run guatiao:kind types
   schema.json -o lib/settings.dart` writes a class per object, an enum per
   choice of texts and a sealed class per variant, each with `fromValue`,
   `toValue`, `==` and `hashCode`, so a type the server describes with its
@@ -123,6 +123,7 @@ hooks:
     guatiao:
       crate: native/myapp   # your own cdylib crate, built instead: one file carrying every surface it links
       # build: false        # or build nothing, and say where the library is (below)
+      # threads: true       # or build guatiao with the gate: a table served from Dart answers any thread
 ```
 
 With `crate`, `guatiao_serde` and `guatiao_intake` build nothing either:
@@ -377,8 +378,15 @@ words when it gave any.
   only appends and removes. `add` and `removeAt` are direct.
 - A `Value` and a `Registry` are used from the isolate that made them.
   A provider or object written in Dart runs on the thread of the isolate
-  that built it: a library calling one from another thread ends the
-  process, as Dart does for any isolate-local callback.
+  that built it. Without the gate a library calling one from another
+  thread ends the process, as Dart does for any isolate-local callback.
+  With it (`guatiao_gate.h`: the hook's `threads: true`, or a crate of
+  your own linking guatiao-libffi with `gate`) a call from another thread
+  is posted to the isolate and answered, waiting up to five seconds for
+  the isolate to take it; once the isolate has stayed inside one call out
+  for 20 ms it is refused (`BUSY`, `available` false), an object's `destroy`
+  then arriving once the isolate is free; after the isolate has gone it
+  is refused. The library's entry stays the isolate's own.
 - `Registry.unload` unmaps a library once its own `unload` function
   agrees, and `collect` a retired one; neither can see a `ProviderTable`
   you took. Let it go first: it is valid until the library is closed,

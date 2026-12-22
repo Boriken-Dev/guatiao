@@ -8,4 +8,5 @@
 /// package; nothing a program writes by hand needs it.
 library;
 
+export 'src/gate.dart' show gateEnter, gateLeave;
 export 'src/kind_runtime.dart' show CallScope, ServeScope, SlotCall;

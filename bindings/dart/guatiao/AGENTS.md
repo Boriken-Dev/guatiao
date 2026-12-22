@@ -107,6 +107,10 @@ hooks:
   the hook's environment carries no variable of ours.
 - `offline: true`: cargo runs with `--offline`; its dependencies must
   already be fetched or vendored. Under each package, as `source`.
+- `threads: true`: the core is built with guatiao-libffi's `gate` in the
+  same file, so a table served from Dart answers a call from any thread
+  (see Isolates). Under `guatiao`; with `crate` it is not read: the crate
+  links `guatiao-libffi` with `gate` itself.
 - `build: false`: nothing is built or bundled, for the three packages;
   the library comes from `GUATIAO_LIBRARY`, `useLibrary`,
   `libraryDirectory` or the platform search. This package's own
@@ -1053,10 +1057,46 @@ A process whose pointers are not four or eight bytes wide gets
 A `Value` and a `Registry` are used from the isolate that made them, like
 the C handles they wrap. A table this binding serves (a provider, an
 object handed or lent to a library) runs its methods on the thread of
-the isolate that built it: a library calling one from any other thread
-ends the process, as Dart does for every isolate-local callback. Its
-calls are therefore the isolate's own, made while that isolate is inside
-a native call.
+the isolate that built it.
+
+Without the gate, a library calling one from any other thread ends the
+process, as Dart does for every isolate-local callback; its calls are the
+isolate's own, made while that isolate is inside a native call.
+
+With the gate (the library exports `guatiao_gate_new`, from
+guatiao-libffi's `gate` feature: the hook's `threads: true`, or an
+application crate linking `guatiao-libffi` with `gate`), each isolate
+makes one gate the first time it serves a table, and every function it
+hands a host answers a call from any thread: a kind's slots, an object's
+`destroy`, a provider's `unload`, `available`, `create` and `destroy`.
+What the calling thread sees:
+
+- **The isolate's own thread**: the call runs at once, as without the
+  gate (measured locally, about 20 ns more per call).
+- **Another thread, the isolate between calls**: the call is posted to
+  the isolate and the caller blocks until it has run, then gets its
+  answer. The isolate takes it from its event loop, so a caller waits
+  while the isolate runs Dart code; up to `gateTimeout` (five seconds)
+  for the isolate to take it, and once taken, to its end.
+- **Another thread, the isolate inside a call out** (a remote's slot, an
+  object's `destroy`, a registry call that reaches a library, each made
+  between `gateEnter` and `gateLeave`): waited for as above, but refused
+  once the isolate has stayed inside that one call for `gateGrace` (20
+  ms), since it may be waiting for that very thread. A run of short calls
+  out refuses no one. A slot answering a status
+  answers `BUSY` (a `Busy` to a Dart caller), one answering a bool (`available`)
+  false. An object's `destroy` (`void(ctx)`) is never refused: it
+  is posted and runs once the isolate is free, the caller not waiting. A
+  void slot with more arguments is dropped.
+- **Not taken in time**: refused as above; the call never runs later.
+- **After the isolate has gone**: refused. A native finalizer closes the
+  gate when the isolate shuts down; calls waiting are refused.
+
+The library's entry is not behind the gate: it answers a pointer, which
+no gate signature names, so a host asks for the descriptor from the
+isolate's thread. A served method runs on the isolate's thread in every
+case, so the isolate's own state needs no lock. On the web there is one
+thread and no gate.
 
 ## Generated bindings
 

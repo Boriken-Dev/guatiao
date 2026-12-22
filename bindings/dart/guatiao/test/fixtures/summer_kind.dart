@@ -40,9 +40,12 @@ final class SummerRemote extends KindRemote implements Summer {
     try {
       final items$ = c.borrowList(items);
       final out = c.arena<Int64>();
-      final status = slot(0)
-          .cast<NativeFunction<_SummerSumC>>()
-          .asFunction<_SummerSumD>()(ctx, items$, out);
+      final fn = slot(
+        0,
+      ).cast<NativeFunction<_SummerSumC>>().asFunction<_SummerSumD>();
+      gateEnter();
+      final status = fn(ctx, items$, out);
+      gateLeave();
       c.check(status, null, 'sum');
       return out.value;
     } finally {
@@ -85,6 +88,12 @@ final class SummerKind extends Kind<SummerRemote> {
   @override
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_SummerSum.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(ppp)',
     _ => throw RangeError.index(index, slots),
   };
 }

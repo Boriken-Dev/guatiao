@@ -14,6 +14,7 @@ import 'package:ffi/ffi.dart';
 
 import 'bindings.g.dart';
 import 'errors.dart';
+import 'gate.dart';
 import 'kind_runtime.dart';
 import 'value.dart';
 
@@ -155,9 +156,10 @@ final Map<String, Pointer<Uint8>> _reasons = <String, Pointer<Uint8>>{};
 /// A library of providers written in Dart: its descriptor, built now and
 /// kept for the process, which `Registry.registerLibrary` files.
 ///
-/// Its callbacks run on the thread of the isolate that built it: a host
-/// calling one from another thread ends the process, as Dart does for any
-/// isolate-local callback.
+/// Its callbacks run on the isolate that built it. When the library
+/// carries the gate (`guatiao_gate.h`), each but [entry] answers a call
+/// from any thread; without it a host calling one from another thread ends
+/// the process, as Dart does for any isolate-local callback.
 final class Library {
   /// A library [id] at [version] offering [offers]; [meta] is what it says
   /// about itself (a map).
@@ -222,14 +224,15 @@ final class Library {
     },
   ];
 
-  /// [callable]'s function, kept for the process, which it does not keep
-  /// running.
+  /// [callable]'s function of [signature], kept for the process, which it
+  /// does not keep running, behind the gate when there is one.
   Pointer<NativeFunction<N>> _callable<N extends Function>(
     NativeCallable<N> callable,
+    String signature,
   ) {
     callable.keepIsolateAlive = false;
     _callables.add(callable);
-    return callable.nativeFunction;
+    return gated(callable.nativeFunction.cast(), signature).cast();
   }
 
   void _build() {
@@ -274,8 +277,11 @@ final class Library {
         () => _instances.isEmpty ? Status.ok.code : Status.busy.code,
         exceptionalReturn: 100,
       ),
+      'u()',
     );
     _info = info;
+    // Not behind the gate: it answers a pointer, which no gate signature
+    // names. A host asks for the descriptor from this isolate's thread.
     _entry = NativeCallable<_EntryC>.isolateLocal(
       (Pointer<guatiao_host_info> _) => _closed ? nullptr : info,
     )..keepIsolateAlive = false;
@@ -334,6 +340,7 @@ final class Library {
               _available(ask, reason),
           exceptionalReturn: false,
         ),
+        'b(pp)',
       );
     }
     final instance = offer._instance;
@@ -357,6 +364,7 @@ final class Library {
         ) => _createInstance(offer, create, config, out, err),
         exceptionalReturn: 100,
       ),
+      'u(pppp)',
     );
     p.destroy = _callable(
       NativeCallable<_DestroyInstanceC>.isolateLocal((
@@ -372,6 +380,7 @@ final class Library {
           );
         }
       }),
+      'v(pp)',
     );
   }
 

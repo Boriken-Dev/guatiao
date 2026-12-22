@@ -48,11 +48,14 @@ final class WatcherRemote extends KindRemote
     try {
       final name$ = c.str(name);
       final total$ = total;
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_WatcherChangedC>>()
-          .asFunction<_WatcherChangedD>()(
-            ctx, name$, total$,
-          );
+          .asFunction<_WatcherChangedD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, total$,
+      );
+      gateLeave();
       c.check(status, null, 'changed');
     } finally {
       c.close();
@@ -97,6 +100,12 @@ final class WatcherKind extends Kind<WatcherRemote> {
   @override
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_WatcherChanged.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz}8)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -193,11 +202,14 @@ final class TallyRemote extends KindRemote
       final by$ = by;
       final out = c.arena<Int64>();
       final err = c.errorOut();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_TallyAddC>>()
-          .asFunction<_TallyAddD>()(
-            ctx, name$, by$, out, err,
-          );
+          .asFunction<_TallyAddD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, by$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'add');
       return out.value;
     } finally {
@@ -212,11 +224,14 @@ final class TallyRemote extends KindRemote
     try {
       final name$ = c.str(name);
       final out = c.arena<Int64>();
-      final status = slot(1)
+      final fn = slot(1)
           .cast<NativeFunction<_TallyTotalC>>()
-          .asFunction<_TallyTotalD>()(
-            ctx, name$, out,
-          );
+          .asFunction<_TallyTotalD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, out,
+      );
+      gateLeave();
       c.check(status, null, 'total');
       return out.value;
     } finally {
@@ -232,11 +247,14 @@ final class TallyRemote extends KindRemote
     final c = CallScope();
     try {
       final out = c.mapOut();
-      final status = slot(2)
+      final fn = slot(2)
           .cast<NativeFunction<_TallyAllC>>()
-          .asFunction<_TallyAllD>()(
-            ctx, out,
-          );
+          .asFunction<_TallyAllD>();
+      gateEnter();
+      final status = fn(
+        ctx, out,
+      );
+      gateLeave();
       c.check(status, null, 'all');
       return c.mapAnswer(out);
     } finally {
@@ -253,11 +271,14 @@ final class TallyRemote extends KindRemote
     try {
       final name$ = c.str(name);
       final out = c.arena<Bool>();
-      final status = slot(3)
+      final fn = slot(3)
           .cast<NativeFunction<_TallyKnownC>>()
-          .asFunction<_TallyKnownD>()(
-            ctx, name$, out,
-          );
+          .asFunction<_TallyKnownD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, out,
+      );
+      gateLeave();
       c.check(status, null, 'known');
       return out.value;
     } finally {
@@ -274,11 +295,14 @@ final class TallyRemote extends KindRemote
     try {
       final data$ = c.bytes(data);
       final out = c.arena<Uint32>();
-      final status = slot(4)
+      final fn = slot(4)
           .cast<NativeFunction<_TallyChecksumC>>()
-          .asFunction<_TallyChecksumD>()(
-            ctx, data$, out,
-          );
+          .asFunction<_TallyChecksumD>();
+      gateEnter();
+      final status = fn(
+        ctx, data$, out,
+      );
+      gateLeave();
       c.check(status, null, 'checksum');
       return out.value;
     } finally {
@@ -295,11 +319,14 @@ final class TallyRemote extends KindRemote
     try {
       final watcher$ = c.lendObject(Watcher.kind, watcher);
       final err = c.errorOut();
-      final status = slot(5)
+      final fn = slot(5)
           .cast<NativeFunction<_TallyReportC>>()
-          .asFunction<_TallyReportD>()(
-            ctx, watcher$, err,
-          );
+          .asFunction<_TallyReportD>();
+      gateEnter();
+      final status = fn(
+        ctx, watcher$, err,
+      );
+      gateLeave();
       c.check(status, err, 'report');
     } finally {
       c.close();
@@ -317,11 +344,14 @@ final class TallyRemote extends KindRemote
       final counts$ = c.takeMap(counts);
       final out = c.arena<Uint32>();
       final err = c.errorOut();
-      final status = slot(6)
+      final fn = slot(6)
           .cast<NativeFunction<_TallyLoadC>>()
-          .asFunction<_TallyLoadD>()(
-            ctx, counts$, out, err,
-          );
+          .asFunction<_TallyLoadD>();
+      gateEnter();
+      final status = fn(
+        ctx, counts$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'load');
       return out.value;
     } finally {
@@ -391,6 +421,18 @@ final class TallyKind extends Kind<TallyRemote> {
     4 => _serve_TallyChecksum.cast(),
     5 => _serve_TallyReport.cast(),
     6 => _serve_TallyLoad.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz}epp)',
+    1 => 'u(p{pz}p)',
+    2 => 'u(pp)',
+    3 => 'u(p{pz}p)',
+    4 => 'u(p{pz}p)',
+    5 => 'u(ppp)',
+    6 => 'u(pppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
