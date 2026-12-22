@@ -27,6 +27,12 @@ guatiao-serde = { path = "../../crates/guatiao-serde", features = ["exact-number
 # every other target.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 guatiao = { path = "../../crates/guatiao", features = ["load"] }
+# The gate (`guatiao_gate.h`), with `gate`: a table a Dart isolate serves
+# then answers a call from any thread. libffi builds from C; no wasm32.
+guatiao-libffi = { path = "../../crates/guatiao-libffi", features = ["gate"], optional = true }
+
+[features]
+gate = ["dep:guatiao-libffi"]
 
 [lints]
 workspace = true
