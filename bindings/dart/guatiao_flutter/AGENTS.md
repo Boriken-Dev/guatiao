@@ -2,7 +2,9 @@
 
 Flutter widgets for guatiao values: https://github.com/Boriken-Dev/guatiao/
 Self-contained — this file ships with the package, so it names no repo path.
-Depends on Flutter's SDK (`package:flutter/material.dart`), package:guatiao
+Depends on Flutter's SDK (3.47 or later), `package:material_ui`, whose
+widgets it draws with (an app on `package:flutter/material.dart` has another
+`Theme`: give the view one of material_ui's, and its `Material`), package:guatiao
 and package:guatiao_intake at the same version; needs their native library
 (see package:guatiao_intake's header) or, on the web, the module the page
 loaded with `loadModule`.

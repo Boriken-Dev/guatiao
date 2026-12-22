@@ -2105,6 +2105,12 @@ write now.
 
 ### Changed
 
+- **`guatiao_flutter` draws with `package:material_ui`** in place of
+  `package:flutter/material.dart`, which Flutter deprecates in its favour:
+  a form follows the theme of an app built on that package, where the two
+  kits side by side lost it. An app still on `package:flutter/material.dart`
+  moves to `material_ui`, or gives the form a `Theme` and a `Material` of
+  that package's. Flutter 3.47 (Dart 3.13) or later.
 - **A faster Dart tape writer for text.** `dartToWire` (and `render` in
   `guatiao_serde`, which writes through it) copies ASCII text straight into
   its buffer instead of encoding it into a list of its own first; from the

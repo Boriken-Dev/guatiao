@@ -7,8 +7,10 @@ values, over the [`guatiao`](https://pub.dev/packages/guatiao) and
 [`guatiao_intake`](https://pub.dev/packages/guatiao_intake) packages, which
 stay free of Flutter.
 
-> **Status: alpha.** It uses Flutter's own Material widgets and no other
-> UI package.
+> **Status: alpha.** It draws with
+> [`material_ui`](https://pub.dev/packages/material_ui), Flutter's Material
+> widgets as a package, so it follows the theme of an app built on that one,
+> and needs Flutter 3.47 or later.
 
 ## Forms
 
