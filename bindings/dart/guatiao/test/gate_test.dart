@@ -5,8 +5,8 @@
 /// What a host's own thread sees calling what this isolate serves: a value
 /// slot, a slot with no answer, an object's destroy, a provider's
 /// `available`, `create` and `destroy`. With a gate in the library, a call
-/// from another thread is answered while the isolate is idle and refused at
-/// once while it is inside the call that waits for that thread; without
+/// from another thread is answered while the isolate is idle and refused
+/// while it stays inside the call that waits for that thread; without
 /// one only the isolate's own thread may call, as it always could.
 ///
 /// The host is `fixtures/gate_threads.c`, built here. Run as well compiled
