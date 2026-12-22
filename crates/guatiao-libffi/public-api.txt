@@ -7,7 +7,7 @@ pub struct guatiao_libffi::gate::GateCall
 #[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_close(*mut guatiao_libffi::gate::Gate)
 #[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_enter(*mut guatiao_libffi::gate::Gate)
 #[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_leave(*mut guatiao_libffi::gate::Gate)
-#[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_new(core::option::Option<fn() -> *mut core::ffi::c_void>, core::option::Option<fn(*mut guatiao_libffi::gate::GateCall)>, u32) -> *mut guatiao_libffi::gate::Gate
+#[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_new(core::option::Option<fn() -> *mut core::ffi::c_void>, core::option::Option<fn(*mut guatiao_libffi::gate::GateCall)>, u32, u32) -> *mut guatiao_libffi::gate::Gate
 #[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_run(*mut guatiao_libffi::gate::GateCall)
 #[no_mangle] pub unsafe c fn guatiao_libffi::gate::guatiao_gate_wrap(*mut guatiao_libffi::gate::Gate, *mut core::ffi::c_void, guatiao::value::types::text::Str<'_>) -> *mut core::ffi::c_void
 pub struct guatiao_libffi::Libffi
