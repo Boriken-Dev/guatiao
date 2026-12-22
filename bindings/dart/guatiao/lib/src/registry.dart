@@ -7,6 +7,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.g.dart';
+import 'gate.dart';
 import 'errors.dart';
 import 'import_search.dart';
 import 'kind_runtime.dart';
@@ -71,10 +72,13 @@ class Instance {
     // through its handle afterwards would address freed memory.
     if (_registry.isClosed) return;
     using((arena) {
-      native.core().bindings.guatiao_registry_provider_destroy(
-        _registry._handle,
-        strOf(arena, _key).ref,
-        ctx,
+      final key = strOf(arena, _key).ref;
+      outgoing(
+        () => native.core().bindings.guatiao_registry_provider_destroy(
+          _registry._handle,
+          key,
+          ctx,
+        ),
       );
     });
   }
@@ -124,7 +128,7 @@ class Registry implements Finalizable {
   void close() {
     if (_closed) return;
     _closed = true;
-    native.core().bindings.guatiao_registry_free(_handle);
+    outgoing(() => native.core().bindings.guatiao_registry_free(_handle));
   }
 
   /// One `(reg, ..., alloc, out) -> status` answer, as plain Dart, freed.
@@ -140,7 +144,7 @@ class Registry implements Finalizable {
     final out = calloc<guatiao_value>();
     var filled = false;
     try {
-      checkStatus(call(_handle, _allocator, out));
+      checkStatus(outgoing(() => call(_handle, _allocator, out)));
       filled = true;
       return takeValue(out);
     } finally {
@@ -625,15 +629,18 @@ class Registry implements Finalizable {
     final out = calloc<Pointer<Void>>();
     final err = calloc<guatiao_provider_error>();
     try {
-      final status = using(
-        (arena) => bindings.guatiao_registry_provider_create(
-          _handle,
-          strOf(arena, key).ref,
-          configValue.pointer,
-          out,
-          err,
-        ),
-      );
+      final status = using((arena) {
+        final keyView = strOf(arena, key).ref;
+        return outgoing(
+          () => bindings.guatiao_registry_provider_create(
+            _handle,
+            keyView,
+            configValue.pointer,
+            out,
+            err,
+          ),
+        );
+      });
       checkProviderStatus(bindings, status, err);
       return Instance._(this, key, out.value);
     } finally {
@@ -652,15 +659,17 @@ class Registry implements Finalizable {
     final bindings = lib.bindings;
     using((arena) {
       final view = strOf(arena, key).ref;
-      final status = switch (name) {
-        'guatiao_registry_retire' => bindings.guatiao_registry_retire(
-          _handle,
-          view,
-        ),
-        'guatiao_registry_unload_unchecked' =>
-          bindings.guatiao_registry_unload_unchecked(_handle, view),
-        _ => bindings.guatiao_registry_unload(_handle, view),
-      };
+      final status = outgoing(
+        () => switch (name) {
+          'guatiao_registry_retire' => bindings.guatiao_registry_retire(
+            _handle,
+            view,
+          ),
+          'guatiao_registry_unload_unchecked' =>
+            bindings.guatiao_registry_unload_unchecked(_handle, view),
+          _ => bindings.guatiao_registry_unload(_handle, view),
+        },
+      );
       checkStatus(status);
     });
   }

@@ -69,9 +69,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
       final key$ = c.str(key);
       final out = c.valueOut(sensitive: true);
       final err = c.errorOut();
-      final status = slot(0)
-          .cast<NativeFunction<_DartVaultReadC>>()
-          .asFunction<_DartVaultReadD>()(ctx, key$, out, err);
+      final fn = slot(
+        0,
+      ).cast<NativeFunction<_DartVaultReadC>>().asFunction<_DartVaultReadD>();
+      gateEnter();
+      final status = fn(ctx, key$, out, err);
+      gateLeave();
       c.check(status, err, 'read');
       return c.valueAnswer(out, sensitive: true);
     } finally {
@@ -86,9 +89,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     try {
       final out = c.mapOut(sensitive: true);
       final err = c.errorOut();
-      final status = slot(1)
-          .cast<NativeFunction<_DartVaultEveryC>>()
-          .asFunction<_DartVaultEveryD>()(ctx, out, err);
+      final fn = slot(
+        1,
+      ).cast<NativeFunction<_DartVaultEveryC>>().asFunction<_DartVaultEveryD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
       c.check(status, err, 'every');
       return c.mapAnswer(out, sensitive: true);
     } finally {
@@ -102,9 +108,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     final c = CallScope(sensitive: true);
     try {
       final out = c.textOut();
-      final status = slot(2)
-          .cast<NativeFunction<_DartVaultPinC>>()
-          .asFunction<_DartVaultPinD>()(ctx, out);
+      final fn = slot(
+        2,
+      ).cast<NativeFunction<_DartVaultPinC>>().asFunction<_DartVaultPinD>();
+      gateEnter();
+      final status = fn(ctx, out);
+      gateLeave();
       c.check(status, null, 'pin');
       return c.sensitiveTextAnswer(out);
     } finally {
@@ -119,9 +128,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     try {
       final out = c.textOut();
       final err = c.errorOut();
-      final status = slot(3)
-          .cast<NativeFunction<_DartVaultLabelC>>()
-          .asFunction<_DartVaultLabelD>()(ctx, out, err);
+      final fn = slot(
+        3,
+      ).cast<NativeFunction<_DartVaultLabelC>>().asFunction<_DartVaultLabelD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
       c.check(status, err, 'label');
       return c.textAnswer(out);
     } finally {
@@ -135,9 +147,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     final c = CallScope();
     try {
       final map$ = c.lendMap(map);
-      final status = slot(4)
-          .cast<NativeFunction<_DartVaultTouchC>>()
-          .asFunction<_DartVaultTouchD>()(ctx, map$);
+      final fn = slot(
+        4,
+      ).cast<NativeFunction<_DartVaultTouchC>>().asFunction<_DartVaultTouchD>();
+      gateEnter();
+      final status = fn(ctx, map$);
+      gateLeave();
       c.check(status, null, 'touch');
     } finally {
       c.close();
@@ -150,9 +165,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     final c = CallScope();
     try {
       final value$ = c.takeValue(value);
-      final status = slot(5)
-          .cast<NativeFunction<_DartVaultKeepC>>()
-          .asFunction<_DartVaultKeepD>()(ctx, value$);
+      final fn = slot(
+        5,
+      ).cast<NativeFunction<_DartVaultKeepC>>().asFunction<_DartVaultKeepD>();
+      gateEnter();
+      final status = fn(ctx, value$);
+      gateLeave();
       c.check(status, null, 'keep');
     } finally {
       c.close();
@@ -176,18 +194,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
       final existing$ = c.borrowValue(existing);
       final owned$ = c.takeValue(owned);
       final out = c.arena<Bool>();
-      final status =
-          slot(6)
-              .cast<NativeFunction<_DartVaultInspectC>>()
-              .asFunction<_DartVaultInspectD>()(
-            ctx,
-            map$,
-            list$,
-            value$,
-            owned$,
-            existing$,
-            out,
-          );
+      final fn = slot(6)
+          .cast<NativeFunction<_DartVaultInspectC>>()
+          .asFunction<_DartVaultInspectD>();
+      gateEnter();
+      final status = fn(ctx, map$, list$, value$, owned$, existing$, out);
+      gateLeave();
       c.check(status, null, 'inspect');
       return out.value;
     } finally {
@@ -202,9 +214,12 @@ final class DartVaultRemote extends KindRemote implements DartVault {
     try {
       final out = c.listOut(sensitive: true);
       final err = c.errorOut();
-      final status = slot(7)
+      final fn = slot(7)
           .cast<NativeFunction<_DartVaultHistoryC>>()
-          .asFunction<_DartVaultHistoryD>()(ctx, out, err);
+          .asFunction<_DartVaultHistoryD>();
+      gateEnter();
+      final status = fn(ctx, out, err);
+      gateLeave();
       c.check(status, err, 'history');
       return c.listAnswer(out, sensitive: true);
     } finally {
@@ -277,6 +292,19 @@ final class DartVaultKind extends Kind<DartVaultRemote> {
     5 => _serve_DartVaultKeep.cast(),
     6 => _serve_DartVaultInspect.cast(),
     7 => _serve_DartVaultHistory.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz}pp)',
+    1 => 'u(ppp)',
+    2 => 'u(pp)',
+    3 => 'u(ppp)',
+    4 => 'u(pp)',
+    5 => 'u(pp)',
+    6 => 'u(ppppppp)',
+    7 => 'u(ppp)',
     _ => throw RangeError.index(index, slots),
   };
 }

@@ -99,11 +99,14 @@ final class GreeterRemote extends KindRemote
       final name$ = c.str(name);
       final out = c.mapOut();
       final err = c.errorOut();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_GreeterGreetC>>()
-          .asFunction<_GreeterGreetD>()(
-            ctx, name$, out, err,
-          );
+          .asFunction<_GreeterGreetD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'greet');
       return c.mapAnswer(out);
     } finally {
@@ -121,11 +124,14 @@ final class GreeterRemote extends KindRemote
     try {
       final name$ = c.str(name);
       final out = c.textOut();
-      final status = slot(1)
+      final fn = slot(1)
           .cast<NativeFunction<_GreeterShoutC>>()
-          .asFunction<_GreeterShoutD>()(
-            ctx, name$, out,
-          );
+          .asFunction<_GreeterShoutD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, out,
+      );
+      gateLeave();
       c.check(status, null, 'shout');
       return c.textAnswer(out);
     } finally {
@@ -145,11 +151,14 @@ final class GreeterRemote extends KindRemote
       final listener$ = c.takeObject(Listener.kind, listener);
       final out = c.objectOut();
       final err = c.errorOut();
-      final status = slot(2)
+      final fn = slot(2)
           .cast<NativeFunction<_GreeterStartC>>()
-          .asFunction<_GreeterStartD>()(
-            ctx, listener$, out, err,
-          );
+          .asFunction<_GreeterStartD>();
+      gateEnter();
+      final status = fn(
+        ctx, listener$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'start');
       return c.objectAnswer(Conversation.kind, out);
     } finally {
@@ -170,11 +179,14 @@ final class GreeterRemote extends KindRemote
       final name$ = c.str(name);
       final listener$ = c.lendObject(Listener.kind, listener);
       final err = c.errorOut();
-      final status = slot(3)
+      final fn = slot(3)
           .cast<NativeFunction<_GreeterGreetIntoC>>()
-          .asFunction<_GreeterGreetIntoD>()(
-            ctx, name$, listener$, err,
-          );
+          .asFunction<_GreeterGreetIntoD>();
+      gateEnter();
+      final status = fn(
+        ctx, name$, listener$, err,
+      );
+      gateLeave();
       c.check(status, err, 'greet_into');
     } finally {
       c.close();
@@ -195,11 +207,14 @@ final class GreeterRemote extends KindRemote
       final config$ = c.takeMap(config);
       final out = c.mapOut();
       final err = c.errorOut();
-      final status = slot(4)
+      final fn = slot(4)
           .cast<NativeFunction<_GreeterGreetFromC>>()
-          .asFunction<_GreeterGreetFromD>()(
-            ctx, config$, out, err,
-          );
+          .asFunction<_GreeterGreetFromD>();
+      gateEnter();
+      final status = fn(
+        ctx, config$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'greet_from');
       return c.mapAnswer(out);
     } finally {
@@ -221,11 +236,14 @@ final class GreeterRemote extends KindRemote
       final config$ = c.lendMap(config);
       final out = c.arena<Bool>();
       final err = c.errorOut();
-      final status = slot(5)
+      final fn = slot(5)
           .cast<NativeFunction<_GreeterCheckC>>()
-          .asFunction<_GreeterCheckD>()(
-            ctx, config$, out, err,
-          );
+          .asFunction<_GreeterCheckD>();
+      gateEnter();
+      final status = fn(
+        ctx, config$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'check');
       return out.value;
     } finally {
@@ -291,6 +309,17 @@ final class GreeterKind extends Kind<GreeterRemote> {
     3 => _serve_GreeterGreetInto.cast(),
     4 => _serve_GreeterGreetFrom.cast(),
     5 => _serve_GreeterCheck.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz}pp)',
+    1 => 'u(p{pz}p)',
+    2 => 'u(p{pzp}pp)',
+    3 => 'u(p{pz}pp)',
+    4 => 'u(pppp)',
+    5 => 'u(pppp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -452,11 +481,14 @@ final class ListenerRemote extends KindRemote
     final c = CallScope();
     try {
       final what$ = c.str(what);
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_ListenerHeardC>>()
-          .asFunction<_ListenerHeardD>()(
-            ctx, what$,
-          );
+          .asFunction<_ListenerHeardD>();
+      gateEnter();
+      final status = fn(
+        ctx, what$,
+      );
+      gateLeave();
       c.check(status, null, 'heard');
     } finally {
       c.close();
@@ -501,6 +533,12 @@ final class ListenerKind extends Kind<ListenerRemote> {
   @override
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_ListenerHeard.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz})',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -561,11 +599,14 @@ final class ConversationRemote extends KindRemote
     try {
       final what$ = c.str(what);
       final err = c.errorOut();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_ConversationSayC>>()
-          .asFunction<_ConversationSayD>()(
-            ctx, what$, err,
-          );
+          .asFunction<_ConversationSayD>();
+      gateEnter();
+      final status = fn(
+        ctx, what$, err,
+      );
+      gateLeave();
       c.check(status, err, 'say');
     } finally {
       c.close();
@@ -580,11 +621,14 @@ final class ConversationRemote extends KindRemote
     try {
       final dst$ = c.bytesMut(dst);
       final out = c.arena<Int64>();
-      final status = slot(1)
+      final fn = slot(1)
           .cast<NativeFunction<_ConversationReadC>>()
-          .asFunction<_ConversationReadD>()(
-            ctx, dst$, out,
-          );
+          .asFunction<_ConversationReadD>();
+      gateEnter();
+      final status = fn(
+        ctx, dst$, out,
+      );
+      gateLeave();
       c.check(status, null, 'read');
       return out.value;
     } finally {
@@ -598,11 +642,14 @@ final class ConversationRemote extends KindRemote
     final c = CallScope();
     try {
       final out = c.arena<Int64>();
-      final status = slot(2)
+      final fn = slot(2)
           .cast<NativeFunction<_ConversationTurnsC>>()
-          .asFunction<_ConversationTurnsD>()(
-            ctx, out,
-          );
+          .asFunction<_ConversationTurnsD>();
+      gateEnter();
+      final status = fn(
+        ctx, out,
+      );
+      gateLeave();
       c.check(status, null, 'turns');
       return out.value;
     } finally {
@@ -656,6 +703,14 @@ final class ConversationKind extends Kind<ConversationRemote> {
     0 => _serve_ConversationSay.cast(),
     1 => _serve_ConversationRead.cast(),
     2 => _serve_ConversationTurns.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p{pz}p)',
+    1 => 'u(p{pz}p)',
+    2 => 'u(pp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -751,11 +806,14 @@ final class CounterRemote extends KindRemote
     final c = CallScope();
     try {
       final out = c.arena<Int64>();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_CounterCountC>>()
-          .asFunction<_CounterCountD>()(
-            ctx, out,
-          );
+          .asFunction<_CounterCountD>();
+      gateEnter();
+      final status = fn(
+        ctx, out,
+      );
+      gateLeave();
       c.check(status, null, 'count');
       return out.value;
     } finally {
@@ -801,6 +859,12 @@ final class CounterKind extends Kind<CounterRemote> {
   @override
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_CounterCount.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(pp)',
     _ => throw RangeError.index(index, slots),
   };
 }
@@ -861,11 +925,14 @@ final class WideRemote extends KindRemote
       final x$ = x;
       final out = c.arena<Int64>();
       final err = c.errorOut();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_WideEchoI64C>>()
-          .asFunction<_WideEchoI64D>()(
-            ctx, x$, out, err,
-          );
+          .asFunction<_WideEchoI64D>();
+      gateEnter();
+      final status = fn(
+        ctx, x$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'echo_i64');
       return out.value;
     } finally {
@@ -881,11 +948,14 @@ final class WideRemote extends KindRemote
       final x$ = x;
       final out = c.arena<Uint64>();
       final err = c.errorOut();
-      final status = slot(1)
+      final fn = slot(1)
           .cast<NativeFunction<_WideEchoU64C>>()
-          .asFunction<_WideEchoU64D>()(
-            ctx, x$, out, err,
-          );
+          .asFunction<_WideEchoU64D>();
+      gateEnter();
+      final status = fn(
+        ctx, x$, out, err,
+      );
+      gateLeave();
       c.check(status, err, 'echo_u64');
       return out.value;
     } finally {
@@ -935,6 +1005,13 @@ final class WideKind extends Kind<WideRemote> {
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_WideEchoI64.cast(),
     1 => _serve_WideEchoU64.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(p8pp)',
+    1 => 'u(pgpp)',
     _ => throw RangeError.index(index, slots),
   };
 }

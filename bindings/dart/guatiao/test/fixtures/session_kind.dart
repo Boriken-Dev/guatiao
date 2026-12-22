@@ -41,9 +41,12 @@ final class SessionRemote extends KindRemote implements Session {
     final c = CallScope();
     try {
       final out = c.textOut();
-      final status = slot(0)
+      final fn = slot(0)
           .cast<NativeFunction<_SessionSessionIdC>>()
-          .asFunction<_SessionSessionIdD>()(ctx, out);
+          .asFunction<_SessionSessionIdD>();
+      gateEnter();
+      final status = fn(ctx, out);
+      gateLeave();
       c.check(status, null, 'session_id');
       return c.textAnswer(out);
     } finally {
@@ -56,9 +59,12 @@ final class SessionRemote extends KindRemote implements Session {
   void close() {
     final c = CallScope();
     try {
-      final status = slot(1)
-          .cast<NativeFunction<_SessionCloseC>>()
-          .asFunction<_SessionCloseD>()(ctx);
+      final fn = slot(
+        1,
+      ).cast<NativeFunction<_SessionCloseC>>().asFunction<_SessionCloseD>();
+      gateEnter();
+      final status = fn(ctx);
+      gateLeave();
       c.check(status, null, 'close');
     } finally {
       c.close();
@@ -106,6 +112,13 @@ final class SessionKind extends Kind<SessionRemote> {
   Pointer<Void> shim(int index) => switch (index) {
     0 => _serve_SessionSessionId.cast(),
     1 => _serve_SessionClose.cast(),
+    _ => throw RangeError.index(index, slots),
+  };
+
+  @override
+  String signature(int index) => switch (index) {
+    0 => 'u(pp)',
+    1 => 'u(p)',
     _ => throw RangeError.index(index, slots),
   };
 }

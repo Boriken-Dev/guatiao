@@ -131,6 +131,9 @@ const Set<String> _locals = {
   'target',
   'result',
   'slot',
+  'fn',
+  'gateEnter',
+  'gateLeave',
 };
 
 /// Each argument's name in Dart: the description's in lowerCamelCase, or
@@ -188,6 +191,35 @@ const Map<String, (String, String)> _scalars = {
   'f32': ('Float', 'double'),
   'f64': ('Double', 'double'),
 };
+
+/// Each C argument type's letter in a gate signature (`guatiao_gate.h`):
+/// a C `bool` is one unsigned byte; a view (`guatiao_str`, `guatiao_bytes`,
+/// `guatiao_bytes_mut`) a pointer and a `size_t`; a `guatiao_object` a
+/// table, its size and a `ctx`.
+const Map<String, String> _letters = {
+  'Bool': 'a',
+  'Int8': '1',
+  'Int16': '2',
+  'Int32': '4',
+  'Int64': '8',
+  'Uint8': 'a',
+  'Uint16': 'c',
+  'Uint32': 'e',
+  'Uint64': 'g',
+  'IntPtr': 'n',
+  'Size': 'z',
+  'Float': 'f',
+  'Double': 'd',
+  'guatiao_str': '{pz}',
+  'guatiao_bytes': '{pz}',
+  'guatiao_bytes_mut': '{pz}',
+  'guatiao_object': '{pzp}',
+};
+
+/// [native], an argument's C type as the slot typedef spells it, as a gate
+/// signature letter: any `Pointer<...>` is `p`.
+String _letter(String native) =>
+    native.startsWith('Pointer<') ? 'p' : _letters[native]!;
 
 /// One argument: its C type twice (the native typedef and the Dart one),
 /// the types each side sees, and how each side crosses it.
@@ -598,6 +630,7 @@ final class _Generator {
     final typeCase = <String>[];
     final shimCase = <String>[];
     final shims = <String>[];
+    final signatures = <String>[];
     final typedefs = <String>[];
     final slotSpecs = <String>[];
     for (var i = 0; i < slots.length; i++) {
@@ -645,6 +678,7 @@ final class _Generator {
         if (ans.pointee.isNotEmpty) 'Pointer<${ans.pointee}>',
         if (fallible) 'Pointer<guatiao_provider_error>',
       ];
+      signatures.add("    $i => 'u(${nativeTypes.map(_letter).join()})',");
       typedefs
         ..add('typedef ${c}C = Uint32 Function(${nativeTypes.join(', ')});')
         ..add('typedef ${c}D = int Function(${dartTypes.join(', ')});');
@@ -700,13 +734,16 @@ final class _Generator {
           if (ans.pointee.isNotEmpty) '      final out = ${ans.outSlot};',
         ])
         ..addAll([if (fallible) '      final err = c.errorOut();'])
-        ..add('      final status = slot($i)')
+        ..add('      final fn = slot($i)')
         ..add('          .cast<NativeFunction<${c}C>>()')
-        ..add('          .asFunction<${c}D>()(')
+        ..add('          .asFunction<${c}D>();')
+        ..add('      gateEnter();')
+        ..add('      final status = fn(')
         ..add(
-          '            ${['ctx', for (final a in args) '${a.name}\$', if (ans.pointee.isNotEmpty) 'out', if (fallible) 'err'].join(', ')},',
+          '        ${['ctx', for (final a in args) '${a.name}\$', if (ans.pointee.isNotEmpty) 'out', if (fallible) 'err'].join(', ')},',
         )
-        ..add('          );')
+        ..add('      );')
+        ..add('      gateLeave();')
         ..add(
           "      c.check(status, ${fallible ? 'err' : 'null'}, '$slotName');",
         )
@@ -827,6 +864,12 @@ final class _Generator {
       '  @override',
       '  Pointer<Void> shim(int index) => switch (index) {',
       ...shimCase,
+      '    _ => throw RangeError.index(index, slots),',
+      '  };',
+      '',
+      '  @override',
+      '  String signature(int index) => switch (index) {',
+      ...signatures,
       '    _ => throw RangeError.index(index, slots),',
       '  };',
       '}',
