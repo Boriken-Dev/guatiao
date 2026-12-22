@@ -33,7 +33,7 @@ application that carries it.
   them, so the analyzer checks every method, and a `Library` serves it to
   any host in the process, Rust and C callers included. Nothing is
   declared by hand, and it runs under AOT and in Flutter.
-- **Value classes from a schema** — `dart run guatiao:kind types
+- **Value classes from a schema** â€” `dart run guatiao:kind types
   schema.json -o lib/settings.dart` writes a class per object, an enum per
   choice of texts and a sealed class per variant, each with `fromValue`,
   `toValue`, `==` and `hashCode`, so a type the server describes with its
