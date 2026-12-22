@@ -13,9 +13,9 @@
 
 use guatiao as _;
 use guatiao_intake as _;
-use guatiao_serde as _;
 #[cfg(all(feature = "gate", not(target_family = "wasm")))]
 use guatiao_libffi as _;
+use guatiao_serde as _;
 
 /// A function of the application's own, exported beside guatiao's.
 #[unsafe(no_mangle)]
