@@ -320,6 +320,17 @@ release may be running in it on another thread. A host that knows none
 is held or being released says so with `unload_unchecked`; a host that
 reloads such a library keeps the old file mapped until the process ends.
 
+Two things guatiao does not see are yours to keep:
+
+- **A table behind a record's pointer.** The kind's number covers the
+  record's own fields, and a pointer is `ptr` whatever it points at. When
+  such a table grows (`SpanOwner`), its own `size` field is the only
+  guard: read no field past it.
+- **A record that reaches the host by another way** than its library's
+  own slots: a pointer handed over in a value, or one library's record
+  wrapped in another's. Its maker is not counted as one records crossed,
+  and answers `unload` as if none had; keep that library mapped yourself.
+
 ```rust
 let mut spans = [Span::default(), Span::default()];
 let n = words.next(&mut spans)?; // the library writes into your slice

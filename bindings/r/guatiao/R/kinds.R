@@ -101,12 +101,27 @@ method <- function(..., returns = NULL, required = FALSE, fallible = FALSE, sens
 .gt_kind_var <- function(class) paste0(".__guatiao_kind_", class)
 
 kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name), int64 = "auto",
-                 where = topenv(parent.frame())) {
+                 where = topenv(parent.frame()), slots = list()) {
+  for (arg in c("name", "floor_hash", "object", "class", "int64", "where")) {
+    val <- switch(arg,
+      name = if (!missing(name)) name,
+      floor_hash = if (!missing(floor_hash)) floor_hash,
+      object = object,
+      class = if (!missing(class)) class,
+      int64 = int64,
+      where = where)
+    if (inherits(val, "guatiao_slot")) {
+      stop(sprintf("cannot pass a method() as %s; pass such a slot in slots = list(...)", arg), call. = FALSE)
+    }
+  }
   .gt_int64_code(int64)
-  slots <- list(...)
+  if (inherits(slots, "guatiao_slot") || !is.list(slots)) stop("slots is a list of named method()s", call. = FALSE)
+  slots <- c(list(...), slots)
   if (length(slots) && (is.null(names(slots)) || any(!nzchar(names(slots))))) {
     stop("every slot is named", call. = FALSE)
   }
+  dup <- names(slots)[duplicated(names(slots))]
+  if (length(dup)) stop(sprintf("%s: slot %s is declared twice", name, dup[[1L]]), call. = FALSE)
   for (s in slots) if (!inherits(s, "guatiao_slot")) stop("each slot is a method()", call. = FALSE)
   if (object && "destroy" %in% names(slots)) stop("destroy is an object kind's own end, a remote's destroy()", call. = FALSE)
   # A kind is declared here with no description to check, and without the library.
@@ -140,7 +155,16 @@ kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
         stop(sprintf("%s is already a generic here with other arguments: two kinds of one package share a slot name only with the same arguments", n), call. = FALSE)
       }
     } else {
-      methods::setGeneric(n, def, signature = "self", where = where)
+      tryCatch(
+        methods::setGeneric(n, def, signature = "self", where = where),
+        error = function(e) {
+          if (!exists(n, envir = asNamespace("base"), inherits = FALSE)) stop(e)
+          pkg <- methods::getPackageName(where, create = FALSE)
+          if (!nzchar(pkg)) pkg <- ".GlobalEnv"
+          g <- methods::makeGeneric(n, def, fdefault = NULL, package = pkg, signature = "self")
+          assign(n, g, envir = where)
+        }
+      )
     }
   }
   methods::setClass(spec$remote_class, contains = c(class, methods::className("guatiao_remote", "guatiao")),
@@ -296,8 +320,8 @@ kinds_of <- function(document, known = list(), class = .gt_camel, where = new.en
       slots[[s$name]] <- do.call(method, c(args, list(returns = .gt_described_answer(s$answer, made, at),
         required = isTRUE(s$required), fallible = isTRUE(s$fallible), sensitive = isTRUE(s$sensitive))))
     }
-    made[[name]] <<- do.call(kind, c(list(name, k$floor_hash), slots,
-      list(object = isTRUE(k$object), class = class(name), where = where)))
+    made[[name]] <<- kind(name, k$floor_hash, object = isTRUE(k$object), class = class(name),
+      where = where, slots = slots)
   }
   for (k in kinds) make(k$name)
   out <- lapply(kinds, function(k) made[[k$name]])

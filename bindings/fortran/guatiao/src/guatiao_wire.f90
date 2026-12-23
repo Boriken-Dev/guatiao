@@ -67,6 +67,9 @@ module guatiao_wire
     type(gt_hold), private :: hold
     type(c_ptr), private :: alloc = c_null_ptr
   contains
+    procedure, private :: receiver_assign
+    generic :: assignment(=) => receiver_assign
+    final :: receiver_final
     procedure :: accept => receiver_accept
     procedure :: close => receiver_close
     procedure :: is_closed => receiver_is_closed
@@ -237,7 +240,7 @@ contains
       a = gt_alloc_of(alloc)
       p = gt_wire_receiver_new(a)
       if (c_associated(p)) then
-        r%hold = gt_new_hold(GT_HOLD_RECEIVER, ctx=p)
+        call gt_hold_take(r%hold, gt_new_hold(GT_HOLD_RECEIVER, ctx=p))
         r%alloc = a
       else
         st = GUATIAO_ERR_ALLOC
@@ -320,6 +323,18 @@ contains
       end if
     end if
     call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  recursive subroutine receiver_assign(lhs, rhs)
+    class(guatiao_receiver), intent(inout) :: lhs
+    type(guatiao_receiver), intent(in) :: rhs
+    call gt_hold_assign(lhs%hold, rhs%hold)
+    lhs%alloc = rhs%alloc
+  end subroutine
+
+  impure elemental subroutine receiver_final(self)
+    type(guatiao_receiver), intent(inout) :: self
+    call gt_hold_drop(self%hold)
   end subroutine
 
   !> Frees the receiver and the schemas it keeps, for every copy. Safe

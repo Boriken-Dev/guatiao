@@ -2851,6 +2851,22 @@ write now.
 
 ### Fixed
 
+- **Fortran: `errmsg` is allocated, empty, when a call succeeds**, where it
+  was left unallocated and joining it to a text crashed under gfortran.
+  A registry, an instance, a remote or a receiver a function returned is
+  released under gfortran 14 too, which did not finalize one whose
+  counting lay in a component: such a registry was never freed.
+
+- **R: `kind()` takes `slots = list()` and refuses a `method()` passed to
+  its own arguments.** A slot named `n`, `na`, `f`, `object`, `class`,
+  `int64` or `where` passed by keyword into `...` was silently taken for
+  `kind()`'s own parameter (exact or partial match); `kind()` now stops
+  naming the matched parameter and directing callers to pass such slots in
+  `slots = list(...)` (joined after `...`), defines the slot generic
+  even when base R's `setGeneric` refuses a primitive such as `class`
+  (shadowing `base::class` inside `where`), and `kinds_of()` passes the
+  document's slots through `slots =`.
+
 - **CPython served by `guatiao-source-py` inside a Node host frees what a call
   drops, on macOS too.** The bridge finds the region koffi's stack lies in
   with `mach_vm_region` and tells CPython 3.14 its bounds, as it does on

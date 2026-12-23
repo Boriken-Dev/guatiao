@@ -89,6 +89,40 @@ case("kinds and providers declared in a script", with_examples({
   Between <- kind("between", floor_hash = 9, f = method(required = TRUE), g = method(), h = method(required = TRUE),
     where = globalenv())
   expect_equal(unname(vapply(Between$slots, function(s) s$required, logical(1))), c(TRUE, FALSE, TRUE))
+  # Slots whose names match kind()'s arguments, even by partial prefix, are
+  # refused unless passed in slots = list(...), which joins after `...`.
+  slot_ks <- new.env(parent = globalenv())
+  Named <- kind("named", floor_hash = 10, first = method(returns = "int32"),
+    slots = list(n = method(returns = "int32"), class = method(returns = "string"),
+      where = method(returns = "string")),
+    where = slot_ks)
+  expect_equal(names(Named$slots), c("first", "n", "class", "where"))
+  methods::setClass("GtNamed", contains = "Named", where = slot_ks)
+  methods::setMethod("first", "GtNamed", function(self) 1L, where = slot_ks)
+  methods::setMethod("n", "GtNamed", function(self) 2L, where = slot_ks)
+  methods::setMethod("class", "GtNamed", function(self) "kind-class", where = slot_ks)
+  methods::setMethod("where", "GtNamed", function(self) "kind-where", where = slot_ks)
+  PREG$register_library(guatiao_library("r_named_slots", "0.1.0", providers = list(provider("GtNamed", where = slot_ks))))
+  named_remote <- PREG$bind("r_named_slots_gt_named", Named)
+  expect_equal(get("first", slot_ks)(named_remote), 1L)
+  expect_equal(get("n", slot_ks)(named_remote), 2L)
+  expect_equal(get("class", slot_ks)(named_remote), "kind-class")
+  expect_equal(get("where", slot_ks)(named_remote), "kind-where")
+  refused_arg <- function(arg, expr) {
+    e <- expect_error(eval(substitute(expr)), "error")
+    msg <- conditionMessage(e)
+    expect_true(grepl(arg, msg, fixed = TRUE) && grepl("slots = list(", msg, fixed = TRUE), msg)
+  }
+  refused_arg("name", kind("bad", floor_hash = 1, n = method(), where = slot_ks))
+  refused_arg("name", kind("bad", floor_hash = 1, na = method(), where = slot_ks))
+  refused_arg("name", kind(name = method(), floor_hash = 1, where = slot_ks))
+  refused_arg("floor_hash", kind("bad", 1, f = method(), where = slot_ks))
+  refused_arg("floor_hash", kind("bad", floor_hash = method(), where = slot_ks))
+  refused_arg("object", kind("bad", floor_hash = 1, object = method(), where = slot_ks))
+  refused_arg("class", kind("bad", floor_hash = 1, class = method(), where = slot_ks))
+  refused_arg("int64", kind("bad", floor_hash = 1, int64 = method(), where = slot_ks))
+  refused_arg("where", kind("bad", floor_hash = 1, where = method()))
+  refused("bad: slot a is declared twice", a = method(), slots = list(a = method()))
 }))
 
 case("a provider is checked when its library is made", with_examples({

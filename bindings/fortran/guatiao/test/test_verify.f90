@@ -299,6 +299,19 @@ contains
     call check(guatiao_verify_live() - live == 1, 'the replaced check went')
     call reg%close()
     call check(guatiao_verify_live() - live == 0, 'the registry freed the last')
+    reg = guatiao_open_registry('fortran-verify-reassign-1', '1.0')
+    call reg%set_verify(the_check, context)
+    reg = guatiao_open_registry('fortran-verify-reassign-2', '1.0')
+    call check(guatiao_verify_live() - live == 0, 'reassigning over a registry finalizes the previous one')
+    call reg%set_verify(the_check, context)
+    block
+      type(guatiao_registry) :: copy
+      copy = reg
+      call reg%close()
+      call check(guatiao_verify_live() - live == 1, 'registry stays live while copy remains')
+    end block
+    call reg%close()
+    call check(guatiao_verify_live() - live == 0, 'registry frees its check once copies go')
   end subroutine
 
   !> A script source reads its library's script on its engine's own thread,

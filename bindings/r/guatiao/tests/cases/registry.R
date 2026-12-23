@@ -146,6 +146,29 @@ case("a host binds a kind from what the library carries", with_examples({
   reg$close()
 }))
 
+case("a kind described with slot names matching kind()'s arguments loads and runs", with_library({
+  doc <- list(kinds = list(list(name = "named_doc", floor_hash = 17, object = FALSE,
+    slots = list(
+      list(name = "n", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "i32")),
+      list(name = "class", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "text")),
+      list(name = "where", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "text"))))))
+  slot_env <- new.env()
+  ks <- kinds_of(doc, class = function(n) "GtNamedDoc", where = slot_env)
+  expect_equal(names(ks$named_doc$slots), c("n", "class", "where"))
+  methods::setClass("GtNamedDocImpl", contains = "GtNamedDoc", where = slot_env)
+  methods::setMethod("n", "GtNamedDocImpl", function(self) 7L, where = slot_env)
+  methods::setMethod("class", "GtNamedDocImpl", function(self) "cls-ok", where = slot_env)
+  methods::setMethod("where", "GtNamedDocImpl", function(self) "where-ok", where = slot_env)
+  reg <- registry("r-named-doc", "0.1")
+  reg$register_library(guatiao_library("r_named_doc", "0.1.0",
+    providers = list(provider("GtNamedDocImpl", where = slot_env))))
+  remote <- reg$bind("r_named_doc_gt_named_doc_impl", ks$named_doc)
+  expect_equal(get("n", envir = slot_env)(remote), 7L)
+  expect_equal(get("class", envir = slot_env)(remote), "cls-ok")
+  expect_equal(get("where", envir = slot_env)(remote), "where-ok")
+  reg$close()
+}))
+
 case("builds an instance, and gives a copy of its configuration schema", with_examples({
   reg <- scanned()
   schema <- reg$provider_config("derived_greeter_shouter")
