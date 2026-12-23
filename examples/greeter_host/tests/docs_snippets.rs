@@ -283,6 +283,57 @@ fn the_ownership_guide_lends_a_tree_to_be_changed() -> Result<(), Box<dyn core::
     Ok(())
 }
 
+#[test]
+fn the_ownership_guide_releases_records_on_another_thread()
+-> Result<(), guatiao::library::ProviderError> {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    use guatiao::library::ProviderError;
+    use record_kind::{Span, SpanOwner, Spans};
+
+    static RELEASED: AtomicU64 = AtomicU64::new(0);
+    /// Frees a word `Words` boxed.
+    unsafe extern "C" fn release(data: *mut u8, len: usize) {
+        // SAFETY: a boxed slice `Words` leaked, released once.
+        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(data, len)) });
+        RELEASED.fetch_add(1, Ordering::SeqCst);
+    }
+    static OWNER: SpanOwner = SpanOwner {
+        size: size_of::<SpanOwner>(),
+        release: Some(release),
+    };
+    struct Words;
+    impl Spans for Words {
+        fn next(&mut self, spans: &mut [Span]) -> Result<u64, ProviderError> {
+            for slot in spans.iter_mut() {
+                let word: Box<[u8]> = b"word".as_slice().into();
+                let len = word.len();
+                // SAFETY: the box is leaked to the span; `OWNER` is static.
+                *slot = unsafe { Span::from_raw_parts(Box::into_raw(word).cast(), len, &OWNER) };
+            }
+            Ok(spans.len() as u64)
+        }
+    }
+    let mut words = Words.into_object();
+
+    // OWN-RECORDS-BEGIN
+    let mut spans = [Span::default(), Span::default()];
+    let n = words.next(&mut spans)?; // the library writes into your slice
+    std::thread::spawn(move || drop(spans)); // released by the library's code
+    // OWN-RECORDS-END
+    assert_eq!(n, 2);
+    let start = std::time::Instant::now();
+    while RELEASED.load(Ordering::SeqCst) < 2 {
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "the spans were never released"
+        );
+        std::thread::yield_now();
+    }
+
+    assert_eq!(rust_block(OWNERSHIP, 7), marked("OWN-RECORDS"));
+    Ok(())
+}
+
 // --- the migration page --------------------------------------------------
 //
 // One test per section of `docs/migrating.md`, its blocks in page order.

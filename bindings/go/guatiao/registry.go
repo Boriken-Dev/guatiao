@@ -475,8 +475,10 @@ func (r *Registry) Collect() ([]string, error) {
 // for none. No table, ctx or schema taken from it is used again.
 func (r *Registry) Unload(key string) error { return r.keyCall("unload", key) }
 
-// UnloadUnchecked unmaps the library under key past the two refusals
-// only the caller can overrule: a lease still held, and no unload slot.
+// UnloadUnchecked unmaps the library under key past the refusals only the
+// caller can overrule: a lease still held, no unload slot, and a slot
+// answering busy. Nothing the library handed out is alive, records whose
+// release is its code included.
 func (r *Registry) UnloadUnchecked(key string) error { return r.keyCall("unload_unchecked", key) }
 
 // ---- sources ---------------------------------------------------------------------------

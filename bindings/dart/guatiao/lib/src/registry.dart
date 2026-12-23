@@ -839,13 +839,15 @@ class Registry implements Finalizable {
   /// [Busy] while a handle into it is held -- an answer another library
   /// pinned through the host's services -- or, from its own `unload`
   /// function, asked next and its promise that what it can account for is
-  /// released, while an instance or object it handed out is alive.
+  /// released, while an instance or object it handed out is alive, or for
+  /// good once records crossed its slots (Rust and C only).
   /// [Unsupported] when it has no such function, [WrongKind] when it is
   /// linked into the host rather than mapped, [NotFound] for an unknown
   /// key. A refusal leaves it loaded.
   ///
-  /// `unchecked: true` is the caller insisting on a library with no
-  /// `unload` function. Either way, no table, `ctx` or borrowed schema
+  /// `unchecked: true` is the caller insisting past a held handle, a
+  /// missing `unload` function and one answering busy: nothing it handed
+  /// out is alive. Either way, no table, `ctx` or borrowed schema
   /// taken from it is used again.
   void unload(String key, {bool unchecked = false}) => _keyCall(
     unchecked ? 'guatiao_registry_unload_unchecked' : 'guatiao_registry_unload',

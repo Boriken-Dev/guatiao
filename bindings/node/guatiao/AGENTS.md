@@ -15,7 +15,7 @@ ships no native code of its own.
 | import | what |
 | --- | --- |
 | `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `Tag`, `Status`, `redact`, `unredact`, `wipingAlloc`, `RevealedBytes`, `useLibrary`, the errors |
-| `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer`, `SensitiveText` |
+| `guatiao/kinds` | `kindsOf`, `kindOf`, `describeKinds`, `Kind`, `slot`, `kind`, `t`, `Implementation`, `Remote`, `ObjectHandle`, `DescribedKind`, `liveObjects`, `onlyRustAndC`; the types a kind written as an interface is spelled with: `u8`..`u32`, `i8`..`i64`, `u64`, `usize`, `isize`, `f32`, `f64`, `BytesMut`, `Borrowed`, `Taken`, `Lent`, `ObjectKind`, `MapAnswer`, `ListAnswer`, `ValueAnswer`, `SensitiveText` |
 | `guatiao/describe` | `describeInterfaces`, `floorHashOf`, `DescribeError`: a kind written as TypeScript interfaces, read into its description (needs `typescript` 7.0 or newer, and the library for the floor hash) |
 | `guatiao-kind` (bin) | writes `<base>.js` and `<base>.d.ts` from a kinds description, or from TypeScript interfaces |
 | `guatiao/provide` | `Provider`, `library`, `libraryOf`, `Library`, `s` (configuration schemas) |
@@ -248,7 +248,13 @@ the docs site's encodings page). Two ways to load it:
   kind that names it back; such a kind is reached once both are made.
   `TypeError` naming the kind, the slot and the argument for a document
   that is not one, a `type` it does not know, or a kind that is no object
-  kind named by itself through its slots.
+  kind named by itself through its slots. **A kind only Rust and C
+  carry** (a slot lending records, or one opening an object of such a
+  kind) is a property that throws `TypeError` when read: "the kind run
+  is not bound from JavaScript: slot `pull` takes records (`Unit`), which
+  only Rust and C carry"; the other kinds bind. `guatiao-kind` writes a
+  comment in its place. **`onlyRustAndC(kinds)`** answers those kinds'
+  reasons, by name.
 
 ```ts
 import { Greeter } from './greeter_kind.js';   // written by guatiao-kind

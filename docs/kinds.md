@@ -35,6 +35,23 @@ the description of what it serves, so a host can bind its kinds with no
 file at all. C++ checks each slot's signature against the header's when
 it compiles, and its declarations against the description in its tests.
 
+**A kind lending records is Rust's and C's.** A slot of an object kind
+may take the caller's records, `&mut [Unit]` in Rust and
+`guatiao_records_Unit` in C: structs whose fields the two sides follow, at
+a layout both compile ([described](encodings.md#a-kind-described)).
+No other language lays out such a struct, so every other one refuses the
+kind by name, with the reason the description gives ("slot `pull` takes
+records (`Unit`), which only Rust and C carry"), and with it every kind
+opening an object of it ("`converter` opens a `run`: ..."), reading or
+writing the description's other kinds as usual: Python's `kinds_of()` and
+Node's `kindsOf()` raise when the kind is reached, and their generators,
+Dart's and Fortran's write a comment in its place; Go's `guatiao-kind`
+refuses it; Julia, R and MATLAB warn and leave it out; C++'s kind check
+fails. Tables built at run time (the Python, JavaScript, Lua, Rhai and
+WebAssembly sources) refuse it, and a remote server leaves it out of what
+it serves. `examples/record_kind` is such a kind, served by a library in
+Rust and one in C, and called by a host in each.
+
 **Where a provider's identity comes from**: Rust's crate name and
 version; C++'s `library(id, version)`; TypeScript's and JavaScript's nearest `package.json`; Dart's
 `pubspec.yaml`, written into the program by `dart run guatiao:kind

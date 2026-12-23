@@ -454,8 +454,9 @@ export class Registry implements Disposable {
    * Unmaps the library under `key` when it agrees: `Busy` while something
    * it handed out lives, `Unsupported` when it has no `unload` function,
    * `WrongKind` for a library linked rather than mapped, `NotFound` for
-   * none. `{ unchecked: true }` insists on a library with no `unload`
-   * function. No table, `ctx` or schema taken from it is used again.
+   * none. `{ unchecked: true }` insists past a held handle, a missing
+   * `unload` function and one answering busy: nothing it handed out is
+   * alive. No table, `ctx` or schema taken from it is used again.
    */
   unload(key: string, options: { unchecked?: boolean } = {}): void {
     this.#keyCall(options.unchecked ? 'guatiao_registry_unload_unchecked' : 'guatiao_registry_unload', key);
