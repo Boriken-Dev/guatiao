@@ -37,15 +37,17 @@ fn rust_library() -> Library {
     }
 }
 
-/// The C library, compiled from its source against the committed headers,
-/// or `None` with no C compiler.
-fn c_library() -> Option<Library> {
+/// The C library, compiled from its source against the committed headers
+/// into a file named for `test`, or `None` with no C compiler. A file of
+/// its own per test: a library through which records crossed stays mapped
+/// for the life of the process, and its file cannot be written again.
+fn c_library(test: &str) -> Option<Library> {
     let Some(cc) = c_compiler::find() else {
         println!("skipped: no C compiler found (tried clang, the LLVM install path, cc, gcc)");
         return None;
     };
     let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "{}record_words_c{}",
+        "{}record_words_c_{test}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     ));
@@ -182,6 +184,15 @@ fn a_rust_host_takes_spans_from(library: &Library) {
         ),
         "{refused:?}"
     );
+    // Retired, it is not collected either: the same image, through a
+    // registry of its own, which leaves it mapped.
+    let mut other = Registry::new("record-host-other", env!("CARGO_PKG_VERSION"));
+    other
+        .load_file(&library.file)
+        .expect("the file loads again");
+    other.retire(library.key).expect("retired");
+    assert_eq!(other.collect(), Vec::<String>::new(), "records crossed");
+    drop(other);
     // SAFETY: every span went back, the object is destroyed and no
     // handle taken from the library is held; it runs no thread.
     unsafe { registry.unload_unchecked(library.key) }.expect("the host's word");
@@ -195,7 +206,7 @@ fn a_rust_host_takes_spans_from_a_rust_library() {
 
 #[test]
 fn a_rust_host_takes_spans_from_a_c_library() {
-    if let Some(library) = c_library() {
+    if let Some(library) = c_library("rust_host") {
         a_rust_host_takes_spans_from(&library);
     }
 }
@@ -266,6 +277,6 @@ fn a_c_host_takes_spans_from_a_rust_library_and_a_c_one() {
         return;
     };
     a_c_host_takes_spans_from(&host, &dir, &rust_library());
-    let c = c_library().expect("a compiler was found");
+    let c = c_library("c_host").expect("a compiler was found");
     a_c_host_takes_spans_from(&host, &dir, &c);
 }
