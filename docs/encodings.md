@@ -961,7 +961,8 @@ a file beside the header (`include/<crate>.kinds.json`):
   changes which allocator a caller names, not the table, so a kind keeps
   its hash whether or not a slot is marked.
 - **An argument** is `name`, `type`, and for a tree or an object
-  `pass`. An **answer** is `type`, and `kind` for an object.
+  `pass`, for records `record` and `layout`. An **answer** is `type`, and
+  `kind` for an object.
 
 | `type` | as an argument (C) | as an answer (C) |
 | --- | --- | --- |
@@ -969,6 +970,7 @@ a file beside the header (`include/<crate>.kinds.json`):
 | `str` | `guatiao_str`, UTF-8 text the caller keeps | -- |
 | `bytes` | `guatiao_bytes`, the caller's | -- |
 | `bytes_mut` | `guatiao_bytes_mut`, the caller's memory, written in place (object kinds only) | -- |
+| `records` | `guatiao_records_<record>` by value, `{ <record> *ptr; size_t len; }`: the caller's records of the `repr(C)` struct `record`, lent for the call, every one initialised; the callee may overwrite one, releasing what it held, and never keeps the slice. `layout` is the record's layout number (`RecordLayout::LAYOUT`, a `u32`). On a fallible slot of an object kind only. Only Rust and C carry it | -- |
 | `text` | -- | `guatiao_string *`: owned text |
 | `value`, `map`, `list` | `pass` says how: `borrowed` (`const guatiao_value *` / `const guatiao_map *` / `const guatiao_list *`, read for the call; a borrowed `value` may be null when `nullable` is true), `taken` (a non-`const` pointer to a tree the callee then owns) or `lent` (a non-`const` pointer to the caller's tree, for the call) | `guatiao_value *` / `guatiao_map *` / `guatiao_list *`, holding a carrier: the answer is built in the allocator it names |
 | `object` | `kind` names an object kind; `pass` is `taken` (`guatiao_object` by value: the callee owns it) or `lent` (`const guatiao_object *`, for the call); on a fallible slot only | `guatiao_object *`: the caller owns it; on a fallible slot only |
@@ -1000,7 +1002,9 @@ or `object` and every slot in table order, optional ones too, each as
 (`provider;greet(&str)->Result<Map,ProviderError>;shout(&str)->String`).
 An argument is `&str`, `&[u8]`, `&mut[u8]`, a scalar's name, a tree as
 `&Value`, `&Map` or `&List` (borrowed), `Option<&Value>` (nullable),
-`&mutMap` (lent) or `List` (taken), an object as `Object<dynK>` (taken) or `&mutdynK` (lent), where
+`&mutMap` (lent) or `List` (taken), records as `&mut[R#xxxxxxxx]` (`R` the
+record's name, `xxxxxxxx` its layout as eight lowercase hex digits, so a
+table built for another layout of it hashes apart), an object as `Object<dynK>` (taken) or `&mutdynK` (lent), where
 `K` is the kind's name in PascalCase (split at every character that is
 not an ASCII letter or digit); an answer is a scalar, `String`, a tree's
 name, `Object<dynK>` or `()`; a fallible one is
@@ -1016,7 +1020,8 @@ provider's carried document), as `#[guatiao::kind]` refuses to declare
 it: a kind with no slot (an object kind's `destroy` alone included), a
 slot named twice or named `header` (the table's first field), an object
 kind's `destroy`, an argument named twice in one slot, `bytes_mut` on a
-kind that is not an object kind, and an `object`
+kind that is not an object kind, `records` on a kind that is not an object
+kind or on a slot that is not `fallible`, and an `object`
 argument or answer on a slot that is not `fallible` (the object's table is
 checked where it arrives, and only a fallible slot can say it was
 refused). A describer reading declarations (Node's
@@ -1030,6 +1035,33 @@ without the library (Node's `kind()` and `kindsOf`, Python's `Kind`, Go's
 `guatiao.Kind.describe` and `guatiao.write_kinds`). The vectors' `refused`
 list holds one kind of each: `by` says whether every reader refuses it or
 which bindings do, and `with` the kinds the document holds beside it.
+
+**Records are Rust's and C's.** A record is a `repr(C)` struct whose
+fields a peer may follow (pointers, functions), so only a language that
+compiles against the record's own struct can lend or fill one. Every other
+reader refuses the kind where it generates or binds it, as one sentence:
+``slot `pull` takes records (`Unit`), which only Rust and C carry``. The
+kind, not the slot: a table with a hole would fail later and further away.
+A kind with a slot that takes or answers an object of a refused kind is
+refused with it, naming both: `` `converter` opens a `run`: `` and the other's
+sentence; the document's other kinds are not. That is every binding but
+Rust and C (Python, Node, Dart, Go, Julia, R, MATLAB and Octave, Fortran,
+and C++, which includes the C header and calls records through it but
+declares no kind lending them), the tables built at run time (so the Lua,
+JavaScript, Rhai, WebAssembly and Python sources) and the remote source and
+server.
+
+**A record's layout number** is FNV-1a (32-bit) over its fields in order,
+each `name:type`, joined by `,`: a type is `i8` to `i64`, `u8` to `u64`,
+`usize`, `isize`, `f32`, `f64`, `ptr` for any pointer, `fn` for an
+optional function pointer, `[N]` before an array's element (`[4]u16`), and
+`{xxxxxxxx}` for a nested record's own number in eight lowercase hex
+digits. Offsets are not hashed: both sides share a process, where the
+platform's C rules give the same fields the same offsets, so one number
+serves 32-bit and 64-bit. A pointer is `ptr` whatever it points at: a table
+both sides call through needs a size or a number of its own.
+`#[derive(guatiao::RecordLayout)]` computes it; C writes it as the kind's
+header gives it.
 
 A provider carries the same document in its descriptor
 (`guatiao_provider_info.kind_descriptions`, JSON text): the kinds it

@@ -652,8 +652,18 @@ impl KindDescription {
         for (i, k) in list_at(map, "", "kinds")?.iter().enumerate() {
             kinds.push(Self::read(k, &format!("kinds[{i}]"))?);
         }
-        // A kind opening an object of a kind only Rust and C carry is
-        // carried by them alone too, whatever the path between the two.
+        Self::carry_refusals(&mut kinds);
+        Ok(kinds)
+    }
+
+    /// Marks every kind of `kinds` that takes or answers an object of a
+    /// kind only Rust and C carry as carried by them alone too, whatever
+    /// the path between the two, so [`only_rust_and_c`](Self::only_rust_and_c)
+    /// names both (`` `converter` opens a `run`: `` then the other's
+    /// reason). [`document`](Self::document) does it for the kinds it
+    /// reads; a collection of kinds added one at a time does it again
+    /// after each.
+    pub fn carry_refusals(kinds: &mut [KindDescription]) {
         loop {
             let mut changed = false;
             for i in 0..kinds.len() {
@@ -676,7 +686,6 @@ impl KindDescription {
                 break;
             }
         }
-        Ok(kinds)
     }
 
     /// The kinds of the objects its slots take, lend or answer, in table

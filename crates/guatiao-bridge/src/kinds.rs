@@ -44,7 +44,21 @@ impl Kinds {
             )));
         }
         self.by_name.insert(kind.name().to_string(), Arc::new(kind));
+        self.carry_refusals();
         Ok(())
+    }
+
+    /// Marks each kind opening one only Rust and C carry, whichever was
+    /// added first ([`KindDescription::carry_refusals`]).
+    fn carry_refusals(&mut self) {
+        let mut all: Vec<KindDescription> = self.by_name.values().map(|k| (**k).clone()).collect();
+        KindDescription::carry_refusals(&mut all);
+        for kind in all {
+            let known = &self.by_name[kind.name()];
+            if known.only_rust_and_c().is_none() && kind.only_rust_and_c().is_some() {
+                self.by_name.insert(kind.name().to_string(), Arc::new(kind));
+            }
+        }
     }
 
     /// Adds every kind a value describes: a document
@@ -217,5 +231,28 @@ mod tests {
         let mut kinds = Kinds::new();
         assert_eq!(kinds.load(&path, None).expect("read"), 5);
         assert!(kinds.get("listener").expect("described").object());
+    }
+
+    /// A kind opening one that lends records is refused with it, named,
+    /// whichever of the two was added first.
+    #[test]
+    fn a_kind_opening_one_lending_records_is_refused_in_either_order() {
+        let run = r#"{"name":"run","floor_hash":4180370995,"object":true,"slots":[
+            {"name":"pull","required":true,"fallible":true,"args":[{"name":"output","type":"u32"},
+            {"name":"units","type":"records","record":"Unit","layout":2401305515}],"answer":{"type":"u64"}}]}"#;
+        let converter = r#"{"name":"converter","floor_hash":1,"object":false,"slots":[
+            {"name":"open","required":true,"fallible":true,"args":[],"answer":{"type":"object","kind":"run"}}]}"#;
+        let why = "slot `pull` takes records (`Unit`), which only Rust and C carry";
+        for order in [[run, converter], [converter, run]] {
+            let mut kinds = Kinds::new();
+            for k in order {
+                kinds.add_json(k).expect("added");
+            }
+            assert_eq!(kinds.get("run").unwrap().only_rust_and_c(), Some(why));
+            assert_eq!(
+                kinds.get("converter").unwrap().only_rust_and_c(),
+                Some(format!("`converter` opens a `run`: {why}").as_str())
+            );
+        }
     }
 }
