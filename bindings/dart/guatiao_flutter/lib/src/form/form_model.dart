@@ -318,6 +318,11 @@ class FormModel extends ChangeNotifier {
       _remove(path);
     } else if (schema.isAny && text == _textOf(_at(path))) {
       // An untouched value of no declared kind keeps the kind it came as.
+    } else if (schema.arms.any((arm) => arm.isList) &&
+        schema.oneOrManyArm == null &&
+        _at(path)?.tag == guatiao.Tag.list &&
+        text == _textOf(_at(path))) {
+      // An untouched list in an unhandled union stays a list.
     } else {
       final (typed, issue) = _typed(schema, text);
       if (typed is _Untaken) {
@@ -392,7 +397,11 @@ class FormModel extends ChangeNotifier {
         return (const _Untaken('A whole number, please.'), null);
       }
       final whole = BigInt.parse(trimmed);
-      return (_NumberText(whole.toString()), _outOfBoundsWhole(at, whole));
+      final issue =
+          _outOfBoundsWhole(at, whole) ??
+          _checkMultipleWhole(at, whole) ??
+          _checkChoices(at, whole);
+      return (_NumberText(whole.toString()), issue);
     }
     if (at.isNumber) {
       final trimmed = text.trim();
@@ -408,11 +417,15 @@ class FormModel extends ChangeNotifier {
         return (const _Untaken('A number, please.'), null);
       }
       final spelled = json.hasMatch(trimmed) ? trimmed : '$number';
-      return (_NumberText(spelled), _outOfBounds(at, number));
+      final issue =
+          _outOfBounds(at, number) ??
+          _checkMultiple(at, number) ??
+          _checkChoices(at, number);
+      return (_NumberText(spelled), issue);
     }
     if (at.isText) {
-      if (at.isBase64 && !_isBase64(text)) return (text, 'Not base64.');
-      return (text, null);
+      final issue = _checkText(at, text);
+      return (text, issue);
     }
     final arms = at.arms;
     if (arms.isNotEmpty) {
@@ -421,6 +434,15 @@ class FormModel extends ChangeNotifier {
       final number = at.numberArm;
       if (number != null) return _typed(number, text);
       return (text, null);
+    }
+    if (at.choices case final choices?) {
+      if (choices.contains(text)) return (text, null);
+      final trimmed = text.trim();
+      final parsed = num.tryParse(trimmed);
+      if (parsed != null && _choiceMatches(choices, parsed)) {
+        return (_NumberText(trimmed), null);
+      }
+      return (text, 'Must be one of ${choices.join(', ')}.');
     }
     if (at.isAny) {
       try {
@@ -432,6 +454,79 @@ class FormModel extends ChangeNotifier {
     return (text, null);
   }
 
+  static String? _checkText(FieldSchema at, String text) {
+    if (at.isBase64 && !_isBase64(text)) return 'Not base64.';
+    final minLength = _count(at.node['minLength']);
+    if (minLength != null && text.runes.length < minLength) {
+      return 'At least $minLength ${minLength == 1 ? 'character' : 'characters'}.';
+    }
+    final maxLength = _count(at.node['maxLength']);
+    if (maxLength != null && text.runes.length > maxLength) {
+      return 'At most $maxLength ${maxLength == 1 ? 'character' : 'characters'}.';
+    }
+    final pattern = at.node['pattern'];
+    if (pattern is String) {
+      try {
+        if (!RegExp(pattern).hasMatch(text)) {
+          return 'Must match $pattern.';
+        }
+      } on FormatException {
+        // An invalid pattern is carried without blocking input.
+      }
+    }
+    return _checkChoices(at, text);
+  }
+
+  static String? _checkChoices(FieldSchema at, Object value) {
+    final choices = at.choices;
+    if (choices == null) return null;
+    if (_choiceMatches(choices, value)) return null;
+    return 'Must be one of ${choices.join(', ')}.';
+  }
+
+  static bool _choiceMatches(List<Object?> choices, Object value) {
+    for (final choice in choices) {
+      if (choice == value) return true;
+      if (value is BigInt && choice is int && BigInt.from(choice) == value) {
+        return true;
+      }
+      if (value is BigInt && choice is BigInt && choice == value) return true;
+      if (value is num && choice is num && choice == value) return true;
+    }
+    return false;
+  }
+
+  static int? _count(Object? value) => switch (value) {
+    final int n when n >= 0 => n,
+    final num n when n >= 0 && n == n.truncateToDouble() => n.toInt(),
+    _ => null,
+  };
+
+  static String? _checkMultipleWhole(FieldSchema at, BigInt number) {
+    final step = at.node['multipleOf'];
+    if (step is! num || !step.isFinite || step <= 0) return null;
+    if (step is int || step == step.truncateToDouble()) {
+      final wholeStep = BigInt.from(step);
+      if (wholeStep > BigInt.zero && number % wholeStep != BigInt.zero) {
+        return 'A multiple of $step.';
+      }
+      return null;
+    }
+    return _checkMultiple(at, number.toDouble());
+  }
+
+  static String? _checkMultiple(FieldSchema at, double number) {
+    final step = at.node['multipleOf'];
+    if (step is! num || !step.isFinite || step <= 0) return null;
+    final dStep = step.toDouble();
+    final nearest = (number / dStep).round() * dStep;
+    final scale = number.abs() > 1.0 ? number.abs() : 1.0;
+    if ((nearest - number).abs() > 1e-12 * scale * 4.0) {
+      return 'A multiple of $step.';
+    }
+    return null;
+  }
+
   static String? _outOfBounds(FieldSchema at, double number) {
     final low = at.minimum;
     final high = at.maximum;
@@ -440,6 +535,16 @@ class FormModel extends ChangeNotifier {
     }
     if (high != null && number > FieldSchema.boundToDouble(high)) {
       return 'At most $high.';
+    }
+    final exLow = at.node['exclusiveMinimum'];
+    if ((exLow is num || exLow is BigInt) &&
+        number <= FieldSchema.boundToDouble(exLow!)) {
+      return 'Greater than $exLow.';
+    }
+    final exHigh = at.node['exclusiveMaximum'];
+    if ((exHigh is num || exHigh is BigInt) &&
+        number >= FieldSchema.boundToDouble(exHigh!)) {
+      return 'Less than $exHigh.';
     }
     return null;
   }
@@ -452,6 +557,18 @@ class FormModel extends ChangeNotifier {
     final ceiling = at.maximumWhole;
     if (floor != null && number < floor) return 'At least $low.';
     if (ceiling != null && number > ceiling) return 'At most $high.';
+    final exLow = at.node['exclusiveMinimum'];
+    if (exLow is BigInt && number <= exLow) return 'Greater than $exLow.';
+    if (exLow is num && exLow.isFinite) {
+      final exFloor = BigInt.from(exLow.floor());
+      if (number <= exFloor) return 'Greater than $exLow.';
+    }
+    final exHigh = at.node['exclusiveMaximum'];
+    if (exHigh is BigInt && number >= exHigh) return 'Less than $exHigh.';
+    if (exHigh is num && exHigh.isFinite) {
+      final exCeiling = BigInt.from(exHigh.ceil());
+      if (number >= exCeiling) return 'Less than $exHigh.';
+    }
     return null;
   }
 
@@ -590,10 +707,18 @@ class FormModel extends ChangeNotifier {
 
   // --- lists ----------------------------------------------------------------
 
-  /// How many entries the list at [path] holds.
+  /// How many entries the list at [path] holds (one when a one-or-many field
+  /// holds a single value).
   int lengthOf(String path) {
     final at = _at(path);
-    return at != null && at.tag == guatiao.Tag.list ? at.asList().length : 0;
+    if (at == null) return 0;
+    if (at.tag == guatiao.Tag.list) return at.asList().length;
+    if (at.tag != guatiao.Tag.absent &&
+        at.tag != guatiao.Tag.nullValue &&
+        field(path)?.oneOrManyArm != null) {
+      return 1;
+    }
+    return 0;
   }
 
   /// The positions of the list at [path], in order.
@@ -610,9 +735,40 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Adds [value] to the end of the list at [path], making the list when
-  /// there is none.
-  void addToList(String path, Object? value) {
+  /// there is none. For a one-or-many field, one entry is written as the
+  /// value itself and two or more as a list.
+  void addToList(String path, Object? value, {FieldSchema? schema}) {
+    final owner = schema ?? field(path);
     final ids = entryIds(path);
+    if (owner?.oneOrManyArm != null) {
+      final held = _at(path);
+      if (held == null ||
+          held.tag == guatiao.Tag.absent ||
+          held.tag == guatiao.Tag.nullValue ||
+          (held.tag == guatiao.Tag.list && held.asList().isEmpty)) {
+        _put(path, value);
+        _ids[path] = [_nextId++];
+      } else if (held.tag == guatiao.Tag.list) {
+        final length = held.asList().length;
+        _put(entryPath(path, length), value);
+        _ids[path] = [...ids, _nextId++];
+      } else {
+        final first = tree.isSensitive
+            ? guatiao.Value.sensitive(held)
+            : held.clone();
+        try {
+          _put(path, <Object?>[]);
+          _put(entryPath(path, 0), first);
+          _put(entryPath(path, 1), value);
+        } finally {
+          first.close();
+        }
+        _ids[path] = [...ids, _nextId++];
+      }
+      _checkWhole(path, owner!);
+      _changed();
+      return;
+    }
     final length = ids.length;
     if (_at(path)?.tag != guatiao.Tag.list) _put(path, <Object?>[]);
     _put(entryPath(path, length), value);
@@ -623,20 +779,76 @@ class FormModel extends ChangeNotifier {
   /// Adds [text], read as [at] says each entry holds, to the end of the
   /// list at [path]. Answers why it was refused, with nothing added, or
   /// `null` once it is added.
-  String? addTextToList(String path, String text, {FieldSchema? at}) {
-    final schema =
-        at ?? field(path)?.items ?? FieldSchema(const <String, Object?>{});
-    final (typed, issue) = _typed(schema, text);
+  String? addTextToList(
+    String path,
+    String text, {
+    FieldSchema? at,
+    FieldSchema? schema,
+  }) {
+    final owner = schema ?? field(path);
+    final itemSchema =
+        at ??
+        owner?.oneOrManyArm?.items ??
+        owner?.items ??
+        FieldSchema(const <String, Object?>{});
+    final (typed, issue) = _typed(itemSchema, text);
     if (typed is _Untaken) return typed.issue;
     if (issue != null) return issue;
-    addToList(path, typed);
+    addToList(path, typed, schema: owner);
     return null;
   }
 
   /// Takes out the entry at position [at] of the list at [path]; the list
-  /// stays, empty or not.
-  void removeFromList(String path, int at) {
+  /// stays, empty or not. For a one-or-many field, leaving one entry writes
+  /// the value itself and leaving none writes an emptied list.
+  void removeFromList(String path, int at, {FieldSchema? schema}) {
+    final owner = schema ?? field(path);
+    final oneOrMany = owner?.oneOrManyArm != null;
     final ids = entryIds(path);
+    if (oneOrMany) {
+      final held = _at(path);
+      if (held == null ||
+          held.tag == guatiao.Tag.absent ||
+          held.tag == guatiao.Tag.nullValue) {
+        return;
+      }
+      if (held.tag != guatiao.Tag.list) {
+        if (at != 0) return;
+        _forgetUnder(path);
+        _put(path, <Object?>[]);
+        _ids[path] = [];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+      final list = held.asList();
+      if (at < 0 || at >= list.length) return;
+      if (list.length == 1) {
+        _forgetUnder(path);
+        _remove(entryPath(path, 0));
+        _ids[path] = [];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+      if (list.length == 2) {
+        final keepAt = at == 0 ? 1 : 0;
+        final keptId = keepAt < ids.length ? ids[keepAt] : _nextId++;
+        final kept = tree.isSensitive
+            ? guatiao.Value.sensitive(list[keepAt])
+            : list[keepAt].clone();
+        _forgetUnder(path);
+        try {
+          _put(path, kept);
+        } finally {
+          kept.close();
+        }
+        _ids[path] = [keptId];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+    }
     final removed = entryPath(path, at);
     _forgetUnder(removed);
     _remove(removed);
@@ -653,7 +865,107 @@ class FormModel extends ChangeNotifier {
       _rekey(_ids, from, to);
     }
     _ids[path] = ids;
+    if (oneOrMany) _checkWhole(path, owner!);
     _changed();
+  }
+
+  void _checkWhole(String path, FieldSchema schema) {
+    final issue = _validateNode(schema, _at(path));
+    if (issue == null) {
+      _issues.remove(path);
+    } else {
+      _issues[path] = issue;
+    }
+  }
+
+  String? _validateNode(FieldSchema at, guatiao.Ref? node) {
+    if (node == null || node.tag == guatiao.Tag.absent) return null;
+    if (node.tag == guatiao.Tag.nullValue) {
+      final nullable =
+          at.types.contains('null') ||
+          (at.node['anyOf'] as List? ?? const []).any(
+            (arm) => arm is Map && arm['type'] == 'null',
+          );
+      return nullable ? null : 'Null is not accepted.';
+    }
+    if (at.arms.isNotEmpty) {
+      for (final arm in at.arms) {
+        if (_validateNode(arm, node) == null) return null;
+      }
+      if (node.tag == guatiao.Tag.list) {
+        for (final arm in at.arms) {
+          if (arm.isList) return _validateNode(arm, node);
+        }
+      } else {
+        for (final arm in at.arms) {
+          if (!arm.isList) return _validateNode(arm, node);
+        }
+      }
+      return 'Does not match any allowed form.';
+    }
+    if (at.isList) {
+      if (node.tag != guatiao.Tag.list) return 'A list, please.';
+      final list = node.asList();
+      final min = _count(at.node['minItems']);
+      if (min != null && list.length < min) {
+        return 'At least $min ${min == 1 ? 'item' : 'items'}.';
+      }
+      final max = _count(at.node['maxItems']);
+      if (max != null && list.length > max) {
+        return 'At most $max ${max == 1 ? 'item' : 'items'}.';
+      }
+      if (at.node['uniqueItems'] == true) {
+        for (var i = 1; i < list.length; i++) {
+          for (var j = 0; j < i; j++) {
+            if (_sameValue(list[i], list[j])) return 'Items must be unique.';
+          }
+        }
+      }
+      if (at.items case final itemSchema?) {
+        for (var i = 0; i < list.length; i++) {
+          final err = _validateNode(itemSchema, list[i]);
+          if (err != null) return err;
+        }
+      }
+      return null;
+    }
+    if (at.isBool) {
+      if (node.tag != guatiao.Tag.boolean) return 'true or false, please.';
+      return _checkChoices(at, node.toDart()!);
+    }
+    if (at.isInteger || at.isNumber) {
+      if (node.tag != guatiao.Tag.number) {
+        return at.isInteger ? 'A whole number, please.' : 'A number, please.';
+      }
+      final text = node.toDart(numbers: guatiao.Numbers.text) as String;
+      final (typed, issue) = _typed(at, text);
+      if (typed is _Untaken) return typed.issue;
+      return issue;
+    }
+    if (at.isText) {
+      if (node.tag != guatiao.Tag.string) return 'Text, please.';
+      return _checkText(at, node.toDart() as String);
+    }
+    if (at.choices case final choices?) {
+      final value = node.toDart();
+      if (value == null || !_choiceMatches(choices, value)) {
+        return 'Must be one of ${choices.join(', ')}.';
+      }
+    }
+    return null;
+  }
+
+  static bool _sameValue(guatiao.Ref a, guatiao.Ref b) {
+    if (a.tag != b.tag) return false;
+    if (a.tag == guatiao.Tag.number) {
+      final ta = a.toDart(numbers: guatiao.Numbers.text) as String;
+      final tb = b.toDart(numbers: guatiao.Numbers.text) as String;
+      if (ta == tb) return true;
+      final na = num.tryParse(ta);
+      final nb = num.tryParse(tb);
+      return na != null && nb != null && na == nb;
+    }
+    return a.toDart() == b.toDart();
   }
 
   // --- maps -----------------------------------------------------------------

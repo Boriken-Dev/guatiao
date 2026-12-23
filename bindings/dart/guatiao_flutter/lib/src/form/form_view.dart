@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:material_ui/material_ui.dart';
@@ -338,7 +340,21 @@ class _Control extends StatelessWidget {
       control = _VariantChoice(this);
     } else if (schema.memberArm != null) {
       control = _ArmChoice(form, path, schema);
-    } else if (schema.numberArm != null && schema.wordArm != null) {
+    } else if (schema.oneOrManyArm case final arrayArm?) {
+      final items = arrayArm.items ?? FieldSchema(const {});
+      control = _ListOfValues(
+        form,
+        path,
+        schema,
+        items,
+        (items.format == null ? null : form.choicesFor?.call(items.format!)) ??
+            choices,
+        hints: hints,
+        oneOrMany: true,
+      );
+    } else if (schema.numberArm != null &&
+        schema.wordArm != null &&
+        form.model.read(path) is! List) {
       control = _NumberOrWord(form, path, schema, hints);
     } else if (schema.hasMembers) {
       control = widget == 'dialog'
@@ -353,11 +369,16 @@ class _Control extends StatelessWidget {
               path,
               schema,
               items,
-              choices ??
-                  (items.format == null
+              (items.format == null
                       ? null
-                      : form.choicesFor?.call(items.format!)),
+                      : form.choicesFor?.call(items.format!)) ??
+                  choices,
+              hints: hints,
             );
+    } else if (schema.arms.any((arm) => arm.isList) &&
+        (form.model.read(path) is List ||
+            !schema.arms.any((arm) => !arm.isList))) {
+      control = _ReadOnlyListUnion(form, path, schema, hints);
     } else if (schema.isOpenMap) {
       final values = schema.values ?? FieldSchema(const {});
       control = values.hasMembers
