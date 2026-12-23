@@ -2848,6 +2848,12 @@ write now.
 
 ### Fixed
 
+- **Fortran: `errmsg` is allocated, empty, when a call succeeds**, where it
+  was left unallocated and joining it to a text crashed under gfortran.
+  A registry, an instance, a remote or a receiver a function returned is
+  released under gfortran 14 too, which did not finalize one whose
+  counting lay in a component: such a registry was never freed.
+
 - **R: `kind()` takes `slots = list()` and refuses a `method()` passed to
   its own arguments.** A slot named `n`, `na`, `f`, `object`, `class`,
   `int64` or `where` passed by keyword into `...` was silently taken for

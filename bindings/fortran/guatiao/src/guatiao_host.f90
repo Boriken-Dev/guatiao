@@ -19,7 +19,7 @@ module guatiao_host
 
   integer :: verify_live = 0
 
-  public :: guatiao_registry, guatiao_instance, guatiao_open_registry, gt_registry_ptr, gt_registry_hold, &
+  public :: guatiao_registry, guatiao_instance, guatiao_open_registry, gt_registry_ptr, &
             gt_instance_ctx, gt_instance_key, gt_instance_reg
   public :: guatiao_checked_file, guatiao_check_fn, guatiao_verify_live
 
@@ -161,12 +161,6 @@ contains
     p = c_null_ptr
     if (reg%hold%is_closed()) return
     p = reg%hold%box%reg
-  end function
-
-  recursive function gt_registry_hold(reg) result(h)
-    type(guatiao_registry), intent(in) :: reg
-    type(gt_hold) :: h
-    h = reg%hold
   end function
 
   ! The registry pointer, or a status saying it is closed.
