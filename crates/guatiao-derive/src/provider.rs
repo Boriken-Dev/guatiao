@@ -243,7 +243,7 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
         },
     };
 
-    let live_kinds = decl.kinds.iter();
+    let live_kinds: Vec<_> = decl.kinds.iter().collect();
     let checks = decl.kinds.iter().enumerate().map(|(i, kind)| {
         let check = format_ident!("__guatiao_implements_{}", i);
         // An object kind's shims read `ctx` as a cell one caller owns, and
@@ -374,7 +374,7 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
                     instance: *mut ::core::ffi::c_void,
                 ) {
                     if !instance.is_null() {
-                        __GUATIAO_LIVE.fetch_sub(1, ::core::sync::atomic::Ordering::Relaxed);
+                        __GUATIAO_LIVE.fetch_sub(1, ::core::sync::atomic::Ordering::Release);
                     }
                     // A panicking `Drop` stops here: this is an `extern "C"`
                     // function, and a panic out of it aborts the host.
@@ -431,8 +431,14 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
                 const KINDS: &'static [&'static str] = &[ #(#kind_names)* ];
 
                 fn live(seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>) -> usize {
-                    __GUATIAO_LIVE.load(::core::sync::atomic::Ordering::Relaxed)
-                        #(+ <dyn #live_kinds as ::guatiao::library::Kind>::live_objects(seen))*
+                    // The counts first: a record crosses while its object is
+                    // counted, so a count of zero has seen the note.
+                    let __live = __GUATIAO_LIVE.load(::core::sync::atomic::Ordering::Acquire)
+                        #(+ <dyn #live_kinds as ::guatiao::library::Kind>::live_objects(seen))*;
+                    let mut __crossed = ::guatiao::__private::alloc::vec::Vec::new();
+                    let __records = false
+                        #(|| <dyn #live_kinds as ::guatiao::library::Kind>::records_crossed(&mut __crossed))*;
+                    __live + usize::from(__records)
                 }
 
                 fn provider(

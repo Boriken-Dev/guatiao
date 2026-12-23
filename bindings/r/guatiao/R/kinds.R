@@ -174,6 +174,8 @@ kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
   if (identical(ty, "str")) return("string")
   if (identical(ty, "bytes")) return("bytes")
   if (identical(ty, "bytes_mut")) return(lent("bytes"))
+  # A bytes_mut of records: .gt_only_rust_and_c keeps its kind from being made.
+  if (identical(ty, "records")) stop(sprintf("%s: records cross from Rust and C only", where), call. = FALSE)
   if (identical(ty, "object")) {
     if (!pass %in% c("taken", "lent")) stop(sprintf("%s: an object is passed taken or lent", where), call. = FALSE)
     k <- made[[a$kind]]
@@ -209,13 +211,59 @@ kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
   out
 }
 
+# Why only Rust and C carry each kind of `kinds` that they alone do, by
+# name, in the core's words: a slot of it takes records, the caller's
+# records written in place as a bytes_mut is ("slot `pull` takes records
+# (`Unit`), which only Rust and C carry"), or a slot of it takes or answers
+# an object of such a kind ("`converter` opens a `run`: " then the other's
+# reason), whatever the path between the two. Records where none crosses
+# are an error.
+.gt_only_rust_and_c <- function(kinds) {
+  why <- list()
+  for (k in kinds) {
+    for (s in k$slots) {
+      for (j in seq_along(s$args)) {
+        a <- s$args[[j]]
+        if (!identical(a$type, "records")) next
+        at <- sprintf("%s.%s argument %d", k$name, s$name, j - 1L)
+        if (!isTRUE(k$object)) stop(sprintf("%s: records cross on an object kind only", at), call. = FALSE)
+        if (!isTRUE(s$fallible)) stop(sprintf("%s: records cross on a fallible slot only", at), call. = FALSE)
+        if (is.null(why[[k$name]])) {
+          why[[k$name]] <- sprintf("slot `%s` takes records (`%s`), which only Rust and C carry", s$name, a$record)
+        }
+      }
+    }
+  }
+  changed <- TRUE
+  while (changed) {
+    changed <- FALSE
+    for (k in kinds) {
+      if (!is.null(why[[k$name]])) next
+      for (other in .gt_named_kinds(k)) {
+        if (other != k$name && !is.null(why[[other]])) {
+          why[[k$name]] <- sprintf("`%s` opens a `%s`: %s", k$name, other, why[[other]])
+          changed <- TRUE
+          break
+        }
+      }
+    }
+  }
+  why
+}
+
 kinds_of <- function(document, known = list(), class = .gt_camel, where = new.env()) {
   if (is.character(document)) document <- .Call(C_kind_document_read, document)
   if (inherits(document, "guatiao_node")) document <- value_data(document)
   if (!is.list(document) || is.null(document$kinds)) {
     stop("a kinds document is {\"kinds\": [...]}", call. = FALSE)
   }
-  kinds <- document$kinds
+  # A kind only Rust and C carry is left out, with a warning saying why;
+  # the document's other kinds are made.
+  refused <- .gt_only_rust_and_c(document$kinds)
+  for (name in sort(names(refused))) {
+    warning(sprintf("the kind %s is not made in R: %s", name, refused[[name]]), call. = FALSE)
+  }
+  kinds <- Filter(function(k) is.null(refused[[k$name]]), document$kinds)
   by_name <- list()
   for (k in kinds) {
     if (!is.character(k$name) || !nzchar(k$name)) stop("a kind without a name", call. = FALSE)

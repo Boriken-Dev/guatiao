@@ -533,8 +533,8 @@ class registry {
   result<void> try_unload(std::string_view library_key) {
     return detail::check(guatiao_registry_unload(r_, detail::str(library_key)));
   }
-  /// `unload` past a lease still held and a missing slot: the caller's
-  /// word that nothing from the library is alive.
+  /// `unload` past a lease still held, a missing slot and a slot answering
+  /// BUSY: the caller's word that nothing from the library is alive.
   result<void> try_unload_unchecked(std::string_view library_key) {
     return detail::check(guatiao_registry_unload_unchecked(r_, detail::str(library_key)));
   }

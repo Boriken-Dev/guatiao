@@ -146,6 +146,8 @@ pub mod schema;
 pub mod __private {
     pub extern crate alloc;
 
+    pub use crate::library::kind::layout as record;
+
     use crate::schema::{FieldBuilder, KindBuilder};
     use crate::value::{Alloc, Map, Value, ValueError};
 
@@ -471,6 +473,115 @@ pub use value::{
 /// ```
 #[cfg(feature = "provider")]
 pub use guatiao_derive::Provider;
+/// # What `#[derive(RecordLayout)]` refuses, and that it really does
+///
+/// A record's field is one a peer in C cannot make invalid. Accepted:
+///
+/// ```
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct Part {
+///     at: *const u8,
+///     len: usize,
+/// }
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct Unit {
+///     parts: [Part; 4],
+///     start: i64,
+///     scale: f64,
+///     release: Option<unsafe extern "C" fn(*mut Unit)>,
+/// }
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(transparent)]
+/// struct Owned(Unit);
+///
+/// use guatiao::RecordLayout;
+/// assert_eq!(<Owned as RecordLayout>::LAYOUT, <Unit as RecordLayout>::LAYOUT);
+/// ```
+///
+/// Each of these is refused, at the field:
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: bool }  // a byte that is neither `true` nor `false`
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: char }  // a number that is no character
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: &'static u8 }  // any address
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: extern "C" fn() }  // which cannot be null
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: Option<fn()> }  // a Rust function has no ABI a peer knows
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: *const dyn Send }  // a table beside the address
+/// ```
+///
+/// ```compile_fail
+/// type Bytes = [u8];
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: *const Bytes }  // a length beside the address, under another name
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: u128 }  // C has no 128-bit integer both sides agree on
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: Option<u8> }  // a tag beside any value
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: (u32, u32) }  // a tuple has no C layout
+/// ```
+///
+/// ```compile_fail
+/// #[repr(u8)]
+/// enum Mode { A, B }
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: Mode }  // an enum, whose tag a peer can write as no variant
+/// ```
+///
+/// And a struct that is not `repr(C)` or `repr(transparent)` alone:
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C, packed)]
+/// struct R { f: u32 }
+/// ```
+#[cfg(feature = "provider")]
+pub use guatiao_derive::RecordLayout;
 /// # What `#[guatiao::kind]` refuses, and that it really does
 ///
 /// The messages are pinned by unit tests in `guatiao-derive`; these pin
@@ -596,6 +707,64 @@ pub use guatiao_derive::Provider;
 ///     #[sensitive]
 ///     fn text(&self) -> Result<Text, ProviderError>;
 /// }
+/// ```
+/// A record a slot lends names its layout in the attribute, and the
+/// compiler holds the two to each other. Accepted:
+///
+/// ```
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+/// // SAFETY: a plain number; the layout is the derive's.
+/// unsafe impl guatiao::Record for Unit {}
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d8))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
+/// ```
+///
+/// Another number stops the build, and the error names the right one:
+///
+/// ```compile_fail
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+/// // SAFETY: a plain number; the layout is the derive's.
+/// unsafe impl guatiao::Record for Unit {}
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d9))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
+/// ```
+///
+/// So does a record nobody promised is one:
+///
+/// ```compile_fail
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d8))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
 /// ```
 #[cfg(feature = "provider")]
 pub use guatiao_derive::kind;
@@ -831,4 +1000,5 @@ pub use guatiao_derive::kind;
 /// ```
 #[cfg(feature = "derive")]
 pub use guatiao_derive::{FromValue, Schema, ToValue};
+pub use library::{Record, RecordLayout};
 pub use value::merge::{MergeError, MergeMode, MergeOptions, MergeOverrides, Provenance, Source};

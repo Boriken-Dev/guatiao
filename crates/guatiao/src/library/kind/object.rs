@@ -61,6 +61,14 @@ impl ObjectRaw {
 ///
 /// Check `len` before `ptr`, as with a bytes view: an empty buffer may carry
 /// a null pointer.
+///
+/// A slot lending records of a `repr(C)` struct `R` takes
+/// `guatiao_records_R` by value, the same shape over `R`: `R *ptr; size_t
+/// len;`, which the kind's own header declares beside `R`. `len`
+/// initialised records, aligned for `R`; the callee may overwrite one,
+/// releasing what it held, and never keeps the slice. A Rust callee answers
+/// `GUATIAO_ERR_BAD_VALUE` for a null pointer with a length, a misaligned
+/// one, or a length no allocation holds.
 #[repr(C)]
 #[derive(Debug)]
 pub struct BytesMut<'a> {

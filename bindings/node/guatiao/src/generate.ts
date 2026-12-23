@@ -13,7 +13,7 @@
  * @module
  */
 
-import { type KindDescription, type KindsDocument, type TypeDescription, methodName } from './kinds.js';
+import { type KindDescription, type KindsDocument, type TypeDescription, methodName, onlyRustAndC } from './kinds.js';
 
 /** The module and its declarations, as text. */
 export interface Generated {
@@ -106,6 +106,9 @@ function spellArg(arg: TypeDescription, names: ReadonlyMap<string, string>, wher
       return { caller: 'Uint8Array | ArrayBuffer | ArrayBufferView', method: 'Uint8Array' };
     case 'bytes_mut':
       return { caller: 'Uint8Array', method: 'Uint8Array' };
+    case 'records':
+      // A `bytes_mut` of records: `onlyRustAndC` leaves its kind out.
+      throw new TypeError(`${where}: records cross from Rust and C only`);
     case 'value':
     case 'map':
     case 'list': {
@@ -228,8 +231,14 @@ function declareKind(kind: KindDescription, names: ReadonlyMap<string, string>):
 export function generate(document: KindsDocument, options: GenerateOptions = {}): Generated {
   const whole = checked(document);
   const imported = new Set(Object.keys(options.imports ?? {}));
+  // A kind only Rust and C carry is left out, a comment saying why.
+  const refused = onlyRustAndC(whole.kinds);
   // A kind named by an import is declared where the import says, even when the document embeds a copy.
-  const given: KindsDocument = { ...whole, kinds: whole.kinds.filter((kind) => !imported.has(kind.name)) };
+  const given: KindsDocument = {
+    ...whole,
+    kinds: whole.kinds.filter((kind) => !imported.has(kind.name) && !refused.has(kind.name)),
+  };
+  const left = [...refused].map(([kind, why]) => `// The kind ${kind} is not written for JavaScript: ${why}.`);
   const from = options.from ?? 'guatiao';
   const names = new Map<string, string>();
   const imports = new Map<string, string[]>();
@@ -265,6 +274,7 @@ export function generate(document: KindsDocument, options: GenerateOptions = {})
       `export const ${names.get(kind.name)!} = described[${JSON.stringify(kind.name)}];`,
       '',
     ]),
+    ...left,
   ];
 
   const dts = [
@@ -275,6 +285,7 @@ export function generate(document: KindsDocument, options: GenerateOptions = {})
     ...modules.map((m) => `import type { ${imports.get(m)!.flatMap((n) => [n, `${n}Remote`]).join(', ')} } from '${m}';`),
     '',
     ...given.kinds.flatMap((kind) => [...declareKind(kind, names), '']),
+    ...left,
   ];
   return { js: `${js.join('\n').trimEnd()}\n`, dts: `${dts.join('\n').trimEnd()}\n` };
 }

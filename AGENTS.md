@@ -34,6 +34,7 @@ public surface); this file is about the repository.
 | `examples/greeter_kind/` | a kind as a trait: what a host and a library both compile against; `include/greeter_kind.kinds.json` is the same kinds as data, written by its `description_is_current` test; `python/greeter_kind.py` is what `python -m guatiao.kinds` writes from the description (the Python suite checks it is current); `node/` is what `guatiao-kind` writes from the description (`greeter_kind.js` and `.d.ts`; the Node suite checks it is current); `dart/` is the Dart package `greeter_kind`, its `lib/greeter_kind.dart` what `dart run guatiao:kind` writes from the description, and `lib/greeter_kind_remote.dart` (`--remote`) the typed `<Kind>Client` classes over `package:guatiao/remote.dart` with no `dart:ffi` (the Dart suite checks both are current); `go/` is the Go package of its kinds, their glue written by `guatiao-kind` from the description (`go generate`; its test checks it is current); `julia/GreeterKind` declares them for Julia with `@kind`; `r/greeterkind` is the R package declaring them with `kind()`; `matlab/+greeterkind` is them for MATLAB and Octave as classes inheriting `guatiao.Kind`, written from the description by `guatiao.write_kinds` (the suite checks they are current); `fortran/` is the fpm package `greeter_kind`, the kinds as abstract types with their remotes and `bind(c)` glue, written by the Fortran binding's `guatiao-kind` from the description (its test checks it is current) |
 | `examples/tally_kind/` | a kind with no trait or header: `tally_kind.ts` declares it as interfaces (`u32`, `Lent<Watcher>`, `extends ObjectKind`), `guatiao-kind` reads them into `include/tally_kind.kinds.json` and writes `node/` from it, and `dart/` is the Dart package `dart run guatiao:kind` writes from the same document; `matlab/+tallykind` is the MATLAB classes `guatiao.write_kinds` writes from the same document; `go/` declares the same kinds as Go interfaces, which `guatiao-kind -document` reads into the same document byte for byte, with the glue written from it; the Node suite checks the document and the Node files, the Dart suite the Dart ones, the Go suite the document and its glue, and each serves the kind from a provider of its own |
 | `examples/session_kind/` | an object kind whose slots are named `close` and `closed`, declared in Go as interfaces with `Destroy() error` as its destroy slot; `go/` holds the interfaces, the committed document in `include/` and the glue `guatiao-kind` writes from them, and a test serving the kind from Go and calling every slot through a remote, `Destroy` last |
+| `examples/record_kind/`, `examples/record_words/`, `examples/record_host/` | a kind lending records, which only Rust and C carry: `record_kind` declares `Spans` (an object kind whose `next` fills the caller's `&mut [Span]`, each span owning bytes its library takes back through its own table) and `Splitter`, which opens it, with its header (`GUATIAO_WRITE_HEADER=1 cargo build -p record_kind --features c-header`), its description (refused by name by every other language) and `c/record_words.c` and `c/host.c`; `record_words` serves it from Rust; `record_host`'s tests are a Rust host and the C host over both libraries, each dropping the spans on another thread after the object is gone and finding the library busy to `unload` and `collect` until `unload_unchecked` |
 | `examples/derived_greeter/` | a library written with no glue: `#[derive(Provider)]` and `guatiao::providers!` |
 | `examples/wire_over_webtransport/` | values over WebTransport: `server/` (the shared channel and framing, `wire-server`, and `wire-probe`, a native client), `client/` (the page's wasm, its own workspace, built for `wasm32-unknown-unknown` only); commands in its `README.md` |
 | `examples/app_library/` | an application's own C library (`myapp`): depends on the three crates and exports their C surfaces beside `myapp_version` (and the gate's, with its `gate` feature, which a workspace build with every feature turns on); every binding's suite also runs against it alone, and it is the Dart web suites' default module |
@@ -191,6 +192,17 @@ cargo +nightly-2026-09-21 miri test -p guatiao --all-features --test wire_roundt
   --skip a_thousand_keys
 MIRIFLAGS="-Zmiri-disable-isolation" \
   cargo +nightly-2026-09-21 miri test -p guatiao --all-features --test wire_vectors
+```
+
+Records lent through a kind's slots, the same way; a panic a slot
+catches has its payload forgotten at the boundary, on purpose, so the
+test that panics runs with the leak check off:
+
+```bash
+cargo +nightly-2026-09-21 miri test -p guatiao --all-features --test record_layout \
+  --test record_slices --test record_unload -- --skip after_an_error_or_a_panic
+MIRIFLAGS="-Zmiri-ignore-leaks" cargo +nightly-2026-09-21 miri test -p guatiao \
+  --all-features --test record_slices -- after_an_error_or_a_panic
 ```
 
 The loader, the kind runtime and sources, through descriptors the host

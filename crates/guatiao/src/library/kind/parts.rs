@@ -22,7 +22,9 @@ pub trait ProviderDecl {
     fn provider(host: Host, alloc: Alloc) -> Result<ProviderParts, ValueError>;
 
     /// How many instances and objects this provider has handed out and
-    /// not seen destroyed. See [`Kind::live_objects`].
+    /// not seen destroyed, plus one once records have crossed a slot of a
+    /// kind it serves or reaches. See [`Kind::live_objects`] and
+    /// [`Kind::records_crossed`].
     #[doc(hidden)]
     fn live(_seen: &mut Vec<&'static str>) -> usize {
         0

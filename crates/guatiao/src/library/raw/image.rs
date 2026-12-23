@@ -1269,7 +1269,11 @@ impl crate::library::registry::Registry {
     /// promise that everything it can account for is released. A derived
     /// library counts its instances and objects and answers
     /// `GUATIAO_ERR_BUSY` while any is alive
-    /// ([`Refused`](crate::library::registry::UnloadError::Refused)). A
+    /// ([`Refused`](crate::library::registry::UnloadError::Refused)), and
+    /// for good once records have crossed one of its kinds' slots: the code
+    /// that releases a record is the library's, and may run on any thread
+    /// at any time, so a host that reloads such a library keeps the old
+    /// file mapped until the process ends. A
     /// library with no slot promises nothing and answers
     /// [`NotSupported`](crate::library::registry::UnloadError::NotSupported);
     /// [`unload_unchecked`](Self::unload_unchecked) is the host insisting.
@@ -1287,17 +1291,19 @@ impl crate::library::registry::Registry {
         self.unload_with(key, false)
     }
 
-    /// [`unload`](Self::unload) without the two refusals only the host can
-    /// overrule: a lease still held, and a library with no `unload` slot.
-    /// A library that HAS a slot is still asked, and its refusal still
-    /// stands.
+    /// [`unload`](Self::unload) without the refusals only the host can
+    /// overrule: a lease still held, a library with no `unload` slot, and
+    /// a slot answering `GUATIAO_ERR_BUSY`, which is the library saying
+    /// something it handed out may be alive. A slot is still asked, and any
+    /// other refusal still stands.
     ///
     /// # Safety
     ///
     /// Nothing the library handed out is used again: no handle holding its
     /// lease, no instance, no object, no value from its allocator, no
-    /// pinned answer another library holds, and no thread of its own still
-    /// running.
+    /// pinned answer another library holds, no record whose release is the
+    /// library's code held or being released on any thread, and no thread
+    /// of its own still running.
     pub unsafe fn unload_unchecked(
         &mut self,
         key: &str,
@@ -1306,7 +1312,7 @@ impl crate::library::registry::Registry {
         self.unload_with(key, true)
     }
 
-    /// `insist` skips the lease count and a missing slot; only
+    /// `insist` skips the lease count, a missing slot and a busy one; only
     /// `unload_unchecked` passes it, on its caller's word.
     fn unload_with(
         &mut self,
@@ -1338,7 +1344,8 @@ impl crate::library::registry::Registry {
                 match one.unload_slot() {
                     Some(ask) => {
                         let status = ask_unload(ask);
-                        (status != Status::GUATIAO_OK).then(|| UnloadError::Refused {
+                        let overruled = insist && status == Status::GUATIAO_ERR_BUSY;
+                        (status != Status::GUATIAO_OK && !overruled).then(|| UnloadError::Refused {
                             key: key.to_string(),
                             status,
                         })

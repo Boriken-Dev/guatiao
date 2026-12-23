@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { describeInterfaces, floorHashOf } from '../src/describe.js';
 import { generate } from '../src/generate.js';
-import { type KindsDocument, kindsOf } from '../src/kinds.js';
+import { type KindsDocument, kindsOf, onlyRustAndC } from '../src/kinds.js';
 import { REPO, readText } from './helpers.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -264,9 +264,53 @@ export interface Other {
     expect(ours.length).toBeGreaterThanOrEqual(6);
     for (const v of ours) {
       const kind = { name: v.name, floor_hash: 1, object: v.object, slots: v.slots };
-      expect(() => kindsOf({ kinds: [kind, ...(v.with ?? [])] }), v.name).toThrow(v.why);
+      const document = { kinds: [kind, ...(v.with ?? [])] };
+      if (v.why.includes('only Rust and C carry')) {
+        // Read, and refused where it is used; generated, a comment saying why.
+        const read = kindsOf(document);
+        expect(() => read[v.name], v.name).toThrow(v.why);
+        expect(generate(document).js, v.name).toContain(v.why);
+        continue;
+      }
+      expect(() => kindsOf(document), v.name).toThrow(v.why);
       if (v.by === 'every reader') expect(() => floorHashOf(v.object, v.slots), v.name).toThrow(v.why);
     }
+  });
+
+  it('reads a kind lending records, and one opening it, refusing both by name and keeping the rest', () => {
+    const units = { name: 'units', type: 'records', record: 'Unit', layout: 2401305515 };
+    const document: KindsDocument = {
+      kinds: [
+        {
+          name: 'converter',
+          floor_hash: 2,
+          slots: [{ name: 'open', required: true, fallible: true, args: [], answer: { type: 'object', kind: 'run' } }],
+        },
+        {
+          name: 'run',
+          floor_hash: 4180370995,
+          object: true,
+          slots: [{ name: 'pull', required: true, fallible: true, args: [units], answer: { type: 'u64' } }],
+        },
+        { name: 'plain', floor_hash: 3, slots: [{ name: 'n', required: true, args: [], answer: { type: 'u32' } }] },
+      ],
+    };
+    const why = 'slot `pull` takes records (`Unit`), which only Rust and C carry';
+    const read = kindsOf(document);
+    expect(Object.keys(read)).toEqual(['plain']);
+    expect(() => read['run']).toThrow(`the kind run is not bound from JavaScript: ${why}`);
+    expect(() => read['converter']).toThrow(`\`converter\` opens a \`run\`: ${why}`);
+    const { js, dts } = generate(document);
+    for (const text of [js, dts]) {
+      expect(text).toContain(`// The kind converter is not written for JavaScript: \`converter\` opens a \`run\`: ${why}.`);
+      expect(text).not.toMatch(/\bRun\b|\bConverter\b/);
+    }
+    expect(onlyRustAndC(document.kinds)).toEqual(
+      new Map([
+        ['run', why],
+        ['converter', `\`converter\` opens a \`run\`: ${why}`],
+      ]),
+    );
   });
 
   it('puts an optional slot anywhere, as a trait does', async () => {

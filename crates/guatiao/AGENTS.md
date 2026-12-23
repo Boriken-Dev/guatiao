@@ -1789,9 +1789,11 @@ lease keeps mapped. No handle keeps the descriptor itself.
   alive, so a host that unloads to reclaim memory, or to pick up a new
   build of the same file, gets neither there.
 - **`unsafe Registry::unload_unchecked(key)` is the host insisting**: it
-  skips the lease count and a missing slot. A library that HAS a slot is
-  still asked, and its refusal still stands. Its contract is that nothing
-  the library handed out is used again.
+  skips the lease count, a missing slot and a slot answering
+  `GUATIAO_ERR_BUSY`. A library that HAS a slot is still asked, and any
+  other refusal still stands. Its contract is that nothing the library
+  handed out is used again: no record whose release is its code is held
+  or being released, on any thread.
 - **What stays the caller's word**, under the safe `unload` too: a raw
   pointer taken on purpose and kept past the handle it came from
   (`vtable()`, `table()`, `table_for`, `ctx()`, `ObjectRaw`), and
@@ -2028,7 +2030,7 @@ repository (`cargo run -p greeter_host` after a workspace build).
   offered by a registry, driven through `&mut self`, destroyed by
   whoever holds it last. The table carries `destroy` right after its
   header; `&mut [u8]` crosses as an out-buffer (`BytesMut`, object kinds
-  only). A Rust implementation becomes one with `value.into_object()`
+  only), and `&mut [R]` as records (below). A Rust implementation becomes one with `value.into_object()`
   (the attribute appends that method; it is the safe
   `Object::from_cell(Box::new(ObjectCell::new(value)))`, whose bound
   `K::Vtable: TableFor<T, Kind = K>` makes a table built for another type
@@ -2116,6 +2118,48 @@ drop(s);                                                             // the libr
   and a method named `<m>_in` beside a method `<m>` answering a `Value`, `Map` or
   `List` (the attribute adds that one; its allocator parameter is
   `alloc`, or `alloc_` when an argument already has the name).
+- **Records lent mutably** (`&mut [R]`, object kinds only, on a fallible
+  `&mut self` slot): the caller's slice, for the call.
+
+  ```rust
+  #[derive(guatiao::RecordLayout)] #[repr(C)]            // safe: states the shape, checks the fields
+  pub struct Unit { start: i64, data: *mut u8, owner: *const UnitOwner }
+  unsafe impl guatiao::Record for Unit {}                // every value safe code makes may cross
+  #[guatiao::kind(object, records(Unit = 0x1234_abcd))]  // the layout; a wrong one is a compile
+  pub trait Run: Send {                                  // error naming the right one
+      fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+  }
+  ```
+
+  `RecordLayout` is derived on a `repr(C)` struct of fixed-size integers,
+  `usize`, `isize`, `f32`, `f64`, raw pointers, `Option` of an `extern "C"`
+  function, arrays of these and other records, or on a `repr(transparent)`
+  wrapper over one (the type carrying `Drop` and constructors); `bool`,
+  `char`, enums and references are refused at the field. Its `LAYOUT` is
+  FNV-1a over each field's name and type in order (a pointer is `ptr`, a
+  wrapper has its record's number), the same on 64 and 32 bits; the slot
+  hashes as `&mut[Unit#1234abcd]`, so a table of another layout is
+  refused when bound. `unsafe trait Record: RecordLayout + Send +
+  'static` is the promise: every value safe code can make may be handed
+  to a peer, which may follow what it points at, a value a peer wrote is
+  one too, and what it points at stays valid until it is released,
+  whatever the call, object and thread. Every slot is always a value:
+  writing one drops what it held, on the writing side, and after an
+  error or a caught panic every slot is still the caller's value. C
+  passes `guatiao_records_<R> { R *ptr; size_t len; }` (emitted in a
+  hidden module of the kind's for cbindgen to render); the shim refuses a
+  misaligned pointer, a null one with a length, and a slice past
+  `isize::MAX` bytes (`GUATIAO_ERR_BAD_VALUE`). No allocation and no work
+  per record. **Only Rust and C carry records**: the description says
+  `{"type": "records", "record": "Unit", "layout": N}`, and tables built at
+  run time, the remote server and every binding refuse the kind, and any
+  kind opening it, by name. **A library through whose slots records have
+  crossed stays mapped**: the code releasing one is the library's, on any
+  thread, so from the first record its `unload` slot answers
+  `GUATIAO_ERR_BUSY` for good (`unload` and `collect` refuse, and a host
+  reloading it keeps the old file mapped until the process ends);
+  `unload_unchecked` is the host's word that none is held.
+  `examples/record_kind` is such a kind, served from Rust and C.
 - **A tree lent mutably** (`&mut Map`, `&mut List`, `&mut Value`)
   crosses as `*mut Map`/`*mut List`/`*mut Value` to the caller's own
   node, for the call only: the callee reads, changes, inserts, removes
@@ -2319,6 +2363,11 @@ kind.to_value()? / kind.to_value_in(alloc)?         // ToValue: written back key
 kind.name() .floor_hash() .object() .slots() .slot("greet") -> Option<(usize, &SlotDescription)>
      .size() .floor() .word_of(slot)
 slot.name() .required() .fallible() .args() .answer() .doc()
+kind.only_rust_and_c() -> Option<&str>              // why no other language carries it: a slot
+                                                    // takes records, or (read in a document) opens
+                                                    // an object of a kind that does
+KindDescription::carry_refusals(&mut kinds)         // marks each kind opening a refused one, as
+                                                    // `document` does; for kinds read one by one
 
 // Serving: every slot of the table calls one handler.
 pub trait Serve: Send + Sync + 'static {
@@ -2366,7 +2415,8 @@ enum Arg<'a> { Bool, Int(i64), Uint(u64), Float(f64), Str(&str), Bytes(&[u8]), B
                TakenList(List), LentValue(&mut Value), LentMap(&mut Map), LentList(&mut List),
                Object(RawObject), LentObject(LentObject<'a>) }      // #[non_exhaustive]
 enum Answer { Nothing, Bool, Int, Uint, Float, Text(String), Value, Map, List, Object(RawObject) }
-enum TableError { Unsupported(String), MissingRequired(String), Mechanism(String) }
+enum TableError { Unsupported(String), MissingRequired(String), Mechanism(String),
+                  OnlyRustAndC { kind, why } }      // a kind lending records, or opening one
 RawObject (owned; drop calls the kind's destroy) .lend() .into_raw() .as_raw(); unsafe from_raw
 LentObject<'a> .share(|handle: LentHandle| ..)   // callable from another thread while lent;
                                                  // GUATIAO_ERR_GONE after

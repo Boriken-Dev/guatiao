@@ -92,6 +92,29 @@ refusal(e) = sprint(showerror, e isa LoadError ? e.error : e)
     @test haskey(Guatiao.kinds_of(bad), "k")
 end
 
+@testset "a kind lending records, and one opening it, are refused by name and the rest declared" begin
+    units = Dict("name" => "units", "type" => "records", "record" => "Unit", "layout" => 2401305515)
+    run = Dict("name" => "run", "floor_hash" => 4180370995, "object" => true,
+        "slots" => [Dict("name" => "pull", "required" => true, "fallible" => true, "args" => [units],
+                         "answer" => Dict("type" => "u64"))])
+    converter = Dict("name" => "converter", "floor_hash" => 2, "object" => false,
+        "slots" => [Dict("name" => "open", "required" => true, "fallible" => true, "args" => [],
+                         "answer" => Dict("type" => "object", "kind" => "run"))])
+    plain = Dict("name" => "plain", "floor_hash" => 3, "object" => false,
+        "slots" => [Dict("name" => "n", "required" => true, "fallible" => false, "args" => [],
+                         "answer" => Dict("type" => "u32"))])
+    document = Dict("kinds" => [converter, run, plain])
+    why = "slot `pull` takes records (`Unit`), which only Rust and C carry"
+    @test Guatiao.only_rust_and_c(document["kinds"]) ==
+          Dict("run" => why, "converter" => "`converter` opens a `run`: $why")
+    loaded = @test_logs (:warn, "the kind converter is not declared in Julia: `converter` opens a `run`: $why") (:warn,
+        "the kind run is not declared in Julia: $why") Guatiao.kinds_of(document)
+    @test collect(keys(loaded)) == ["plain"]
+    # Records where none crosses are refused as the library refuses them.
+    provider = Dict("kinds" => [merge(run, Dict("object" => false))])
+    @test occursin("on an object kind only", refusal(try Guatiao.kinds_of(provider) catch e; e end))
+end
+
 @testset "@kind refuses what no trait declares, with no description and no library" begin
     declare(slots; object = false) = try
         macroexpand(@__MODULE__, :(@kind K floor_hash = 1 object = $object $slots))

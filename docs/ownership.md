@@ -300,6 +300,32 @@ may hold nothing that points into it once it returns. In C it crosses as
 as a tree handed over, and the slot's comment in the header says "Lent
 for the call, not handed over".
 
+## Records: memory a library owns, lent in a slice of yours
+
+An object kind may take the caller's records, `&mut [Unit]`, where
+`Unit` is a `repr(C)` struct deriving `RecordLayout` and marked
+`unsafe impl Record`. Nothing is copied or allocated per record: the
+callee writes into your slice, and each write drops what the slot held,
+on the side that writes. Every slot is always a value, after an error
+too, and the slice is never kept past the call.
+
+A record may own memory, through a pointer and a table of its maker's
+that gives it back (`examples/record_kind`'s `Span`: bytes, a length,
+and an owner whose `release` frees them). It is a value like any other:
+drop it on any thread, after the object that wrote it is gone, and the
+maker's own code takes the memory back. **That code stays mapped**: a
+library through whose slots records have crossed answers busy to
+`unload` and `collect` from the first record on, for good, since a
+release may be running in it on another thread. A host that knows none
+is held or being released says so with `unload_unchecked`; a host that
+reloads such a library keeps the old file mapped until the process ends.
+
+```rust
+let mut spans = [Span::default(), Span::default()];
+let n = words.next(&mut spans)?; // the library writes into your slice
+std::thread::spawn(move || drop(spans)); // released by the library's code
+```
+
 ## Every way to a tree you own, and when it copies
 
 | you have | you want | write | copies |
@@ -423,6 +449,13 @@ releasing it, and a secret built there leaves nothing readable behind.
   `guatiao_value_make_local` moves home what another built elsewhere;
   for a lent map, `guatiao_map_settle_lent` also removes a key the callee
   wrote that is not UTF-8, as a Rust caller does.
+- **Records** arrive as `guatiao_records_<Record> { ptr, len }`, your
+  own array lent for the call: initialise every slot first (a record
+  holding nothing is still a record), and release what each one holds
+  through the table it names, when you are done, from any thread. A
+  provider writing a slot releases what it held first; once it has
+  handed a record out, its `unload` slot answers `GUATIAO_ERR_BUSY` for
+  good.
 - **Writing a provider in C**, the same rules from the other side: build
   the answer through the carrier's `alloc` and write it over the carrier
   without freeing it; free or keep what was handed over, through the

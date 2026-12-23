@@ -11,7 +11,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::value::convert::TryAsRef;
+use crate::value::convert::{ToValue, TryAsRef};
 
 /// The committed description of the example kinds, read as a value.
 fn kinds() -> Vec<Arc<KindDescription>> {
@@ -1172,4 +1172,101 @@ fn a_sensitive_slots_error_is_wiped_and_not_printed() {
             assert_eq!(text.contains("[sensitive]"), sensitive, "{text}");
         }
     }
+}
+
+/// A document holding `run`, which lends records, `converter`, which
+/// opens a `run`, `relay`, which opens a `converter`, and the greeter,
+/// which opens neither.
+fn records_document() -> Vec<KindDescription> {
+    let text = r#"{"kinds": [
+        {"name": "converter", "floor_hash": 1, "object": false, "slots": [
+            {"name": "open", "required": true, "fallible": true, "args": [],
+             "answer": {"type": "object", "kind": "run"}}]},
+        {"name": "relay", "floor_hash": 1, "object": false, "slots": [
+            {"name": "pass", "required": true, "fallible": true,
+             "args": [{"name": "c", "type": "object", "kind": "converter", "pass": "lent"}]}]},
+        {"name": "run", "floor_hash": 4180370995, "object": true, "slots": [
+            {"name": "pull", "required": true, "fallible": true,
+             "args": [{"name": "output", "type": "u32"},
+                      {"name": "units", "type": "records", "record": "Unit", "layout": 2401305515}],
+             "answer": {"type": "u64"}}]},
+        {"name": "plain", "floor_hash": 1, "object": false, "slots": [
+            {"name": "count", "required": true, "fallible": false, "args": [],
+             "answer": {"type": "u32"}}]}]}"#;
+    KindDescription::document_json(text).expect("a document every reader takes")
+}
+
+#[test]
+fn a_kind_lending_records_and_one_opening_it_are_refused_by_name() {
+    let kinds = records_document();
+    let by_name = |name: &str| {
+        Arc::new(
+            kinds
+                .iter()
+                .find(|k| k.name() == name)
+                .expect("read")
+                .clone(),
+        )
+    };
+    let run = "slot `pull` takes records (`Unit`), which only Rust and C carry";
+    assert_eq!(by_name("run").only_rust_and_c(), Some(run));
+    assert_eq!(
+        by_name("converter").only_rust_and_c(),
+        Some(format!("`converter` opens a `run`: {run}").as_str())
+    );
+    assert_eq!(
+        by_name("relay").only_rust_and_c(),
+        Some(format!("`relay` opens a `converter`: `converter` opens a `run`: {run}").as_str())
+    );
+    assert_eq!(by_name("plain").only_rust_and_c(), None);
+
+    for name in ["run", "converter", "relay"] {
+        let refused =
+            Caller::new(by_name(name), &Direct::default()).expect_err("only Rust and C carry it");
+        let text = refused.to_string();
+        assert!(text.contains(run), "{name}: {text}");
+        assert!(text.contains(&format!("the kind `{name}`")), "{text}");
+        let refused = ServedTable::new(
+            by_name(name),
+            |_| true,
+            Arc::new(Served::default()),
+            &Direct::default(),
+        )
+        .expect_err("only Rust and C carry it");
+        assert!(
+            matches!(refused, TableError::OnlyRustAndC { .. }),
+            "{refused}"
+        );
+    }
+    Caller::new(by_name("plain"), &Direct::default()).expect("the other kinds are not refused");
+    // The kind read alone still refuses its records.
+    let alone =
+        KindDescription::from_value(&by_name("run").to_value().expect("a value")).expect("read");
+    assert!(CSignature::of_slot(&alone, 0).is_err());
+    assert!(Caller::new(Arc::new(alone), &Direct::default()).is_err());
+}
+
+#[test]
+fn records_are_read_and_written_back_as_described() {
+    let run = records_document()
+        .into_iter()
+        .find(|k| k.name() == "run")
+        .expect("read");
+    let arg = &run.slots()[0].args()[1];
+    assert_eq!(
+        arg.ty(),
+        &ArgType::Records {
+            record: "Unit".to_string(),
+            layout: 2_401_305_515
+        }
+    );
+    let again = KindDescription::from_value(&run.to_value().expect("a value")).expect("read");
+    assert_eq!(again, run);
+    assert_eq!(
+        KindDescription::floor_hash_json(
+            &crate::json::write(&run.to_value().unwrap()).expect("JSON")
+        )
+        .expect("hashed"),
+        4_180_370_995
+    );
 }

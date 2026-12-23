@@ -356,6 +356,11 @@ by name, the same a kind class builds. An object kind a slot names is
 found in the document, else among `known` (kind classes or `Kind`s), and
 may be the kind itself or one that names it back; `TypeError` names the
 kind and slot for what is not a description or a type it does not know.
+A kind only Rust and C carry (a slot lending records, or one opening an
+object of such a kind) is answered too, and building it raises
+`TypeError` naming it and why ("the kind `run` is not bound from Python:
+slot `pull` takes records (`Unit`), which only Rust and C carry");
+`generate` writes a comment in its place.
 `kinds.generate(document, *, source="", command="")` answers the module
 of the kinds as typed `Protocol` classes (object kinds first, docs as
 docstrings, `source`/`command` in its first lines); `python -m

@@ -1,0 +1,63 @@
+{
+  "kinds": [
+    {
+      "name": "splitter",
+      "floor_hash": 3663537912,
+      "object": false,
+      "doc": "Splits a text into spans.",
+      "slots": [
+        {
+          "name": "split",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "text",
+              "type": "str"
+            }
+          ],
+          "answer": {
+            "type": "object",
+            "kind": "spans"
+          },
+          "doc": "The words of `text`, as spans this library owns."
+        },
+        {
+          "name": "released",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "How many spans this library has taken back."
+        }
+      ]
+    },
+    {
+      "name": "spans",
+      "floor_hash": 3991702400,
+      "object": true,
+      "doc": "The pieces of a text, as spans its library owns.",
+      "slots": [
+        {
+          "name": "next",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "spans",
+              "type": "records",
+              "record": "Span",
+              "layout": 2827964737
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Writes the next pieces into `spans` from the first slot on (each\nwrite drops what the slot held), answering how many; 0 at the end.\nAfter an error, every slot is a span still: those written included."
+        }
+      ]
+    }
+  ]
+}

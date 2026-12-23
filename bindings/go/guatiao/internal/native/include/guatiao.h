@@ -1909,6 +1909,14 @@ typedef struct guatiao_object {
 
  Check `len` before `ptr`, as with a bytes view: an empty buffer may carry
  a null pointer.
+
+ A slot lending records of a `repr(C)` struct `R` takes
+ `guatiao_records_R` by value, the same shape over `R`: `R *ptr; size_t
+ len;`, which the kind's own header declares beside `R`. `len`
+ initialised records, aligned for `R`; the callee may overwrite one,
+ releasing what it held, and never keeps the slice. A Rust callee answers
+ `GUATIAO_ERR_BAD_VALUE` for a null pointer with a length, a misaligned
+ one, or a length no allocation holds.
  */
 typedef struct guatiao_bytes_mut {
   /*
@@ -2054,7 +2062,8 @@ guatiao_status guatiao_wire_receiver_accept(struct guatiao_wire_receiver *recv,
  declares what `#[guatiao::kind]` refuses included: no slot at all, a
  slot named twice or named `header`, an object kind's `destroy`, an
  argument named twice in one slot, `bytes_mut` on a kind that is not an
- object kind, an object passed or answered on a slot that is not
+ object kind, `records` on a kind that is not an object kind or a slot
+ that is not fallible, an object passed or answered on a slot that is not
  fallible. Required and optional slots come in any order. `why`, which
  may be null, holds that text as a string built in `alloc`, else stays
  ABSENT. `GUATIAO_ERR_ALLOC` for a null or unusable allocator.
@@ -2267,7 +2276,9 @@ guatiao_status guatiao_registry_retire(struct guatiao_registry *reg, struct guat
  account for is released. `GUATIAO_ERR_UNSUPPORTED` when it has no slot
  ([`guatiao_registry_unload_unchecked`] is the caller insisting); the
  library's own status when it refuses, `GUATIAO_ERR_BUSY` from one with
- an instance or object still alive; `GUATIAO_ERR_WRONG_KIND` for a
+ an instance or object still alive, or through whose slots records have
+ crossed (a library written in C says the same once it has handed a
+ record out); `GUATIAO_ERR_WRONG_KIND` for a
  library the host LINKS; `GUATIAO_ERR_NOT_FOUND` for an unknown key.
  Every one of those leaves it registered and mapped.
  `GUATIAO_ERR_INTERNAL` when the loader could not close the mapping, in
@@ -2284,16 +2295,18 @@ guatiao_status guatiao_registry_retire(struct guatiao_registry *reg, struct guat
 guatiao_status guatiao_registry_unload(struct guatiao_registry *reg, struct guatiao_str key);
 
 /*
- [`guatiao_registry_unload`] past the two refusals only the caller can
- overrule: a lease still held, and a library with no `unload` slot. A
- library that has a slot is still asked, and its refusal still stands.
+ [`guatiao_registry_unload`] past the refusals only the caller can
+ overrule: a lease still held, a library with no `unload` slot, and a
+ slot answering `GUATIAO_ERR_BUSY`. A slot is still asked, and any other
+ refusal still stands.
 
  # Safety
 
  As [`guatiao_registry_unload`], and nothing the library handed out is
  alive at all: no handle or pinned answer holding it, no instance, no
- object, no value from its allocator, and no thread of its own still
- running.
+ object, no value from its allocator, no record whose release is the
+ library's code held or being released on any thread, and no thread of
+ its own still running.
  */
 guatiao_status guatiao_registry_unload_unchecked(struct guatiao_registry *reg,
                                                  struct guatiao_str key);

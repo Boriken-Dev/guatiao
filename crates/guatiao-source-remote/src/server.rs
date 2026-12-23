@@ -231,6 +231,13 @@ impl Drop for Handshaking<'_> {
     }
 }
 
+/// Whether a provider's table of `kind` is listed and held: an object
+/// kind is reached through what answers it, and a kind only Rust and C
+/// carry is not served at all, the provider's other kinds still are.
+fn served_alone(kind: &KindDescription) -> bool {
+    !kind.object() && kind.only_rust_and_c().is_none()
+}
+
 fn link_key(link: &Arc<Inner>) -> usize {
     Arc::as_ptr(link).addr()
 }
@@ -308,7 +315,7 @@ impl ServerInner {
                     let Some(kind) = kinds.get(kind_name) else {
                         continue;
                     };
-                    if kind.object() {
+                    if !served_alone(kind) {
                         continue;
                     }
                     let Ok(remote) = DescribedRemote::new(p.view(), self.caller(kind)?) else {
@@ -383,7 +390,7 @@ impl ServerInner {
                 let Some(kind) = kinds.get(kind_name) else {
                     continue;
                 };
-                if kind.object() {
+                if !served_alone(kind) {
                     continue;
                 }
                 let Ok(remote) = DescribedRemote::new(p.view(), self.caller(kind)?) else {
@@ -499,7 +506,7 @@ impl Handler for ServerInner {
                 let Some(kind) = kinds.get(kind_name) else {
                     continue;
                 };
-                if kind.object() {
+                if !served_alone(kind) {
                     continue;
                 }
                 let caller = self.caller(kind)?;

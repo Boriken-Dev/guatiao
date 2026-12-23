@@ -638,14 +638,16 @@ class Registry:
         library pinned through the host's services); then the library's
         own `unload` function is asked, its promise that what it can
         account for is released: `guatiao.Busy` again while an instance or
-        object it handed out is alive; `guatiao.Unsupported`
+        object it handed out is alive, or for good once records crossed
+        its slots (Rust and C only); `guatiao.Unsupported`
         when it has no such function and so promises nothing;
         `guatiao.WrongKind` when it is linked into the host rather than
         mapped; `guatiao.NotFound` for an unknown key. A refusal leaves it
         loaded.
 
-        `unchecked=True` is the caller insisting on a library with no
-        `unload` function: nothing it handed out is alive at all. Either
+        `unchecked=True` is the caller insisting, past a held handle, a
+        missing `unload` function and one answering busy: nothing it
+        handed out is alive at all, records included. Either
         way, no table, `ctx` or borrowed schema taken from the library is
         used again."""
         lib = _lib.core()

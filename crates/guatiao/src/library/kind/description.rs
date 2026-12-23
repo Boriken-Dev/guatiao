@@ -139,6 +139,14 @@ pub enum ArgType {
     Bytes,
     /// The caller's bytes to write into (`guatiao_bytes_mut`).
     BytesMut,
+    /// The caller's records, lent for the call (`guatiao_records_<record>`):
+    /// a slice of a `repr(C)` struct only Rust and C carry.
+    Records {
+        /// The record's name, as C names its struct.
+        record: String,
+        /// Its layout number (`RecordLayout::LAYOUT`).
+        layout: u32,
+    },
     /// A tree, and how it crosses; `nullable` only for a borrowed value.
     Tree {
         /// Which tree.
@@ -253,7 +261,22 @@ pub struct KindDescription {
     object: bool,
     doc: Option<String>,
     slots: Vec<SlotDescription>,
+    carried: Carried,
 }
+
+/// Why only Rust and C carry a kind, or `None`: what its document says
+/// about it, which two readings of the same kind may differ in without the
+/// kind differing.
+#[derive(Debug, Clone, Default)]
+struct Carried(Option<String>);
+
+impl PartialEq for Carried {
+    fn eq(&self, _: &Carried) -> bool {
+        true
+    }
+}
+
+impl Eq for Carried {}
 
 /// Why a value is not a description: where, and what was wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -394,6 +417,15 @@ fn arg(value: &Value, at: &str) -> Result<ArgDescription, DescriptionError> {
             "str" => ArgType::Str,
             "bytes" => ArgType::Bytes,
             "bytes_mut" => ArgType::BytesMut,
+            "records" => {
+                let record = text(map, at, "record")?.to_string();
+                let layout = u32::from_value(
+                    map.get("layout")
+                        .ok_or_else(|| DescriptionError::new(under(at, "layout"), "is missing"))?,
+                )
+                .map_err(|_| DescriptionError::new(under(at, "layout"), "is not a u32"))?;
+                ArgType::Records { record, layout }
+            }
             "object" => {
                 let kind = text(map, at, "kind")?.to_string();
                 let pass = pass_of(map, at)?;
@@ -467,6 +499,20 @@ fn slot(value: &Value, at: &str) -> Result<SlotDescription, DescriptionError> {
     })
 }
 
+/// Why only Rust and C carry a kind whose slots these are: the first slot
+/// taking records, named with its record.
+fn takes_records(slots: &[SlotDescription]) -> Option<String> {
+    slots.iter().find_map(|slot| {
+        slot.args.iter().find_map(|a| match &a.ty {
+            ArgType::Records { record, .. } => Some(format!(
+                "slot `{}` takes records (`{record}`), which only Rust and C carry",
+                slot.name
+            )),
+            _ => None,
+        })
+    })
+}
+
 /// A kind's `slots`: at least one, each name once and none `header`, an
 /// object kind's never `destroy`, each argument named once, `bytes_mut` on
 /// an object kind only and an object only on a fallible slot: what
@@ -491,6 +537,28 @@ fn slots_of(map: &Map, at: &str, object: bool) -> Result<Vec<SlotDescription>, D
                     format!("names `{}` a second time", a.name),
                 ));
             }
+        }
+        let records = slot
+            .args
+            .iter()
+            .position(|a| matches!(a.ty, ArgType::Records { .. }));
+        if let Some(j) = records
+            && !object
+        {
+            return Err(DescriptionError::new(
+                format!("{here}.args[{j}].type"),
+                "is `records`, the caller's records written in place, which cross on an object \
+                 kind only",
+            ));
+        }
+        if let Some(j) = records
+            && !slot.fallible
+        {
+            return Err(DescriptionError::new(
+                format!("{here}.args[{j}].type"),
+                "is `records`, which cross on a fallible slot only: a refused slice is answered \
+                 as an error",
+            ));
         }
         if let Some(j) = slot.args.iter().position(|a| a.ty == ArgType::BytesMut)
             && !object
@@ -565,12 +633,14 @@ impl KindDescription {
         .map_err(|_| DescriptionError::new(under(at, "floor_hash"), "is not a u32"))?;
         let object = flag(map, at, "object", None)?;
         let slots = slots_of(map, at, object)?;
+        let carried = Carried(takes_records(&slots));
         Ok(KindDescription {
             name,
             floor_hash,
             object,
             doc: doc(map, at)?,
             slots,
+            carried,
         })
     }
 
@@ -582,7 +652,67 @@ impl KindDescription {
         for (i, k) in list_at(map, "", "kinds")?.iter().enumerate() {
             kinds.push(Self::read(k, &format!("kinds[{i}]"))?);
         }
+        Self::carry_refusals(&mut kinds);
         Ok(kinds)
+    }
+
+    /// Marks every kind of `kinds` that takes or answers an object of a
+    /// kind only Rust and C carry as carried by them alone too, whatever
+    /// the path between the two, so [`only_rust_and_c`](Self::only_rust_and_c)
+    /// names both (`` `converter` opens a `run`: `` then the other's
+    /// reason). [`document`](Self::document) does it for the kinds it
+    /// reads; a collection of kinds added one at a time does it again
+    /// after each.
+    pub fn carry_refusals(kinds: &mut [KindDescription]) {
+        loop {
+            let mut changed = false;
+            for i in 0..kinds.len() {
+                if kinds[i].carried.0.is_some() {
+                    continue;
+                }
+                let opened = kinds[i].opens().find_map(|other| {
+                    kinds
+                        .iter()
+                        .find(|k| k.name == other && k.name != kinds[i].name)
+                        .and_then(|k| k.carried.0.as_ref())
+                        .map(|why| format!("`{}` opens a `{other}`: {why}", kinds[i].name))
+                });
+                if let Some(why) = opened {
+                    kinds[i].carried = Carried(Some(why));
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// The kinds of the objects its slots take, lend or answer, in table
+    /// order.
+    fn opens(&self) -> impl Iterator<Item = &str> {
+        self.slots.iter().flat_map(|s| {
+            let taken = s.args.iter().filter_map(|a| match &a.ty {
+                ArgType::Object { kind, .. } => Some(kind.as_str()),
+                _ => None,
+            });
+            let answered = match &s.answer {
+                Some(AnswerType::Object { kind }) => Some(kind.as_str()),
+                _ => None,
+            };
+            taken.chain(answered)
+        })
+    }
+
+    /// Why only Rust and C carry this kind, as one sentence: a slot of it
+    /// takes records (`slot `pull` takes records (`Unit`), which only Rust
+    /// and C carry`), or, read in a document, a slot of it takes or answers
+    /// an object of such a kind (`` `converter` opens a `run`: `` then the
+    /// other's reason). `None` for a kind every language carries. A table
+    /// built at run time refuses such a kind, and so does every binding
+    /// but Rust's and C's.
+    pub fn only_rust_and_c(&self) -> Option<&str> {
+        self.carried.0.as_deref()
     }
 
     /// Reads a document from its JSON text, as a provider carries it in
@@ -725,6 +855,11 @@ fn arg_value(arg: &ArgDescription, alloc: Alloc) -> Result<Value, ValueError> {
         ArgType::Str => put(&mut map, "type", "str", alloc)?,
         ArgType::Bytes => put(&mut map, "type", "bytes", alloc)?,
         ArgType::BytesMut => put(&mut map, "type", "bytes_mut", alloc)?,
+        ArgType::Records { record, layout } => {
+            put(&mut map, "type", "records", alloc)?;
+            put(&mut map, "record", record.as_str(), alloc)?;
+            put(&mut map, "layout", *layout, alloc)?;
+        }
         ArgType::Tree {
             tree,
             pass,

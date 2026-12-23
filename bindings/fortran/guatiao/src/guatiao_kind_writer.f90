@@ -29,6 +29,7 @@ module guatiao_kind_writer
     character(:), allocatable :: type      ! as the description spells it
     character(:), allocatable :: pass      ! borrowed, taken, lent; '' for none
     character(:), allocatable :: kind      ! an object's kind, as its Fortran type
+    character(:), allocatable :: record    ! the record records lend, Rust's and C's alone
     logical :: nullable = .false.
   end type
 
@@ -45,6 +46,7 @@ module guatiao_kind_writer
     integer(int64) :: floor_hash = 0
     logical :: object = .false.
     type(gk_slot), allocatable :: slots(:)
+    character(:), allocatable :: only_rust_and_c  ! why only Rust and C carry it, or ''
   end type
 
   ! Text written so far: `text(:n)`. It grows by doubling, never by
@@ -63,7 +65,10 @@ contains
   !> The module named `module` for the kinds document `document` (its JSON
   !> text); `source` names the document in the module's first line.
   !> GUATIAO_ERR_BAD_VALUE, `errmsg` naming the place, for a document
-  !> that is no description or holds what this binding cannot carry.
+  !> that is no description or holds what this binding cannot carry. A
+  !> kind only Rust and C carry (one lending records, or one taking or
+  !> answering an object of such a kind) is left out, a comment in the
+  !> module saying why; the document's other kinds are written.
   recursive subroutine guatiao_kinds_source(document, module, source, text, stat, errmsg)
     character(*), intent(in) :: document, module, source
     character(:), allocatable, intent(out) :: text
@@ -71,7 +76,7 @@ contains
     character(:), allocatable, intent(inout), optional :: errmsg
     type(guatiao_value) :: doc, why
     type(gk_kind), allocatable :: kinds(:)
-    character(:), allocatable :: msg
+    character(:), allocatable :: msg, left
     type(c_ptr) :: root, why_root
     integer :: st
     text = ''
@@ -84,10 +89,10 @@ contains
       if (st /= GUATIAO_OK) msg = source // ': ' // why%string_or('not a kinds document')
     end if
     if (st == GUATIAO_OK) then
-      call read_kinds(doc, kinds, msg)
+      call read_kinds(doc, kinds, left, msg)
       if (len(msg) == 0) call name_arguments(kinds, msg)
       if (len(msg) == 0) call check_names(kinds, module, msg)
-      if (len(msg) == 0) call emit_module(kinds, module, source, text, msg)
+      if (len(msg) == 0) call emit_module(kinds, left, module, source, text, msg)
       if (len(msg) > 0) then
         st = GUATIAO_ERR_BAD_VALUE
         msg = source // ': ' // msg
@@ -215,12 +220,16 @@ contains
     t%type = text_at(v, 'type')
     t%pass = text_at(v, 'pass')
     t%kind = text_at(v, 'kind')
+    t%record = text_at(v, 'record')
     t%nullable = bool_at(v, 'nullable')
   end subroutine
 
-  recursive subroutine read_kinds(doc, kinds, why)
+  ! Reads the kinds of `doc`. A kind only Rust and C carry is left out of
+  ! `kinds`, and `left` holds a comment line per such kind saying why.
+  recursive subroutine read_kinds(doc, kinds, left, why)
     type(guatiao_value), intent(in) :: doc
     type(gk_kind), allocatable, intent(out) :: kinds(:)
+    character(:), allocatable, intent(out) :: left
     character(:), allocatable, intent(inout) :: why
     type(guatiao_value) :: list, k, slots, s, args, a, at
     integer :: i, j, m, n
@@ -256,6 +265,13 @@ contains
         if (kinds(i)%slots(j)%answers) call read_type(a, kinds(i)%slots(j)%answer)
       end do
     end do
+    call mark_only_rust_and_c(kinds)
+    left = ''
+    do i = 1, size(kinds)
+      if (len(kinds(i)%only_rust_and_c) > 0) left = left // '! The kind ' // kinds(i)%name // &
+        ' is not written for Fortran:' // LF // '!   ' // kinds(i)%only_rust_and_c // '.' // LF
+    end do
+    kinds = pack(kinds, [(len(kinds(i)%only_rust_and_c) == 0, i = 1, size(kinds))])
     ! An object kind a slot names is one of these, by its Fortran name.
     do i = 1, size(kinds)
       do j = 1, size(kinds(i)%slots)
@@ -285,6 +301,72 @@ contains
       end do
       why = where // ': the object kind ' // t%kind // ' is not in this document'
     end subroutine
+  end subroutine
+
+  ! Says, in each kind's only_rust_and_c, why only Rust and C carry it, in
+  ! the core's words: a slot of it takes records, the caller's records
+  ! written in place as a bytes_mut is ("slot `pull` takes records
+  ! (`Unit`), which only Rust and C carry"), or a slot of it takes or
+  ! answers an object of such a kind ("`converter` opens a `run`: " then
+  ! the other's reason), whatever the path between the two. The library
+  ! refused records where none crosses when it read the document.
+  recursive subroutine mark_only_rust_and_c(kinds)
+    type(gk_kind), intent(inout) :: kinds(:)
+    integer :: i, j, m, n
+    logical :: changed
+    do i = 1, size(kinds)
+      kinds(i)%only_rust_and_c = ''
+      do j = 1, size(kinds(i)%slots)
+        do m = 1, size(kinds(i)%slots(j)%args)
+          if (kinds(i)%slots(j)%args(m)%type == 'records' .and. len(kinds(i)%only_rust_and_c) == 0) &
+            kinds(i)%only_rust_and_c = 'slot `' // kinds(i)%slots(j)%name // '` takes records (`' // &
+              kinds(i)%slots(j)%args(m)%record // '`), which only Rust and C carry'
+        end do
+      end do
+    end do
+    changed = .true.
+    do while (changed)
+      changed = .false.
+      do i = 1, size(kinds)
+        if (len(kinds(i)%only_rust_and_c) > 0) cycle
+        n = opened(kinds(i))
+        if (n > 0) then
+          kinds(i)%only_rust_and_c = '`' // kinds(i)%name // '` opens a `' // kinds(n)%name // '`: ' // &
+            kinds(n)%only_rust_and_c
+          changed = .true.
+        end if
+      end do
+    end do
+  contains
+    ! The first kind other than `k` a slot of `k` takes or answers an
+    ! object of that only Rust and C carry, in table order; 0 for none.
+    recursive integer function opened(k) result(at)
+      type(gk_kind), intent(in) :: k
+      integer :: j2, m2
+      at = 0
+      do j2 = 1, size(k%slots)
+        do m2 = 1, size(k%slots(j2)%args)
+          at = carrier(k%slots(j2)%args(m2), k%name)
+          if (at > 0) return
+        end do
+        if (k%slots(j2)%answers) at = carrier(k%slots(j2)%answer, k%name)
+        if (at > 0) return
+      end do
+    end function
+
+    recursive integer function carrier(t, self) result(at)
+      type(gk_type), intent(in) :: t
+      character(*), intent(in) :: self
+      integer :: n2
+      at = 0
+      if (t%type /= 'object' .or. t%kind == self) return
+      do n2 = 1, size(kinds)
+        if (kinds(n2)%name == t%kind .and. len(kinds(n2)%only_rust_and_c) > 0) then
+          at = n2
+          return
+        end if
+      end do
+    end function
   end subroutine
 
   ! A Fortran name for `s`: letters, digits and underscores, starting
@@ -690,6 +772,10 @@ contains
     select case (t%type)
     case ('str', 'bytes', 'bytes_mut')
       return
+    case ('records')
+      ! A bytes_mut of records: read_kinds leaves its kind out.
+      why = where // ': records cross from Rust and C only'
+      return
     case ('map', 'list')
       return
     case ('value')
@@ -889,9 +975,9 @@ contains
 
   ! ---- the module ------------------------------------------------------------
 
-  recursive subroutine emit_module(kinds, module, source, text, why)
+  recursive subroutine emit_module(kinds, left, module, source, text, why)
     type(gk_kind), intent(in) :: kinds(:)
-    character(*), intent(in) :: module, source
+    character(*), intent(in) :: left, module, source
     character(:), allocatable, intent(out) :: text
     character(:), allocatable, intent(inout) :: why
     type(gk_out) :: o
@@ -951,6 +1037,7 @@ contains
     call put(o, '!> (`<kind>_kind()`), a serving function naming the optional slots a provider')
     call put(o, '!> overrides, and a bind(c) procedure per slot serving a table to any caller.')
     call put(o, 'module ' // module)
+    if (len(left) > 0) call append(o, left)
     call put(o, '  use, intrinsic :: iso_c_binding')
     call put(o, '  use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64')
     call put(o, '  use guatiao')

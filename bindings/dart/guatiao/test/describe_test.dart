@@ -15,7 +15,8 @@ import 'dart:io';
 import 'package:guatiao/describe.dart';
 import 'package:guatiao/src/kind_describer.dart'
     show checkKinds, describedText, floorHashOf;
-import 'package:guatiao/src/kind_generator.dart' show generateKinds;
+import 'package:guatiao/src/kind_generator.dart'
+    show generateKinds, generateRemoteKinds, onlyRustAndC;
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -127,6 +128,16 @@ abstract interface class Summer {
         );
         if (by == 'every reader') {
           expect(() => checkKinds(document), says, reason: v['name'] as String);
+        } else if ((v['why'] as String).contains('only Rust and C carry')) {
+          // Left out, a comment saying why in its place.
+          checkKinds(document);
+          for (final write in [generateKinds, generateRemoteKinds]) {
+            expect(
+              write(document),
+              contains(v['why'] as String),
+              reason: v['name'] as String,
+            );
+          }
         } else {
           checkKinds(document);
           expect(
@@ -140,6 +151,82 @@ abstract interface class Summer {
       expect(ran, greaterThanOrEqualTo(6));
     },
   );
+
+  test('leaves out a kind lending records, and one opening it, by name', () {
+    const units = {
+      'name': 'units',
+      'type': 'records',
+      'record': 'Unit',
+      'layout': 2401305515,
+    };
+    final document = <String, Object?>{
+      'kinds': [
+        {
+          'name': 'converter',
+          'floor_hash': 2,
+          'object': false,
+          'slots': [
+            {
+              'name': 'open',
+              'required': true,
+              'fallible': true,
+              'args': <Object?>[],
+              'answer': {'type': 'object', 'kind': 'run'},
+            },
+          ],
+        },
+        {
+          'name': 'run',
+          'floor_hash': 4180370995,
+          'object': true,
+          'slots': [
+            {
+              'name': 'pull',
+              'required': true,
+              'fallible': true,
+              'args': [units],
+              'answer': {'type': 'u64'},
+            },
+          ],
+        },
+        {
+          'name': 'plain',
+          'floor_hash': 3,
+          'object': false,
+          'slots': [
+            {
+              'name': 'n',
+              'required': true,
+              'fallible': false,
+              'args': <Object?>[],
+              'answer': {'type': 'u32'},
+            },
+          ],
+        },
+      ],
+    };
+    const why =
+        'slot `pull` takes records (`Unit`), which only Rust and C carry';
+    expect(onlyRustAndC((document['kinds']! as List).cast()), {
+      'run': why,
+      'converter': '`converter` opens a `run`: $why',
+    });
+    for (final text in [
+      generateKinds(document),
+      generateRemoteKinds(document),
+    ]) {
+      expect(text, contains('class Plain'));
+      expect(text, isNot(contains('class Run')));
+      expect(text, isNot(contains('class Converter')));
+      expect(
+        text,
+        contains(
+          '// The kind converter is not written for Dart: '
+          '`converter` opens a `run`: $why.',
+        ),
+      );
+    }
+  });
 
   test('the floor hash is the one Rust gives the shared vectors', () {
     final file =

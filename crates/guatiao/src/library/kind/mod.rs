@@ -109,6 +109,17 @@ pub trait Kind: 'static {
         0
     }
 
+    /// Whether records have crossed a slot of this kind, served or called
+    /// in this image, or of a kind its slots take, lend or answer: once
+    /// they have, the code that releases one may be this image's, on any
+    /// thread, at any time. `seen` stops a cycle of kinds. What a derived
+    /// library's `unload` refuses on for good; a hand-written kind notes
+    /// nothing.
+    #[doc(hidden)]
+    fn records_crossed(_seen: &mut Vec<&'static str>) -> bool {
+        false
+    }
+
     /// Pushes this kind's description onto `out`, then those of every
     /// object kind its slots take, lend or answer, transitively and from
     /// whichever crate declares them, each once: `seen` holds the names
@@ -473,6 +484,7 @@ mod description;
 mod object;
 mod parts;
 mod proxy;
+mod records;
 // Tables built at run time from a description, over a `Mechanism`.
 // Carries `unsafe`, listed in `tests/forbid_unsafe_per_module.rs`.
 mod runtime;
@@ -482,6 +494,7 @@ pub use self::description::*;
 pub use self::object::*;
 pub use self::parts::*;
 pub use self::proxy::*;
+pub use self::records::*;
 pub use self::runtime::*;
 pub use self::shim::*;
 

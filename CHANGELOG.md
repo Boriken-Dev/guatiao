@@ -14,6 +14,33 @@ write now.
 
 ### Added
 
+- **A slot of an object kind may lend records: `&mut [R]`.** `#[derive(RecordLayout)]`
+  on a `repr(C)` struct of fixed-size integers, `usize`, `isize`, floats,
+  raw pointers, `Option` of an `extern "C"` function, arrays and other
+  records (or a `repr(transparent)` wrapper over one) states its shape and
+  computes `RecordLayout::LAYOUT`; `unsafe impl Record` promises every value
+  safe code makes may cross. `#[guatiao::kind(object, records(R = 0x...))]`
+  writes the layout into the kind, checked at compile time against the
+  derived one (the error names the right number), and the floor hash
+  spells the slot `&mut[R#xxxxxxxx]`. C passes `guatiao_records_<R> { ptr,
+  len }`, checked for alignment and length on entry; nothing is allocated
+  or copied per record. A kind's description writes the argument as
+  `{"type": "records", "record": "R", "layout": N}`.
+  `examples/record_kind` declares one, `examples/record_words` and
+  `record_kind/c/record_words.c` serve it, and `examples/record_host`
+  calls them from Rust and from C.
+- **Only Rust and C carry a kind lending records, and every other side
+  says so by name.** `KindDescription::only_rust_and_c()` is the sentence
+  ("slot `pull` takes records (`Unit`), which only Rust and C carry"; a
+  kind opening an object of one: "`converter` opens a `run`: ..."), and
+  `KindDescription::carry_refusals` marks the openers among kinds read one
+  by one, as `document` does. Tables built at run time refuse such a kind
+  (`TableError::OnlyRustAndC`), so do guatiao-bridge's `Kinds`, and a
+  remote server leaves it out of its catalog. Python's `kinds_of()` and
+  Node's `kindsOf()` raise on reaching one, and their generators, Dart's
+  and Fortran's write a comment in its place; Go's `guatiao-kind` refuses
+  it; Julia's, R's and MATLAB's readers warn and leave it out; C++'s kind
+  check fails. The description's other kinds are read as before.
 - **guatiao-libffi's `gate`: a served function any thread may call.**
   `guatiao_gate.h` (`guatiao_gate_new`, `_wrap`, `_run`, `_enter`,
   `_leave`, `_close`) puts a function in front of one only a home may run
@@ -2115,6 +2142,16 @@ write now.
 
 ### Changed
 
+- **A library through which records crossed stays mapped.** From the
+  first record lent through its slots, the `unload` slot `providers!`
+  writes answers `GUATIAO_ERR_BUSY` for good, so `unload` and `collect`
+  leave it mapped: releasing a record runs the library's code, on any
+  thread. A library written in C says the same from its own slot.
+- **`unload_unchecked` overrules a slot answering `GUATIAO_ERR_BUSY`**,
+  beside a held lease and a missing slot; any other refusal still stands.
+  It is the host's word that nothing the library handed out is alive,
+  records included (`Registry::unload_unchecked`,
+  `guatiao_registry_unload_unchecked`, and each binding's).
 - **`guatiao_flutter` draws with `package:material_ui`** in place of
   `package:flutter/material.dart`, which Flutter deprecates in its favour:
   a form follows the theme of an app built on that package, where the two

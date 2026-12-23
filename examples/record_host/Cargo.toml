@@ -1,0 +1,18 @@
+[package]
+name = "record_host"
+description = "Hosts in Rust and C of the example kind lending records, over libraries in Rust and C"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[dev-dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider", "load"] }
+record_kind = { path = "../record_kind" }
+# Built for its file, which the tests load.
+record_words = { path = "../record_words" }
+
+[lints]
+workspace = true

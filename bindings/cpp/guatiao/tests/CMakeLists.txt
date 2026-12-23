@@ -82,6 +82,14 @@ guatiao_check_kinds(cpp_kind_check_refuses_missing_sensitive
                     HEADER kind_check/missing_sensitive.hpp
                     DESCRIPTION kind_check/vault.kinds.json
                     EXPECT "vault.pin: described sensitive, declared required")
+guatiao_check_kinds(cpp_kind_check_refuses_a_kind_lending_records
+                    HEADER kind_check/records_kind.hpp
+                    DESCRIPTION kind_check/records.kinds.json
+                    EXPECT "run: the kind run is not declared in C\\+\\+: slot `pull` takes records \\(`Unit`\\), which only Rust and C carry")
+guatiao_check_kinds(cpp_kind_check_refuses_a_kind_opening_one_lending_records
+                    HEADER kind_check/records_kind.hpp
+                    DESCRIPTION kind_check/records.kinds.json
+                    EXPECT "converter: the kind converter is not declared in C\\+\\+: `converter` opens a `run`: slot `pull` takes records \\(`Unit`\\), which only Rust and C carry")
 guatiao_check_kinds(cpp_kind_check_refuses_extra_sensitive
                     HEADER kind_check/extra_sensitive.hpp
                     DESCRIPTION kind_check/vault.kinds.json

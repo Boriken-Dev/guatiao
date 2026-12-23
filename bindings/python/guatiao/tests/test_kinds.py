@@ -301,11 +301,46 @@ def test_what_the_shared_vectors_refuse_is_refused_by_the_library_or_by_its_own_
     assert len(ours) >= 6
     for v in ours:
         kind = {"name": v["name"], "floor_hash": 1, "object": v["object"], "slots": v["slots"]}
-        with pytest.raises(TypeError, match=v["why"]):
-            kinds.kinds_of({"kinds": [kind, *v.get("with", [])]})
+        document = {"kinds": [kind, *v.get("with", [])]}
+        why = re.escape(v["why"])
+        if "only Rust and C carry" in v["why"]:
+            # The kind is read and refused where it is used; generated, it
+            # is a comment saying why.
+            with pytest.raises(TypeError, match=why):
+                kinds.kinds_of(document)[v["name"]].methods
+            assert re.search(why, kinds.generate(document))
+            continue
+        with pytest.raises(TypeError, match=why):
+            kinds.kinds_of(document)
         if v["by"] == "every reader":
-            with pytest.raises(BadValue, match=v["why"]):
+            with pytest.raises(BadValue, match=why):
                 _description.floor_hash_of(v["object"], v["slots"])
+
+
+def _records_document():
+    unit = {"name": "units", "type": "records", "record": "Unit", "layout": 2401305515}
+    run = {
+        "name": "run",
+        "floor_hash": 4180370995,
+        "object": True,
+        "slots": [{"name": "pull", "required": True, "fallible": True, "args": [unit], "answer": {"type": "u64"}}],
+    }
+    converter = {"name": "converter", "floor_hash": 2, "object": False, "slots": [_opens("open", None, "run")]}
+    plain = {"name": "plain", "floor_hash": 3, "object": False, "slots": [_text_slot("name")]}
+    return {"kinds": [converter, run, plain]}
+
+
+def test_a_kind_lending_records_and_one_opening_it_are_refused_by_name_and_the_rest_read():
+    loaded = kinds.kinds_of(_records_document())
+    assert [m.name for m in loaded["plain"].methods] == ["name"]
+    why = "slot `pull` takes records (`Unit`), which only Rust and C carry"
+    with pytest.raises(TypeError, match=re.escape(f"the kind `run` is not bound from Python: {why}")):
+        loaded["run"].methods
+    with pytest.raises(TypeError, match=re.escape(f"`converter` opens a `run`: {why}")):
+        loaded["converter"].methods
+    written = kinds.generate(_records_document())
+    assert "class Plain(" in written and "class Run(" not in written and "class Converter(" not in written
+    assert f"# The kind `converter` is not written for Python: `converter` opens a `run`: {why}." in written
 
 
 def test_an_optional_slot_may_come_between_required_ones():
