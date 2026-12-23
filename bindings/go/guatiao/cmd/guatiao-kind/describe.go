@@ -63,6 +63,10 @@ type outType struct {
 	Kind     string `json:"kind,omitempty"`
 	Pass     string `json:"pass,omitempty"`
 	Nullable bool   `json:"nullable,omitempty"`
+	// A records argument's record and layout: no Go method lends records,
+	// so these are only read back, as the shared vectors write them.
+	Record string `json:"record,omitempty"`
+	Layout uint32 `json:"layout,omitempty"`
 }
 
 // describeScalars are the description's scalar types, by the Go type a

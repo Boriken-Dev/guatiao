@@ -109,6 +109,11 @@ func readTable(header, name string) (*cTable, error) {
 			switch {
 			case prm.typ == "guatiao_bytes_mut" && !t.object:
 				return nil, fmt.Errorf("%s.%s(%s): bytes written in place cross on an object kind only", name, s.name, prm.name)
+			case strings.HasPrefix(prm.typ, "guatiao_records_"):
+				// A bytes_mut of records. A header does not say which kind an
+				// object is, so a kind opening this one is not seen here.
+				return nil, fmt.Errorf("the kind %s is not written for Go: slot `%s` takes records (`%s`), which only Rust and C carry",
+					name, s.name, strings.TrimPrefix(prm.typ, "guatiao_records_"))
 			case !fallible && strings.HasPrefix(strings.TrimPrefix(prm.typ, "const "), "guatiao_object"):
 				// Its table is checked where it arrives, which only a fallible slot can refuse.
 				return nil, fmt.Errorf("%s.%s(%s): an object crosses on a fallible slot only", name, s.name, prm.name)

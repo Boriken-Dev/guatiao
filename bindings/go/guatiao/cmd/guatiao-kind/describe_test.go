@@ -394,10 +394,11 @@ func TestAHeaderTableNoTraitDeclaresIsRefused(t *testing.T) {
 			"\n} w_vtable;\n#define w_vtable_FLOOR_HASH 1\n"
 	}
 	for slot, says := range map[string]string{
-		"  guatiao_status (*header)(void *ctx);":                                          "the table's first field",
-		"  guatiao_status (*read)(void *ctx, const guatiao_object *memo, uint64_t *out);": "on a fallible slot only",
-		"  guatiao_status (*give)(void *ctx, guatiao_object memo);":                       "on a fallible slot only",
-		"  guatiao_status (*open)(void *ctx, guatiao_object *out);":                       "on a fallible slot only",
+		"  guatiao_status (*header)(void *ctx);":                                                                                                      "the table's first field",
+		"  guatiao_status (*read)(void *ctx, const guatiao_object *memo, uint64_t *out);":                                                             "on a fallible slot only",
+		"  guatiao_status (*give)(void *ctx, guatiao_object memo);":                                                                                   "on a fallible slot only",
+		"  guatiao_status (*open)(void *ctx, guatiao_object *out);":                                                                                   "on a fallible slot only",
+		"  void (*destroy)(void *ctx);\n  guatiao_status (*pull)(void *ctx, guatiao_records_Unit units, uint64_t *out, guatiao_provider_error *err);": "the kind w_vtable is not written for Go: slot `pull` takes records (`Unit`), which only Rust and C carry",
 	} {
 		if _, err := readTable(table(slot), "w_vtable"); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", slot, err)
@@ -463,5 +464,38 @@ func TestDescriptionWritesASlotsKeysInTheCoreOrder(t *testing.T) {
 			t.Fatalf("%q is out of order in %s", key, text)
 		}
 		at = next
+	}
+}
+
+// A kind lending records, and one opening it, are refused by name where
+// glue is asked of them; the document's other kinds are written.
+func TestAKindLendingRecordsAndOneOpeningItAreRefusedByName(t *testing.T) {
+	doc := `{"kinds": [
+  {"name": "converter", "floor_hash": 2, "object": false, "slots": [
+    {"name": "open", "required": true, "fallible": true, "args": [], "answer": {"type": "object", "kind": "run"}}]},
+  {"name": "run", "floor_hash": 4180370995, "object": true, "slots": [
+    {"name": "pull", "required": true, "fallible": true,
+     "args": [{"name": "units", "type": "records", "record": "Unit", "layout": 2401305515}], "answer": {"type": "u64"}}]},
+  {"name": "plain", "floor_hash": 3, "object": false, "slots": [
+    {"name": "n", "required": true, "fallible": true, "args": [], "answer": {"type": "u32"}}]}]}`
+	why := "slot `pull` takes records (`Unit`), which only Rust and C carry"
+	for kind, says := range map[string]string{
+		"run":       "the kind run is not written for Go: " + why,
+		"converter": "the kind converter is not written for Go: `converter` opens a `run`: " + why,
+		"plain":     "",
+	} {
+		src := "package probe\n\n//guatiao:kind " + kind + "\ntype K interface {\n\tN() (uint32, error)\n}\n"
+		dir := pkg(t, src, "")
+		if err := os.WriteFile(filepath.Join(dir, "k.kinds.json"), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := run(dir, "k.kinds.json", "guatiao_kinds", false)
+		if says == "" {
+			if err != nil {
+				t.Errorf("%s: %v", kind, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%s: %v", kind, err)
+		}
 	}
 }

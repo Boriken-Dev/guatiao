@@ -37,6 +37,8 @@ type argDescription struct {
 	Type string `json:"type"`
 	Pass string `json:"pass"`
 	Kind string `json:"kind"`
+	// The record a records argument lends, Rust's and C's alone.
+	Record string `json:"record"`
 }
 
 // cScalars are the C types a description's scalar types are, as a kind
@@ -92,6 +94,9 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 	if found == nil {
 		return nil, fmt.Errorf("the document describes no kind %s", kind)
 	}
+	if why, ok := onlyRustAndC(doc)[kind]; ok {
+		return nil, fmt.Errorf("the kind %s is not written for Go: %s", kind, why)
+	}
 	t := &cTable{name: table, floorHash: found.FloorHash, object: found.Object}
 	for _, s := range found.Slots {
 		where := kind + "." + s.Name
@@ -121,6 +126,49 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 		t.slots = append(t.slots, slot)
 	}
 	return t, nil
+}
+
+// onlyRustAndC says, by name, why only Rust and C carry each kind of doc
+// that they alone do, in the core's words: a slot of it takes records,
+// the caller's records written in place as a bytes_mut is ("slot `pull`
+// takes records (`Unit`), which only Rust and C carry"), or a slot of it
+// takes or answers an object of such a kind ("`converter` opens a `run`: "
+// then the other's reason), whatever the path between the two. The
+// library's reader has refused records where none crosses.
+func onlyRustAndC(doc *kindsDocument) map[string]string {
+	why := map[string]string{}
+	for _, k := range doc.Kinds {
+		for _, s := range k.Slots {
+			for _, a := range s.Args {
+				if _, done := why[k.Name]; a.Type == "records" && !done {
+					why[k.Name] = fmt.Sprintf("slot `%s` takes records (`%s`), which only Rust and C carry", s.Name, a.Record)
+				}
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, k := range doc.Kinds {
+			if _, done := why[k.Name]; done {
+				continue
+			}
+		opens:
+			for _, s := range k.Slots {
+				named := append([]argDescription{}, s.Args...)
+				if s.Answer != nil {
+					named = append(named, *s.Answer)
+				}
+				for _, a := range named {
+					if other, ok := why[a.Kind]; ok && a.Type == "object" && a.Kind != k.Name {
+						why[k.Name] = fmt.Sprintf("`%s` opens a `%s`: %s", k.Name, a.Kind, other)
+						changed = true
+						break opens
+					}
+				}
+			}
+		}
+	}
+	return why
 }
 
 // cName is an argument's name in the slot's prototype, as a kind header
@@ -157,6 +205,9 @@ func cArg(a argDescription, where string) (string, error) {
 		return "guatiao_bytes", nil
 	case "bytes_mut":
 		return "guatiao_bytes_mut", nil
+	case "records":
+		// A bytes_mut of records: onlyRustAndC refuses its kind first.
+		return "", fmt.Errorf("%s(%s): records cross from Rust and C only", where, a.Name)
 	case "object":
 		switch a.Pass {
 		case "taken":
