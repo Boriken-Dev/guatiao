@@ -473,6 +473,7 @@ mod description;
 mod object;
 mod parts;
 mod proxy;
+mod records;
 // Tables built at run time from a description, over a `Mechanism`.
 // Carries `unsafe`, listed in `tests/forbid_unsafe_per_module.rs`.
 mod runtime;
@@ -482,6 +483,7 @@ pub use self::description::*;
 pub use self::object::*;
 pub use self::parts::*;
 pub use self::proxy::*;
+pub use self::records::*;
 pub use self::runtime::*;
 pub use self::shim::*;
 

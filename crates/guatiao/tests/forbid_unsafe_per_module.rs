@@ -78,6 +78,8 @@ const UNSAFE_PATHS: &[&str] = &[
     "library/kind/object.rs",
     "library/kind/parts.rs",
     "library/kind/proxy.rs",
+    // Records lent as a slice: the checked conversion to `&mut [R]`.
+    "library/kind/records.rs",
     // Tables built at run time: the argument arrays a mechanism's closures
     // hand them and its calls take, with the tests that build such arrays.
     "library/kind/runtime.rs",

@@ -158,6 +158,8 @@ mod kind;
 mod krate;
 #[cfg(feature = "provider")]
 mod provider;
+#[cfg(feature = "provider")]
+mod record;
 mod rename;
 mod shapes;
 #[cfg(feature = "provider")]
@@ -285,6 +287,22 @@ pub fn kind(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_derive(Provider, attributes(provider))]
 pub fn derive_provider(input: TokenStream) -> TokenStream {
     provider::expand(input.into()).into()
+}
+
+/// Derives `guatiao::RecordLayout` for a `repr(C)` struct, or a
+/// `repr(transparent)` one over a record: the number a kind's
+/// `records(Name = 0x...)` names and both sides of its table compare.
+/// Reached as `guatiao::RecordLayout` with the `provider` feature.
+///
+/// Each field is an integer of a fixed size, `usize`, `isize`, `f32`,
+/// `f64`, a raw pointer, an `Option` of an `extern "C"` function, an
+/// array of these, or another record; `PhantomData` is skipped. `bool`,
+/// `char`, a reference, a bare function and a 128-bit integer are refused
+/// at the field, and an enum by its missing `RecordLayout`.
+#[cfg(feature = "provider")]
+#[proc_macro_derive(RecordLayout)]
+pub fn derive_record_layout(input: TokenStream) -> TokenStream {
+    record::expand(input.into()).into()
 }
 
 /// Derives `guatiao_intake::Screen`: the type's default screen, as a form

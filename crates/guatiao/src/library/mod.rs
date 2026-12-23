@@ -126,7 +126,7 @@ pub use desc::{
 pub use key::{KeyError, KeyFields, KeyTemplate, Subject};
 pub use kind::{
     Borrowed, BorrowedMut, BytesMut, Instance, InstantiateError, Kind, KindHeader, KindMismatch,
-    Object, ObjectRaw, Offer, ProviderError, Remote,
+    Object, ObjectRaw, Offer, ProviderError, Record, RecordLayout, RecordsMut, Remote,
 };
 pub use notices::{Notice, declare_notice, notices};
 pub use raw::{
