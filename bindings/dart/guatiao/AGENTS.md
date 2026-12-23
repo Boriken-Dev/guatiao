@@ -886,6 +886,12 @@ secret position is kept as submitted. Redacting then unredacting an
 unchanged form returns `stored`. `BadValue` for a placeholder with nothing
 stored there. A new `Value`; close it. The same on the web.
 
+**Checking a value**: `validate(schema, value)` answers `null` when
+`schema` accepts `value`, else the error map `guatiao_schema_validate`
+writes (`key`, `known` or `expected`, and `message`), never quoting the
+refused value. `WrongKind` for a schema that is not a map. The same on
+the VM and the web.
+
 **Where a value differs**: `differences(schema, value, {baseline,
 placeholder = '***'})` lists where `value` departs from `baseline`, or from
 the schema's defaults when there is none. A new `Value` to close: a list of

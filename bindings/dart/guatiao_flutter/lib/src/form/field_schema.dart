@@ -218,6 +218,73 @@ class FieldSchema {
     return null;
   }
 
+  /// The array arm when this is an `anyOf` of one single-value arm and one
+  /// `array` arm (null aside, in either order) whose `items` accept that
+  /// single value's kind and whose `minItems` is at most 1, or `null`.
+  FieldSchema? get oneOrManyArm {
+    final alternatives = arms;
+    if (alternatives.length != 2) return null;
+    FieldSchema? single;
+    FieldSchema? array;
+    for (final arm in alternatives) {
+      if (arm.isList) {
+        if (array != null) return null;
+        array = arm;
+      } else {
+        if (single != null) return null;
+        single = arm;
+      }
+    }
+    if (single == null || array == null) return null;
+    final minItems = array.node['minItems'];
+    if (minItems is num && minItems > 1) return null;
+    if (minItems is BigInt && minItems > BigInt.one) return null;
+    if (array.node.containsKey('prefixItems')) return null;
+    final items = array.items;
+    if (items == null) return null;
+    final singleKind = _scalarKind(single);
+    final itemsKind = _scalarKind(items);
+    if (singleKind == null || itemsKind == null) return null;
+    if (singleKind == itemsKind ||
+        (singleKind == 'integer' && itemsKind == 'number')) {
+      return array;
+    }
+    return null;
+  }
+
+  static String? _scalarKind(FieldSchema schema) {
+    if (schema.isBytes ||
+        schema.isList ||
+        schema.isObject ||
+        schema.hasMembers ||
+        schema.variantTag != null ||
+        schema.arms.isNotEmpty) {
+      return null;
+    }
+    final named = [
+      for (final type in schema.types)
+        if (type != 'null') type,
+    ];
+    if (named.length > 1) return null;
+    if (named.length == 1) {
+      return switch (named.single) {
+        'string' || 'integer' || 'number' || 'boolean' => named.single,
+        _ => null,
+      };
+    }
+    final values = schema.choices;
+    if (values == null || values.isEmpty) return null;
+    if (values.every((value) => value is String)) return 'string';
+    if (values.every((value) => value is bool)) return 'boolean';
+    if (values.every((value) => value is int || value is BigInt)) {
+      return 'integer';
+    }
+    if (values.every((value) => value is num || value is BigInt)) {
+      return 'number';
+    }
+    return null;
+  }
+
   /// The key a tagged variant stores its arm's name under
   /// (`x-variant-tag`), when it is one.
   String? get variantTag {

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`validate(schema, value)`**: `null` when the JSON Schema accepts the
+  value, else the refusal map (`key`, `known` or `expected`, and
+  `message`) from `guatiao_schema_validate`, never quoting the refused
+  value; on the VM and the web.
 - **`dart run guatiao:kind` writes a slot named like a remote's own member
   or a keyword** (`size`, `has`, `class`) with a `_` after it, for a local
   remote and a link's client alike, where it refused the whole document.

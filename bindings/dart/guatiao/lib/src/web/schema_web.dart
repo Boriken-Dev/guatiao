@@ -6,6 +6,32 @@ import '../status.dart';
 import 'module.dart';
 import 'value_web.dart';
 
+/// `null` when [schema] accepts [value], otherwise the error map
+/// `guatiao_schema_validate` writes: `key`, `known` or `expected`, and
+/// `message`; see the VM's `validate`, which this matches.
+Map<String, Object?>? validate(Ref schema, Ref value, {Address? alloc}) {
+  final m = WasmModule.current;
+  final allocator = alloc ?? m.defaultAlloc;
+  final out = m.alloc(valueSize);
+  var filled = false;
+  try {
+    final status = m.call('guatiao_schema_validate', [
+      schema.requireNode(),
+      value.requireNode(),
+      allocator,
+      out,
+    ]);
+    if (status == Status.ok.code) return null;
+    if (status != Status.badValue.code || m.u32(out) == Tag.absent.code) {
+      checkStatus(status);
+    }
+    filled = true;
+    return (takeValue(out)! as Map).cast<String, Object?>();
+  } finally {
+    if (!filled) freeRoot(out);
+  }
+}
+
 /// A copy of [value] with every secret replaced by [placeholder]; see the
 /// VM's `redact`, which this matches.
 Value redact(

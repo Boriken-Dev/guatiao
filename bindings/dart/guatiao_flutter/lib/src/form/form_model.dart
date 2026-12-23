@@ -174,6 +174,7 @@ class FormModel extends ChangeNotifier {
   final _drafts = <String, String>{};
   final _issues = <String, String>{};
   final _ids = <String, List<int>>{};
+  final _oneOrManySchemas = <String, _OneOrManySchemas>{};
   var _nextId = 0;
   bool _closed = false;
 
@@ -318,6 +319,11 @@ class FormModel extends ChangeNotifier {
       _remove(path);
     } else if (schema.isAny && text == _textOf(_at(path))) {
       // An untouched value of no declared kind keeps the kind it came as.
+    } else if (schema.arms.any((arm) => arm.isList) &&
+        schema.oneOrManyArm == null &&
+        _at(path)?.tag == guatiao.Tag.list &&
+        text == _textOf(_at(path))) {
+      // An untouched list in an unhandled union stays a list.
     } else {
       final (typed, issue) = _typed(schema, text);
       if (typed is _Untaken) {
@@ -358,6 +364,8 @@ class FormModel extends ChangeNotifier {
     _drafts.remove(path);
     _issues.remove(path);
     _put(path, value);
+    final owner = field(path);
+    if (owner?.oneOrManyArm != null) _checkWhole(path, owner!);
     _changed();
   }
 
@@ -590,10 +598,18 @@ class FormModel extends ChangeNotifier {
 
   // --- lists ----------------------------------------------------------------
 
-  /// How many entries the list at [path] holds.
+  /// How many entries the list at [path] holds (one when a one-or-many field
+  /// holds a single value).
   int lengthOf(String path) {
     final at = _at(path);
-    return at != null && at.tag == guatiao.Tag.list ? at.asList().length : 0;
+    if (at == null) return 0;
+    if (at.tag == guatiao.Tag.list) return at.asList().length;
+    if (at.tag != guatiao.Tag.absent &&
+        at.tag != guatiao.Tag.nullValue &&
+        field(path)?.oneOrManyArm != null) {
+      return 1;
+    }
+    return 0;
   }
 
   /// The positions of the list at [path], in order.
@@ -610,9 +626,40 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Adds [value] to the end of the list at [path], making the list when
-  /// there is none.
-  void addToList(String path, Object? value) {
+  /// there is none. For a one-or-many field, one entry is written as the
+  /// value itself and two or more as a list.
+  void addToList(String path, Object? value, {FieldSchema? schema}) {
+    final owner = schema ?? field(path);
     final ids = entryIds(path);
+    if (owner?.oneOrManyArm != null) {
+      final held = _at(path);
+      if (held == null ||
+          held.tag == guatiao.Tag.absent ||
+          held.tag == guatiao.Tag.nullValue ||
+          (held.tag == guatiao.Tag.list && held.asList().isEmpty)) {
+        _put(path, value);
+        _ids[path] = [_nextId++];
+      } else if (held.tag == guatiao.Tag.list) {
+        final length = held.asList().length;
+        _put(entryPath(path, length), value);
+        _ids[path] = [...ids, _nextId++];
+      } else {
+        final first = tree.isSensitive
+            ? guatiao.Value.sensitive(held)
+            : held.clone();
+        try {
+          _put(path, <Object?>[]);
+          _put(entryPath(path, 0), first);
+          _put(entryPath(path, 1), value);
+        } finally {
+          first.close();
+        }
+        _ids[path] = [...ids, _nextId++];
+      }
+      _checkWhole(path, owner!);
+      _changed();
+      return;
+    }
     final length = ids.length;
     if (_at(path)?.tag != guatiao.Tag.list) _put(path, <Object?>[]);
     _put(entryPath(path, length), value);
@@ -623,20 +670,92 @@ class FormModel extends ChangeNotifier {
   /// Adds [text], read as [at] says each entry holds, to the end of the
   /// list at [path]. Answers why it was refused, with nothing added, or
   /// `null` once it is added.
-  String? addTextToList(String path, String text, {FieldSchema? at}) {
-    final schema =
-        at ?? field(path)?.items ?? FieldSchema(const <String, Object?>{});
-    final (typed, issue) = _typed(schema, text);
+  String? addTextToList(
+    String path,
+    String text, {
+    FieldSchema? at,
+    FieldSchema? schema,
+  }) {
+    final owner = schema ?? field(path);
+    final oneOrMany = owner?.oneOrManyArm != null;
+    final itemSchema =
+        at ??
+        (oneOrMany ? owner!.oneOrManyArm!.items : owner?.items) ??
+        FieldSchema(const <String, Object?>{});
+    final (typed, issue) = _typed(itemSchema, text);
     if (typed is _Untaken) return typed.issue;
-    if (issue != null) return issue;
-    addToList(path, typed);
+    if (!oneOrMany) {
+      if (issue != null) return issue;
+      addToList(path, typed);
+      return null;
+    }
+    final schemas = _schemasForOneOrMany(path, owner!, items: itemSchema);
+    final sensitive =
+        tree.isSensitive || owner.sensitive || itemSchema.sensitive;
+    final candidate = _valueOf(typed, sensitive: sensitive);
+    final String? refused;
+    try {
+      refused = _validateAgainst(schemas.items, candidate) ?? issue;
+    } finally {
+      if (sensitive) candidate.wipe();
+      candidate.close();
+    }
+    if (refused != null) return refused;
+    addToList(path, typed, schema: owner);
     return null;
   }
 
   /// Takes out the entry at position [at] of the list at [path]; the list
-  /// stays, empty or not.
-  void removeFromList(String path, int at) {
+  /// stays, empty or not. For a one-or-many field, leaving one entry writes
+  /// the value itself and leaving none writes an emptied list.
+  void removeFromList(String path, int at, {FieldSchema? schema}) {
+    final owner = schema ?? field(path);
+    final oneOrMany = owner?.oneOrManyArm != null;
     final ids = entryIds(path);
+    if (oneOrMany) {
+      final held = _at(path);
+      if (held == null ||
+          held.tag == guatiao.Tag.absent ||
+          held.tag == guatiao.Tag.nullValue) {
+        return;
+      }
+      if (held.tag != guatiao.Tag.list) {
+        if (at != 0) return;
+        _forgetUnder(path);
+        _put(path, <Object?>[]);
+        _ids[path] = [];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+      final list = held.asList();
+      if (at < 0 || at >= list.length) return;
+      if (list.length == 1) {
+        _forgetUnder(path);
+        _remove(entryPath(path, 0));
+        _ids[path] = [];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+      if (list.length == 2) {
+        final keepAt = at == 0 ? 1 : 0;
+        final keptId = keepAt < ids.length ? ids[keepAt] : _nextId++;
+        final kept = tree.isSensitive
+            ? guatiao.Value.sensitive(list[keepAt])
+            : list[keepAt].clone();
+        _forgetUnder(path);
+        try {
+          _put(path, kept);
+        } finally {
+          kept.close();
+        }
+        _ids[path] = [keptId];
+        _checkWhole(path, owner!);
+        _changed();
+        return;
+      }
+    }
     final removed = entryPath(path, at);
     _forgetUnder(removed);
     _remove(removed);
@@ -653,7 +772,68 @@ class FormModel extends ChangeNotifier {
       _rekey(_ids, from, to);
     }
     _ids[path] = ids;
+    if (oneOrMany) _checkWhole(path, owner!);
     _changed();
+  }
+
+  _OneOrManySchemas _schemasForOneOrMany(
+    String path,
+    FieldSchema owner, {
+    FieldSchema? items,
+  }) {
+    final cached = _oneOrManySchemas[path];
+    // Another arm of a variant may have another field at the same path.
+    if (cached != null && identical(cached.of, owner.node)) return cached;
+    cached?.close();
+    final itemSchema =
+        items ??
+        owner.oneOrManyArm?.items ??
+        FieldSchema(const <String, Object?>{});
+    return _oneOrManySchemas[path] = _OneOrManySchemas.from(owner, itemSchema);
+  }
+
+  void _checkWhole(String path, FieldSchema owner) {
+    final held = _at(path);
+    if (held == null || held.tag == guatiao.Tag.absent) {
+      _issues.remove(path);
+      return;
+    }
+    final schemas = _schemasForOneOrMany(path, owner);
+    final issue = _validateAgainst(schemas.whole, held);
+    if (issue == null) {
+      _issues.remove(path);
+    } else {
+      _issues[path] = issue;
+    }
+  }
+
+  static String? _validateAgainst(guatiao.Ref schema, guatiao.Ref value) {
+    final problem = guatiao.validate(schema, value);
+    if (problem == null) return null;
+    final key = problem['key'] as String? ?? '';
+    final expected = problem['expected'] as String?;
+    // A field or item schema passed as the root has an empty key, so the
+    // library's `field '' expects ...` reads better without the empty quotes.
+    if (key.isEmpty && expected != null && expected.isNotEmpty) {
+      return 'Expects $expected.';
+    }
+    return problem['message'] as String? ?? 'Invalid value.';
+  }
+
+  static guatiao.Value _valueOf(Object? value, {required bool sensitive}) {
+    if (value is _NumberText) {
+      final number = guatiao.Value.number(value.text);
+      if (!sensitive) return number;
+      try {
+        return guatiao.Value.sensitive(number);
+      } finally {
+        number.wipe();
+        number.close();
+      }
+    }
+    return sensitive
+        ? guatiao.Value.sensitive(value)
+        : guatiao.Value.fromDart(value);
   }
 
   // --- maps -----------------------------------------------------------------
@@ -796,6 +976,10 @@ class FormModel extends ChangeNotifier {
     for (final scope in _scopes.values) {
       scope.close();
     }
+    for (final schemas in _oneOrManySchemas.values) {
+      schemas.close();
+    }
+    _oneOrManySchemas.clear();
   }
 
   @override
@@ -874,5 +1058,34 @@ class _Scope {
   void close() {
     schema.close();
     form.close();
+  }
+}
+
+/// The field's own schema and its `items` schema held as guatiao values.
+class _OneOrManySchemas {
+  _OneOrManySchemas._(this.of, this.whole, this.items);
+
+  factory _OneOrManySchemas.from(FieldSchema owner, FieldSchema items) {
+    final whole = guatiao.Value.fromDart(owner.node);
+    try {
+      return _OneOrManySchemas._(
+        owner.node,
+        whole,
+        guatiao.Value.fromDart(items.node),
+      );
+    } catch (_) {
+      whole.close();
+      rethrow;
+    }
+  }
+
+  /// The schema they were made from.
+  final Map<String, Object?> of;
+  final guatiao.Value whole;
+  final guatiao.Value items;
+
+  void close() {
+    whole.close();
+    items.close();
   }
 }

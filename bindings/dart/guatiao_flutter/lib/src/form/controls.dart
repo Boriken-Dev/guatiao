@@ -1246,14 +1246,18 @@ class _ListOfValues extends StatefulWidget {
     this.path,
     this.schema,
     this.items,
-    this.choices,
-  );
+    this.choices, {
+    this.hints,
+    this.oneOrMany = false,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldSchema items;
   final FieldChoices? choices;
+  final FieldHints? hints;
+  final bool oneOrMany;
 
   @override
   State<_ListOfValues> createState() => _ListOfValuesState();
@@ -1262,6 +1266,13 @@ class _ListOfValues extends StatefulWidget {
 class _ListOfValuesState extends State<_ListOfValues> {
   final _adding = TextEditingController();
   String? _refused;
+  var _revealed = false;
+
+  bool get _secret =>
+      widget.schema.sensitive ||
+      widget.items.sensitive ||
+      widget.schema.arms.any((arm) => arm.sensitive) ||
+      widget.hints?.widget == 'password';
 
   @override
   void dispose() {
@@ -1281,6 +1292,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
       widget.path,
       value,
       at: widget.items,
+      schema: widget.schema,
     );
     setState(() => _refused = refused);
     if (refused == null) _adding.clear();
@@ -1292,10 +1304,19 @@ class _ListOfValuesState extends State<_ListOfValues> {
     final model = form.model;
     final path = widget.path;
     final items = widget.items;
-    final held = model.read(path);
-    final entries = held is List ? held : const <Object?>[];
+    final secret = _secret;
     final closed = items.choices;
     final app = widget.choices;
+    final useExactText = closed == null && app == null && !secret;
+    final held = model.read(
+      path,
+      numbers: useExactText ? guatiao.Numbers.text : guatiao.Numbers.auto,
+    );
+    final entries = held is List
+        ? held
+        : widget.oneOrMany && held is! guatiao.Absent && held != null
+        ? [held]
+        : const <Object?>[];
     final offeredValues = <Object?>[...?closed, ...?app?.values];
     String label(Object? value) => closed != null
         ? items.labelOf(value)
@@ -1307,6 +1328,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
     ];
     final fallback = _defaultText(widget.schema);
     final editable = form.canEdit(path, widget.schema);
+    final isNumber = items.isInteger || items.isNumber;
     Widget withReason(Widget chip, String? reason) => reason == null
         ? chip
         : Column(
@@ -1337,15 +1359,22 @@ class _ListOfValuesState extends State<_ListOfValues> {
                     form.choiceReason(path, entries[at]) ??
                     form.unavailable[entryPath(path, at)];
                 final lock = form.removeLock(path, at, entries.length);
+                final shown = secret ? _mask : label(entries[at]);
                 return withReason(
                   InputChip(
                     key: Key('form-entry-$path-$at'),
-                    label: Text(label(entries[at])),
+                    label: Text(shown),
                     tooltip: reason ?? lock,
                     onDeleted: editable && reason == null && lock == null
-                        ? () => model.removeFromList(path, at)
+                        ? () => model.removeFromList(
+                            path,
+                            at,
+                            schema: widget.schema,
+                          )
                         : null,
-                    deleteButtonTooltipMessage: 'Remove ${label(entries[at])}',
+                    deleteButtonTooltipMessage: secret
+                        ? 'Remove entry ${at + 1}'
+                        : 'Remove $shown',
                   ),
                   reason,
                 );
@@ -1360,7 +1389,11 @@ class _ListOfValuesState extends State<_ListOfValues> {
                     label: Text(label(value)),
                     tooltip: reason,
                     onPressed: editable && reason == null
-                        ? () => model.addToList(path, value)
+                        ? () => model.addToList(
+                            path,
+                            value,
+                            schema: widget.schema,
+                          )
                         : null,
                   ),
                   reason,
@@ -1368,7 +1401,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
               }(),
           ],
         ),
-        if (entries.isEmpty && fallback != null)
+        if (entries.isEmpty && !secret && fallback != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(fallback, style: theme.textTheme.bodySmall),
@@ -1380,18 +1413,104 @@ class _ListOfValuesState extends State<_ListOfValues> {
               key: Key('form-add-$path'),
               controller: _adding,
               enabled: editable,
+              obscureText: secret && !_revealed,
+              enableSuggestions: !secret,
+              autocorrect: !secret,
+              keyboardType: isNumber
+                  ? const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    )
+                  : switch (items.format) {
+                      'email' => TextInputType.emailAddress,
+                      'uri' || 'url' || 'iri' => TextInputType.url,
+                      _ => TextInputType.text,
+                    },
               decoration: InputDecoration(
                 isDense: true,
                 labelText: 'Add to ${widget.schema.title}',
+                hintText: widget.hints?.placeholder,
+                suffixText: isNumber ? widget.hints?.unit : null,
                 errorText: _refused,
-                suffixIcon: IconButton(
-                  tooltip: 'Add',
-                  icon: const Icon(Icons.add),
-                  onPressed: editable ? () => _addText(_adding.text) : null,
-                ),
+                suffixIcon: secret
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _RevealButton(
+                            path: path,
+                            revealed: _revealed,
+                            onToggle: () =>
+                                setState(() => _revealed = !_revealed),
+                          ),
+                          IconButton(
+                            tooltip: 'Add',
+                            icon: const Icon(Icons.add),
+                            onPressed: editable
+                                ? () => _addText(_adding.text)
+                                : null,
+                          ),
+                        ],
+                      )
+                    : IconButton(
+                        tooltip: 'Add',
+                        icon: const Icon(Icons.add),
+                        onPressed: editable
+                            ? () => _addText(_adding.text)
+                            : null,
+                      ),
               ),
               onSubmitted: _addText,
             ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Shows a held list in an `anyOf` with an array arm that no editable
+/// control fits, without drawing a text field that writes text over it.
+class _ReadOnlyListUnion extends StatelessWidget {
+  const _ReadOnlyListUnion(this.form, this.path, this.schema, this.hints);
+
+  final _FormContext form;
+  final String path;
+  final FieldSchema schema;
+  final FieldHints hints;
+
+  @override
+  Widget build(BuildContext context) {
+    final secret =
+        schema.sensitive ||
+        schema.arms.any(
+          (arm) => arm.sensitive || arm.items?.sensitive == true,
+        ) ||
+        hints.widget == 'password';
+    final held = form.model.read(path, numbers: guatiao.Numbers.text);
+    final entries = held is List ? held : const <Object?>[];
+    return _Titled(
+      key: Key('form-field-$path'),
+      schema: schema,
+      problem: form.problemAt(path),
+      children: [
+        if (entries.isEmpty)
+          Text('Not set', style: Theme.of(context).textTheme.bodySmall)
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var at = 0; at < entries.length; at++)
+                InputChip(
+                  key: Key('form-entry-$path-$at'),
+                  label: Text(
+                    secret
+                        ? _mask
+                        : entries[at] is String
+                        ? entries[at] as String
+                        : jsonEncode(entries[at]),
+                  ),
+                ),
+            ],
           ),
       ],
     );

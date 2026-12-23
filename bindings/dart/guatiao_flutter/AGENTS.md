@@ -60,7 +60,11 @@ not fit the schema, `ArgumentError` when the value is not a map.
   integer past 2^53 stays exact, bounds compare exactly, `0x1F` is not a
   number) and keeps text that does not read in a draft named in `issues`;
   `setValue`, `remove`; `addToList(path, value)`, `addTextToList(path, text,
-  {at})` (answers why it refused, or `null`), `removeFromList`;
+  {at})` (answers why it refused, or `null`), `removeFromList` (for an
+  `anyOf` of one single-value arm and an `array` arm over that kind, an
+  untouched held `["a"]` stays a list until edited, an edited one-entry
+  list becomes the value itself, two or more become a list, and an emptied
+  list stays `[]`);
   `addToMap(path, key, [value])` (answers why it refused, or `null`: an
   existing key is refused), `removeFromMap`; `chooseArm(path, word)` and
   `chooseVariant(path, schema, name)` pick an arm and drop what the new
@@ -82,8 +86,8 @@ not fit the schema, `ArgumentError` when the value is not a map.
   `hasDefault`, `minimum` and `maximum` (a `num` or a `BigInt`), `hasRange`,
   `contentEncoding`, `contentMediaType`, `isBase64`, `requiredKeys`,
   `choices`, `suggestions`, `labelOf(value)`, `arms`, `numberArm`,
-  `wordArm`, `memberArm`, `variantTag`, `variantArms`, `variantArm(name)`,
-  `member(key)`, `memberKeys`, `items`, `values`.
+  `wordArm`, `memberArm`, `oneOrManyArm`, `variantTag`, `variantArms`,
+  `variantArm(name)`, `member(key)`, `memberKeys`, `items`, `values`.
 - `VariantArm`: `tag`, `name`, `schema`, `label`, `memberKeys`.
 - Path helpers (guatiao_intake's grammar, `agent[1].name`, `env["a b"]`):
   `memberPath(owner, key)`, `entryPath(owner, position)`, `keyedPath(owner,
@@ -93,14 +97,21 @@ not fit the schema, `ArgumentError` when the value is not a map.
 
 - From the schema: `type`, `format`, `enum`, `const`, `oneOf` and
   `x-enum-labels`, `examples` (suggestions for text), `x-variant-tag` (with
-  `oneOf` arms each holding the tag's `const`), `anyOf`, `minimum`,
-  `maximum`, `default`, `title`, `description`, `required`, `items`,
-  `properties`, `additionalProperties`, `x-sensitive`/`writeOnly`,
-  `readOnly`, `contentEncoding`, `contentMediaType`, `x-section`,
-  `x-order`, `x-advanced`.
+  `oneOf` arms each holding the tag's `const`), `anyOf` (object/word unions,
+  number/word unions, one-or-many single/array pairs drawn as the list
+  control over `items` where an edited one-entry list becomes the value
+  itself, and read-only chip display when another `anyOf` with an array arm
+  holds a list), `minimum`, `maximum`, `exclusiveMinimum`,
+  `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`,
+  `minItems`, `maxItems`, `uniqueItems`, `default`, `title`, `description`,
+  `required`, `items`, `properties`, `additionalProperties`,
+  `x-sensitive`/`writeOnly`, `readOnly`, `contentEncoding`,
+  `contentMediaType`, `x-section`, `x-order`, `x-advanced`.
 - From the form: `widget` (`radio`, `checkbox`, `slider`, `textarea`,
   `password`, `dialog`), `placeholder`, `unit`, `visibleWhen`, sections.
 - A sensitive writable field is a password field, never pre-filled, with a
   reveal toggle that shows only what is typed in the box; a
-  sensitive read-only one is masked, with a reveal toggle and a copy action.
+  sensitive read-only one is masked, with a reveal toggle and a copy action;
+  a sensitive list or one-or-many field masks every held entry and obscures
+  the entry box with a reveal toggle for newly typed input.
 - Widget keys: `form-field-<path>` on each control.

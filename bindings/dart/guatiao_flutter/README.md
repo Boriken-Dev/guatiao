@@ -19,10 +19,12 @@ what the schema says it holds, the sections and visibility of the form it
 is shown with, and the value being filled in kept as a guatiao value.
 
 - **Controls by kind**: text, number, integer, boolean, enum, a union's
-  arm, lists and maps of values or of groups, nested groups.
+  arm, one-or-many `anyOf` unions drawn as a list control (an edited
+  one-entry list becomes the value itself; an untouched held list stays as
+  it is), lists and maps of values or of groups, nested groups.
 - **Secrets**: a sensitive writable field is a password field with a reveal
-  toggle for what is typed in it; a sensitive
-  read-only one is masked, with a reveal toggle and a copy action.
+  toggle for what is typed in it; a sensitive read-only one is masked, with
+  a reveal toggle and a copy action; sensitive lists mask every held entry.
 - **Bytes**: the app supplies `onPickBytes` and `onSaveBytes`; the view
   shows a length and the `contentMediaType`.
 - **Unavailable**: `unavailable` and `unavailableChoices` grey out a field
