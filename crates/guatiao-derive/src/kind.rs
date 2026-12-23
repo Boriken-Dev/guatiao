@@ -1409,6 +1409,18 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
     });
 
+    // Set once records cross a slot of this kind in this image: what its
+    // library's `unload` answers busy on from then on, since the code that
+    // releases a record may be this image's, on any thread.
+    let records_static = (!attr.records.is_empty()).then(|| {
+        let flag = records_flag(trait_ident);
+        quote! {
+            #[doc(hidden)]
+            static #flag: ::core::sync::atomic::AtomicBool =
+                ::core::sync::atomic::AtomicBool::new(false);
+        }
+    });
+
     // A provider kind's instance is the trait as well, so a host stores it
     // as `Arc<dyn Trait>` or `Box<dyn Trait>` and it is released with the
     // last owner. An object kind has no instances.
@@ -1473,6 +1485,25 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             }
         }
     }
+
+    // Records crossing this kind's slots, or those of a kind it reaches.
+    let records_crossed = (!attr.records.is_empty() || !reached.is_empty()).then(|| {
+        let own = if attr.records.is_empty() {
+            quote!(false)
+        } else {
+            let flag = records_flag(trait_ident);
+            quote!(#flag.load(::core::sync::atomic::Ordering::Relaxed))
+        };
+        quote! {
+            fn records_crossed(seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>) -> bool {
+                if seen.contains(&#name) {
+                    return false;
+                }
+                seen.push(#name);
+                #own #(|| <#reached as ::guatiao::library::Kind>::records_crossed(seen))*
+            }
+        }
+    });
 
     // What pairs an object cell's table with its value by type: the table
     // for `__T` is `of::<__T>()`, and only for a `__T` of this kind.
@@ -1689,6 +1720,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
 
         #records_items
 
+        #records_static
+
         #(#record_checks)*
 
         impl ::guatiao::library::Kind for dyn #trait_ident {
@@ -1706,6 +1739,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
                 seen.push(#name);
                 #own_live #(+ <#returned as ::guatiao::library::Kind>::live_objects(seen))*
             }
+
+            #records_crossed
 
             fn describe(
                 seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
@@ -2013,6 +2048,24 @@ fn lent_mut_shim_ident(method: &Ident) -> Ident {
 /// The shared lent table's shim.
 fn lent_shim_ident(method: &Ident) -> Ident {
     format_ident!("__guatiao_lent__{}", method)
+}
+
+/// The flag a kind lending records sets in this image once any have
+/// crossed one of its slots, served or called.
+fn records_flag(trait_ident: &Ident) -> Ident {
+    format_ident!(
+        "__GUATIAO_RECORDS_{}",
+        trait_ident.to_string().to_uppercase()
+    )
+}
+
+/// Notes, for this image's `unload`, that records cross: written where a
+/// slot lending them is served or called, once its slice is checked.
+fn records_note(trait_ident: &Ident, m: &MethodPlan) -> Option<TokenStream> {
+    m.args.iter().any(|a| a.kind.record().is_some()).then(|| {
+        let flag = records_flag(trait_ident);
+        quote! { #flag.store(true, ::core::sync::atomic::Ordering::Relaxed); }
+    })
 }
 
 /// The module a kind's records structs are written in, beside the trait.
@@ -2562,6 +2615,7 @@ fn emit_shim(
         };
     }
 
+    let note = records_note(trait_ident, m);
     let safety = match receiver {
         Receiver::Provider => quote! {
             /// Called through the table `of::<__T>()` built, with the `ctx`
@@ -2592,6 +2646,7 @@ fn emit_shim(
                 #(#object_reads)*
                 #this
                 #(#reads)*
+                #note
                 #alloc_read
                 #body
             })
@@ -2896,8 +2951,10 @@ fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream
             }
         }
     });
+    let note = records_note(trait_ident, m);
     let call = quote! {
         #(#marshals)*
+        #note
         #out_init
         #err_init
         // SAFETY: the slot's own signature, within the table validation

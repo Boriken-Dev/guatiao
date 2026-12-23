@@ -243,7 +243,7 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
         },
     };
 
-    let live_kinds = decl.kinds.iter();
+    let live_kinds: Vec<_> = decl.kinds.iter().collect();
     let checks = decl.kinds.iter().enumerate().map(|(i, kind)| {
         let check = format_ident!("__guatiao_implements_{}", i);
         // An object kind's shims read `ctx` as a cell one caller owns, and
@@ -431,7 +431,11 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
                 const KINDS: &'static [&'static str] = &[ #(#kind_names)* ];
 
                 fn live(seen: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>) -> usize {
+                    let mut __crossed = ::guatiao::__private::alloc::vec::Vec::new();
+                    let __records = false
+                        #(|| <dyn #live_kinds as ::guatiao::library::Kind>::records_crossed(&mut __crossed))*;
                     __GUATIAO_LIVE.load(::core::sync::atomic::Ordering::Relaxed)
+                        + usize::from(__records)
                         #(+ <dyn #live_kinds as ::guatiao::library::Kind>::live_objects(seen))*
                 }
 

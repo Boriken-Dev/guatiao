@@ -346,7 +346,10 @@ macro_rules! __guatiao_declares {
 /// The library **refuses to be unloaded while anything it handed out is
 /// alive**: an instance built from a configuration, or an object one of
 /// its kinds returned. The derives count them, and the `unload` slot this
-/// writes answers `GUATIAO_ERR_BUSY` until the count is zero. The
+/// writes answers `GUATIAO_ERR_BUSY` until the count is zero, and for good
+/// once records have crossed a slot of a kind it serves or reaches, since
+/// the code releasing one may be this library's, on any thread; a host
+/// sure no record is held says so with `unload_unchecked`. The
 /// long form also takes `unload = <fn>`, an
 /// `unsafe extern "C" fn() -> Status` asked after that, for what only the
 /// library knows. See [`LibraryInfo::unload`]. The expression is the
