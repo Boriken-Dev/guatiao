@@ -463,13 +463,15 @@ Greeter <- kind("greeter", floor_hash = 2032737757,
 ```
 
 `kind(name, floor_hash, ..., object = FALSE, class, int64 = "auto",
-where = topenv(parent.frame()))` defines in `where` (a package's namespace as it
+where = topenv(parent.frame()), slots = list())` defines in `where` (a package's namespace as it
 installs, or the global environment): `setClass(class,
 representation("VIRTUAL"))` (the C name in CamelCase unless `class`
 says it); a generic per slot, `function(self, <the slot's arguments>)`,
 dispatching on `self` (a name two kinds of one package share must take
 the same arguments; a name such as `start` then masks another package's
-when attached); and `<class>Remote`, extending the kind's class and
+when attached, and a name matching or partially matching `kind`'s own
+arguments such as `n`, `na`, `f`, `object`, `class`, `int64` or `where`
+is passed in `slots = list(...)`, joined after `...`); and `<class>Remote`, extending the kind's class and
 `guatiao_remote`, with a method of each generic that calls the slot
 (`call_slot(self, i, args, int64 = NULL)`). It answers the kind's
 description, which `bind` takes. `method(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive =

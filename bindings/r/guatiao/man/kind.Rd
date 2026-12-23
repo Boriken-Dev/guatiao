@@ -16,7 +16,7 @@
 \usage{
 destroy(x, ...)
 kind(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
-  int64 = "auto", where = topenv(parent.frame()))
+  int64 = "auto", where = topenv(parent.frame()), slots = list())
 kinds_of(document, known = list(), class = .gt_camel, where = new.env())
 method(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive = FALSE)
 lent(shape)
@@ -50,6 +50,10 @@ number), else a \code{number}; \code{"number"} always a \code{number};
 \item{where}{Where the classes and generics are defined: a package's namespace
 as it installs, or the global environment for a script. For \code{kinds_of},
 a fresh environment by default.}
+\item{slots}{Additional named \code{method()} entries joined after those in
+\code{...}: use this for a slot whose name matches or partially matches one of
+\code{kind}'s arguments (\code{n}, \code{na}, \code{name}, \code{f},
+\code{floor_hash}, \code{object}, \code{class}, \code{int64}, \code{where}).}
 \item{document}{A kinds document, the \code{<crate>.kinds.json} a kind crate
 commits beside its header: its JSON text (read by the library, so no JSON
 package is needed), the R data \code{registry$kind_descriptions()} answers,
