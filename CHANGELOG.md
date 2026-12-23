@@ -25,6 +25,10 @@ write now.
   emptied list writes `[]`. Sensitive lists mask every entry; any other
   `anyOf` with an array arm that no control fits keeps a held list
   read-only rather than drawing a text field over it.
+- **Dart's core package exposes `validate(schema, value)`** on the VM and
+  the web, returning `null` when the schema accepts the value or the
+  library's refusal map (`key`, `known` or `expected`, `message`) without
+  quoting the refused value.
 - **Dart writes a kind whose slot is named like a remote's own member or a
   keyword**: `size` is `size_` in the class, `size` in the table. The
   Dart package also exports `wireToDartStrict`.
