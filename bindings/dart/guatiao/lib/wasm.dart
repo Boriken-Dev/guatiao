@@ -37,7 +37,7 @@ import 'src/status.dart';
 import 'src/web/module.dart';
 
 export 'src/status.dart' show GuatiaoException, Status, checkStatus;
-export 'src/tape.dart' show dartToWire, wireToDart;
+export 'src/tape.dart' show dartToWire, wireToDart, wireToDartStrict;
 export 'src/value_common.dart' show Numbers, Tag;
 export 'src/web/library_web.dart'
     show LibraryNotFound, MissingSymbol, core, openSurface;

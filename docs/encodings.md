@@ -1028,7 +1028,8 @@ refused). A describer reading declarations (Node's
 TypeScript reader, Go's `-document`, Dart's `describe`) has the library
 read each kind it writes, as do Go's `-description` and Dart's
 `guatiao:kind DOCUMENT` before they write code. A binding refuses for
-itself only a name its own code uses (a remote's method, a keyword), and
+itself only a name its own code uses (a remote's method, a keyword; Dart's
+generator writes such a slot with a `_` after it instead), and
 the same rules where a kind is built with no description to read and
 without the library (Node's `kind()` and `kindsOf`, Python's `Kind`, Go's
 `-header`, Julia's `@kind`, R's `kind()`, MATLAB's and Octave's

@@ -53,7 +53,7 @@ export 'src/library.dart'
         openSurface,
         resolveLibraryPath,
         useLibrary;
-export 'src/tape.dart' show dartToWire, wireToDart;
+export 'src/tape.dart' show dartToWire, wireToDart, wireToDartStrict;
 export 'src/value.dart' show Ref, Tag, Value, strOf, takeValue;
 
 /// Frees what [node] owns through the `guatiao` library and leaves it

@@ -135,20 +135,39 @@ void main() {
     );
     expect(text, contains('Future<int> size(Map<String, Object?> m) async {'));
     expect(text, contains('KindClient.int64(result)'));
-    expect(
-      () => generateRemoteKinds(
-        _one([
-          {'name': 'release'},
-        ]),
-      ),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          'message',
-          contains('k.release: release is taken in Dart'),
-        ),
-      ),
+    // A name the client itself has gains `_`; the wire still says the slot's own.
+    final taken = generateRemoteKinds(
+      _one([
+        {'name': 'release'},
+        {'name': 'has'},
+      ]),
     );
+    for (final (method, slot) in [('release_', 'release'), ('has_', 'has')]) {
+      expect(taken, contains('Future<void> $method() async {'));
+      expect(taken, contains("invoke('$slot', [])"));
+    }
+  });
+
+  test('a slot of a name a remote or Dart has is written with a _', () {
+    final text = generateKinds(
+      _one([
+        {
+          'name': 'size',
+          'answer': {'type': 'u64'},
+          'required': true,
+        },
+        {'name': 'has', 'required': false},
+        {'name': 'class', 'required': true},
+      ]),
+    );
+    expect(text, contains('int size_() {'));
+    expect(text, contains('int size_();'));
+    expect(text, contains('has_('));
+    expect(text, contains('class_('));
+    // The table, and what a refusal names, keep the slot's own name.
+    expect(text, contains("KindSlot('size', required: true)"));
+    expect(text, contains("KindSlot('class', required: true)"));
+    expect(text, contains('interface class KHas '), reason: 'an optional slot');
   });
 
   test('a document it cannot write is refused, naming where', () {
@@ -185,14 +204,6 @@ void main() {
         ]),
       ),
       refusal('the object kind nowhere is not in this document'),
-    );
-    expect(
-      () => generateKinds(
-        _one([
-          {'name': 'has'},
-        ]),
-      ),
-      refusal('k.has: has is taken in Dart'),
     );
     expect(
       () => generateKinds(

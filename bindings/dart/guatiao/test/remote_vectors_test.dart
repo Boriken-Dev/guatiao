@@ -16,9 +16,9 @@ import 'package:guatiao/src/remote/args.dart';
 import 'package:guatiao/src/remote/codec.dart';
 import 'package:guatiao/src/remote/described.dart';
 import 'package:guatiao/src/remote/proof.dart';
-import 'package:guatiao/src/tape.dart'
-    show dartToWire, wireToDart, wireToDartStrict;
+import 'package:guatiao/src/tape.dart' show wireToDart;
 import 'package:guatiao/src/value_common.dart' show Numbers, numberFromText;
+import 'package:guatiao/wire.dart' show dartToWire, wireToDartStrict;
 import 'package:test/test.dart';
 
 import 'support.dart';
