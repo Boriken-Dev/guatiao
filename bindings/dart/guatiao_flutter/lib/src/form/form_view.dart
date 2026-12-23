@@ -347,8 +347,10 @@ class _Control extends StatelessWidget {
         path,
         schema,
         items,
-        (items.format == null ? null : form.choicesFor?.call(items.format!)) ??
-            choices,
+        choices ??
+            (items.format == null
+                ? null
+                : form.choicesFor?.call(items.format!)),
         hints: hints,
         oneOrMany: true,
       );
@@ -369,10 +371,10 @@ class _Control extends StatelessWidget {
               path,
               schema,
               items,
-              (items.format == null
+              choices ??
+                  (items.format == null
                       ? null
-                      : form.choicesFor?.call(items.format!)) ??
-                  choices,
+                      : form.choicesFor?.call(items.format!)),
               hints: hints,
             );
     } else if (schema.arms.any((arm) => arm.isList) &&

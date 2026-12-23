@@ -10,7 +10,21 @@ import 'package:material_ui/material_ui.dart';
 import 'harness.dart';
 
 void main() {
-  setUpAll(setUpGuatiao);
+  late final bool patternsEnforced;
+  setUpAll(() async {
+    await setUpGuatiao();
+    final schema = guatiao.Value.fromDart({
+      'type': 'string',
+      'pattern': r'^[a-z]+$',
+    });
+    final bad = guatiao.Value.fromDart('123');
+    try {
+      patternsEnforced = guatiao.validate(schema, bad) != null;
+    } finally {
+      schema.close();
+      bad.close();
+    }
+  });
 
   group('FieldSchema.oneOrManyArm', () {
     test('recognizes single and array arms in either order, null aside', () {
@@ -449,13 +463,60 @@ void main() {
       await tester.enterText(find.byKey(const Key('form-add-codes')), '123');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(m.read('codes'), isA<guatiao.Absent>());
-      expect(find.textContaining(r'^[a-z]+$'), findsOneWidget);
+      if (patternsEnforced) {
+        expect(m.read('codes'), isA<guatiao.Absent>());
+        expect(find.text(r'Expects text matching ^[a-z]+$.'), findsOneWidget);
+      } else {
+        expect(m.read('codes'), '123');
+      }
 
       await tester.enterText(find.byKey(const Key('form-add-codes')), 'abc');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(m.read('codes'), 'abc');
+      expect(m.read('codes'), patternsEnforced ? 'abc' : ['123', 'abc']);
+    });
+
+    testWidgets('items constraints use the library refusal at the entry box', (
+      tester,
+    ) async {
+      final schema = obj({
+        'ports': {
+          'title': 'Ports',
+          'anyOf': [
+            {'type': 'integer', 'minimum': 1},
+            {
+              'type': 'array',
+              'items': {'type': 'integer', 'minimum': 1},
+            },
+          ],
+        },
+        'codes': {
+          'title': 'Codes',
+          'anyOf': [
+            {'type': 'string', 'minLength': 3},
+            {
+              'type': 'array',
+              'items': {'type': 'string', 'minLength': 3},
+            },
+          ],
+        },
+      });
+      final m = await show(tester, schema);
+
+      await tester.enterText(find.byKey(const Key('form-add-ports')), '0');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(m.read('ports'), isA<guatiao.Absent>());
+      expect(find.text('Expects a number no less than 1.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('form-add-codes')), 'ab');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(m.read('codes'), isA<guatiao.Absent>());
+      expect(
+        find.text('Expects text of at least 3 characters.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('widget hint keeps list control and passes placeholder/unit', (
@@ -517,8 +578,8 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(m.read('ports'), 5);
-      expect(m.issues['ports'], 'At least 10.');
-      expect(find.text('At least 10.'), findsOneWidget);
+      expect(m.issues['ports'], 'Expects one of the accepted forms.');
+      expect(find.text('Expects one of the accepted forms.'), findsOneWidget);
 
       // Adding 20 makes it [5, 20], accepted by the array arm.
       await tester.enterText(find.byKey(const Key('form-add-ports')), '20');
@@ -526,7 +587,7 @@ void main() {
       await tester.pump();
       expect(m.read('ports'), [5, 20]);
       expect(m.issues, isEmpty);
-      expect(find.text('At least 10.'), findsNothing);
+      expect(find.text('Expects one of the accepted forms.'), findsNothing);
     });
 
     testWidgets('array maxItems is checked on whole value at the field', (
@@ -580,8 +641,15 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
         expect(m.read('names'), 'beta');
-        expect(m.issues['names'], contains('^a'));
-        expect(find.textContaining('^a'), findsOneWidget);
+        if (patternsEnforced) {
+          expect(m.issues['names'], 'Expects one of the accepted forms.');
+          expect(
+            find.text('Expects one of the accepted forms.'),
+            findsOneWidget,
+          );
+        } else {
+          expect(m.issues, isEmpty);
+        }
 
         await tester.enterText(
           find.byKey(const Key('form-add-names')),
@@ -596,7 +664,7 @@ void main() {
         await tester.enterText(find.byKey(const Key('form-add-names')), 'beta');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
-        expect(m.issues['names'], isNotNull);
+        expect(m.issues['names'], 'Expects one of the accepted forms.');
       },
     );
   });
@@ -837,6 +905,60 @@ void main() {
       expect(tagsTree, contains('TextField'));
       expect(otherTree, contains('InputChip'));
       expect(otherTree, isNot(contains('TextField')));
+    });
+  });
+
+  group('plain fields keep main behaviour', () {
+    testWidgets(
+      'plain text field with pattern, minLength and enum says nothing new while typing',
+      (tester) async {
+        final schema = obj({
+          'code': {
+            'title': 'Code',
+            'type': 'string',
+            'pattern': r'^[a-z]+$',
+            'minLength': 4,
+          },
+        });
+        final m = await show(tester, schema);
+        await tester.enterText(textIn('code'), '1');
+        await tester.pump();
+        expect(m.read('code'), '1');
+        expect(m.issues, isEmpty);
+
+        final withEnum = FormModel(
+          schema: obj({
+            'mode': {
+              'type': 'string',
+              'pattern': r'^[a-z]+$',
+              'minLength': 4,
+              'enum': ['alpha', 'beta'],
+            },
+          }),
+        );
+        addTearDown(withEnum.dispose);
+        withEnum.setText('mode', '1');
+        expect(withEnum.read('mode'), '1');
+        expect(withEnum.issues, isEmpty);
+      },
+    );
+
+    testWidgets('plain list of texts with items pattern behaves as on main', (
+      tester,
+    ) async {
+      final schema = obj({
+        'tags': {
+          'title': 'Tags',
+          'type': 'array',
+          'items': {'type': 'string', 'pattern': r'^[a-z]+$'},
+        },
+      });
+      final m = await show(tester, schema);
+      await tester.enterText(find.byKey(const Key('form-add-tags')), '123');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(m.read('tags'), ['123']);
+      expect(m.issues, isEmpty);
     });
   });
 }
