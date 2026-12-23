@@ -695,6 +695,64 @@ pub use guatiao_derive::RecordLayout;
 ///     fn text(&self) -> Result<Text, ProviderError>;
 /// }
 /// ```
+/// A record a slot lends names its layout in the attribute, and the
+/// compiler holds the two to each other. Accepted:
+///
+/// ```
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+/// // SAFETY: a plain number; the layout is the derive's.
+/// unsafe impl guatiao::Record for Unit {}
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d8))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
+/// ```
+///
+/// Another number stops the build, and the error names the right one:
+///
+/// ```compile_fail
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+/// // SAFETY: a plain number; the layout is the derive's.
+/// unsafe impl guatiao::Record for Unit {}
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d9))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
+/// ```
+///
+/// So does a record nobody promised is one:
+///
+/// ```compile_fail
+/// use guatiao::library::ProviderError;
+///
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// pub struct Unit {
+///     start: i64,
+/// }
+///
+/// #[guatiao::kind(object, records(Unit = 0xa0a9_20d8))]
+/// pub trait Run: Send {
+///     fn pull(&mut self, units: &mut [Unit]) -> Result<u64, ProviderError>;
+/// }
+/// # fn main() {}
+/// ```
 #[cfg(feature = "provider")]
 pub use guatiao_derive::kind;
 /// `#[derive(ToValue)]` and `#[derive(FromValue)]`, behind the

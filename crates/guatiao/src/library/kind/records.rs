@@ -157,7 +157,9 @@ impl<'a, R: Record> TryFrom<RecordsMut<'a, R>> for &'a mut [R] {
 #[doc(hidden)]
 pub mod layout {
     /// FNV-1a's offset basis: the hash of nothing.
-    pub const START: u32 = 0x811c_9dc5;
+    pub const fn start() -> u32 {
+        0x811c_9dc5
+    }
 
     /// `hash` extended by `text`.
     pub const fn text(mut hash: u32, text: &str) -> u32 {
@@ -218,6 +220,9 @@ pub mod layout {
         text(hash, "}")
     }
 
+    /// Stops the build unless `R` is a [`Record`](super::Record).
+    pub const fn is_record<R: super::Record>() {}
+
     /// Stops the build when a kind's `records(Name = 0x...)` is not the
     /// record's number, saying which number is.
     pub const fn check(name: &str, written: u32, actual: u32) {
@@ -270,13 +275,13 @@ mod tests {
 
     #[test]
     fn the_pieces_hash_as_the_spelling_does() {
-        let h = text(START, "parts:[");
+        let h = text(start(), "parts:[");
         let h = decimal(h, 4);
         let h = text(h, "]");
         let h = nested(h, 0x0a1b_2c3d);
         assert_eq!(h, fnv1a("parts:[4]{0a1b2c3d}"));
-        assert_eq!(decimal(START, 0), fnv1a("0"));
-        assert_eq!(decimal(START, usize::MAX), fnv1a(&usize::MAX.to_string()));
+        assert_eq!(decimal(start(), 0), fnv1a("0"));
+        assert_eq!(decimal(start(), usize::MAX), fnv1a(&usize::MAX.to_string()));
     }
 
     #[test]

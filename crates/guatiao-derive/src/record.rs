@@ -88,7 +88,7 @@ fn try_expand(input: TokenStream) -> syn::Result<TokenStream> {
     Ok(quote! {
         impl ::guatiao::RecordLayout for #ident {
             const LAYOUT: u32 = {
-                let h = ::guatiao::__private::record::START;
+                let h = ::guatiao::__private::record::start();
                 #(#steps)*
                 h
             };
@@ -318,7 +318,7 @@ mod tests {
     use super::*;
 
     fn refusal(input: TokenStream) -> String {
-        try_expand(input).err().expect("refused").to_string()
+        try_expand(input).expect_err("refused").to_string()
     }
 
     fn expanded(input: TokenStream) -> String {

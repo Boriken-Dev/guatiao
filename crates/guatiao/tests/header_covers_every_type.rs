@@ -107,10 +107,13 @@ fn every_type_the_header_declares_is_prefixed() {
 /// - `ObjectCell<V, T>`: an object kind's table followed by the Rust
 ///   value it addresses; `repr(C)` pins the table at offset 0, which is
 ///   what lets one pointer serve as both the table and the `ctx`.
+/// - `RecordsMut<R>`: records lent as a slice, generic over the record; C
+///   names each record's slice `guatiao_records_<R>`, which a kind's own
+///   header declares beside the record.
 ///
 /// Listed by hand, with the reason, so an entry here is a decision and
 /// not a way to make the test go green.
-const RUST_ONLY: &[&str] = &["ObjectCell"];
+const RUST_ONLY: &[&str] = &["ObjectCell", "RecordsMut"];
 
 #[test]
 fn every_repr_c_type_is_in_the_generated_header() {

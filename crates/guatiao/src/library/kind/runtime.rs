@@ -193,6 +193,14 @@ pub enum TableError {
     /// The mechanism could not prepare a signature or make a closure, in
     /// its words.
     Mechanism(String),
+    /// A kind only Rust and C carry, named, and why
+    /// ([`KindDescription::only_rust_and_c`]).
+    OnlyRustAndC {
+        /// The kind refused.
+        kind: String,
+        /// Why, in one sentence.
+        why: String,
+    },
 }
 
 impl core::fmt::Display for TableError {
@@ -205,6 +213,12 @@ impl core::fmt::Display for TableError {
                 write!(f, "the required slot `{slot}` is not implemented")
             }
             TableError::Mechanism(why) => write!(f, "the mechanism refused: {why}"),
+            TableError::OnlyRustAndC { kind, why } => {
+                write!(
+                    f,
+                    "the kind `{kind}` cannot cross a table built at run time: {why}"
+                )
+            }
         }
     }
 }
@@ -281,7 +295,23 @@ fn arg_type(ty: &ArgType) -> Result<CType, TableError> {
             pass: Pass::Taken, ..
         } => CType::Struct(vec![CType::Pointer, CType::Usize, CType::Pointer]),
         ArgType::Object { .. } => CType::Pointer,
+        ArgType::Records { record, .. } => {
+            return Err(TableError::Unsupported(format!(
+                "records (`{record}`), which only Rust and C carry,"
+            )));
+        }
     })
+}
+
+/// `kind`, unless only Rust and C carry it.
+fn carried(kind: &KindDescription) -> Result<(), TableError> {
+    match kind.only_rust_and_c() {
+        Some(why) => Err(TableError::OnlyRustAndC {
+            kind: kind.name().to_string(),
+            why: why.to_string(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// What a signature returns.
@@ -689,6 +719,7 @@ impl ServedTable {
         serve: Arc<dyn Serve>,
         mechanism: &dyn Mechanism,
     ) -> Result<ServedTable, TableError> {
+        carried(&kind)?;
         let mut made = Vec::new();
         if kind.object() {
             made.push((CSignature::destroy(), None));
@@ -1587,6 +1618,7 @@ impl Caller {
         kind: Arc<KindDescription>,
         mechanism: &dyn Mechanism,
     ) -> Result<Caller, TableError> {
+        carried(&kind)?;
         let mut interfaces = Vec::new();
         for i in 0..kind.slots().len() {
             interfaces.push(mechanism.prepare(&CSignature::of_slot(&kind, i)?)?);

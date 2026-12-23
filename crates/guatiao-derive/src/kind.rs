@@ -108,7 +108,26 @@ fn try_expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
     let tr: ItemTrait = syn::parse2(item)?;
     let attr = parse_attr(attr, &tr.ident)?;
     check_trait(&tr, attr.object)?;
-    let methods = plan_methods(&tr, attr.object, Roots::new(attr.krate.as_ref()))?;
+    let methods = plan_methods(
+        &tr,
+        attr.object,
+        &attr.records,
+        Roots::new(attr.krate.as_ref()),
+    )?;
+    if let Some(unused) = attr.records.iter().find(|r| {
+        !methods
+            .iter()
+            .flat_map(|m| &m.args)
+            .any(|a| a.kind.record() == Some(&r.name))
+    }) {
+        return Err(syn::Error::new_spanned(
+            &unused.path,
+            format!(
+                "`records({} = ..)` names a record no slot takes as `&mut [{}]`",
+                unused.name, unused.name
+            ),
+        ));
+    }
     Ok(crate::krate::reroot(
         emit(&tr, &attr, &methods),
         attr.krate.as_ref(),
@@ -125,6 +144,16 @@ struct KindAttr {
     object: bool,
     /// `crate = <path>`: where the expansion finds `guatiao`.
     krate: Option<syn::Path>,
+    /// `records(Name = 0x...)`: each record a slot lends, and its layout.
+    records: Vec<RecordDecl>,
+}
+
+/// One record `records(..)` names: the path as written, its name (the
+/// path's last segment, which C names it by) and the layout number.
+struct RecordDecl {
+    path: syn::Path,
+    name: String,
+    layout: u32,
 }
 
 /// `#[kind]`, or any of `name = "..."`, `object` and `crate = <path>`.
@@ -133,6 +162,7 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
     let mut name = None;
     let mut object = false;
     let mut krate = None;
+    let mut records: Vec<RecordDecl> = Vec::new();
     if !attr.is_empty() {
         let parser = syn::meta::parser(|meta| {
             if meta.path.is_ident("name") {
@@ -151,17 +181,46 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
             } else if meta.path.is_ident("crate") {
                 krate = Some(meta.value()?.parse()?);
                 Ok(())
+            } else if meta.path.is_ident("records") {
+                meta.parse_nested_meta(|record| {
+                    let path = record.path.clone();
+                    let lit: syn::LitInt = record.value()?.parse()?;
+                    let layout = lit.base10_parse::<u32>()?;
+                    let name = path
+                        .segments
+                        .last()
+                        .expect("a path has a segment")
+                        .ident
+                        .unraw()
+                        .to_string();
+                    if records.iter().any(|r| r.name == name) {
+                        return Err(record.error(format!(
+                            "`records` names `{name}` twice: C names a record by its last segment"
+                        )));
+                    }
+                    records.push(RecordDecl { path, name, layout });
+                    Ok(())
+                })
             } else {
-                Err(meta
-                    .error("#[kind] takes only `name = \"...\"`, `object` and `crate = <path>`"))
+                Err(meta.error(
+                    "#[kind] takes only `name = \"...\"`, `object`, `crate = <path>` and \
+                     `records(Name = 0x...)`",
+                ))
             }
         });
         syn::parse::Parser::parse2(parser, attr)?;
+    }
+    if !object && let Some(first) = records.first() {
+        return Err(syn::Error::new_spanned(
+            &first.path,
+            "records are lent on an object kind's slots only: `#[kind(object, records(..))]`",
+        ));
     }
     Ok(KindAttr {
         name: name.unwrap_or_else(|| snake_case(&ident.to_string())),
         object,
         krate,
+        records,
     })
 }
 
@@ -270,6 +329,16 @@ enum ArgKind {
     Owned(Type),
     /// `&mut [u8]` on an object kind, as a writable `BytesMut` view.
     BytesMut,
+    /// `&mut [R]` on an object kind, `R` a record `records(..)` names: the
+    /// caller's records, lent for the call as `guatiao_records_<R>`.
+    Records {
+        /// The element type, as the method spells it.
+        elem: Type,
+        /// The record's name, which C knows it by.
+        name: String,
+        /// Its layout number, as `records(..)` writes it.
+        layout: u32,
+    },
     /// `Object<dyn K>`: an object kind's handle, ownership crossing with
     /// it. Holds the `dyn K` inside.
     Object(Type),
@@ -323,7 +392,12 @@ struct MethodPlan {
     sensitive: bool,
 }
 
-fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<Vec<MethodPlan>> {
+fn plan_methods(
+    tr: &ItemTrait,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<Vec<MethodPlan>> {
     let mut plans = Vec::new();
     for item in &tr.items {
         let f = match item {
@@ -347,7 +421,7 @@ fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<V
                 ));
             }
         };
-        plans.push(plan_method(f, object, roots)?);
+        plans.push(plan_method(f, object, records, roots)?);
     }
     if plans.is_empty() {
         return Err(syn::Error::new_spanned(
@@ -372,6 +446,14 @@ fn plan_methods(tr: &ItemTrait, object: bool, roots: Roots<'_>) -> syn::Result<V
 }
 
 impl ArgKind {
+    /// The record a `Records` argument lends, by name.
+    fn record(&self) -> Option<&String> {
+        match self {
+            ArgKind::Records { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
     /// `&mut Value`, `&mut Map` or `&mut List`: the caller's tree, lent.
     fn is_lent_tree(&self) -> bool {
         matches!(self, ArgKind::ValueMut | ArgKind::MapMut | ArgKind::ListMut)
@@ -402,7 +484,12 @@ fn in_ident(method: &Ident) -> Ident {
     format_ident!("{}_in", method)
 }
 
-fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<MethodPlan> {
+fn plan_method(
+    f: &TraitItemFn,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<MethodPlan> {
     let sig = &f.sig;
     if let Some(a) = &sig.asyncness {
         return Err(syn::Error::new_spanned(
@@ -496,7 +583,7 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
                 ),
             ));
         }
-        let kind = arg_kind(&pat.ty, object, roots)?;
+        let kind = arg_kind(&pat.ty, object, records, roots)?;
         args.push(ArgPlan {
             ident,
             kind,
@@ -517,6 +604,14 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
             "an object (`Object<dyn K>`, `&mut dyn K`, `&dyn K`) crosses on a fallible slot only: \
              a method passing or answering one returns `Result<_, ProviderError>`, since the \
              object's table is checked where it arrives",
+        ));
+    }
+    if args.iter().any(|a| a.kind.record().is_some()) && !(fallible && mutable) {
+        return Err(syn::Error::new_spanned(
+            &sig.ident,
+            "records (`&mut [R]`) cross on a fallible slot taking `&mut self`, one returning \
+             `Result<_, ProviderError>`: the slice is lent for the call, as a lent object is, \
+             and a refused one is answered as an error",
         ));
     }
     let converts = args.iter().any(|a| matches!(a.kind, ArgKind::Owned(_)))
@@ -551,7 +646,7 @@ fn plan_method(f: &TraitItemFn, object: bool, roots: Roots<'_>) -> syn::Result<M
     if sensitive {
         sensitive_answer(&ret, &sig.output, roots)?;
     }
-    let signature = normalised_signature(sig, roots);
+    let signature = normalised_signature(sig, &args, roots);
     Ok(MethodPlan {
         ident: sig.ident.clone(),
         args,
@@ -716,7 +811,47 @@ fn lent_inner(r: &TypeReference) -> Option<syn::Result<(bool, Type)>> {
     Some(Ok((r.mutability.is_some(), syn::parse_quote!(dyn #path))))
 }
 
-fn arg_kind(ty: &Type, object: bool, roots: Roots<'_>) -> syn::Result<ArgKind> {
+fn arg_kind(
+    ty: &Type,
+    object: bool,
+    records: &[RecordDecl],
+    roots: Roots<'_>,
+) -> syn::Result<ArgKind> {
+    if let Type::Reference(TypeReference {
+        mutability: Some(_),
+        elem,
+        ..
+    }) = ty
+        && let Type::Slice(slice) = &**elem
+        && !last_ident(&slice.elem).is_some_and(|i| i == "u8")
+    {
+        let named = last_ident(&slice.elem).map(|i| i.unraw().to_string());
+        let decl = named
+            .as_ref()
+            .and_then(|n| records.iter().find(|r| &r.name == n));
+        return match decl {
+            Some(decl) => Ok(ArgKind::Records {
+                elem: (*slice.elem).clone(),
+                name: decl.name.clone(),
+                layout: decl.layout,
+            }),
+            None if !object => Err(syn::Error::new_spanned(
+                ty,
+                "a `&mut` slice crosses on an object kind only: as bytes (`&mut [u8]`), or as \
+                 records a `#[kind(object, records(R = 0x...))]` names",
+            )),
+            None => Err(syn::Error::new_spanned(
+                &slice.elem,
+                format!(
+                    "a `&mut` slice of `{}` crosses as records: derive `RecordLayout` on it, \
+                     implement `Record`, and name its layout in the attribute, \
+                     `records({} = 0x...)`",
+                    named.as_deref().unwrap_or("this type"),
+                    named.as_deref().unwrap_or("R"),
+                ),
+            )),
+        };
+    }
     if let Some(inner) = object_inner(ty, roots)? {
         return Ok(ArgKind::Object(inner));
     }
@@ -980,18 +1115,25 @@ fn plain_ret(ty: &Type, roots: Roots<'_>) -> syn::Result<RetKind> {
 /// and a reformatted one, or one naming a standard or `guatiao` type by
 /// another path, does not. See [`Roots::canonical`] for what is
 /// recognised; any other spelling is hashed as written.
-fn normalised_signature(sig: &syn::Signature, roots: Roots<'_>) -> String {
+fn normalised_signature(sig: &syn::Signature, plans: &[ArgPlan], roots: Roots<'_>) -> String {
     let spelled = |ty: &Type| {
         let ty = roots.canonical(ty);
         strip(&quote!(#ty))
     };
+    // A record is spelled by its name and layout, so a table built for
+    // another layout of it is refused when it is bound.
     let args: Vec<String> = sig
         .inputs
         .iter()
         .skip(1)
         .filter_map(|a| match a {
-            FnArg::Typed(t) => Some(spelled(&t.ty)),
+            FnArg::Typed(t) => Some(t),
             FnArg::Receiver(_) => None,
+        })
+        .zip(plans)
+        .map(|(t, plan)| match &plan.kind {
+            ArgKind::Records { name, layout, .. } => format!("&mut[{name}#{layout:08x}]"),
+            _ => spelled(&t.ty),
         })
         .collect();
     let ret = match &sig.output {
@@ -1069,7 +1211,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     // from one handed over: both are a pointer without `const`.
     let slot_fields = methods.iter().map(|m| {
         let ident = &m.ident;
-        let ty = slot_type(m);
+        let ty = slot_type(m, trait_ident);
         let lent: Vec<String> = m
             .args
             .iter()
@@ -1103,7 +1245,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         let ident = &m.ident;
         quote! { (#name, ::core::mem::offset_of!(#table, #ident) + ::core::mem::size_of::<usize>()), }
     });
-    let proxies = methods.iter().map(|m| emit_proxy(&table, m));
+    let proxies = methods.iter().map(|m| emit_proxy(&table, trait_ident, m));
 
     // An object kind's lent tables: one whose slots reach the lender's
     // `*mut dyn Trait`, and, when the kind has a `&self` method, one over
@@ -1215,6 +1357,58 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             }),
             _ => None,
         });
+    // Each record a slot lends crosses as `guatiao_records_<Name>`, the
+    // struct C knows; written in a module of the kind's, which reaches the
+    // record as the trait's own scope does.
+    let records_items = (!attr.records.is_empty()).then(|| {
+        let module = records_module(trait_ident);
+        let structs = attr.records.iter().map(|r| {
+            let ty = records_struct(&r.name);
+            let path = from_child(&r.path);
+            let doc = format!(
+                " `{}` records lent for one call: `len` initialised records at `ptr`, which the \
+                 callee may overwrite, dropping what a slot held, and never keeps.",
+                r.name
+            );
+            quote! {
+                #[doc = #doc]
+                #[repr(C)]
+                pub struct #ty<'a> {
+                    /// The first record, aligned for it; may be null when `len` is 0.
+                    pub ptr: *mut #path,
+                    /// How many records.
+                    pub len: usize,
+                    /// What the slice borrows, for the compiler; nothing in C.
+                    pub _borrows: ::core::marker::PhantomData<&'a mut [#path]>,
+                }
+            }
+        });
+        quote! {
+            #[doc(hidden)]
+            #[allow(non_snake_case, non_camel_case_types)]
+            #vis mod #module {
+                #[allow(unused_imports)]
+                use super::*;
+                #(#structs)*
+            }
+        }
+    });
+    // The layout `records(..)` writes is the record's, checked where both
+    // are visible; a wrong one stops the build naming the right one.
+    let record_checks = attr.records.iter().map(|r| {
+        let path = &r.path;
+        let name = &r.name;
+        let layout = proc_macro2::Literal::u32_unsuffixed(r.layout);
+        quote! {
+            const _: () = ::guatiao::__private::record::check(
+                #name,
+                #layout,
+                <#path as ::guatiao::RecordLayout>::LAYOUT,
+            );
+            const _: () = ::guatiao::__private::record::is_record::<#path>();
+        }
+    });
+
     // A provider kind's instance is the trait as well, so a host stores it
     // as `Arc<dyn Trait>` or `Box<dyn Trait>` and it is released with the
     // last owner. An object kind has no instances.
@@ -1493,6 +1687,10 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
 
         #(#lent_checks)*
 
+        #records_items
+
+        #(#record_checks)*
+
         impl ::guatiao::library::Kind for dyn #trait_ident {
             const NAME: &'static str = #name;
             type Vtable = #table;
@@ -1663,6 +1861,12 @@ fn describe_arg(json: &mut Json, arg: &ArgPlan) {
         ArgKind::Str => json.string("str"),
         ArgKind::Bytes => json.string("bytes"),
         ArgKind::BytesMut => json.string("bytes_mut"),
+        ArgKind::Records { name, layout, .. } => {
+            json.string("records");
+            json.text(",\"record\":");
+            json.string(name);
+            json.text(&format!(",\"layout\":{layout}"));
+        }
         ArgKind::ValueRef | ArgKind::Owned(_) => tree(json, "value", "borrowed"),
         ArgKind::ValueOpt => {
             tree(json, "value", "borrowed");
@@ -1811,8 +2015,34 @@ fn lent_shim_ident(method: &Ident) -> Ident {
     format_ident!("__guatiao_lent__{}", method)
 }
 
+/// The module a kind's records structs are written in, beside the trait.
+fn records_module(trait_ident: &Ident) -> Ident {
+    format_ident!("__guatiao_records_{}", trait_ident)
+}
+
+/// The struct a record crosses as: `guatiao_records_<Name>`, its name in C.
+fn records_struct(name: &str) -> Ident {
+    format_ident!("guatiao_records_{}", name)
+}
+
+/// `path` as a module one level down reaches it: `self::` becomes
+/// `super::`, and `super::` gains another.
+fn from_child(path: &syn::Path) -> syn::Path {
+    let mut path = path.clone();
+    if path.leading_colon.is_none()
+        && let Some(first) = path.segments.first_mut()
+    {
+        if first.ident == "self" {
+            first.ident = format_ident!("super", span = first.ident.span());
+        } else if first.ident == "super" {
+            path.segments.insert(0, syn::parse_quote!(super));
+        }
+    }
+    path
+}
+
 /// The C type of one argument.
-fn arg_c_type(kind: &ArgKind) -> TokenStream {
+fn arg_c_type(kind: &ArgKind, trait_ident: &Ident) -> TokenStream {
     match kind {
         ArgKind::Scalar(ty) => quote!(#ty),
         ArgKind::Str => quote!(::guatiao::Str),
@@ -1826,6 +2056,11 @@ fn arg_c_type(kind: &ArgKind) -> TokenStream {
         ArgKind::MapOwned | ArgKind::MapMut => quote!(*mut ::guatiao::Map),
         ArgKind::ListOwned | ArgKind::ListMut => quote!(*mut ::guatiao::List),
         ArgKind::BytesMut => quote!(::guatiao::library::BytesMut),
+        ArgKind::Records { name, .. } => {
+            let module = records_module(trait_ident);
+            let ty = records_struct(name);
+            quote!(#module::#ty)
+        }
         ArgKind::Object(_) => quote!(::guatiao::library::ObjectRaw),
         ArgKind::BorrowMut(_) | ArgKind::Borrow(_) => {
             quote!(*const ::guatiao::library::ObjectRaw)
@@ -1863,10 +2098,10 @@ fn c_param(m: &MethodPlan, ident: &Ident) -> Ident {
 }
 
 /// The slot's function-pointer type.
-fn slot_type(m: &MethodPlan) -> TokenStream {
+fn slot_type(m: &MethodPlan, trait_ident: &Ident) -> TokenStream {
     let args = m.args.iter().map(|a| {
         let ident = c_param(m, &a.ident);
-        let ty = arg_c_type(&a.kind);
+        let ty = arg_c_type(&a.kind, trait_ident);
         quote!(#ident: #ty)
     });
     let out = ret_c_type(&m.ret).map(|ty| quote!(, out: #ty));
@@ -1912,7 +2147,7 @@ fn emit_shim(
     let method = &m.ident;
     let params = m.args.iter().map(|a| {
         let ident = &a.ident;
-        let ty = arg_c_type(&a.kind);
+        let ty = arg_c_type(&a.kind, trait_ident);
         quote!(#ident: #ty)
     });
     let out_param = ret_c_type(&m.ret).map(|ty| quote!(, __out: #ty));
@@ -2080,6 +2315,22 @@ fn emit_shim(
                     let #ident: &mut [u8] = ::core::convert::From::from(#ident);
                 }
             }
+            // Always fallible: the plan requires `Result` for records. Only
+            // the pointer and the length are checked; no record is read.
+            ArgKind::Records { elem, .. } => quote! {
+                // SAFETY: the caller lends `len` records at `ptr` for the
+                // call; null, misalignment and length are checked here.
+                let #ident = unsafe {
+                    ::guatiao::library::RecordsMut::<#elem>::from_raw_parts(#ident.ptr, #ident.len)
+                };
+                let #ident: &mut [#elem] = match ::core::convert::TryFrom::try_from(#ident) {
+                    ::core::result::Result::Ok(__v) => __v,
+                    // SAFETY: the proxy passes a writable error slot.
+                    ::core::result::Result::Err(__e) => {
+                        return unsafe { ::guatiao::library::kind::write_err(__err, __e) };
+                    }
+                };
+            },
             // Always fallible: the plan requires `Result` for a lent object.
             // Nothing is owned, so a refusal destroys nothing.
             ArgKind::BorrowMut(inner) => quote! {
@@ -2350,9 +2601,9 @@ fn emit_shim(
 
 /// The proxy method: reads its slot, marshals the arguments, calls, and
 /// converts the answer back.
-fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
+fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream {
     let method = &m.ident;
-    let slot_ty = slot_type(m);
+    let slot_ty = slot_type(m, trait_ident);
     let ret_ty = &m.ret_ty;
     let params: Vec<TokenStream> = m
         .args
@@ -2449,6 +2700,18 @@ fn emit_proxy(table: &Ident, m: &MethodPlan) -> TokenStream {
             ArgKind::BytesMut => quote! {
                 let #name = ::guatiao::library::BytesMut::new(#ident);
             },
+            ArgKind::Records { name: record, .. } => {
+                let module = records_module(trait_ident);
+                let ty = records_struct(record);
+                quote! {
+                    let #name = ::guatiao::library::RecordsMut::new(#ident);
+                    let #name = #module::#ty {
+                        ptr: #name.ptr(),
+                        len: #name.len(),
+                        _borrows: ::core::marker::PhantomData,
+                    };
+                }
+            }
             // Ownership crosses with the call: the callee destroys it.
             ArgKind::Object(_) => quote! { let #name = #ident.into_raw(); },
             // Lent for the call: the lent table's slots read `ctx` as the
@@ -2775,6 +3038,105 @@ mod tests {
             fn count(&self, bytes: &[u8], flag: bool) -> i64 { bytes.len() as i64 }
         }
     "#;
+
+    const RUN: &str = r#"
+        pub trait Run: Send {
+            fn pull(&mut self, output: u32, units: &mut [Unit]) -> Result<u64, ProviderError>;
+        }
+    "#;
+
+    /// A record lent as `&mut [R]` is spelled with its layout in the hash,
+    /// described with it, crosses as `guatiao_records_<R>` and is checked
+    /// against the record's own number where both are visible.
+    #[test]
+    fn a_records_slot_carries_its_layout_everywhere() {
+        let out = expand_str("object, records(Unit = 0x8f21_03ab)", RUN).expect("expands");
+        let hash = fnv1a("object;pull(u32,&mut[Unit#8f2103ab])->Result<u64,ProviderError>");
+        assert!(out.contains(&format!("FLOOR_HASH : u32 = {hash}")), "{out}");
+        assert!(
+            out.contains(r#"\"type\":\"records\",\"record\":\"Unit\",\"layout\":2401305515"#),
+            "{out}"
+        );
+        assert!(out.contains("mod __guatiao_records_Run"), "{out}");
+        assert!(
+            out.contains("pub struct guatiao_records_Unit < 'a >"),
+            "{out}"
+        );
+        assert!(
+            out.contains("units : __guatiao_records_Run :: guatiao_records_Unit"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "record :: check (\"Unit\" , 2401305515 , < Unit as :: guatiao :: RecordLayout > :: LAYOUT ,)"
+            ),
+            "{out}"
+        );
+        assert!(out.contains("record :: is_record :: < Unit > ()"), "{out}");
+    }
+
+    /// What a records slot refuses, each with its sentence.
+    #[test]
+    fn a_records_slot_is_refused_where_it_cannot_cross() {
+        for (attr, item, why) in [
+            (
+                "records(Unit = 1)",
+                "pub trait G: Send + Sync { fn f(&self) -> i64; }",
+                "records are lent on an object kind's slots only",
+            ),
+            (
+                "object",
+                RUN,
+                "a `&mut` slice of `Unit` crosses as records: derive `RecordLayout` on it, \
+                 implement `Record`, and name its layout in the attribute, `records(Unit = 0x...)`",
+            ),
+            (
+                "",
+                "pub trait G: Send + Sync { fn f(&self, u: &mut [Unit]) -> i64; }",
+                "a `&mut` slice crosses on an object kind only",
+            ),
+            (
+                "object, records(Unit = 1)",
+                "pub trait G: Send { fn f(&self, u: &mut [Unit]) -> Result<u64, ProviderError>; }",
+                "records (`&mut [R]`) cross on a fallible slot taking `&mut self`",
+            ),
+            (
+                "object, records(Unit = 1)",
+                "pub trait G: Send { fn f(&mut self, u: &mut [Unit]) -> u64; }",
+                "records (`&mut [R]`) cross on a fallible slot taking `&mut self`",
+            ),
+            (
+                "object, records(Unit = 1, Other = 2)",
+                RUN,
+                "`records(Other = ..)` names a record no slot takes",
+            ),
+            (
+                "object, records(Unit = 1, raw::Unit = 2)",
+                RUN,
+                "`records` names `Unit` twice",
+            ),
+        ] {
+            let err = expand_str(attr, item).expect_err(why);
+            assert!(err.contains(why), "{attr}: {err}");
+        }
+    }
+
+    /// A record reached as `self::` or `super::` from the trait is reached
+    /// one level further from the module its struct is written in.
+    #[test]
+    fn a_record_path_is_read_from_the_records_module() {
+        for (written, reached) in [
+            ("Unit", "Unit"),
+            ("self::Unit", "super :: Unit"),
+            ("super::Unit", "super :: super :: Unit"),
+            ("crate::raw::Unit", "crate :: raw :: Unit"),
+            ("::other::Unit", ":: other :: Unit"),
+        ] {
+            let path: syn::Path = syn::parse_str(written).unwrap();
+            let child = from_child(&path);
+            assert_eq!(quote!(#child).to_string(), reached, "{written}");
+        }
+    }
 
     /// `#[sensitive]` leaves the trait it marks, takes no arguments and is
     /// given once; a slot it marks builds through the wiping allocator.
@@ -3456,6 +3818,23 @@ mod tests {
     /// `tests/vectors/floor_hash.json` pairs each trait with the hash input
     /// and floor hash every binding computes for a kind born outside Rust:
     /// a change to how a type is spelled for the hash fails here first.
+    /// The attribute a vector's trait is declared with: `object`, and the
+    /// layout of each record it lends.
+    fn vector_attr(v: &serde_json::Value) -> String {
+        let mut parts = Vec::new();
+        if v["object"].as_bool().unwrap() {
+            parts.push("object".to_string());
+        }
+        if let Some(records) = v["records"].as_object() {
+            let named: Vec<String> = records
+                .iter()
+                .map(|(name, layout)| format!("{name} = {}", layout.as_u64().unwrap()))
+                .collect();
+            parts.push(format!("records({})", named.join(", ")));
+        }
+        parts.join(", ")
+    }
+
     #[test]
     fn the_floor_hash_vectors_hold_for_the_trait() {
         let text = include_str!("../tests/vectors/floor_hash.json");
@@ -3464,11 +3843,8 @@ mod tests {
         assert!(vectors.len() >= 6);
         for v in vectors {
             let name = v["name"].as_str().unwrap();
-            let attr = if v["object"].as_bool().unwrap() {
-                "object"
-            } else {
-                ""
-            };
+            let attr = vector_attr(v);
+            let attr = attr.as_str();
             let want = u32::try_from(v["floor_hash"].as_u64().unwrap()).unwrap();
             assert_eq!(
                 fnv1a(v["spelled"].as_str().unwrap()),
@@ -3485,11 +3861,8 @@ mod tests {
         let refused = doc["refused"].as_array().expect("a list of refusals");
         let mut traits = 0;
         for v in refused.iter().filter(|v| v["by"] == "every reader") {
-            let attr = if v["object"].as_bool().unwrap() {
-                "object"
-            } else {
-                ""
-            };
+            let attr = vector_attr(v);
+            let attr = attr.as_str();
             let why = v["why"].as_str().unwrap();
             let err = expand_str(attr, v["trait"].as_str().unwrap())
                 .expect_err(&format!("{}: refused", v["name"]));

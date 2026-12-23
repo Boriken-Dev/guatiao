@@ -26,7 +26,8 @@ use crate::value::types::{Str, Text, Value};
 /// declares what `#[guatiao::kind]` refuses included: no slot at all, a
 /// slot named twice or named `header`, an object kind's `destroy`, an
 /// argument named twice in one slot, `bytes_mut` on a kind that is not an
-/// object kind, an object passed or answered on a slot that is not
+/// object kind, `records` on a kind that is not an object kind or a slot
+/// that is not fallible, an object passed or answered on a slot that is not
 /// fallible. Required and optional slots come in any order. `why`, which
 /// may be null, holds that text as a string built in `alloc`, else stays
 /// ABSENT. `GUATIAO_ERR_ALLOC` for a null or unusable allocator.

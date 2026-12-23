@@ -1160,3 +1160,56 @@ fn a_null_or_unreadable_lent_tree_never_reaches_the_method() {
     };
     assert_eq!(status, Status::GUATIAO_ERR_NULL);
 }
+
+/// A record whose drops are counted: the glue drops none it is lent.
+#[derive(guatiao::RecordLayout, Default)]
+#[repr(C)]
+pub struct Tick {
+    n: u64,
+}
+
+static TICK_DROPS: AtomicUsize = AtomicUsize::new(0);
+
+impl Drop for Tick {
+    fn drop(&mut self) {
+        TICK_DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+// SAFETY: a plain number; the layout is the derive's.
+unsafe impl guatiao::Record for Tick {}
+
+#[guatiao::kind(object, records(Tick = 0x2fc7_eaae))]
+pub trait Ticker: Send {
+    /// Answers how many slots it was lent, writing none.
+    fn count(&mut self, ticks: &mut [Tick]) -> Result<u64, ProviderError>;
+}
+
+struct Counter;
+
+impl Ticker for Counter {
+    fn count(&mut self, ticks: &mut [Tick]) -> Result<u64, ProviderError> {
+        Ok(ticks.len() as u64)
+    }
+}
+
+#[test]
+fn lending_records_allocates_nothing_and_touches_no_record() {
+    let mut ticker = Counter.into_object();
+    let mut few: Vec<Tick> = (0..1).map(|_| Tick::default()).collect();
+    let mut many: Vec<Tick> = (0..1000).map(|_| Tick::default()).collect();
+    // Warmed: the first call of anything may set up what later ones reuse.
+    ticker.count(&mut few).expect("lent");
+    let before = TICK_DROPS.load(Ordering::SeqCst);
+    let n = assert_allocates_nothing(|| ticker.count(&mut few));
+    assert_eq!(n.expect("lent"), 1);
+    let n = assert_allocates_nothing(|| ticker.count(&mut many));
+    assert_eq!(n.expect("lent"), 1000);
+    assert_eq!(
+        TICK_DROPS.load(Ordering::SeqCst),
+        before,
+        "no record was dropped, moved or copied on the way"
+    );
+    drop(many);
+    assert_eq!(TICK_DROPS.load(Ordering::SeqCst), before + 1000);
+}

@@ -74,6 +74,7 @@ fn arg(ty: &ArgType) -> String {
         ArgType::Str => "&str".to_string(),
         ArgType::Bytes => "&[u8]".to_string(),
         ArgType::BytesMut => "&mut[u8]".to_string(),
+        ArgType::Records { record, layout } => format!("&mut[{record}#{layout:08x}]"),
         ArgType::Tree {
             tree: t,
             pass,

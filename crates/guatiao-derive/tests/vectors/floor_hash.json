@@ -1,5 +1,5 @@
 {
-  "about": "Kinds as their description says them, the Rust trait declaring the same slots, the floor hash's input as #[guatiao::kind] spells it, and the floor hash: every language that computes the hash of a kind born in it checks it against these. `refused` are kinds no reader takes: `why` is in every refusal, and `by` says who refuses it, `every reader` (the kind attribute, the library's reader, and every binding through it) or the bindings whose own code has that name. `with` are kinds the document holds beside it, which every reader takes.",
+  "about": "Kinds as their description says them, the Rust trait declaring the same slots, the floor hash's input as #[guatiao::kind] spells it, and the floor hash: every language that computes the hash of a kind born in it checks it against these. `refused` are kinds no reader takes: `why` is in every refusal, and `by` says who refuses it, `every reader` (the kind attribute, the library's reader, and every binding through it) or the bindings whose own code has that name. `with` are kinds the document holds beside it, which every reader takes. `records` names the layout each record a kind lends has, as `records(..)` writes it in the trait's attribute; a kind lending records is one only Rust and C carry, so every other binding refuses it, and a kind opening an object of it, with a sentence.",
   "vectors": [
     {
       "name": "names",
@@ -456,6 +456,38 @@
       ],
       "spelled": "provider;sum(&List)->i64",
       "floor_hash": 2920396019
+    },
+    {
+      "name": "records",
+      "object": true,
+      "trait": "pub trait Run: Send { fn pull(&mut self, output: u32, units: &mut [Unit]) -> Result<u64, ProviderError>; }",
+      "records": {
+        "Unit": 2401305515
+      },
+      "slots": [
+        {
+          "name": "pull",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "output",
+              "type": "u32"
+            },
+            {
+              "name": "units",
+              "type": "records",
+              "record": "Unit",
+              "layout": 2401305515
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ],
+      "spelled": "object;pull(u32,&mut[Unit#8f2103ab])->Result<u64,ProviderError>",
+      "floor_hash": 4180370995
     }
   ],
   "refused": [
@@ -640,6 +672,147 @@
         "node",
         "go",
         "dart"
+      ]
+    },
+    {
+      "name": "records_on_a_provider_kind",
+      "object": false,
+      "trait": "pub trait Run: Send + Sync { fn pull(&self, units: &mut [Unit]) -> Result<u64, ProviderError>; }",
+      "records": {
+        "Unit": 2401305515
+      },
+      "slots": [
+        {
+          "name": "pull",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "units",
+              "type": "records",
+              "record": "Unit",
+              "layout": 2401305515
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ],
+      "why": "on an object kind",
+      "by": "every reader"
+    },
+    {
+      "name": "records_on_an_infallible_slot",
+      "object": true,
+      "trait": "pub trait Run: Send { fn pull(&mut self, units: &mut [Unit]) -> u64; }",
+      "records": {
+        "Unit": 2401305515
+      },
+      "slots": [
+        {
+          "name": "pull",
+          "required": true,
+          "fallible": false,
+          "args": [
+            {
+              "name": "units",
+              "type": "records",
+              "record": "Unit",
+              "layout": 2401305515
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ],
+      "why": "on a fallible slot",
+      "by": "every reader"
+    },
+    {
+      "name": "a_kind_lending_records",
+      "object": true,
+      "slots": [
+        {
+          "name": "pull",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "output",
+              "type": "u32"
+            },
+            {
+              "name": "units",
+              "type": "records",
+              "record": "Unit",
+              "layout": 2401305515
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ],
+      "why": "slot `pull` takes records (`Unit`), which only Rust and C carry",
+      "by": [
+        "python",
+        "node",
+        "go",
+        "dart"
+      ]
+    },
+    {
+      "name": "a_kind_opening_one_lending_records",
+      "object": false,
+      "slots": [
+        {
+          "name": "open",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "object",
+            "kind": "run"
+          }
+        }
+      ],
+      "why": "opens a `run`: slot `pull` takes records (`Unit`), which only Rust and C carry",
+      "by": [
+        "python",
+        "node",
+        "go",
+        "dart"
+      ],
+      "with": [
+        {
+          "name": "run",
+          "floor_hash": 4180370995,
+          "object": true,
+          "slots": [
+            {
+              "name": "pull",
+              "required": true,
+              "fallible": true,
+              "args": [
+                {
+                  "name": "output",
+                  "type": "u32"
+                },
+                {
+                  "name": "units",
+                  "type": "records",
+                  "record": "Unit",
+                  "layout": 2401305515
+                }
+              ],
+              "answer": {
+                "type": "u64"
+              }
+            }
+          ]
+        }
       ]
     }
   ]
