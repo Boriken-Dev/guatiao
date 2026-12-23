@@ -1,0 +1,19 @@
+[package]
+name = "record_words"
+description = "An example guatiao library lending records: the words of a text, as spans it owns and takes back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider"] }
+record_kind = { path = "../record_kind" }
+
+[lints]
+workspace = true
