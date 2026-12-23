@@ -11,6 +11,45 @@ import 'errors.dart';
 import 'library.dart' as native;
 import 'value.dart';
 
+/// `null` when [schema] accepts [value], otherwise the error map
+/// `guatiao_schema_validate` writes: `key` (the field's key, `''` for the
+/// root), `known` for an undeclared key or `expected` for a refused value,
+/// and `message`. The refused value is never quoted.
+///
+/// Throws [WrongKind] for a schema that is not a map, and [BadValue]
+/// when the refusal map could not be built.
+Map<String, Object?>? validate(
+  Ref schema,
+  Ref value, {
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = native.core();
+  final allocator = alloc ?? lib.alloc;
+  final out = calloc<guatiao_value>();
+  var filled = false;
+  try {
+    final status = lib.bindings.guatiao_schema_validate(
+      schema.requireNode(),
+      value.requireNode(),
+      allocator,
+      out,
+    );
+    if (status == Status.ok.code) return null;
+    // A value that does not fit is the answer, not a failure: only that
+    // one status carries the report.
+    if (status != Status.badValue.code || out.ref.tag == Tag.absent.code) {
+      checkStatus(status);
+    }
+    filled = true;
+    return (takeValue(out)! as Map).cast<String, Object?>();
+  } finally {
+    if (!filled) {
+      lib.bindings.guatiao_value_free(out);
+      calloc.free(out);
+    }
+  }
+}
+
 /// A copy of [value] with every secret replaced by [placeholder].
 ///
 /// A secret is a field whose schema sets `x-sensitive` or `writeOnly`, at
