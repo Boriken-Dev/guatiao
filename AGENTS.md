@@ -194,6 +194,17 @@ MIRIFLAGS="-Zmiri-disable-isolation" \
   cargo +nightly-2026-09-21 miri test -p guatiao --all-features --test wire_vectors
 ```
 
+Records lent through a kind's slots, the same way; a panic a slot
+catches has its payload forgotten at the boundary, on purpose, so the
+test that panics runs with the leak check off:
+
+```bash
+cargo +nightly-2026-09-21 miri test -p guatiao --all-features --test record_layout \
+  --test record_slices --test record_unload -- --skip after_an_error_or_a_panic
+MIRIFLAGS="-Zmiri-ignore-leaks" cargo +nightly-2026-09-21 miri test -p guatiao \
+  --all-features --test record_slices -- after_an_error_or_a_panic
+```
+
 The loader, the kind runtime and sources, through descriptors the host
 links, under Stacked Borrows and again with `-Zmiri-tree-borrows` appended. Registering
 resolves a path (isolation off) and a registry leaks its host block by
