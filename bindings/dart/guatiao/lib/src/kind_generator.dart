@@ -9,6 +9,56 @@ library;
 
 import 'dart:convert';
 
+/// Why only Rust and C carry each kind of [kinds] that they alone do, by
+/// name, in the core's words: a slot of it takes records, the caller's
+/// records written in place as a `bytes_mut` is ("slot `pull` takes
+/// records (`Unit`), which only Rust and C carry"), or a slot of it takes
+/// or answers an object of such a kind ("`converter` opens a `run`: " then
+/// the other's reason), whatever the path between the two. The library's
+/// reader refuses records where none crosses.
+Map<String, String> onlyRustAndC(List<Map<String, Object?>> kinds) {
+  final why = <String, String>{};
+  List<Map> slotsOf(Map<String, Object?> kind) =>
+      (kind['slots'] as List? ?? const []).whereType<Map>().toList();
+  for (final kind in kinds) {
+    final name = kind['name'];
+    if (name is! String) continue;
+    for (final slot in slotsOf(kind)) {
+      for (final arg in (slot['args'] as List? ?? const []).whereType<Map>()) {
+        if (arg['type'] == 'records' && !why.containsKey(name)) {
+          why[name] =
+              'slot `${slot['name']}` takes records (`${arg['record']}`), '
+              'which only Rust and C carry';
+        }
+      }
+    }
+  }
+  for (var changed = true; changed;) {
+    changed = false;
+    for (final kind in kinds) {
+      final name = kind['name'];
+      if (name is! String || why.containsKey(name)) continue;
+      final opened = [
+        for (final slot in slotsOf(kind))
+          for (final t in [
+            ...(slot['args'] as List? ?? const []).whereType<Map>(),
+            if (slot['answer'] is Map) slot['answer'] as Map,
+          ])
+            if (t['type'] == 'object' && t['kind'] is String)
+              t['kind'] as String,
+      ];
+      for (final other in opened) {
+        if (other != name && why.containsKey(other)) {
+          why[name] = '`$name` opens a `$other`: ${why[other]}';
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return why;
+}
+
 /// A kind's name as a Dart type name: `session_backend` is
 /// `SessionBackend`.
 String typeNameOf(String kindName) {
@@ -352,6 +402,9 @@ final class _Generator {
           toC: 'c.bytes($name)',
           fromC: 's.bytes($name)',
         );
+      case 'records':
+        // A `bytes_mut` of records: `onlyRustAndC` leaves its kind out.
+        throw FormatException('$where: records cross from Rust and C only');
       case 'bytes_mut':
         imports.add('typed_data');
         return _Arg(
@@ -539,10 +592,11 @@ final class _Generator {
     if (document['kinds'] is! List) {
       throw const FormatException('a kinds document is {"kinds": [...]}');
     }
+    final refused = onlyRustAndC(kinds);
     for (final kind in kinds) {
       final name = kind['name'];
       if (name is! String) throw const FormatException('a kind has a name');
-      if (kindImports.containsKey(name)) continue;
+      if (kindImports.containsKey(name) || refused.containsKey(name)) continue;
       final type = typeNameOf(name);
       if (names.containsValue(type)) {
         throw FormatException('two kinds are $type in Dart');
@@ -558,7 +612,10 @@ final class _Generator {
     }
     final body = <String>[
       for (final kind in kinds)
-        if (!kindImports.containsKey(kind['name'])) ...declareKind(kind),
+        if (refused[kind['name']] case final why?)
+          '// The kind ${kind['name']} is not written for Dart: $why.\n'
+        else if (!kindImports.containsKey(kind['name']))
+          ...declareKind(kind),
     ];
     final libraries = kindImports.values.toSet().toList()..sort();
     final text = body.join('\n');
@@ -885,7 +942,8 @@ final class _Generator {
 /// abstract interface class of its required slots with the kind as its
 /// static `kind`, one per optional slot, a `<Kind>Remote` a caller holds,
 /// and the `<Kind>Kind` that calls and serves a table. [FormatException]
-/// for a document it cannot write.
+/// for a document it cannot write. A kind only Rust and C carry
+/// ([onlyRustAndC]) is left out, a comment saying why in its place.
 ///
 /// [imports] names an object kind a slot takes or answers that another
 /// document describes, with the library `dart run guatiao:kind` wrote for
@@ -961,6 +1019,9 @@ final class _RemoteGenerator {
         return 'String';
       case 'bytes':
         return 'List<int>';
+      case 'records':
+        // A `bytes_mut` of records: `onlyRustAndC` leaves its kind out.
+        throw FormatException('$where: records cross from Rust and C only');
       case 'bytes_mut':
         typedData = true;
         return 'Uint8List';
@@ -1013,10 +1074,11 @@ final class _RemoteGenerator {
     if (document['kinds'] is! List) {
       throw const FormatException('a kinds document is {"kinds": [...]}');
     }
+    final refused = onlyRustAndC(kinds);
     for (final kind in kinds) {
       final name = kind['name'];
       if (name is! String) throw const FormatException('a kind has a name');
-      if (kindImports.containsKey(name)) continue;
+      if (kindImports.containsKey(name) || refused.containsKey(name)) continue;
       final type = typeNameOf(name);
       if (names.containsValue(type)) {
         throw FormatException('two kinds are $type in Dart');
@@ -1032,7 +1094,10 @@ final class _RemoteGenerator {
     }
     final body = <String>[
       for (final kind in kinds)
-        if (!kindImports.containsKey(kind['name'])) ...declareKind(kind),
+        if (refused[kind['name']] case final why?)
+          '// The kind ${kind['name']} is not written for Dart: $why.\n'
+        else if (!kindImports.containsKey(kind['name']))
+          ...declareKind(kind),
     ];
     final libraries = kindImports.values.toSet().toList()..sort();
     final shows = shown.toList()..sort();
@@ -1166,7 +1231,8 @@ List<String> _doc(
 /// returning a `Future`, built on `package:guatiao/remote.dart`. Same
 /// document and [imports] as [generateKinds], where each import is the
 /// library written for that document's clients. [FormatException] for a
-/// document it cannot write.
+/// document it cannot write. A kind only Rust and C carry is left out, as
+/// [generateKinds] leaves it.
 String generateRemoteKinds(
   Map<String, Object?> document, {
   String? source,
