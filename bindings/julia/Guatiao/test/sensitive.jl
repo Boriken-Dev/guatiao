@@ -464,7 +464,7 @@ end
     close(lib)
 end
 
-@enum SecretColor red green
+@enum SecretColor secret_red secret_green
 
 @testset "decode errors name the tag of a secret, never its text" begin
     secret = Value("hunter2"; alloc = wiping_alloc())
