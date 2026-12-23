@@ -1540,6 +1540,10 @@ export interface TypeDescription {
   readonly pass?: 'borrowed' | 'taken' | 'lent';
   readonly kind?: string;
   readonly nullable?: boolean;
+  /** The record a `records` argument lends: Rust's and C's alone. */
+  readonly record?: string;
+  /** That record's layout number. */
+  readonly layout?: number;
 }
 
 /** A document of kinds: what a kind crate commits beside its header. */
@@ -1588,6 +1592,9 @@ function shapeOf(
       return t.bytes;
     case 'bytes_mut':
       return t.bytesMut;
+    case 'records':
+      // A `bytes_mut` of records: `onlyRustAndC` keeps its kind from being made.
+      throw new TypeError(`${where}: records cross from Rust and C only`);
     case 'value':
     case 'map':
     case 'list': {
@@ -1659,10 +1666,58 @@ function documentOf(given: KindsDocument | string): KindsDocument {
 }
 
 /**
+ * Why only Rust and C carry each kind of `kinds` that they alone do, by
+ * name, in the core's words: a slot of it takes records, the caller's
+ * records written in place as a `bytes_mut` is (``slot `pull` takes
+ * records (`Unit`), which only Rust and C carry``), or a slot of it takes
+ * or answers an object of such a kind (`` `converter` opens a `run`: ``
+ * then the other's reason), whatever the path between the two. A records
+ * argument where none crosses is a `TypeError`.
+ */
+export function onlyRustAndC(kinds: readonly KindDescription[]): Map<string, string> {
+  const why = new Map<string, string>();
+  for (const kind of kinds) {
+    kind.slots?.forEach((slot) => {
+      slot.args?.forEach((arg, j) => {
+        if (arg?.type !== 'records') return;
+        const where = `${kind.name}.${slot.name} argument ${j}`;
+        if (kind.object !== true) throw new TypeError(`${where}: records cross on an object kind only`);
+        if (slot.fallible !== true) throw new TypeError(`${where}: records cross on a fallible slot only`);
+        if (typeof arg.record !== 'string' || !Number.isInteger(arg.layout)) {
+          throw new TypeError(`${where}: records name their \`record\` and its \`layout\``);
+        }
+        if (!why.has(kind.name)) {
+          why.set(kind.name, `slot \`${slot.name}\` takes records (\`${arg.record}\`), which only Rust and C carry`);
+        }
+      });
+    });
+  }
+  const opens = (kind: KindDescription): string[] =>
+    (kind.slots ?? []).flatMap((slot) =>
+      [...(slot.args ?? []), ...(slot.answer ? [slot.answer] : [])]
+        .filter((t) => t?.type === 'object' && typeof t.kind === 'string')
+        .map((t) => t.kind!),
+    );
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const kind of kinds) {
+      if (why.has(kind.name)) continue;
+      const other = opens(kind).find((o) => o !== kind.name && why.has(o));
+      if (other !== undefined) {
+        why.set(kind.name, `\`${kind.name}\` opens a \`${other}\`: ${why.get(other)!}`);
+        changed = true;
+      }
+    }
+  }
+  return why;
+}
+
+/**
  * Each kind a document describes (the object, or its JSON text), by its
  * name. An object kind a slot names is found in the same document, else
  * among `known`. Every kind is described now, which must not be inside a
- * call a library is making.
+ * call a library is making. A kind only Rust and C carry (`onlyRustAndC`)
+ * is not enumerated, and reading it throws a `TypeError` saying why.
  */
 export function kindsOf(
   document: KindsDocument | string,
@@ -1674,6 +1729,7 @@ export function kindsOf(
     const impl = asKind(k);
     known.set(impl.name, impl);
   }
+  const refused = onlyRustAndC(given.kinds);
   const descriptions = new Map(given.kinds.map((d) => [d?.name, d]));
   const made = new Map<string, KindImpl>();
   const making = new Set<string>();
@@ -1700,7 +1756,20 @@ export function kindsOf(
     return () => made.get(name)!;
   };
   const out: Record<string, Kind> = {};
-  for (const description of given.kinds) out[description.name] = kindNamed(description.name) as unknown as Kind;
+  for (const description of given.kinds) {
+    const why = refused.get(description.name);
+    if (why === undefined) {
+      out[description.name] = kindNamed(description.name) as unknown as Kind;
+      continue;
+    }
+    // Reading it is the refusal; the document's other kinds are whole.
+    Object.defineProperty(out, description.name, {
+      enumerable: false,
+      get: (): never => {
+        throw new TypeError(`the kind ${description.name} is not bound from JavaScript: ${why}`);
+      },
+    });
+  }
   return Object.freeze(out);
 }
 
