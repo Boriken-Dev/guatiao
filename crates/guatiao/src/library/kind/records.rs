@@ -220,6 +220,15 @@ pub mod layout {
         text(hash, "}")
     }
 
+    /// Stops the build unless a pointer of type `P` is an address alone.
+    pub const fn thin<P>() {
+        assert!(
+            size_of::<P>() == size_of::<usize>(),
+            "a pointer in a record is an address alone: one to a slice, a `str` or a `dyn` trait \
+             carries a length or a table a peer in C can write as neither"
+        );
+    }
+
     /// Stops the build unless `R` is a [`Record`](super::Record).
     pub const fn is_record<R: super::Record>() {}
 

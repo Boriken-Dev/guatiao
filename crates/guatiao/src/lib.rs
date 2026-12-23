@@ -537,6 +537,19 @@ pub use guatiao_derive::Provider;
 /// ```compile_fail
 /// #[derive(guatiao::RecordLayout)]
 /// #[repr(C)]
+/// struct R { f: *const dyn Send }  // a table beside the address
+/// ```
+///
+/// ```compile_fail
+/// type Bytes = [u8];
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
+/// struct R { f: *const Bytes }  // a length beside the address, under another name
+/// ```
+///
+/// ```compile_fail
+/// #[derive(guatiao::RecordLayout)]
+/// #[repr(C)]
 /// struct R { f: u128 }  // C has no 128-bit integer both sides agree on
 /// ```
 ///

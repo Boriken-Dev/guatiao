@@ -93,6 +93,8 @@ fn try_expand(input: TokenStream) -> syn::Result<TokenStream> {
                 h
             };
         }
+        // Computed here, so a pointer an alias hides is refused at the record.
+        const _: u32 = <#ident as ::guatiao::RecordLayout>::LAYOUT;
     })
 }
 
@@ -204,8 +206,18 @@ fn spell(ty: &Type, steps: &mut Vec<TokenStream>) -> syn::Result<()> {
     match ty {
         Type::Paren(p) => spell(&p.elem, steps),
         Type::Group(g) => spell(&g.elem, steps),
-        Type::Ptr(_) => {
+        Type::Ptr(p) => {
+            if is_wide(&p.elem) {
+                return Err(refuse(
+                    ty,
+                    "a pointer to a slice, a `str` or a `dyn` trait is two words, a length or a \
+                     table beside the address, which a peer in C can write as neither; hold a \
+                     pointer to the first element and a `usize`, or a pointer to a sized type",
+                ));
+            }
             text(steps, "ptr");
+            // An alias may still name a wide one, which only its size shows.
+            steps.push(quote! { ::guatiao::__private::record::thin::<#ty>(); });
             Ok(())
         }
         Type::Array(a) => {
@@ -305,6 +317,24 @@ fn spell(ty: &Type, steps: &mut Vec<TokenStream>) -> syn::Result<()> {
     }
 }
 
+/// Whether a pointer to `ty` carries a length or a table beside its address,
+/// by its spelling.
+fn is_wide(ty: &Type) -> bool {
+    match ty {
+        Type::Slice(_) | Type::TraitObject(_) => true,
+        Type::Paren(p) => is_wide(&p.elem),
+        Type::Group(g) => is_wide(&g.elem),
+        Type::Path(p) => {
+            p.qself.is_none()
+                && p.path
+                    .segments
+                    .last()
+                    .is_some_and(|s| s.ident == "str" && s.arguments.is_none())
+        }
+        _ => false,
+    }
+}
+
 /// `extern "C"` (or `unsafe extern "C"`), the one ABI a peer calls.
 fn is_c_abi(f: &syn::TypeBareFn) -> bool {
     f.abi
@@ -386,6 +416,10 @@ mod tests {
             (quote!(Option<u8>), "any tag"),
             (quote!((u8, u8)), "another record"),
             (quote!([bool; 2]), "`bool`"),
+            (quote!(*const dyn Send), "two words"),
+            (quote!(*mut (dyn Send + Sync)), "two words"),
+            (quote!(*const [u8]), "two words"),
+            (quote!([*const str; 2]), "two words"),
         ] {
             let out = refusal(quote! {
                 #[repr(C)]

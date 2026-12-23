@@ -1194,7 +1194,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             pub unsafe extern "C" fn __guatiao_destroy<__T: #trait_ident>(ctx: *mut ::core::ffi::c_void) {
                 ::guatiao::library::kind::catch(|| {
                     if !ctx.is_null() {
-                        #live.fetch_sub(1, ::core::sync::atomic::Ordering::Relaxed);
+                        #live.fetch_sub(1, ::core::sync::atomic::Ordering::Release);
                     }
                     // SAFETY: the caller's contract.
                     unsafe { ::guatiao::library::kind::destroy_object::<Self, __T>(ctx) };
@@ -1451,7 +1451,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
     });
     let own_live = if object {
-        quote! { #live.load(::core::sync::atomic::Ordering::Relaxed) }
+        quote! { #live.load(::core::sync::atomic::Ordering::Acquire) }
     } else {
         quote! { 0usize }
     };

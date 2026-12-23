@@ -1058,7 +1058,8 @@ optional function pointer, `[N]` before an array's element (`[4]u16`), and
 `{xxxxxxxx}` for a nested record's own number in eight lowercase hex
 digits. Offsets are not hashed: both sides share a process, where the
 platform's C rules give the same fields the same offsets, so one number
-serves 32-bit and 64-bit. A pointer is `ptr` whatever it points at: a table
+serves 32-bit and 64-bit. A pointer is an address alone (a Rust pointer to a
+slice or a `dyn` trait is refused) and `ptr` whatever it points at: a table
 both sides call through needs a size or a number of its own.
 `#[derive(guatiao::RecordLayout)]` computes it; C writes it as the kind's
 header gives it.
