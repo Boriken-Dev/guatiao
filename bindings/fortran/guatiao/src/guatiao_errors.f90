@@ -89,7 +89,10 @@ contains
     integer, intent(out), optional :: stat
     character(:), allocatable, intent(inout), optional :: errmsg
     if (present(stat)) stat = status
-    if (status == GUATIAO_OK) return
+    if (status == GUATIAO_OK) then
+      if (present(errmsg)) errmsg = ''
+      return
+    end if
     if (present(errmsg)) errmsg = message
     if (.not. present(stat)) call guatiao_raise(status, message)
   end subroutine
@@ -101,6 +104,7 @@ contains
     character(:), allocatable, intent(inout), optional :: errmsg
     if (.not. allocated(error)) then
       if (present(stat)) stat = GUATIAO_OK
+      if (present(errmsg)) errmsg = ''
       return
     end if
     if (allocated(error%message)) then

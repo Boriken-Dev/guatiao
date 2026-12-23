@@ -13,8 +13,8 @@ module guatiao_holds
   implicit none
   private
 
-  public :: gt_hold, gt_hold_box, gt_new_hold, gt_hold_parent, GT_HOLD_REGISTRY, GT_HOLD_INSTANCE, &
-            GT_HOLD_OBJECT, GT_HOLD_LENT, GT_HOLD_RECEIVER
+  public :: gt_hold, gt_hold_box, gt_new_hold, gt_hold_parent, gt_hold_assign, gt_hold_take, gt_hold_drop, &
+            GT_HOLD_REGISTRY, GT_HOLD_INSTANCE, GT_HOLD_OBJECT, GT_HOLD_LENT, GT_HOLD_RECEIVER
 
   integer, parameter :: GT_HOLD_REGISTRY = 1   ! guatiao_registry_free
   integer, parameter :: GT_HOLD_INSTANCE = 2   ! guatiao_registry_provider_destroy
@@ -35,12 +35,11 @@ module guatiao_holds
     type(gt_hold_box), pointer :: parent => null()
   end type
 
+  !> Counted handle box wrapper. Assignment and finalization live on the
+  !> outer types so gfortran finalizes function-result temporaries properly.
   type :: gt_hold
     type(gt_hold_box), pointer :: box => null()
   contains
-    procedure, private :: assign
-    generic :: assignment(=) => assign
-    final :: finalize
     procedure :: close => hold_close
     procedure :: is_closed => hold_is_closed
     procedure :: give_up => hold_give_up
@@ -88,8 +87,8 @@ contains
     parent%box%refs = parent%box%refs + 1
   end subroutine
 
-  recursive subroutine assign(lhs, rhs)
-    class(gt_hold), intent(inout) :: lhs
+  recursive subroutine gt_hold_assign(lhs, rhs)
+    type(gt_hold), intent(inout) :: lhs
     type(gt_hold), intent(in) :: rhs
     type(gt_hold_box), pointer :: keep
     keep => rhs%box
@@ -98,7 +97,18 @@ contains
     lhs%box => keep
   end subroutine
 
-  impure elemental subroutine finalize(h)
+  !> Moves ownership of a fresh `gt_new_hold` box into `lhs`, dropping any
+  !> prior box in `lhs`.
+  recursive subroutine gt_hold_take(lhs, rhs)
+    type(gt_hold), intent(inout) :: lhs
+    type(gt_hold), intent(in) :: rhs
+    type(gt_hold_box), pointer :: keep
+    keep => rhs%box
+    call drop(lhs%box)
+    lhs%box => keep
+  end subroutine
+
+  recursive subroutine gt_hold_drop(h)
     type(gt_hold), intent(inout) :: h
     call drop(h%box)
   end subroutine

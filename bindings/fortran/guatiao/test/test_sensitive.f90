@@ -572,6 +572,10 @@ contains
 
     def = guatiao_default_allocator(st, msg)
     call check_status(st, GUATIAO_OK, 'guatiao_default_allocator: ' // msg)
+    call check(allocated(msg) .and. msg == '', 'gt_report allocates empty errmsg on success')
+    msg = 'stale error'
+    def = guatiao_default_allocator(st, msg)
+    call check(st == GUATIAO_OK .and. msg == '', 'gt_report clears prior errmsg on success')
     call check(.not. c_associated(w1%ptr, def%ptr), 'wiping allocator differs from default allocator')
     call check(gt_alloc_is_wiping(def%ptr) == GUATIAO_C_FALSE, 'default allocator is not wiping')
     call check(gt_alloc_is_wiping(c_null_ptr) == GUATIAO_C_FALSE, 'null pointer is not wiping')

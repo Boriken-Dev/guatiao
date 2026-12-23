@@ -98,6 +98,7 @@ module guatiao_kinds
   contains
     procedure, private :: remote_assign
     generic :: assignment(=) => remote_assign
+    final :: remote_final
     procedure :: slot => remote_slot
     procedure :: has => remote_has
     procedure :: is_closed => remote_is_closed
@@ -136,7 +137,7 @@ contains
     if (st == GUATIAO_OK) then
       call guatiao_bind_table(table, size, reg%provider_ctx(key), kind, r, st, msg)
       if (st == GUATIAO_OK) then
-        r%hold = gt_registry_hold(reg)
+        call gt_hold_assign(r%hold, reg%hold)
         r%alloc = reg%alloc
       end if
     end if
@@ -171,7 +172,7 @@ contains
       return
     end if
     call guatiao_bind_table(table, size, gt_instance_ctx(inst), kind, r, st, msg)
-    if (st == GUATIAO_OK) r%hold = inst%hold
+    if (st == GUATIAO_OK) call gt_hold_assign(r%hold, inst%hold)
     call gt_report(st, msg, stat, errmsg)
   end subroutine
 
@@ -250,7 +251,12 @@ contains
     lhs%size = rhs%size
     lhs%ctx = rhs%ctx
     lhs%alloc = rhs%alloc
-    lhs%hold = rhs%hold
+    call gt_hold_assign(lhs%hold, rhs%hold)
+  end subroutine
+
+  impure elemental subroutine remote_final(self)
+    type(guatiao_remote), intent(inout) :: self
+    call gt_hold_drop(self%hold)
   end subroutine
 
   !> Destroys an object this side owns, once; nothing for a provider's
@@ -288,10 +294,10 @@ contains
     integer, intent(out) :: stat
     call guatiao_bind_table(obj%table, obj%size, obj%ctx, kind, r, stat)
     if (stat == GUATIAO_OK) then
-      r%hold = gt_new_hold(GT_HOLD_OBJECT, table=obj%table, size=obj%size, ctx=obj%ctx)
+      call gt_hold_take(r%hold, gt_new_hold(GT_HOLD_OBJECT, table=obj%table, size=obj%size, ctx=obj%ctx))
     else if (c_associated(obj%table)) then
       ! Refused, but handed over all the same: destroyed here.
-      r%hold = gt_new_hold(GT_HOLD_OBJECT, table=obj%table, size=obj%size, ctx=obj%ctx)
+      call gt_hold_take(r%hold, gt_new_hold(GT_HOLD_OBJECT, table=obj%table, size=obj%size, ctx=obj%ctx))
       call r%hold%close()
     end if
   end subroutine
@@ -308,7 +314,7 @@ contains
     if (.not. c_associated(ptr)) return
     call c_f_pointer(ptr, obj)
     call guatiao_bind_table(obj%table, obj%size, obj%ctx, kind, r, stat)
-    if (stat == GUATIAO_OK) r%hold = gt_new_hold(GT_HOLD_LENT)
+    if (stat == GUATIAO_OK) call gt_hold_take(r%hold, gt_new_hold(GT_HOLD_LENT))
   end subroutine
 
   !> The call that lent an object returned: every copy reads closed.

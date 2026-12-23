@@ -73,6 +73,7 @@ module guatiao_host
   contains
     procedure, private :: reg_assign
     generic :: assignment(=) => reg_assign
+    final :: reg_final
     procedure :: close => reg_close
     procedure :: is_closed => reg_is_closed
     procedure :: host => reg_host
@@ -119,6 +120,7 @@ module guatiao_host
   contains
     procedure, private :: inst_assign
     generic :: assignment(=) => inst_assign
+    final :: inst_final
     procedure :: close => inst_close
     procedure :: is_closed => inst_is_closed
   end type
@@ -142,7 +144,7 @@ contains
       a = gt_alloc_of(alloc)
       p = gt_registry_new(gt_view(id), gt_view(version), a)
       if (c_associated(p)) then
-        reg%hold = gt_new_hold(GT_HOLD_REGISTRY, reg=p)
+        call gt_hold_take(reg%hold, gt_new_hold(GT_HOLD_REGISTRY, reg=p))
         reg%alloc = a
       else
         st = GUATIAO_ERR_BAD_VALUE
@@ -209,14 +211,24 @@ contains
   recursive subroutine reg_assign(lhs, rhs)
     class(guatiao_registry), intent(inout) :: lhs
     type(guatiao_registry), intent(in) :: rhs
-    lhs%hold = rhs%hold
+    call gt_hold_assign(lhs%hold, rhs%hold)
     lhs%alloc = rhs%alloc
+  end subroutine
+
+  impure elemental subroutine reg_final(self)
+    type(guatiao_registry), intent(inout) :: self
+    call gt_hold_drop(self%hold)
   end subroutine
 
   recursive subroutine inst_assign(lhs, rhs)
     class(guatiao_instance), intent(inout) :: lhs
     type(guatiao_instance), intent(in) :: rhs
-    lhs%hold = rhs%hold
+    call gt_hold_assign(lhs%hold, rhs%hold)
+  end subroutine
+
+  impure elemental subroutine inst_final(self)
+    type(guatiao_instance), intent(inout) :: self
+    call gt_hold_drop(self%hold)
   end subroutine
 
   recursive subroutine reg_close(self)
@@ -967,7 +979,7 @@ contains
       call gt_text_of_owned(err%message, words)
       call free_message(err)
       if (st == GUATIAO_OK) then
-        instance%hold = gt_new_hold(GT_HOLD_INSTANCE, reg=p, ctx=made, key=key)
+        call gt_hold_take(instance%hold, gt_new_hold(GT_HOLD_INSTANCE, reg=p, ctx=made, key=key))
         call gt_hold_parent(instance%hold, self%hold)
       else
         msg = 'guatiao: "' // key // '" built no instance'
