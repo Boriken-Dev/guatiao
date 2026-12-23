@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
+  masks secret list entries, and protects held lists in unhandled unions.**
+  `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm
+  and one `array` arm (null aside, in either order, with `minItems` at most
+  1) whose `items` accept that kind; `IntakeFormView` draws it as the list
+  control over `items` (for texts, numbers, `enum`, `format`, `pattern`, and
+  widget hints). Opening an untouched `["a"]` writes nothing, an edited
+  one-entry list becomes the value itself, two or more become a list, and an
+  emptied list writes `[]`. Sensitive lists mask every entry; any other
+  `anyOf` with an array arm that no control fits keeps a held list
+  read-only rather than drawing a text field over it.
 - **Dart writes a kind whose slot is named like a remote's own member or a
   keyword**: `size` is `size_` in the class, `size` in the table. The
   Dart package also exports `wireToDartStrict`.
