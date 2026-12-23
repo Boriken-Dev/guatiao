@@ -20,7 +20,10 @@ function files = write_kinds(document, folder, varargin)
 % (writing removes those). A document no class can be written from raises
 % guatiao:BadValue naming the slot, and nothing is written. Names are
 % checked against MATLAB's keywords and Octave's alike, so either
-% interpreter writes the same files. Answers the files' paths.
+% interpreter writes the same files. A kind only Rust and C carry (one
+% lending records, or one taking or answering an object of such a kind)
+% gets no class, and a guatiao:OnlyRustAndC warning says why. Answers the
+% files' paths.
   o = guatiao.internal.options(varargin, struct('Check', false));
   if isa(document, 'string')
     document = char(document);
@@ -39,6 +42,17 @@ function files = write_kinds(document, folder, varargin)
   end
   pkg = package_of(folder);
   kinds = items(doc.kinds);
+  % A kind only Rust and C carry gets no class, and a warning says why;
+  % the document's other kinds are written.
+  refused = only_rust_and_c(kinds, source);
+  kept = true(1, numel(kinds));
+  for i = 1:numel(kinds)
+    if isKey(refused, kinds{i}.name)
+      warning('guatiao:OnlyRustAndC', 'the kind %s is not written for M: %s', kinds{i}.name, refused(kinds{i}.name));
+      kept(i) = false;
+    end
+  end
+  kinds = kinds(kept);
   classes = containers.Map('KeyType', 'char', 'ValueType', 'char');
   objects = containers.Map('KeyType', 'char', 'ValueType', 'logical');
   for i = 1:numel(kinds)
@@ -88,6 +102,69 @@ function files = write_kinds(document, folder, varargin)
   end
   for i = 1:numel(orphans)
     delete(orphans{i});
+  end
+end
+
+function why = only_rust_and_c(kinds, source)
+% Why only Rust and C carry each kind that they alone do, by name, in the
+% core's words: a slot of it takes records, the caller's records written
+% in place as a bytes_mut is ("slot `pull` takes records (`Unit`), which
+% only Rust and C carry"), or a slot of it takes or answers an object of
+% such a kind ("`converter` opens a `run`: " then the other's reason),
+% whatever the path between the two. Records where none crosses raise
+% guatiao:BadValue.
+  why = containers.Map('KeyType', 'char', 'ValueType', 'char');
+  for i = 1:numel(kinds)
+    k = kinds{i};
+    slots = items(field(k, 'slots', []));
+    for s = 1:numel(slots)
+      args = items(field(slots{s}, 'args', []));
+      for j = 1:numel(args)
+        if ~strcmp(field(args{j}, 'type', ''), 'records')
+          continue
+        end
+        where = sprintf('%s: %s.%s argument %d', source, k.name, slots{s}.name, j - 1);
+        if ~logical(field(k, 'object', false))
+          error('guatiao:BadValue', '%s: records cross on an object kind only', where);
+        end
+        if ~logical(field(slots{s}, 'fallible', false))
+          error('guatiao:BadValue', '%s: records cross on a fallible slot only', where);
+        end
+        if ~isKey(why, k.name)
+          why(k.name) = sprintf('slot `%s` takes records (`%s`), which only Rust and C carry', ...
+                                slots{s}.name, field(args{j}, 'record', ''));
+        end
+      end
+    end
+  end
+  changed = true;
+  while changed
+    changed = false;
+    for i = 1:numel(kinds)
+      k = kinds{i};
+      if isKey(why, k.name)
+        continue
+      end
+      slots = items(field(k, 'slots', []));
+      for s = 1:numel(slots)
+        named = items(field(slots{s}, 'args', []));
+        answer = field(slots{s}, 'answer', []);
+        if ~isempty(answer)
+          named{end + 1} = answer; %#ok<AGROW>
+        end
+        for j = 1:numel(named)
+          other = field(named{j}, 'kind', '');
+          if strcmp(field(named{j}, 'type', ''), 'object') && ~strcmp(other, k.name) && isKey(why, other)
+            why(k.name) = sprintf('`%s` opens a `%s`: %s', k.name, other, why(other));
+            changed = true;
+            break
+          end
+        end
+        if isKey(why, k.name)
+          break
+        end
+      end
+    end
   end
 end
 
@@ -181,6 +258,9 @@ function shape = shape_of(t, classes, objects, pkg, where)
       shape = quoted('bytes');
     case 'bytes_mut'
       shape = ['guatiao.lent(' quoted('bytes') ')'];
+    case 'records'
+      % A bytes_mut of records: only_rust_and_c leaves its kind out.
+      error('guatiao:BadValue', '%s: records cross from Rust and C only', where);
     case {'value', 'map', 'list'}
       switch pass
         case 'borrowed'

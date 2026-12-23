@@ -1,0 +1,60 @@
+{
+  "kinds": [
+    {
+      "name": "run",
+      "floor_hash": 4180370995,
+      "object": true,
+      "slots": [
+        {
+          "name": "pull",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "units",
+              "type": "records",
+              "record": "Unit",
+              "layout": 2401305515
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "converter",
+      "floor_hash": 2,
+      "object": false,
+      "slots": [
+        {
+          "name": "open",
+          "required": true,
+          "fallible": true,
+          "args": [],
+          "answer": {
+            "type": "object",
+            "kind": "run"
+          }
+        }
+      ]
+    },
+    {
+      "name": "plain",
+      "floor_hash": 3,
+      "object": false,
+      "slots": [
+        {
+          "name": "n",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "u32"
+          }
+        }
+      ]
+    }
+  ]
+}

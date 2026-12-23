@@ -12,6 +12,7 @@ function cases = t_described()
     'a kind written from its document is served and called in every slot', @tally
     'a document no class can be written from is refused', @refusals
     'a stale class is found, and written again', @stale
+    'a kind lending records, and one opening it, get no class, saying why', @records
   };
 end
 
@@ -142,4 +143,40 @@ function stale()
   expect_true(~exist(fullfile(folder, 'Gone.m'), 'file'), 'the orphan is removed');
   expect_true(exist(fullfile(folder, 'Mine.m'), 'file') == 2, 'the author''s file stays');
   guatiao.write_kinds(doc, folder, 'Check', true);
+end
+
+function records()
+  dir = gt_env('temp');
+  mkdir(dir);
+  cleanup = onCleanup(@() rmdir(dir, 's'));
+  units = '{"name": "units", "type": "records", "record": "Unit", "layout": 2401305515}';
+  text = ['{"kinds": [' ...
+          '{"name": "converter", "floor_hash": 2, "object": false, "slots": [{"name": "open", "required": true, ' ...
+          '"fallible": true, "args": [], "answer": {"type": "object", "kind": "run"}}]}, ' ...
+          '{"name": "run", "floor_hash": 4180370995, "object": true, "slots": [{"name": "pull", "required": true, ' ...
+          '"fallible": true, "args": [' units '], "answer": {"type": "u64"}}]}, ' ...
+          '{"name": "plain", "floor_hash": 3, "object": false, "slots": [{"name": "n", "required": true, ' ...
+          '"fallible": false, "args": [], "answer": {"type": "u32"}}]}]}'];
+  path = fullfile(dir, 'records.kinds.json');
+  fid = fopen(path, 'w');
+  fprintf(fid, '%s', text);
+  fclose(fid);
+  why = 'slot `pull` takes records (`Unit`), which only Rust and C carry';
+  was = warning('query', 'guatiao:OnlyRustAndC');
+  restore = onCleanup(@() warning(was.state, 'guatiao:OnlyRustAndC'));
+  % The warning, raised as an error: the first kind refused, in document order.
+  warning('error', 'guatiao:OnlyRustAndC');
+  e = expect_error(@() guatiao.write_kinds(path, fullfile(dir, '+recs')), 'guatiao:OnlyRustAndC', 'the warning');
+  expect_equal(e.message, ['the kind converter is not written for M: `converter` opens a `run`: ' why]);
+  warning('off', 'guatiao:OnlyRustAndC');
+  files = guatiao.write_kinds(path, fullfile(dir, '+recs'));
+  expect_equal(files, {fullfile(dir, '+recs', 'Plain.m')});
+  expect_true(~exist(fullfile(dir, '+recs', 'Converter.m'), 'file'), 'no class for the opener');
+  expect_true(~exist(fullfile(dir, '+recs', 'Run.m'), 'file'), 'no class for the lender');
+  % Records where none crosses are refused, as the library refuses them.
+  fid = fopen(path, 'w');
+  fprintf(fid, '%s', strrep(text, '"floor_hash": 4180370995, "object": true', '"floor_hash": 4180370995, "object": false'));
+  fclose(fid);
+  e = expect_error(@() guatiao.write_kinds(path, fullfile(dir, '+recs')), 'guatiao:BadValue', 'a provider kind');
+  expect_true(~isempty(strfind(e.message, 'records cross on an object kind only')), e.message);
 end

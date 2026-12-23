@@ -102,6 +102,34 @@ case("a kind loaded from its description is the kind kind() declares", with_exam
   expect_true(inherits(kinds_of(borrowed_list, class = function(n) "GtBorrowedList")$k, "guatiao_kind"))
 }))
 
+case("a kind lending records, and one opening it, are refused by name and the rest made", {
+  units <- list(name = "units", type = "records", record = "Unit", layout = 2401305515)
+  run <- list(name = "run", floor_hash = 4180370995, object = TRUE,
+    slots = list(list(name = "pull", required = TRUE, fallible = TRUE, args = list(units),
+      answer = list(type = "u64"))))
+  converter <- list(name = "converter", floor_hash = 2, object = FALSE,
+    slots = list(list(name = "open", required = TRUE, fallible = TRUE, args = list(),
+      answer = list(type = "object", kind = "run"))))
+  plain <- list(name = "plain", floor_hash = 3, object = FALSE,
+    slots = list(list(name = "count", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "u32"))))
+  why <- "slot `pull` takes records (`Unit`), which only Rust and C carry"
+  expect_equal(gt$.gt_only_rust_and_c(list(converter, run, plain)),
+    list(run = why, converter = sprintf("`converter` opens a `run`: %s", why)))
+  said <- character()
+  loaded <- withCallingHandlers(
+    kinds_of(list(kinds = list(converter, run, plain)), class = function(n) paste0("GtRecords", gt$.gt_camel(n))),
+    warning = function(w) {
+      said <<- c(said, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  expect_equal(names(loaded), "plain")
+  expect_equal(said, c(sprintf("the kind converter is not made in R: `converter` opens a `run`: %s", why),
+    sprintf("the kind run is not made in R: %s", why)))
+  run$object <- FALSE
+  e <- expect_error(kinds_of(list(kinds = list(run))), "error")
+  expect_true(grepl("records cross on an object kind only", conditionMessage(e), fixed = TRUE))
+})
+
 case("a host binds a kind from what the library carries", with_examples({
   reg <- scanned()
   document <- reg$kind_descriptions("derived_greeter_hello")

@@ -15,6 +15,7 @@ program test_kind_writer
   call committed_modules_are_current()
   call refusals()
   call optional_before_required()
+  call records_left_out()
   call finish('kind_writer')
 
 contains
@@ -87,6 +88,33 @@ contains
                               '{"name": "g", "required": true, "fallible": false, "args": []}]}]}', &
                               'k_kinds', 'k.kinds.json', text, st, msg)
     call check(st == GUATIAO_OK .and. index(text, 'module k_kinds') > 0, 'an optional slot first is written: ' // msg)
+  end subroutine
+
+  ! A kind lending records, and one opening it, are left out, a comment
+  ! saying why; the document's other kinds are written.
+  subroutine records_left_out()
+    character(*), parameter :: WHY = 'slot `pull` takes records (`Unit`), which only Rust and C carry'
+    character(*), parameter :: RUN = '{"name": "run", "floor_hash": 4180370995, "object": true, "slots": [' // &
+      '{"name": "pull", "required": true, "fallible": true, "args": [{"name": "units", "type": "records", ' // &
+      '"record": "Unit", "layout": 2401305515}], "answer": {"type": "u64"}}]}'
+    character(*), parameter :: DOCUMENT = '{"kinds": [' // &
+      '{"name": "converter", "floor_hash": 2, "object": false, "slots": [{"name": "open", "required": true, ' // &
+      '"fallible": true, "args": [], "answer": {"type": "object", "kind": "run"}}]}, ' // RUN // ', ' // &
+      '{"name": "plain", "floor_hash": 3, "object": false, "slots": [{"name": "n", "required": true, ' // &
+      '"fallible": false, "args": [], "answer": {"type": "u32"}}]}]}'
+    character(:), allocatable :: text, msg
+    integer :: st
+    msg = ''
+    call guatiao_kinds_source(DOCUMENT, 'k_kinds', 'k.kinds.json', text, st, msg)
+    call check(st == GUATIAO_OK, 'a document with kinds only Rust and C carry is written: ' // msg)
+    call check(index(text, '! The kind run is not written for Fortran:' // achar(10) // '!   ' // WHY // '.') > 0, &
+               'the lender is left out, saying why')
+    call check(index(text, '! The kind converter is not written for Fortran:' // achar(10) // &
+                     '!   `converter` opens a `run`: ' // WHY // '.') > 0, 'the opener is left out, saying why')
+    call check(index(text, 'plain_kind') > 0, 'the other kind is written')
+    call check(index(text, 'converter_kind') == 0 .and. index(text, 'run_kind') == 0, 'no description of either')
+    call refused('{"kinds": [' // RUN(:index(RUN, '"object": true') - 1) // '"object": false' // &
+                 RUN(index(RUN, '"object": true') + len('"object": true'):) // ']}', 'on an object kind only')
   end subroutine
 
   ! A document the module is written from, the text holding `says`.

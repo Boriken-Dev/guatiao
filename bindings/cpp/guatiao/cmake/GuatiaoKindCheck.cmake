@@ -25,7 +25,9 @@
 #   isize / usize            std::ptrdiff_t / std::size_t
 #   f32 / f64 / bool         float / double / bool
 #
-# Namespace qualifiers are ignored, so `guatiao::map` and `map` agree.
+# Namespace qualifiers are ignored, so `guatiao::map` and `map` agree. A
+# kind only Rust and C carry (one lending records, or one taking or
+# answering an object of such a kind) is refused, saying why.
 #
 #   guatiao_check_kinds(<test name> HEADER <file> DESCRIPTION <file> [EXPECT <regex>])
 #
@@ -156,6 +158,9 @@ function(_gk_arg arg out)
     set(spelling "bytes_view")
   elseif(type STREQUAL "bytes_mut")
     set(spelling "bytes_mut")
+  elseif(type STREQUAL "records")
+    # A bytes_mut of records: _gk_only_rust_and_c refuses its kind first.
+    set(spelling "")
   elseif(type STREQUAL "object")
     string(JSON kind GET "${arg}" kind)
     if(pass STREQUAL "lent")
@@ -227,6 +232,66 @@ function(_gk_described kname out)
   set(${out} "${found}" PARENT_SCOPE)
 endfunction()
 
+# Why only Rust and C carry the described kind `kname`, or "", in the
+# core's words: a slot of it takes records, the caller's records written in
+# place as a bytes_mut is ("slot `pull` takes records (`Unit`), which only
+# Rust and C carry"), or a slot of it takes or answers an object of such a
+# kind ("`converter` opens a `run`: " then the other's reason), whatever
+# the path between the two. `seen` are the kinds already on the path.
+function(_gk_only_rust_and_c kname seen out)
+  set(${out} "" PARENT_SCOPE)
+  _gk_described("${kname}" kind)
+  if(NOT kind)
+    return()
+  endif()
+  string(JSON nslots LENGTH "${kind}" slots)
+  if(nslots EQUAL 0)
+    return()
+  endif()
+  math(EXPR last "${nslots} - 1")
+  set(opened "")
+  foreach(s RANGE ${last})
+    string(JSON slot GET "${kind}" slots ${s})
+    string(JSON sname GET "${slot}" name)
+    string(JSON nargs LENGTH "${slot}" args)
+    set(types "")
+    if(nargs GREATER 0)
+      math(EXPR alast "${nargs} - 1")
+      foreach(a RANGE ${alast})
+        string(JSON arg GET "${slot}" args ${a})
+        string(JSON type GET "${arg}" type)
+        if(type STREQUAL "records")
+          string(JSON record GET "${arg}" record)
+          set(${out} "slot `${sname}` takes records (`${record}`), which only Rust and C carry" PARENT_SCOPE)
+          return()
+        endif()
+        list(APPEND types "${arg}")
+      endforeach()
+    endif()
+    string(JSON answer ERROR_VARIABLE no_answer GET "${slot}" answer)
+    if(NOT no_answer AND answer)
+      list(APPEND types "${answer}")
+    endif()
+    foreach(t IN LISTS types)
+      string(JSON type GET "${t}" type)
+      if(type STREQUAL "object")
+        string(JSON other GET "${t}" kind)
+        list(APPEND opened "${other}")
+      endif()
+    endforeach()
+  endforeach()
+  list(APPEND seen "${kname}")
+  foreach(other IN LISTS opened)
+    if(NOT other IN_LIST seen)
+      _gk_only_rust_and_c("${other}" "${seen}" why)
+      if(why)
+        set(${out} "`${kname}` opens a `${other}`: ${why}" PARENT_SCOPE)
+        return()
+      endif()
+    endif()
+  endforeach()
+endfunction()
+
 # Every declaration first: a `_NAMED` kind is described under its given
 # name, and its struct's name is what `object<>` and `lent<>` say.
 set(declarations "")
@@ -279,6 +344,13 @@ foreach(i IN LISTS declarations)
   _gk_described("${kname}" kind)
   if(NOT kind)
     list(APPEND problems "${name}: no kind named ${kname} is described")
+    continue()
+  endif()
+  # The C header declares such a kind's table, which C++ may call as C
+  # does; the C++ wrappers carry no records.
+  _gk_only_rust_and_c("${kname}" "" why)
+  if(why)
+    list(APPEND problems "${name}: the kind ${kname} is not declared in C++: ${why}")
     continue()
   endif()
   string(JSON is_object GET "${kind}" object)
