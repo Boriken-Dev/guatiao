@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`dart run guatiao:kind` writes a slot named like a remote's own member
+  or a keyword** (`size`, `has`, `class`) with a `_` after it, for a local
+  remote and a link's client alike, where it refused the whole document.
+- **`wireToDartStrict`** is exported from `ffi.dart` and `wasm.dart`, and
+  with `dartToWire` from `package:guatiao/wire.dart`: bytes from a peer
+  read into plain Dart with no library loaded.
 - **A table served from Dart answers a call from any thread** when the
   library carries guatiao-libffi's gate (`guatiao_gate.h`): a kind's
   slots, an object's `destroy`, a provider's `unload`, `available`,

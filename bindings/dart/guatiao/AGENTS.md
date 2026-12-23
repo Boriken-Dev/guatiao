@@ -419,7 +419,7 @@ kind may name itself. For each kind, named in PascalCase
 
 | declaration | what |
 | --- | --- |
-| `abstract interface class Greeter` | the required slots, each slot's name in camelCase (`greet_into` is `greetInto`); `static final GreeterKind kind` |
+| `abstract interface class Greeter` | the required slots, each slot's name in camelCase (`greet_into` is `greetInto`), with a `_` after one that is a Dart keyword or a remote's own (`size` is `size_`, `class` is `class_`; the table and errors keep the slot's name); `static final GreeterKind kind` |
 | `abstract interface class GreeterShout`, ... | one per optional slot, `<Kind><Slot>`: a provider implements the ones it serves |
 | `final class GreeterRemote extends KindRemote implements Greeter, GreeterShout, ...` | what a caller holds: a method per slot |
 | `final class GreeterKind extends Kind<GreeterRemote>` | the kind as data, and the glue that calls and serves its table |
@@ -1017,7 +1017,11 @@ package.
   anywhere else go through `Value.fromWire`. Text keeps a leading U+FEFF. `Uint8List dartToWire(Object?
   obj)`: the wire bytes of what `Value.fromDart(obj)` would build, the
   same objects and errors. One crossing per document, where reading a
-  tree costs one per node. Pure Dart, so `wasm.dart` exports both too.
+  tree costs one per node. `wireToDartStrict(data, {numbers})` is
+  `wireToDart` for bytes a peer sent: it refuses what the wire encoding
+  does (`BadValue` naming the byte). Pure Dart, so `wasm.dart` exports the
+  three too, and `package:guatiao/wire.dart` the strict one and
+  `dartToWire`, for a program that loads no library.
 
 **A tree crosses libraries as its root node**: `Value.adopt(root,
 {alloc})` takes over a `calloc`ed root a call wrote (in `alloc`, default

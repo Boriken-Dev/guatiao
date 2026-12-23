@@ -12,8 +12,11 @@
 /// and answers an [Event], or throws a [Refused] that is also the status's
 /// exception ([Malformed] and [Invalid] are `BadValue`s, [NoSchema] a
 /// `NotFound`, [NotASchema] a `WrongKind`). One value in the wire encoding
-/// is `Value.fromWire(bytes)` and `value.toWire()`. Resolution is lazy, so
-/// importing touches no library.
+/// is `Value.fromWire(bytes)` and `value.toWire()`, or, read into plain Dart
+/// and written from it with no library at all, [wireToDartStrict] (bytes
+/// from a peer) and [dartToWire]. Resolution is lazy, so importing touches
+/// no library.
 library;
 
+export 'src/tape.dart' show dartToWire, wireToDartStrict;
 export 'src/wire.dart' hide refusalFor;

@@ -14,6 +14,9 @@ write now.
 
 ### Added
 
+- **Dart writes a kind whose slot is named like a remote's own member or a
+  keyword**: `size` is `size_` in the class, `size` in the table. The
+  Dart package also exports `wireToDartStrict`.
 - **A slot of an object kind may lend records: `&mut [R]`.** `#[derive(RecordLayout)]`
   on a `repr(C)` struct of fixed-size integers, `usize`, `isize`, floats,
   raw pointers, `Option` of an `extern "C"` function, arrays and other

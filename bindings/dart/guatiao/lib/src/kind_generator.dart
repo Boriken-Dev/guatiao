@@ -152,7 +152,8 @@ const Set<String> _keywords = {
   'yield',
 };
 
-/// What a remote answers itself, so no slot may be called it.
+/// What a remote answers itself: a slot of one of these names is written
+/// with a `_` after it.
 const Set<String> reservedMemberNames = _reserved;
 
 const Set<String> _reserved = {
@@ -169,6 +170,31 @@ const Set<String> _reserved = {
   'runtimeType',
   'noSuchMethod',
 };
+
+/// Each slot's method in Dart, in order: its name in lowerCamelCase. A
+/// keyword or a name in [own], the class's own, gains a `_`, which no
+/// slot's name in Dart ends with (`size` is `size_`); two slots one name in
+/// Dart (`foo_bar` and `fooBar`) are refused. The slot's name in C does not
+/// change.
+List<String> _slotNames(
+  List<Map<String, Object?>> slots,
+  String kind,
+  Set<String> own,
+) {
+  final plain = <String>[];
+  for (final slot in slots) {
+    final name = slot['name']! as String;
+    final m = memberNameOf(name);
+    if (plain.contains(m)) {
+      throw FormatException('$kind.$name: $m is taken in Dart by another slot');
+    }
+    plain.add(m);
+  }
+  return [
+    for (final p in plain)
+      own.contains(p) || _keywords.contains(p) ? '${p}_' : p,
+  ];
+}
 
 /// The generated code's own locals, which no argument may be called.
 const Set<String> _locals = {
@@ -679,7 +705,7 @@ final class _Generator {
     claim(n, kindName);
     claim('${n}Remote', kindName);
     claim('${n}Kind', kindName);
-    final methods = <String>{};
+    final methods = _slotNames(slots, kindName, _reserved);
     final required = <String>[];
     final optionalSlots = <String>[];
     final remote = <String>[];
@@ -694,13 +720,8 @@ final class _Generator {
       final slot = slots[i];
       final slotName = slot['name']! as String;
       final where = '$kindName.$slotName';
-      final m = memberNameOf(slotName);
-      if (_reserved.contains(m) || _keywords.contains(m) || !methods.add(m)) {
-        throw FormatException(
-          '$where: $m is taken in Dart (a remote\'s own, a keyword, or '
-          'another slot)',
-        );
-      }
+      final m = methods[i];
+      final typeName = memberNameOf(slotName);
       final isRequired = slot['required'] == true;
       final fallible = slot['fallible'] == true;
       final described = slot['args'] as List? ?? const [];
@@ -715,8 +736,9 @@ final class _Generator {
       ];
       final sensitive = slot['sensitive'] == true;
       final ans = answer(slot['answer'], '$where answer', sensitive: sensitive);
-      final iface = isRequired ? n : '$n${m[0].toUpperCase()}${m.substring(1)}';
-      final c = '_$n${m[0].toUpperCase()}${m.substring(1)}';
+      final pascal = '${typeName[0].toUpperCase()}${typeName.substring(1)}';
+      final iface = isRequired ? n : '$n$pascal';
+      final c = '_$n$pascal';
       final cParams = [
         'Pointer<Void> ctx',
         for (final a in args) '${a.dart} ${a.name}',
@@ -1138,20 +1160,12 @@ final class _RemoteGenerator {
       for (final s in kind['slots']! as List)
         (s! as Map).cast<String, Object?>(),
     ];
-    final methods = <String>{};
+    final methods = _slotNames(slots, kindName, _clientReserved);
     final out = <String>[];
-    for (final slot in slots) {
+    for (final (i, slot) in slots.indexed) {
       final slotName = slot['name']! as String;
       final where = '$kindName.$slotName';
-      final m = memberNameOf(slotName);
-      if (_clientReserved.contains(m) ||
-          _keywords.contains(m) ||
-          !methods.add(m)) {
-        throw FormatException(
-          '$where: $m is taken in Dart (a client\'s own, a keyword, or '
-          'another slot)',
-        );
-      }
+      final m = methods[i];
       final isRequired = slot['required'] == true;
       final described = slot['args'] as List? ?? const [];
       final argNames = _argNames(described, where, also: _clientLocals);
