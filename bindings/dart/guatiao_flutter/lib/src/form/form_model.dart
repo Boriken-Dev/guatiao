@@ -782,7 +782,9 @@ class FormModel extends ChangeNotifier {
     FieldSchema? items,
   }) {
     final cached = _oneOrManySchemas[path];
-    if (cached != null) return cached;
+    // Another arm of a variant may have another field at the same path.
+    if (cached != null && identical(cached.of, owner.node)) return cached;
+    cached?.close();
     final itemSchema =
         items ??
         owner.oneOrManyArm?.items ??
@@ -1061,18 +1063,24 @@ class _Scope {
 
 /// The field's own schema and its `items` schema held as guatiao values.
 class _OneOrManySchemas {
-  _OneOrManySchemas._(this.whole, this.items);
+  _OneOrManySchemas._(this.of, this.whole, this.items);
 
   factory _OneOrManySchemas.from(FieldSchema owner, FieldSchema items) {
     final whole = guatiao.Value.fromDart(owner.node);
     try {
-      return _OneOrManySchemas._(whole, guatiao.Value.fromDart(items.node));
+      return _OneOrManySchemas._(
+        owner.node,
+        whole,
+        guatiao.Value.fromDart(items.node),
+      );
     } catch (_) {
       whole.close();
       rethrow;
     }
   }
 
+  /// The schema they were made from.
+  final Map<String, Object?> of;
   final guatiao.Value whole;
   final guatiao.Value items;
 

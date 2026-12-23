@@ -961,4 +961,55 @@ void main() {
       expect(m.issues, isEmpty);
     });
   });
+
+  test(
+    'two arms of a variant with a field of one name check it by their own',
+    () {
+      Map<String, Object?> arm(String name, int most) => {
+        'type': 'object',
+        'properties': {
+          'kind': {'const': name},
+          'tags': {
+            'anyOf': [
+              {'type': 'string'},
+              {
+                'type': 'array',
+                'maxItems': most,
+                'items': {'type': 'string', 'maxLength': most},
+              },
+            ],
+          },
+        },
+      };
+      final variant = {
+        'type': 'object',
+        'x-variant-tag': 'kind',
+        'oneOf': [arm('short', 2), arm('long', 5)],
+      };
+      final at = FieldSchema(variant);
+      final model = FormModel(schema: obj({'rule': variant}));
+      addTearDown(model.dispose);
+      // As the control adds: with the schema of the arm chosen.
+      String? add(String arm, String text) {
+        final tags = at.variantArm(arm)!.schema.member('tags')!;
+        return model.addTextToList(
+          'rule.tags',
+          text,
+          at: tags.oneOrManyArm!.items,
+          schema: tags,
+        );
+      }
+
+      model.chooseVariant('rule', at, 'short');
+      expect(add('short', 'abcd'), isNotNull);
+      for (final each in ['a', 'b', 'c']) {
+        expect(add('short', each), isNull);
+      }
+      expect(model.issues['rule.tags'], isNotNull);
+      model.chooseVariant('rule', at, 'long');
+      expect(add('long', 'abcd'), isNull);
+      expect(add('long', 'e'), isNull);
+      expect(model.issues['rule.tags'], isNull);
+    },
+  );
 }
