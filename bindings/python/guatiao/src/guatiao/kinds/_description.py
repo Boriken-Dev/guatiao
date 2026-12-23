@@ -99,6 +99,52 @@ def _named_kinds(kind: Mapping[str, Any]) -> "list[str]":
     return named
 
 
+def _refused(kinds: "list[Mapping[str, Any]]") -> "dict[str, str]":
+    """Why only Rust and C carry each kind of `kinds` that they alone do,
+    by name, in the core's words: a slot of it takes records (`slot `pull`
+    takes records (`Unit`), which only Rust and C carry`), or a slot of it
+    takes or answers an object of such a kind (`` `converter` opens a
+    `run`: `` then the other's reason), whatever the path between the two.
+    A records argument where none crosses is `TypeError`."""
+    why: "dict[str, str]" = {}
+    for kind in kinds:
+        name = kind.get("name")
+        for i, slot in enumerate(kind.get("slots", [])):
+            for j, arg in enumerate(slot.get("args", [])):
+                if arg.get("type") != "records":
+                    continue
+                where = f"{name}.{slot.get('name', i)} argument {j}"
+                if not kind.get("object"):
+                    raise TypeError(f"{where}: records cross on an object kind only")
+                if not slot.get("fallible"):
+                    raise TypeError(f"{where}: records cross on a fallible slot only")
+                record, layout = arg.get("record"), arg.get("layout")
+                if not isinstance(record, str) or not isinstance(layout, int) or isinstance(layout, bool):
+                    raise TypeError(f"{where}: records name their `record` and its `layout`")
+                if isinstance(name, str) and name not in why:
+                    why[name] = f"slot `{slot.get('name')}` takes records (`{record}`), which only Rust and C carry"
+    changed = True
+    while changed:
+        changed = False
+        for kind in kinds:
+            name = kind.get("name")
+            if not isinstance(name, str) or name in why:
+                continue
+            for other in _named_kinds(kind):
+                if other != name and other in why:
+                    why[name] = f"`{name}` opens a `{other}`: {why[other]}"
+                    changed = True
+                    break
+    return why
+
+
+def _refusing(why: str) -> "Callable[[], list[Method]]":
+    def build() -> "list[Method]":
+        raise TypeError(why)
+
+    return build
+
+
 def _arg(arg: Mapping[str, Any], kinds: Mapping[str, Kind], where: str) -> shapes.Shape:
     ty, how = arg.get("type"), arg.get("pass")
     if ty in _SCALARS:
@@ -109,6 +155,9 @@ def _arg(arg: Mapping[str, Any], kinds: Mapping[str, Kind], where: str) -> shape
         return shapes.BYTES
     if ty == "bytes_mut":
         return shapes.BYTES_MUT
+    if ty == "records":
+        # A `bytes_mut` of records: `_refused` keeps its kind from being built.
+        raise TypeError(f"{where}: records cross from Rust and C only")
     if ty in _TREES:
         tree = _TREES[ty]
         if how == "borrowed":
@@ -153,11 +202,17 @@ def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kin
     `known` (kind classes or `Kind`s); a kind may name itself, or another
     that names it. `TypeError` names the kind and the slot for a document
     that is not one or a type it does not know.
+
+    A kind only Rust and C carry (one lending records, or one taking or
+    answering an object of such a kind) is answered too, and the
+    document's other kinds are whole: its methods, and every `bind` or
+    `serve` of it, are `TypeError` saying why.
     """
     outside = {k.name: k for k in (kind_of(one) for one in known)}
     built: "dict[str, Kind]" = dict(outside)
     out: "dict[str, Kind]" = {}
     described = _ordered(_document(document), lambda name: name in outside)
+    refused = _refused(described)
 
     def methods_of(description: Mapping[str, Any]) -> "Callable[[], list[Method]]":
         def build() -> "list[Method]":
@@ -184,16 +239,20 @@ def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kin
     # Every kind exists, without its methods, before any method names one.
     for description in described:
         name = description["name"]
+        build = methods_of(description)
+        if name in refused:
+            build = _refusing(f"the kind `{name}` is not bound from Python: {refused[name]}")
         kind = Kind.deferred(
             name,
             floor_hash=int(description["floor_hash"]),
-            build=methods_of(description),
+            build=build,
             is_object=bool(description.get("object")),
         )
         built[name] = kind
         out[name] = kind
     for description in described:
-        out[description["name"]].methods
+        if description["name"] not in refused:
+            out[description["name"]].methods
     return {d["name"]: out[d["name"]] for d in _document(document)}
 
 
@@ -413,14 +472,20 @@ def generate(document: Document, *, source: str = "", command: str = "") -> str:
     per kind, each object kind before the kinds naming it: the same
     classes a kind written by hand would be, docs included. `source` and
     `command` go in the module's first lines, saying where it came from
-    and how to write it again."""
-    kinds = _ordered(_document(document), lambda name: False)
+    and how to write it again. A kind only Rust and C carry is left out,
+    a comment saying why where its class would be."""
+    every = _ordered(_document(document), lambda name: False)
+    refused = _refused(every)
+    kinds = [k for k in every if k["name"] not in refused]
     classes = {k["name"]: _class_name(k["name"]) for k in kinds}
     if len(set(classes.values())) != len(classes):
         raise TypeError("two kinds would be the same class name")
     writer = _Writer(classes)
     body: "list[str]" = []
-    for kind in kinds:
+    for kind in every:
+        if kind["name"] in refused:
+            body += ["", "", f"# The kind `{kind['name']}` is not written for Python: {refused[kind['name']]}."]
+            continue
         cls = classes[kind["name"]]
         opening = f'class {cls}(KindProtocol, Protocol, kind="{kind["name"]}", floor_hash={int(kind["floor_hash"])}'
         opening += ", is_object=True):" if kind.get("object") else "):"
