@@ -33,6 +33,9 @@ use guatiao::{List, Map, Value};
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 
+#[path = "../../guatiao/tests/support/c_compiler.rs"]
+mod c_compiler;
+
 /// A case: its name, whether it needs Julia, its time limit, its body.
 struct Case {
     name: &'static str,
@@ -101,6 +104,12 @@ const CASES: &[Case] = &[
         julia: true,
         limit: Duration::from_secs(900),
         run: a_julia_host_is_refused,
+    },
+    Case {
+        name: "a_c_host",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: a_c_host,
     },
 ];
 
@@ -966,6 +975,89 @@ fn julia_program(context: &Context) -> Option<PathBuf> {
             .filter(|p| p.is_file())
             .or_else(|| Some(PathBuf::from("julia"))),
     }
+}
+
+/// A host written in C adds the source and calls a greeter written in Julia.
+fn a_c_host(context: &Context) {
+    let Some(cc) = c_compiler::find() else {
+        println!("SKIPPED: no C compiler");
+        return;
+    };
+    let Some(named) = std::env::var_os("GUATIAO_LIBRARY").map(PathBuf::from) else {
+        println!(
+            "SKIPPED: GUATIAO_LIBRARY names no guatiao build (with `load`) for the C host to link"
+        );
+        return;
+    };
+    let (guatiao_dir, core_file) = if named.is_dir() {
+        (named, None)
+    } else {
+        let dir = named.parent().map(Path::to_path_buf).unwrap_or_default();
+        (dir, Some(named))
+    };
+    let out_dir = scratch("c_host");
+    let exe = out_dir.join(format!("c_host{}", std::env::consts::EXE_SUFFIX));
+    let mut compile = c_compiler::command(&cc);
+    compile
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
+        .arg("-I")
+        .arg(repo().join("crates/guatiao/include"))
+        .arg("-I")
+        .arg(repo().join("examples/greeter_kind/include"))
+        .arg("-o")
+        .arg(&exe)
+        .arg(tests_dir().join("c_host.c"));
+    match (&core_file, cfg!(windows)) {
+        (None, true) => {
+            compile.arg(guatiao_dir.join("guatiao.dll.lib"));
+        }
+        (Some(file), true) => {
+            let mut import = file.clone().into_os_string();
+            import.push(".lib");
+            compile.arg(import);
+        }
+        (None, false) => {
+            compile
+                .arg(format!("-L{}", guatiao_dir.display()))
+                .arg("-lguatiao");
+        }
+        (Some(file), false) => {
+            compile.arg(file);
+        }
+    }
+    if !cfg!(windows) {
+        compile.arg(format!("-Wl,-rpath,{}", guatiao_dir.display()));
+    }
+    let compiled = compile.output().expect("the compiler runs");
+    assert!(
+        compiled.status.success(),
+        "the C host did not build:\n{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let mut run = Command::new(&exe);
+    run.arg(&context.source)
+        .arg(repo().join("examples/julia_provider"))
+        .arg(repo().join("bindings/julia"))
+        .arg(repo().join("examples/greeter_kind/julia"))
+        .arg(context.julia.as_deref().unwrap_or(Path::new("")));
+    if cfg!(windows) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut dirs = vec![guatiao_dir.clone()];
+        dirs.extend(std::env::split_paths(&path));
+        run.env("PATH", std::env::join_paths(dirs).expect("paths join"));
+    }
+    let ran = run.output().expect("the C host runs");
+    let stdout = String::from_utf8_lossy(&ran.stdout);
+    println!("{stdout}");
+    assert!(
+        ran.status.success() && stdout.contains("all checks passed"),
+        "stdout:\n{stdout}\nstderr:\n{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert!(
+        stdout.contains("JlGreeter_hello greets: hello, ana"),
+        "{stdout}"
+    );
 }
 
 // ---- the parent ------------------------------------------------------------------------------
