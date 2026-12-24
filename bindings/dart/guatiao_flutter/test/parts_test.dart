@@ -260,6 +260,87 @@ void main() {
     expect(m.check(), isEmpty);
   });
 
+  test('shownValue and moveInList inside a part', () {
+    final m = FormModel(
+      schema: record(),
+      value: {
+        'provider': 'a',
+        'settings': {
+          'on': false,
+          'note': 'hidden',
+          'token': _secretA,
+          'hosts': [
+            {'name': 'one'},
+            {'name': 'two'},
+          ],
+        },
+      },
+      partFor: (field) => field.path == 'settings'
+          ? FormPartReady(
+              'a',
+              schema: obj({
+                'on': {'type': 'boolean'},
+                'note': {'type': 'string'},
+                'token': {'type': 'string', 'x-sensitive': true},
+                'hosts': {
+                  'type': 'array',
+                  'items': obj({
+                    'name': {'type': 'string', 'minLength': 3},
+                  }),
+                },
+              }),
+              form: {
+                'fields': {
+                  for (final key in ['note', 'token'])
+                    key: {
+                      'visibleWhen': {'field': 'on', 'equals': true},
+                    },
+                },
+              },
+            )
+          : null,
+    );
+    addTearDown(m.dispose);
+    // A hidden field is left out; a hidden secret held and untouched stays.
+    expect(m.shownValue(), {
+      'provider': 'a',
+      'settings': {
+        'on': false,
+        'token': _secretA,
+        'hosts': [
+          {'name': 'one'},
+          {'name': 'two'},
+        ],
+      },
+    });
+    m.setText('settings.hosts[1].name', 'tw');
+    expect(m.issues.keys, ['settings.hosts[1].name']);
+    m.moveInList('settings.hosts', 1, 0);
+    expect(m.read('settings.hosts'), [
+      {'name': 'tw'},
+      {'name': 'one'},
+    ]);
+    expect(m.issues.keys, ['settings.hosts[0].name']);
+    expect(m.check().keys, ['settings.hosts[0].name']);
+  });
+
+  test('what is kept for an id not chosen lives in the wiping allocator', () {
+    final m = model(Providers(), {
+      'provider': 'a',
+      'settings': {'token': _secretA},
+    });
+    final compiled = m.debugPartMemory;
+    m.setValue('provider', 'b');
+    final added = [
+      for (final value in m.debugPartMemory)
+        if (!compiled.any((other) => identical(other, value))) value,
+    ];
+    // b's schema and form, and a's value kept aside, in the wiping
+    // allocator.
+    expect(added.length, 3);
+    expect(added.where((value) => value.isSensitive).length, 1);
+  });
+
   test(
     'a ready part with nothing held yet has its required fields checked',
     () {
