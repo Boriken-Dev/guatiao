@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `code_assets` 2.x is accepted beside 1.x, so an app whose other packages
+  need it resolves without an override.
 - **`validate(schema, value)`**: `null` when the JSON Schema accepts the
   value, else the refusal map (`key`, `known` or `expected`, and
   `message`) from `guatiao_schema_validate`, never quoting the refused
