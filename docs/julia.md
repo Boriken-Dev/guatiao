@@ -187,6 +187,51 @@ a version is given. `Guatiao.register_library(reg, JlGreeter)` registers
 it, and any host in this process, Rust, C, Python, Go or Julia, calls its
 providers through the same tables it calls any library's through.
 
+## Serving Julia to any host
+
+`guatiao-source-julia` is a source file, built from this repository, that
+serves Julia packages to a host in any language: the host adds the file
+and refreshes, and calls the package's providers through the same tables
+as any library's.
+
+```bash
+cargo build --release --manifest-path crates/guatiao-source-julia/Cargo.toml
+```
+
+Build it for the Julia's architecture (on Windows ARM64, where Julia ships
+only for x64, `--target x86_64-pc-windows-msvc`, with an x64 host). A
+manifest beside the package names it:
+
+```toml
+type = "julia"
+package = "JlGreeter"            # the module; the library's id
+kinds = ["greeter", "counter"]
+paths = ["."]                    # directories holding the package, put on LOAD_PATH
+```
+
+```rust,ignore
+let mut config = Map::new();
+config.set("dirs", list(["examples/julia_provider"]));
+config.set("load_path", list(["bindings/julia", "examples/greeter_kind/julia"]));
+config.set("julia", "/opt/julia-1.13.2");   // else JULIA_BINDIR, else julia on PATH
+registry.add_source_file(Path::new("libguatiao_source_julia.so"), &config)?;
+registry.refresh();
+```
+
+Nothing links Julia: the file opens libjulia when the first library
+opens, never when it is added or a refresh only lists. Julia runs once per
+process, on a thread of its own parked in a GC-safe region between
+requests, and the host calls a provider's slots from any thread, which
+Julia adopts. A second source shares that Julia, and one asking for
+another installation, `project` or core `library` is refused; so is a
+process already running Julia: a Julia host registers its packages itself.
+A package changed after it was loaded is refused with a note that its new
+version needs a new process, and the old build serves on. Starting costs
+Julia's own load time, seconds, more the first time a depot precompiles
+`Guatiao` and the package; Julia takes the process's signal handlers.
+[`crates/guatiao-source-julia/AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-source-julia/AGENTS.md)
+has the settings, the refusals and the measured costs.
+
 ## Secrets
 
 A secret lives in the wiping allocator, which overwrites every block
@@ -259,9 +304,10 @@ first).
 
 ## What Julia does not do that Python does
 
-- **Serve another process.** guatiao-source-py serves Python modules to any
-  host; nothing serves Julia packages to a host that is not running
-  Julia, which would need `libjulia` embedded in a bridge.
+- **Load a changed package again.** guatiao-source-py imports an edited
+  module afresh; Julia cannot unload or redefine a module, so
+  guatiao-source-julia serves the version a process loaded, and a new
+  version needs a new process.
 - **Read a kind from a class.** Python reads a `Protocol` class's
   annotations when it runs; a Julia kind is a macro over the slot list,
   and a provider's struct cannot list the kinds it serves by inheritance
@@ -283,7 +329,8 @@ first).
 - `examples/julia_host/host.jl` scans for greeters in any language,
   registers the Julia library, optionally adds the guatiao-source-py bridge, and
   calls every slot of the kind; its README has the commands.
-- `examples/julia_provider/JlGreeter/` is the library above.
+- `examples/julia_provider/JlGreeter/` is the library above, and
+  `jl_greeter.guatiao` the manifest guatiao-source-julia serves it by.
 - `examples/greeter_kind/julia/GreeterKind/` declares the greeter kinds.
 
 ## Checking what is loaded

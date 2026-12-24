@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **`guatiao-source-julia`: Julia packages served to a host in any
+  language.** A source file (`crates/guatiao-source-julia`, not published)
+  that opens libjulia at run time and serves packages written with the Julia
+  binding's `@provider`, described by `*.guatiao` manifests of type `julia`.
+  Julia starts at the first library opened, runs once per process on a
+  thread of its own, and a provider's slots are called from any host thread;
+  a second Julia, a process already running Julia, no Julia found and a
+  Julia built for another architecture are refused in words, and a package
+  changed after it was loaded is refused with a note that its new version
+  needs a new process. `examples/julia_provider/jl_greeter.guatiao` serves
+  the example package.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
   masks secret list entries, and protects held lists in unhandled unions.**
   `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm
