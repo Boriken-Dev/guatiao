@@ -65,7 +65,8 @@ a `FormModel`; put it in a scrollable.
   or a field with one in it, says only that something is held), `setValue`,
   `setText`, `remove`; `holder` (the object or list the field is in) and
   `root` (the record), read-only views of the value as it stands now, its
-  secrets included, not copies.
+  secrets included, not copies. A field held by a host (`held`) is
+  `sensitive`, its `isHeld` true.
 - A list of groups with two entries or more has up and down buttons on each
   (`form-up-<path>-<i>`, `form-down-<path>-<i>`, `model.moveInList`),
   disabled while either entry holds something unavailable.
@@ -94,18 +95,34 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
   `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
-  `notBase64`, `atLeast`, `atMost`, `keyTaken`.
+  `notBase64`, `atLeast`, `atMost`, `keyTaken`, `partPending`.
 
 ### `FormModel` (a `ChangeNotifier`)
 
-`FormModel({required schema, form, value, words = const FormWords()})`:
-`schema` and `form` plain maps;
+`FormModel({required schema, form, value, words = const FormWords(), held
+= [], partFor})`: `schema` and `form` plain maps;
 `form == null` uses guatiao_intake's `forSchema`. `value` is a map or a
-`Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field keeps the
-whole value in the wiping allocator. Throws `StateError` when the form does
-not fit the schema, `ArgumentError` when the value is not a map.
-`FormModel.forProvider({required schema, meta, value, words})` takes the form
-`providerForm` answers for a provider's configuration.
+`Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field, a
+`held` path or a `partFor` keeps the whole value in the wiping allocator.
+Throws `StateError` when the form does not fit the schema,
+`ArgumentError` when the value is not a map, `FormatException` for a held
+path off the path grammar. `partFor` is under "Parts" below.
+`FormModel.forProvider({required schema, meta, value, words, held,
+partFor})` takes the form `providerForm` answers for a provider's
+configuration.
+
+- Held: `held` names paths whose values exist (a host keeps them) and may
+  not be shown. Each is drawn as a held secret (`FormWords.secretHeld`),
+  `holds(path)` is true and `read(path)` absent; it is not checked, takes a
+  new value, and is cleared with `clearSecret` and put back with
+  `keepSecret` (the buttons a held secret has; emptying its box puts it
+  back too). What `value` holds at a held path is taken out.
+  `value(placeholder:)` and `shownValue(placeholder:)` write the placeholder
+  at every held path left untouched, hidden or not, which `unredact` puts
+  back where the schema marks it secret; with no placeholder each throws a
+  `StateError` naming the first such path (never a value), since leaving it
+  out would remove it. Held paths move and go with list entries. An app
+  that names none sees no change.
 
 - Properties: `schema` (`FieldSchema`), `tree` (the `guatiao.Value` being
   filled in; change it through the model), `form` (plain Dart), `issues`
@@ -121,8 +138,9 @@ not fit the schema, `ArgumentError` when the value is not a map.
   not checked, nor is an entry of a list or map of secrets holding it (what
   is typed beside it is). A `pattern` is checked only by a library built with core's
   `regex` feature; elsewhere it is carried and not checked.
-- Reading: `value({issues})` the whole value as plain Dart (a map), hidden
-  fields and keys the form does not draw included; `shownValue({issues})`
+- Reading: `value({issues, placeholder})` the whole value as plain Dart (a
+  map), hidden fields and keys the form does not draw included;
+  `shownValue({issues, placeholder})`
   the same without hidden fields at any depth (a hidden secret held since
   the start and untouched stays, as leaving it out would remove it);
   `read(path)`
@@ -159,8 +177,76 @@ not fit the schema, `ArgumentError` when the value is not a map.
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
-- `close()` releases the value and the schemas; `dispose()` closes and
-  disposes.
+- `partsChanged()` asks for every shown field's part again.
+- `close()` releases the value, the schemas, and what parts compiled and
+  kept (wiping what was typed for an `id` not chosen); `dispose()` closes
+  and disposes.
+
+### Parts: a field whose schema depends on another
+
+A record names a provider in one field and holds that provider's settings in
+another; which settings those are is known once the provider is chosen.
+`FormModel(partFor:)` asks the app for them.
+
+- `typedef PartFor = FormPart? Function(FormFieldSlot field)`: `null` for
+  an ordinary field, drawn by its own schema. It is asked for each shown
+  field (the slot's `schema` is the field's own, its `holder` and `root`
+  the record as it stands) when the model opens, after every change to the
+  record, and at `model.partsChanged()`; a hidden field keeps its last
+  answer, and one hidden from the start is not asked. The slot it is given
+  is the model's own: `problem` is the model's issue, `note` is `null`, it
+  is `enabled` unless `readOnly`.
+- `FormPartReady(id, {required schema, form, beside = false, held = []})`:
+  the part's fields are drawn from `schema` and `form` (`forSchema` when
+  `null`), as the field's own value, under its title. Its schema is compiled
+  once per place and `id`: an answer with the same `id` rebuilds no schema,
+  no control and no focus, and a provider whose schema changed must answer
+  another `id`. A form that does not fit is a `StateError` naming the `id`.
+  A ready part's required fields are checked while it holds nothing yet.
+- `beside: true`: its members stand next to the field, in the object that
+  holds it (`layout` lists them after the field; they are hidden with it),
+  and the field draws nothing. A member the holder's schema declares too is
+  a `StateError` naming it, thrown from the call that asked. A key neither
+  declares belongs to the `id` stored with it: kept while that `id` is
+  chosen, left out when another is (with two such parts in one holder, it
+  goes with the first that switches).
+- `FormPartPending(id)`: being asked for. The field says so
+  (`FormWords.partPending`, `form-part-pending-<path>`) and takes no input;
+  what it holds stays in `value()` as it was, and `check()` reports the
+  field, so a form is not saved over what nobody has seen.
+- `FormPartUnknown(id, why)`: cannot be had. The field shows `why`
+  (`form-part-unknown-<path>`) and takes no input; `check()` lets it pass,
+  so what is stored is written back untouched.
+- Values belong to their `id`. What the record held when the form opened
+  belongs to the `id` chosen then (or to no part, for a field answered
+  `null`). Choosing another moves what the field holds aside, with what was
+  typed, refused, cleared or kept for it, in the wiping allocator, and shows
+  the other `id` empty or as the person left it earlier; choosing the first
+  again shows what is stored and typed. Nothing passes between ids, not
+  under the same name, not a secret, not through `keepSecret` and not in a
+  text box (each `id` draws new controls). `value()` holds the chosen part
+  alone; what was kept for the others is wiped at `close`.
+- `held`: paths within the part of values that exist and may not be shown,
+  as `FormModel(held:)` names them for the record (beside the field, from
+  the holder), taken in the first time the `id` is ready.
+- Every path inside a part reads, checks and writes as anywhere else:
+  `field`, `hints`, `layout`, `isVisible`, `holdsSecret`, `fieldNamedIn`,
+  `issues`, `check`, `shownValue`, `moveInList`, `clearSecret`,
+  `keepSecret`.
+- Lists and maps of groups have a part per entry, moving with the entry,
+  removed with it; a value replaced or cleared above a part (`setValue`,
+  `remove`) takes what that part kept with it, so an entry that comes to
+  the same path finds nothing of another's.
+- A part may hold a part: `partFor` is asked for its fields too, eight parts
+  deep at most; a field deeper than that is drawn by its own schema.
+- A field switches `id` at most once per change: an answer that follows
+  what its own part holds (choosing a version inside it names another `id`,
+  shown empty, whose answer is the first again) is taken at the next
+  change, not in a loop.
+- A model with `partFor` keeps its whole value in the wiping allocator from
+  the start, since a secret may come with a part.
+- `debugPartsCompiled` and `debugPartMemory` (`@visibleForTesting`): how
+  many part schemas were compiled, and the native values the parts hold.
 
 ### Schemas and paths
 
@@ -199,5 +285,7 @@ not fit the schema, `ArgumentError` when the value is not a map.
   sensitive read-only one is masked, with a reveal toggle and a copy action;
   a sensitive list or one-or-many field masks every held entry and obscures
   the entry box with a reveal toggle for newly typed input.
-- Widget keys: `form-field-<path>` on each control; `form-clear-<path>` and
-  `form-keep-<path>` on a held secret's buttons.
+- Widget keys: `form-field-<path>` on each control (a part's group too);
+  `form-clear-<path>` and `form-keep-<path>` on a held secret's buttons;
+  `form-part-pending-<path>` and `form-part-unknown-<path>` on a part's
+  message.

@@ -245,6 +245,24 @@ draws fields its own way with `fieldBuilder` or `frame`, each given a
 a field's choices from that slot. The package's own `AGENTS.md` lists every
 parameter.
 
+A field whose schema depends on another, such as a provider's settings by
+the provider chosen, is a part: `FormModel(partFor:)` answers, from the
+field's slot, a `FormPartReady` with the part's schema and form (drawn as
+the field's value, or with `beside: true` next to it in the object holding
+it), a `FormPartPending` while it is being asked for, or a
+`FormPartUnknown` with why it cannot be had. What a field holds belongs to
+the part's `id`: choosing another provider shows its settings empty, or as
+the person left them earlier in the form, and choosing the first again
+shows what is stored; nothing passes between ids, a secret least of all,
+and what was typed for the ones not chosen is wiped at `close`. A pending
+part keeps the form from being saved (`check()` reports it); an unknown one
+lets it be, its stored settings written back untouched. `partFor` is asked
+again after every change and at `partsChanged()`, and a part with the same
+`id` costs nothing. `FormModel(held:)` names values a host keeps and the
+form may not show: each shows as set and is not checked, and
+`value(placeholder: '[redacted]')` writes the placeholder there, which
+`unredact` puts back.
+
 ## The example
 
 `examples/flutter_app` in the repository is a Flutter app using the three

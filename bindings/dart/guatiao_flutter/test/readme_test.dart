@@ -31,8 +31,58 @@ Widget readmeExample(FormModel model) {
   );
 }
 
+// The README's parts example, as it is written there.
+FormModel readmeParts(
+  Map<String, Object?> stored,
+  Map<String, Map<String, Object?>> catalog,
+) {
+  final model = FormModel(
+    schema: {
+      'type': 'object',
+      'properties': {
+        'provider': {'type': 'string', 'title': 'Provider'},
+        'settings': {'type': 'object', 'title': 'Settings'},
+      },
+    },
+    value: stored,
+    partFor: (field) {
+      if (field.path != 'settings') return null;
+      final chosen = field.holder?.asMap()['provider']?.toDart();
+      if (chosen is! String) return null;
+      final schema = catalog[chosen];
+      return schema == null
+          ? FormPartPending(chosen)
+          : FormPartReady(chosen, schema: schema);
+    },
+  );
+  // Once the catalog knows more:
+  model.partsChanged();
+  return model;
+}
+
 void main() {
   setUpAll(setUpGuatiao);
+
+  test('the README parts example asks, then draws, the settings', () {
+    final catalog = <String, Map<String, Object?>>{};
+    const stored = {
+      'provider': 'a',
+      'settings': {'url': 'http://a'},
+    };
+    final model = readmeParts(stored, catalog);
+    addTearDown(model.dispose);
+    expect(model.check().keys, ['settings']);
+    catalog['a'] = {
+      'type': 'object',
+      'properties': {
+        'url': {'type': 'string'},
+      },
+    };
+    model.partsChanged();
+    expect(model.check(), isEmpty);
+    expect(model.field('settings.url'), isNotNull);
+    expect(model.value(), stored);
+  });
 
   testWidgets('the README example draws its three fields', (tester) async {
     final model = readmeModel();

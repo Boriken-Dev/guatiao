@@ -45,6 +45,16 @@ is shown with, and the value being filled in kept as a guatiao value.
   which still tells a screen reader all four (exclude your drawing of them
   from semantics). `choicesFor` answers choices for
   a slot, so they may depend on what the record holds.
+- **Held by a host**: `held` names paths whose values exist and may not be
+  shown; each shows as set, is not checked, and can be replaced or cleared.
+  `value(placeholder: ...)` writes the placeholder there for `unredact` to
+  put back.
+- **Parts**: `partFor` answers, for a field whose schema depends on another
+  (a provider's settings, by the provider chosen), the part drawn there:
+  ready with its schema, as the field's value or `beside` it, being asked
+  for, or not to be had. What a field holds belongs to the part's `id`:
+  choosing another provider shows its settings empty, or as left earlier,
+  and nothing, a secret least of all, passes between them.
 
 ```dart
 final model = FormModel(
@@ -78,6 +88,33 @@ final model = FormModel(schema: schema, words: const Palabras());
 
 A provider's configuration form comes from
 `FormModel.forProvider(schema: ..., meta: ...)`.
+
+A record naming a provider and holding its settings, whose schema the app
+learns from a catalog of its own:
+
+```dart
+final model = FormModel(
+  schema: {
+    'type': 'object',
+    'properties': {
+      'provider': {'type': 'string', 'title': 'Provider'},
+      'settings': {'type': 'object', 'title': 'Settings'},
+    },
+  },
+  value: stored,
+  partFor: (field) {
+    if (field.path != 'settings') return null;
+    final chosen = field.holder?.asMap()['provider']?.toDart();
+    if (chosen is! String) return null;
+    final schema = catalog[chosen];
+    return schema == null
+        ? FormPartPending(chosen)
+        : FormPartReady(chosen, schema: schema);
+  },
+);
+// Once the catalog knows more:
+model.partsChanged();
+```
 
 ## Native library
 

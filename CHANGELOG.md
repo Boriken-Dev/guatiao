@@ -35,6 +35,18 @@ write now.
   tells a screen reader its texts), `notes`, `unsetChoice`, `onSubmitted` and
   choices with `details`; `choicesFor` takes the slot in place of a
   format.
+- **`guatiao_flutter`'s forms take parts whose schema depends on another
+  field.** `FormModel(partFor:)` asks the app, for each shown field, for
+  the part drawn there: a provider's settings by the provider chosen, ready
+  with its schema (as the field's value, or `beside` it in its holder),
+  being asked for (no input; `check()` reports it) or not to be had (no
+  input; written back untouched). What a field holds belongs to the part's
+  `id`: another `id` shows empty or as left earlier, and nothing, a secret
+  least of all, passes between them; parts per entry of lists and maps of
+  groups, and a part in a part. `FormModel(held:)` names values a host
+  keeps and the form may not show, which `value(placeholder:)` writes as
+  the placeholder `unredact` puts back. `FormFieldSlot.holder` is the
+  record for a member of the record.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
   masks secret list entries, and protects held lists in unhandled unions.**
   `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm
