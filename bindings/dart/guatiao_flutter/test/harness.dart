@@ -32,6 +32,7 @@ Future<FormModel> show(
   bool unsetChoice = false,
   FieldSubmitted? onSubmitted,
   Iterable<String> held = const [],
+  PartFor? partFor,
 }) async {
   final model = FormModel(
     schema: schema,
@@ -39,6 +40,7 @@ Future<FormModel> show(
     value: value,
     words: words,
     held: held,
+    partFor: partFor,
   );
   addTearDown(model.dispose);
   tester.view.physicalSize = const Size(900, 3000);

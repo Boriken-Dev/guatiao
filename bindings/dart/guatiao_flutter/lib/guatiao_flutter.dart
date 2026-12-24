@@ -10,7 +10,15 @@
 library;
 
 export 'src/form/field_schema.dart' show FieldSchema, VariantArm;
-export 'src/form/form_model.dart' show FieldHints, FormGroup, FormModel;
+export 'src/form/form_model.dart'
+    show
+        FieldHints,
+        FormFieldSlot,
+        FormGroup,
+        FormModel,
+        FormPart,
+        FormPartReady,
+        PartFor;
 export 'src/form/form_view.dart'
     show
         ChoicesFor,
@@ -18,7 +26,6 @@ export 'src/form/form_view.dart'
         FieldChoices,
         FieldFrame,
         FieldSubmitted,
-        FormFieldSlot,
         IntakeFormView,
         PickBytes,
         SaveBytes;

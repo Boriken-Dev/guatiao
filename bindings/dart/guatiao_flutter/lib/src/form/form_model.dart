@@ -46,6 +46,46 @@ class FormGroup {
   final List<String> fields;
 }
 
+/// Answers the part shown for the field [field] describes, or `null` for
+/// an ordinary field, drawn by its own schema.
+///
+/// It is asked for each shown field when the model opens, after every
+/// change to the record, and at [FormModel.partsChanged].
+typedef PartFor = FormPart? Function(FormFieldSlot field);
+
+/// A part of a form whose schema depends on another field: whose it is
+/// ([id]), and whether its schema is known.
+sealed class FormPart {
+  const FormPart(this.id);
+
+  /// Whose part it is, such as the provider chosen: what the field holds
+  /// belongs to it, and never passes to another.
+  final String id;
+}
+
+/// A part whose schema is known: its fields are drawn from [schema] and
+/// [form] (guatiao_intake's `forSchema` of [schema] when `null`).
+final class FormPartReady extends FormPart {
+  FormPartReady(
+    super.id, {
+    required this.schema,
+    this.form,
+    this.beside = false,
+    Iterable<String> held = const [],
+  }) : held = List.unmodifiable(held);
+
+  final Map<String, Object?> schema;
+  final Map<String, Object?>? form;
+
+  /// Whether its members stand next to the field, in the object that holds
+  /// it, rather than being the field's own value.
+  final bool beside;
+
+  /// Paths, within the part, of values that exist and may not be shown, as
+  /// `FormModel(held:)` names them for the record.
+  final List<String> held;
+}
+
 /// A number kept as its exact text, written with `Value.number`.
 class _NumberText {
   const _NumberText(this.text);
@@ -80,16 +120,23 @@ class FormModel extends ChangeNotifier {
   /// [value] holds at a held path is taken out. [this.value] and
   /// [shownValue] write their `placeholder` at a held path left untouched.
   ///
-  /// Throws [StateError] when the form does not fit the schema,
-  /// [ArgumentError] when [value] is not a map, and [FormatException] for
-  /// a held path off guatiao_intake's grammar.
+  /// [partFor] answers, for a field whose schema depends on another field,
+  /// the part drawn there ([FormPart]). A model with one keeps its whole
+  /// value in the wiping allocator, since a secret may come with a part.
+  ///
+  /// Throws [StateError] when the form does not fit the schema, or a
+  /// part's form its part's schema, [ArgumentError] when [value] is not a
+  /// map, and [FormatException] for a held path off guatiao_intake's
+  /// grammar.
   FormModel({
     required Map<String, Object?> schema,
     Map<String, Object?>? form,
     Object? value,
     this.words = const FormWords(),
     Iterable<String> held = const [],
+    PartFor? partFor,
   }) : schema = FieldSchema(schema),
+       _partFor = partFor,
        _scope = _Scope.of(schema, form) {
     try {
       final problem = intake.check(_scope.schema, _scope.form);
@@ -109,6 +156,7 @@ class FormModel extends ChangeNotifier {
           _hasSecret(schema) ||
               _hasPasswordWidget(form) ||
               heldPaths.isNotEmpty ||
+              partFor != null ||
               (value is guatiao.Ref && value.isSensitive)
           ? guatiao.Value.sensitive(initial)
           : value is guatiao.Ref
@@ -127,6 +175,12 @@ class FormModel extends ChangeNotifier {
       _closed = true;
       rethrow;
     }
+    try {
+      _askParts();
+    } catch (_) {
+      close();
+      rethrow;
+    }
   }
 
   /// A model for a provider's configuration: [schema] is its config
@@ -138,6 +192,8 @@ class FormModel extends ChangeNotifier {
     Object? meta,
     Object? value,
     FormWords words = const FormWords(),
+    Iterable<String> held = const [],
+    PartFor? partFor,
   }) {
     final schemaJson = _plainMap(schema, 'schema');
     final found = intake.providerForm(schema, meta);
@@ -154,6 +210,8 @@ class FormModel extends ChangeNotifier {
       form: form,
       value: value,
       words: words,
+      held: held,
+      partFor: partFor,
     );
   }
 
@@ -217,6 +275,24 @@ class FormModel extends ChangeNotifier {
 
   /// Paths whose values exist and are not shown, in the order given.
   final _held = <String>{};
+
+  final PartFor? _partFor;
+
+  /// The part of each field that has had one, by the field's path.
+  final _parts = <String, _PartState>{};
+
+  /// Each part's compiled schema and form, by the field's path and id.
+  final _compiled = <String, Map<String, _Compiled>>{};
+
+  /// What a part not chosen holds, by the field's path and its id (`null`
+  /// while the field had no part).
+  final _kept = <String, Map<String?, _Stash>>{};
+
+  /// The rounds of asking, so a field switches at most once in one.
+  var _round = 0;
+  var _asking = false;
+  var _askAgain = false;
+  var _compiledCount = 0;
   var _nextId = 0;
   bool _closed = false;
 
@@ -245,7 +321,11 @@ class FormModel extends ChangeNotifier {
 
   /// The schema of the field at [path].
   FieldSchema? field(String path) {
-    final resolved = intake.resolve(_scope.schema, path);
+    final (root, relative) = _rootOf(path);
+    if (!identical(root, _scope) && relative.isEmpty) {
+      return FieldSchema(root.schemaJson);
+    }
+    final resolved = intake.resolve(root.schema, relative);
     if (resolved == null) return null;
     return FieldSchema((resolved.toDart() as Map).cast<String, Object?>());
   }
@@ -268,6 +348,12 @@ class FormModel extends ChangeNotifier {
     FieldSchema? at,
   ]) {
     if (_hasSecret(field.node)) return true;
+    final own = _ownPart(memberPath(path, key)) ?? _ownPart(_join(path, key));
+    if (own != null &&
+        (_hasSecret(own.scope.schemaJson) ||
+            _hasPasswordWidget(own.scope.formJson))) {
+      return true;
+    }
     final fields = _scopeAt(path, at)?.formJson['fields'];
     return fields is Map &&
         fields.entries.any(
@@ -295,6 +381,8 @@ class FormModel extends ChangeNotifier {
 
   _Scope? _scopeAt(String path, [FieldSchema? at]) {
     if (path.isEmpty) return _scope;
+    final (root, relative) = _rootOf(path);
+    if (!identical(root, _scope) && relative.isEmpty) return root;
     final known = _scopes[path];
     if (known != null) return known;
     final found = at ?? field(path);
@@ -305,9 +393,9 @@ class FormModel extends ChangeNotifier {
     guatiao.Value? assigned;
     try {
       assigned = intake.formFor(
-        _scope.form,
-        _scope.schema,
-        _ownerOfEntry(path),
+        root.form,
+        root.schema,
+        _ownerOfEntry(relative),
       );
     } on guatiao.GuatiaoException {
       assigned = null;
@@ -599,8 +687,285 @@ class FormModel extends ChangeNotifier {
   }
 
   void _changed() {
+    if (_closed) return;
+    _askParts();
     if (!_closed) notifyListeners();
   }
+
+  // --- parts ----------------------------------------------------------------
+
+  /// At most this many parts nested in one another are asked for.
+  static const _deepest = 8;
+
+  /// At most this many passes over the fields in one round of asking.
+  static const _passes = 64;
+
+  /// Asks [_partFor] for every shown field, again after each answer that
+  /// changes what is shown, until the answers stand.
+  void _askParts() {
+    final partFor = _partFor;
+    if (partFor == null || _closed) return;
+    if (_asking) {
+      _askAgain = true;
+      return;
+    }
+    _asking = true;
+    _round += 1;
+    try {
+      for (var pass = 0; pass < _passes; pass++) {
+        _askAgain = false;
+        if (!_askPass(partFor) && !_askAgain) break;
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
+  /// One pass over the shown fields; answers whether an answer changed
+  /// what is shown, which ends the pass.
+  bool _askPass(PartFor partFor) {
+    for (final visit in _walk()) {
+      if (visit.hidden || visit.depth > _deepest) continue;
+      final answer = partFor(_slotOf(visit));
+      if (_closed) return false;
+      if (_apply(visit, answer) || _askAgain) return true;
+    }
+    return false;
+  }
+
+  /// The slot [_partFor] is asked with for [visit]'s field, by its own
+  /// schema.
+  FormFieldSlot _slotOf(_Visit visit) {
+    final declared = visit.declared;
+    final text = words.textOf(visit.path, declared);
+    return FormFieldSlot._(
+      model: this,
+      path: visit.path,
+      schema: declared,
+      hints: hints(visit.scopePath, visit.relative, visit.scopeSchema),
+      required: visit.required,
+      enabled: !declared.readOnly,
+      title: text?.title ?? declared.title,
+      help: text?.help ?? declared.description,
+      problem: _issues[visit.path],
+      note: null,
+      sensitive:
+          holdsSecret(
+            visit.scopePath,
+            visit.relative,
+            declared,
+            visit.scopeSchema,
+          ) ||
+          isHeldPath(this, visit.path),
+    );
+  }
+
+  /// Takes [answer] for [visit]'s field; answers whether what is shown
+  /// changed. Another id moves what the field holds aside, under the id
+  /// it belonged to, and puts back what the new id held, if anything; a
+  /// field switches at most once in a round of asking.
+  bool _apply(_Visit visit, FormPart? answer) {
+    final place = visit.path;
+    final state = _parts[place];
+    final id = answer?.id;
+    if (state == null) {
+      if (answer == null) return false;
+      final fresh = _parts[place] = _PartState(id, answer);
+      _ready(place, fresh, visit.scopeSchema);
+      return true;
+    }
+    if (state.id == id) {
+      final was = state.answer;
+      state.answer = answer;
+      _ready(place, state, visit.scopeSchema);
+      return was.runtimeType != answer.runtimeType ||
+          (was is FormPartReady &&
+              answer is FormPartReady &&
+              was.beside != answer.beside);
+    }
+    if (state.switchedIn == _round) return false;
+    final kept = _kept[place] ??= {};
+    kept.remove(state.id)?.close();
+    kept[state.id] = _take(_regionOf(place, state), place);
+    state
+      ..id = id
+      ..answer = answer
+      ..switchedIn = _round;
+    final back = kept.remove(id);
+    if (kept.isEmpty) _kept.remove(place);
+    if (back != null) _putBack(back);
+    _ready(place, state, visit.scopeSchema);
+    return true;
+  }
+
+  /// Compiles [state]'s answer when it is ready, once per place and id,
+  /// and takes in the paths it holds the first time.
+  void _ready(String place, _PartState state, FieldSchema holder) {
+    final answer = state.answer;
+    if (answer is! FormPartReady) {
+      state.compiled = null;
+      return;
+    }
+    final byId = _compiled[place] ??= {};
+    final compiled = byId[answer.id] ??= _compile(answer);
+    state.compiled = compiled;
+    if (compiled.heldGiven) return;
+    compiled.heldGiven = true;
+    for (final relative in answer.held) {
+      final path = _join(place, relative);
+      parsePath(path);
+      _remove(path);
+      _held.add(path);
+    }
+  }
+
+  _Compiled _compile(FormPartReady answer) {
+    final scope = _Scope.of(answer.schema, answer.form);
+    try {
+      final problem = intake.check(scope.schema, scope.form);
+      if (problem != null) {
+        throw StateError(
+          'The form of part ${answer.id} does not fit its schema: '
+          '${problem['message']}',
+        );
+      }
+    } catch (_) {
+      scope.close();
+      rethrow;
+    }
+    _compiledCount += 1;
+    return _Compiled(scope);
+  }
+
+  /// The paths what [state]'s part holds lies at or under.
+  List<String> _regionOf(String place, _PartState state) => [place];
+
+  /// Moves what lies at or under [roots] out of the tree and the model, in
+  /// the wiping allocator, the part of the field at [place] itself aside.
+  _Stash _take(List<String> roots, String place) {
+    bool inside(String path) => roots.any((root) => isAtOrUnder(path, root));
+    final stash = _Stash();
+    for (final root in roots) {
+      final at = _at(root);
+      if (at == null) continue;
+      stash.values[root] = guatiao.Value.sensitive(at);
+      _remove(root);
+    }
+    // The field's own part stays: it is what is switching.
+    void move<T>(Map<String, T> from, Map<String, T> to, {bool own = true}) {
+      for (final key in from.keys.toList()) {
+        if ((own || key != place) && inside(key)) {
+          to[key] = from.remove(key) as T;
+        }
+      }
+    }
+
+    void moveSet(Set<String> from, Set<String> to) {
+      for (final key in from.toList()) {
+        if (inside(key) && from.remove(key)) to.add(key);
+      }
+    }
+
+    move(_drafts, stash.drafts);
+    move(_issues, stash.issues);
+    move(_ids, stash.ids);
+    move(_original, stash.original);
+    move(_parts, stash.parts, own: false);
+    move(_kept, stash.kept, own: false);
+    moveSet(_touched, stash.touched);
+    moveSet(_cleared, stash.cleared);
+    moveSet(_held, stash.held);
+    _dropCachesWhere(inside);
+    return stash;
+  }
+
+  /// Puts what [stash] holds back in the tree and the model.
+  void _putBack(_Stash stash) {
+    for (final MapEntry(:key, :value) in stash.values.entries) {
+      _put(key, value);
+      value.close();
+    }
+    stash.values.clear();
+    _drafts.addAll(stash.drafts);
+    _issues.addAll(stash.issues);
+    _ids.addAll(stash.ids);
+    _original.addAll(stash.original);
+    _parts.addAll(stash.parts);
+    _kept.addAll(stash.kept);
+    _touched.addAll(stash.touched);
+    _cleared.addAll(stash.cleared);
+    _held.addAll(stash.held);
+  }
+
+  /// Releases the schemas and forms held for paths [where] answers for.
+  void _dropCachesWhere(bool Function(String path) where) {
+    for (final key in _scopes.keys.toList()) {
+      if (where(key)) _scopes.remove(key)?.close();
+    }
+    for (final key in _oneOrManySchemas.keys.toList()) {
+      if (where(key)) _oneOrManySchemas.remove(key)?.close();
+    }
+    for (final key in _fieldSchemas.keys.toList()) {
+      if (where(key)) _fieldSchemas.remove(key)?.value.close();
+    }
+  }
+
+  /// The ready part whose own value [path] lies at or under (the deepest),
+  /// with [path] relative to it; the record's own and [path] when none.
+  (_Scope, String) _rootOf(String path) {
+    _Scope found = _scope;
+    var relative = path;
+    var longest = -1;
+    for (final MapEntry(key: place, value: state) in _parts.entries) {
+      final compiled = state.compiled;
+      if (compiled == null || state.beside) continue;
+      if (place.length > longest && isAtOrUnder(path, place)) {
+        found = compiled.scope;
+        relative = _relative(place, path);
+        longest = place.length;
+      }
+    }
+    return (found, relative);
+  }
+
+  /// The ready part at [place] drawn as the field's own value, or `null`.
+  _Compiled? _ownPart(String place) {
+    final state = _parts[place];
+    return state == null || state.beside ? null : state.compiled;
+  }
+
+  /// [path], at or under [anchor], written from [anchor].
+  static String _relative(String anchor, String path) {
+    if (path == anchor) return '';
+    if (anchor.isEmpty) return path;
+    final rest = path.substring(anchor.length);
+    return rest.startsWith('.') ? rest.substring(1) : rest;
+  }
+
+  /// [relative], written from [anchor], as a path from the record.
+  static String _join(String anchor, String relative) {
+    if (anchor.isEmpty || relative.isEmpty) {
+      return anchor.isEmpty ? relative : anchor;
+    }
+    return relative.startsWith('[') ? '$anchor$relative' : '$anchor.$relative';
+  }
+
+  /// How many part schemas this model compiled.
+  @visibleForTesting
+  int get debugPartsCompiled => _compiledCount;
+
+  /// The native values the parts hold now: their schemas and forms, and
+  /// what is kept for the ids not chosen.
+  @visibleForTesting
+  List<guatiao.Value> get debugPartMemory => [
+    for (final byId in _compiled.values)
+      for (final compiled in byId.values) ...[
+        compiled.scope.schema,
+        compiled.scope.form,
+      ],
+    for (final byId in _kept.values)
+      for (final stash in byId.values) ...stash.memory,
+  ];
 
   // --- writing the tree ---------------------------------------------------
 
@@ -1103,7 +1468,7 @@ class FormModel extends ChangeNotifier {
           held == null ||
           held.tag == guatiao.Tag.absent ||
           (held.tag == guatiao.Tag.nullValue &&
-              _refuses(visit.node, held, visit.descends));
+              _refuses(visit.node, held, visit.descends, root: visit.root));
       if (unset) {
         if (visit.required && !visit.schema.hasDefault) {
           found[path] = words.needed(visit.schema);
@@ -1112,7 +1477,7 @@ class FormModel extends ChangeNotifier {
       }
       final refused = placeholderBytes != null && visit.secret
           ? _refusalBesides(visit, held, placeholderBytes)
-          : _refusal(visit.node, held, visit.descends);
+          : _refusal(visit.node, held, visit.descends, root: visit.root);
       if (refused != null) found[path] = refused;
     }
     return found;
@@ -1243,14 +1608,23 @@ class FormModel extends ChangeNotifier {
 
     void visit(
       String path,
-      Map<String, Object?> node,
-      FieldSchema schema, {
+      Map<String, Object?> declaredNode,
+      FieldSchema declared, {
       required bool required,
       required bool hidden,
       required String scopePath,
       required FieldSchema scopeSchema,
       required String relative,
+      required Map<String, Object?> root,
+      required int depth,
     }) {
+      final part = _parts[path];
+      final own = part == null || part.beside ? null : part.compiled;
+      // A ready part drawn as the field's value is the field's schema.
+      final node = own?.scope.schemaJson ?? declaredNode;
+      final schema = own?.schema ?? declared;
+      final inner = own == null ? root : own.scope.schemaJson;
+      final innerDepth = own == null ? depth : depth + 1;
       final held = hidden ? null : _at(path);
       final isMap = held?.tag == guatiao.Tag.map;
       final isList = held?.tag == guatiao.Tag.list;
@@ -1273,6 +1647,8 @@ class FormModel extends ChangeNotifier {
           path: path,
           node: node,
           schema: schema,
+          declared: declared,
+          root: root,
           required: required,
           hidden: hidden,
           descends: descends,
@@ -1284,10 +1660,16 @@ class FormModel extends ChangeNotifier {
                 (arm) => arm.sensitive || arm.items?.sensitive == true,
               ) ||
               hints(scopePath, relative, scopeSchema).widget == 'password',
+          scopePath: scopePath,
+          scopeSchema: scopeSchema,
+          relative: relative,
+          depth: depth,
+          part: part,
         ),
       );
-      if (hidden || !descends || held == null) return;
-      void members(String at, FieldSchema scope) {
+      // A ready part's fields are walked while it holds nothing yet too.
+      if (hidden || !descends || (held == null && own == null)) return;
+      void members(String at, FieldSchema scope, Map<String, Object?> root) {
         for (final group in layout(at, scope)) {
           for (final key in group.fields) {
             final member = scope.member(key);
@@ -1302,6 +1684,8 @@ class FormModel extends ChangeNotifier {
               scopePath: at,
               scopeSchema: scope,
               relative: key,
+              root: root,
+              depth: innerDepth,
             );
           }
         }
@@ -1325,21 +1709,23 @@ class FormModel extends ChangeNotifier {
             scopePath: scopePath,
             scopeSchema: scopeSchema,
             relative: inner,
+            root: root,
+            depth: depth,
           );
         }
       } else if (memberArm != null) {
-        members(path, memberArm);
+        members(path, memberArm, inner);
       } else if (schema.hasMembers) {
-        if (isMap) members(path, schema);
+        if (isMap || own != null) members(path, schema, inner);
       } else if (schema.isList) {
         if (isList) {
-          for (var at = 0; at < held.asList().length; at++) {
-            members(entryPath(path, at), items!);
+          for (var at = 0; at < held!.asList().length; at++) {
+            members(entryPath(path, at), items!, inner);
           }
         }
       } else if (isMap) {
-        for (final key in held.asMap().keys) {
-          members(keyedPath(path, key), values!);
+        for (final key in held!.asMap().keys) {
+          members(keyedPath(path, key), values!, inner);
         }
       }
     }
@@ -1358,6 +1744,8 @@ class FormModel extends ChangeNotifier {
           scopePath: '',
           scopeSchema: schema,
           relative: key,
+          root: schema.node,
+          depth: 0,
         );
       }
     }
@@ -1366,8 +1754,14 @@ class FormModel extends ChangeNotifier {
 
   /// Why [node] refuses [held], or `null`. A field whose members are
   /// checked one by one ([descends]) is checked for what it says of
-  /// itself: a list's or a map's count, nothing for a group.
-  String? _refusal(Map<String, Object?> node, guatiao.Ref held, bool descends) {
+  /// itself: a list's or a map's count, nothing for a group. [root] is the
+  /// schema it is part of, the record's by default.
+  String? _refusal(
+    Map<String, Object?> node,
+    guatiao.Ref held,
+    bool descends, {
+    Map<String, Object?>? root,
+  }) {
     var own = node;
     if (descends) {
       final peeled = FieldSchema(node);
@@ -1382,9 +1776,9 @@ class FormModel extends ChangeNotifier {
         return null;
       }
     }
-    // A field's schema checked alone still finds the record's `$defs`.
+    // A field's schema checked alone still finds its root's `$defs`.
     for (final defs in const [r'$defs', 'definitions']) {
-      final found = schema.node[defs];
+      final found = (root ?? schema.node)[defs];
       if (found != null && !own.containsKey(defs)) own = {...own, defs: found};
     }
     final checked = guatiao.Value.fromDart(own);
@@ -1397,8 +1791,12 @@ class FormModel extends ChangeNotifier {
 
   /// Whether a `null` held at [node] stands for nothing: the schema does
   /// not take `null` there, so it reads as a key not given.
-  bool _refuses(Map<String, Object?> node, guatiao.Ref held, bool descends) =>
-      descends || _refusal(node, held, false) != null;
+  bool _refuses(
+    Map<String, Object?> node,
+    guatiao.Ref held,
+    bool descends, {
+    Map<String, Object?>? root,
+  }) => descends || _refusal(node, held, false, root: root) != null;
 
   /// [_refusal] of a secret field, for all but what holds [placeholder]:
   /// the field itself, or entries of a list or map of secrets.
@@ -1422,16 +1820,21 @@ class FormModel extends ChangeNotifier {
         if (!_isText(entry, placeholder)) entry,
     ];
     if (visit.descends || typed.length == entries.length) {
-      return _refusal(visit.node, held, visit.descends);
+      return _refusal(visit.node, held, visit.descends, root: visit.root);
     }
     final whole = visit.schema.oneOrManyArm ?? visit.schema;
     // Two entries both held are not the same secret.
-    final own = _refusal({...whole.node, 'uniqueItems': false}, held, true);
+    final own = _refusal(
+      {...whole.node, 'uniqueItems': false},
+      held,
+      true,
+      root: visit.root,
+    );
     if (own != null) return own;
     final entry = held.tag == guatiao.Tag.list ? whole.items : whole.values;
     if (entry == null) return null;
     for (final each in typed) {
-      final refused = _refusal(entry.node, each, false);
+      final refused = _refusal(entry.node, each, false, root: visit.root);
       if (refused != null) return refused;
     }
     return null;
@@ -1621,6 +2024,10 @@ class FormModel extends ChangeNotifier {
     }
 
     walk('', schema);
+    for (final MapEntry(key: place, value: state) in _parts.entries) {
+      final compiled = state.compiled;
+      if (compiled != null && !state.beside) walk(place, compiled.schema);
+    }
     paths.sort((a, b) => b.length.compareTo(a.length));
     for (final path in paths) {
       if (RegExp('(^|[^A-Za-z0-9_.])${RegExp.escape(path)}(\$|[^A-Za-z0-9_])')
@@ -1653,6 +2060,19 @@ class FormModel extends ChangeNotifier {
       original?.close();
     }
     _original.clear();
+    for (final byId in _compiled.values) {
+      for (final compiled in byId.values) {
+        compiled.scope.close();
+      }
+    }
+    _compiled.clear();
+    for (final byId in _kept.values) {
+      for (final stash in byId.values) {
+        stash.close();
+      }
+    }
+    _kept.clear();
+    _parts.clear();
   }
 
   @override
@@ -1660,6 +2080,140 @@ class FormModel extends ChangeNotifier {
     close();
     super.dispose();
   }
+}
+
+/// One field as the form draws it, for an app's `FieldBuilder`,
+/// `FieldFrame`, `ChoicesFor` and [PartFor]: what it is, how it is shown
+/// now, and its value, read and set through the model.
+///
+/// A slot [PartFor] is given is the model's own: its [problem] is the
+/// model's issue, it has no [note], and it is [enabled] unless `readOnly`.
+///
+/// The slot of a secret, or of a field with one in it, says whether
+/// anything is held ([isHeld]) and gives no value: [value] and [text] are
+/// `null`.
+class FormFieldSlot {
+  FormFieldSlot._({
+    required this.model,
+    required this.path,
+    required this.schema,
+    required this.hints,
+    required this.required,
+    required this.enabled,
+    required this.title,
+    required this.help,
+    required this.problem,
+    required this.note,
+    required this.sensitive,
+  });
+
+  final FormModel model;
+
+  /// The field's path, in guatiao_intake's grammar.
+  final String path;
+  final FieldSchema schema;
+
+  /// The form's hints for it: `widget`, `placeholder`, `unit`.
+  final FieldHints hints;
+  final bool required;
+
+  /// Whether a person may change it now.
+  final bool enabled;
+
+  /// What it is called and how it is explained: the app's words for it
+  /// ([FormWords.textOf]), else its schema's.
+  final String title;
+  final String help;
+
+  /// What is wrong with it (the host's problem, else the model's issue),
+  /// and the app's note on it; `null` when there is none.
+  final String? problem;
+  final String? note;
+
+  /// Whether it is a secret or holds one, by its schema or its form.
+  final bool sensitive;
+
+  /// The `format` it names, or its entries' for a list.
+  String? get format =>
+      schema.format ??
+      schema.items?.format ??
+      schema.oneOrManyArm?.items?.format;
+
+  /// The form's `widget` for it.
+  String? get widget => hints.widget;
+
+  /// Whether anything is held or typed there.
+  bool get isHeld => model.holds(path);
+
+  /// What it holds as plain Dart, `guatiao.absent` when nothing; `null`
+  /// when it is [sensitive].
+  Object? get value => sensitive ? null : model.read(path);
+
+  /// What its text box shows; `null` when it is [sensitive].
+  String? get text => sensitive ? null : model.text(path);
+
+  /// Sets it to [value], as [FormModel.setValue] does.
+  void setValue(Object? value) => model.setValue(path, value);
+
+  /// Sets it from [text], read as its kind, as [FormModel.setText] does.
+  void setText(String? text) => model.setText(path, text, at: schema);
+
+  /// Clears it.
+  void remove() => model.remove(path);
+
+  /// The object the field is a member of (an entry's list or map), as it
+  /// stands now: a read-only view of the value, not a copy, a secret
+  /// beside the field included; `null` when nothing holds it yet.
+  guatiao.Ref? get holder {
+    final owner = ownerPath(path);
+    return owner.isEmpty ? root : intake.at(model.tree, owner);
+  }
+
+  /// The whole record as it stands now, a read-only view of the value, its
+  /// secrets included.
+  guatiao.Ref get root {
+    final tree = model.tree;
+    return guatiao.Ref.borrowedFrom(tree, tree.requireNode);
+  }
+
+  @override
+  String toString() => 'FormFieldSlot($path)';
+}
+
+/// A [FormFieldSlot], for the view.
+FormFieldSlot formFieldSlot({
+  required FormModel model,
+  required String path,
+  required FieldSchema schema,
+  required FieldHints hints,
+  required bool required,
+  required bool enabled,
+  required String title,
+  required String help,
+  required String? problem,
+  required String? note,
+  required bool sensitive,
+}) => FormFieldSlot._(
+  model: model,
+  path: path,
+  schema: schema,
+  hints: hints,
+  required: required,
+  enabled: enabled,
+  title: title,
+  help: help,
+  problem: problem,
+  note: note,
+  sensitive: sensitive,
+);
+
+/// The part the field at [path] of [model] has, and its schema while it
+/// is ready; `null` for an ordinary field. For the view.
+({FormPart answer, FieldSchema? schema})? partAt(FormModel model, String path) {
+  final state = model._parts[path];
+  final answer = state?.answer;
+  if (answer == null) return null;
+  return (answer: answer, schema: state!.compiled?.schema);
 }
 
 /// Whether a host holds a value at or under [path] that [model] may not
@@ -1692,7 +2246,7 @@ String _ownerOfEntry(String path) {
 
 /// A schema and a form held as guatiao values.
 class _Scope {
-  _Scope._(this.formJson, this.schema, this.form);
+  _Scope._(this.schemaJson, this.formJson, this.schema, this.form);
 
   factory _Scope(
     Map<String, Object?> schemaJson,
@@ -1700,7 +2254,12 @@ class _Scope {
   ) {
     final schema = guatiao.Value.fromDart(schemaJson);
     try {
-      return _Scope._(formJson, schema, guatiao.Value.fromDart(formJson));
+      return _Scope._(
+        schemaJson,
+        formJson,
+        schema,
+        guatiao.Value.fromDart(formJson),
+      );
     } catch (_) {
       schema.close();
       rethrow;
@@ -1729,6 +2288,7 @@ class _Scope {
     }
   }
 
+  final Map<String, Object?> schemaJson;
   final Map<String, Object?> formJson;
   final guatiao.Value schema;
   final guatiao.Value form;
@@ -1737,6 +2297,109 @@ class _Scope {
     schema.close();
     form.close();
   }
+}
+
+/// The part a field has: whose it is, the answer, and its compiled schema
+/// while it is ready.
+class _PartState {
+  _PartState(this.id, this.answer);
+
+  String? id;
+  FormPart? answer;
+
+  /// The round of asking it last switched in.
+  int switchedIn = -1;
+  _Compiled? compiled;
+
+  /// Whether its members stand beside the field.
+  bool get beside {
+    final ready = answer;
+    return ready is FormPartReady && ready.beside;
+  }
+}
+
+/// A ready part's schema and form, compiled once per place and id.
+class _Compiled {
+  _Compiled(this.scope) : schema = FieldSchema(scope.schemaJson);
+
+  final _Scope scope;
+  final FieldSchema schema;
+
+  /// Whether its held paths were taken in.
+  bool heldGiven = false;
+}
+
+/// What a part not chosen holds: its values, in the wiping allocator, and
+/// what the model keeps for their paths.
+class _Stash {
+  final values = <String, guatiao.Value>{};
+  final drafts = <String, String>{};
+  final issues = <String, String>{};
+  final ids = <String, List<int>>{};
+  final original = <String, guatiao.Value?>{};
+  final parts = <String, _PartState>{};
+  final kept = <String, Map<String?, _Stash>>{};
+  final touched = <String>{};
+  final cleared = <String>{};
+  final held = <String>{};
+
+  /// The native values it holds, at any depth.
+  Iterable<guatiao.Value> get memory sync* {
+    yield* values.values;
+    for (final value in original.values) {
+      if (value != null) yield value;
+    }
+    for (final byId in kept.values) {
+      for (final stash in byId.values) {
+        yield* stash.memory;
+      }
+    }
+  }
+
+  /// Moves every path it keeps as [moved] says (`null`: it stays).
+  void remap(String? Function(String path) moved) {
+    _remapMap(values, moved);
+    _remapMap(drafts, moved);
+    _remapMap(issues, moved);
+    _remapMap(ids, moved);
+    _remapMap(original, moved);
+    _remapMap(parts, moved);
+    _remapMap(kept, moved);
+    _remapSet(touched, moved);
+    _remapSet(cleared, moved);
+    _remapSet(held, moved);
+    for (final byId in kept.values) {
+      for (final stash in byId.values) {
+        stash.remap(moved);
+      }
+    }
+  }
+
+  void close() {
+    for (final value in memory.toList()) {
+      value.close();
+    }
+  }
+}
+
+/// Moves the keys of [table] as [moved] says (`null`: it stays).
+void _remapMap<T>(Map<String, T> table, String? Function(String) moved) {
+  final out = <String, T>{};
+  for (final key in table.keys.toList()) {
+    final to = moved(key);
+    if (to != null) out[to] = table.remove(key) as T;
+  }
+  table.addAll(out);
+}
+
+/// [_remapMap] for a set.
+void _remapSet(Set<String> table, String? Function(String) moved) {
+  final out = <String>{};
+  for (final key in table.toList()) {
+    final to = moved(key);
+    if (to != null && table.remove(key)) out.add(to);
+  }
+  table.addAll(out);
 }
 
 /// The field's own schema and its `items` schema held as guatiao values.
@@ -1788,13 +2451,39 @@ class _Visit {
     required this.path,
     required this.node,
     required this.schema,
+    required this.declared,
+    required this.root,
     required this.required,
     required this.hidden,
     required this.descends,
     required this.secret,
+    required this.scopePath,
+    required this.scopeSchema,
+    required this.relative,
+    required this.depth,
+    required this.part,
   });
 
   final String path;
+
+  /// Its schema as its holder declares it, a part aside.
+  final FieldSchema declared;
+
+  /// The schema it is part of, whose `$defs` it finds: the record's or a
+  /// part's.
+  final Map<String, Object?> root;
+
+  /// What holds it, that one's schema, and its key there: where its hints
+  /// and visibility are asked.
+  final String scopePath;
+  final FieldSchema scopeSchema;
+  final String relative;
+
+  /// How many parts it is in.
+  final int depth;
+
+  /// The part it has, or `null`.
+  final _PartState? part;
 
   /// Its schema as written, an optional value's `null` arm included.
   final Map<String, Object?> node;

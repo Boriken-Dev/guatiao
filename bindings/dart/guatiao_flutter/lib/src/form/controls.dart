@@ -1271,6 +1271,54 @@ class _Group extends StatelessWidget {
   );
 }
 
+/// A field whose schema is its part's: the part's fields under the field's
+/// title, a new set of controls for each id.
+class _PartControl extends StatelessWidget {
+  const _PartControl(this.form, this.path, this.schema, this.part, this.own);
+
+  final _FormContext form;
+  final String path;
+
+  /// The field's schema, as its holder declares it.
+  final FieldSchema schema;
+  final FormPart part;
+
+  /// The part's schema, while it is ready.
+  final FieldSchema? own;
+
+  @override
+  Widget build(BuildContext context) {
+    final own = this.own;
+    return KeyedSubtree(
+      key: ValueKey('form-part-$path#${part.id}'),
+      child: _Titled(
+        key: Key('form-field-$path'),
+        form: form,
+        path: path,
+        schema: schema,
+        problem: form.problemAt(path),
+        children: [
+          if (own != null)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: Theme.of(context).dividerColor,
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: _Fields(form: form, path: path, schema: own),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A field with members of its own, in a window of its own
 /// (`widget: dialog`).
 class _DialogGroup extends StatelessWidget {
