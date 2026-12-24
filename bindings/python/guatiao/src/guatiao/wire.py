@@ -102,7 +102,13 @@ class NotASchema(Refused, WrongKind):
 
 class Invalid(Refused, BadValue):
     """A value its channel's schema refuses: `key` is the field, and
-    `expected` what it accepts or `known` the fields there are."""
+    `expected` what it accepts or `known` the fields there are.
+
+    `keyword` is the JSON Schema keyword that refused, as the schema spells
+    it (`"minLength"`, `"required"`), and `limit` that keyword's value in
+    the schema (`20`, the missing member's name), for wording the refusal
+    in another language; either is `None` where the schema gives none.
+    Neither holds anything of the refused value."""
 
     def __init__(
         self,
@@ -112,12 +118,16 @@ class Invalid(Refused, BadValue):
         key: str = "",
         expected: Optional[str] = None,
         known: "Optional[list[str]]" = None,
+        keyword: Optional[str] = None,
+        limit: Any = None,
         **kw: Any,
     ) -> None:
         super().__init__(status, message, **kw)
         self.key = key
         self.expected = expected
         self.known = known
+        self.keyword = keyword
+        self.limit = limit
 
 
 def _frame(build: Any, *args: Any) -> bytes:
@@ -214,6 +224,8 @@ class Receiver:
                 key=detail.get("key", ""),
                 expected=detail.get("expected"),
                 known=detail.get("known"),
+                keyword=detail.get("keyword"),
+                limit=detail.get("limit"),
                 **where,
             )
         raise_for_status(status, message)

@@ -172,7 +172,10 @@ func (r Refusal) String() string {
 // named (0 when it ended before one) and Kind its kind byte; At is the
 // byte of the frame a malformed one went wrong at; for RefusalInvalid,
 // Key is the field and Expected what it accepts or Known the fields there
-// are. Message is the refusal's words; nothing the frame carried is
+// are, Keyword the JSON Schema keyword that refused as the schema spells it
+// ("minLength", "required") and Limit that keyword's value in the schema
+// as plain Go data (a Number, the missing member's name; nil where it has
+// none). Message is the refusal's words; nothing the frame carried is
 // quoted. errors.Is matches the sentinel of its status (ErrBadValue,
 // ErrNotFound, ErrWrongKind), and errors.As finds it as an *Error too.
 type Refused struct {
@@ -184,6 +187,8 @@ type Refused struct {
 	Key      string
 	Expected string
 	Known    []string
+	Keyword  string
+	Limit    any
 	Message  string
 }
 
@@ -280,6 +285,10 @@ func (r *Receiver) Accept(frame []byte) (Event, error) {
 	if refusal == RefusalInvalid {
 		e.Key = textAt(native.Find(detail, "key"))
 		e.Expected = textAt(native.Find(detail, "expected"))
+		e.Keyword = textAt(native.Find(detail, "keyword"))
+		if limit := native.Find(detail, "limit"); limit != nil {
+			e.Limit, _ = plainOf(limit, "limit", 0)
+		}
 		if known := native.Find(detail, "known"); native.Tag(known) == native.TagList {
 			for i := uintptr(0); i < native.Len(known); i++ {
 				e.Known = append(e.Known, textAt(native.ListElem(known, i)))

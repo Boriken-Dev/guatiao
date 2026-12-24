@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `FormWords.invalid(field, refusal)` takes a `FormRefusal` in place of
+  `expected` and `message`: the keyword that refused (`minLength`,
+  `maximum`, `pattern`...) and its limit, copied from the schema, beside
+  the library's `expected` and `message`, so another language can word
+  each refusal by its keyword. The English words are unchanged.
 - A widget key naming a path (`form-field-<path>` and the others) is still
   found by `find.byKey(Key(...))`, but is not a `ValueKey`: a `ValueKey`
   compared with it is not equal to it.

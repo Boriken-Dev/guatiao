@@ -607,7 +607,8 @@ with wire.Receiver() as receiver:
   that is also the status's class: `Malformed` (`BadValue`, `.at` the
   byte of the frame), `NoSchema` (`NotFound`), `NotASchema`
   (`WrongKind`), `Invalid` (`BadValue`; `.key` the field, `.expected` or
-  `.known`). It changes nothing the receiver keeps and quotes nothing it
+  `.known`, and `.keyword` and `.limit`: the JSON Schema keyword that
+  refused and its value in the schema, `None` where it has none). It changes nothing the receiver keeps and quotes nothing it
   was given.
 
 ## Secrets

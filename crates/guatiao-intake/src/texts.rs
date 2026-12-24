@@ -17,21 +17,24 @@
 
 use alloc::collections::BTreeMap;
 
-use guatiao::schema::ValidationError;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
 use guatiao::schema::validate::{read_text, validate_text_in};
+use guatiao::schema::{Refusal, ValidationError, vocab};
 use guatiao::value::alloc::Alloc;
+use guatiao::value::types::{Text, Value};
 
 use crate::flat::{alternatives, holds, is_array, is_object, resolve_in, root_path};
 
-/// A refusal naming the field and what would have been accepted.
+/// A refusal naming the field, what would have been accepted and the
+/// keyword that refused.
 ///
 /// The same shape `guatiao::schema::validate` builds, written here
 /// because the variant's fields are public and the helper is not.
-fn bad(key: &str, expected: impl Into<String>) -> ValidationError {
+fn bad(key: &str, expected: impl Into<String>, refusal: Option<Refusal>) -> ValidationError {
     ValidationError::BadValue {
         key: key.to_string(),
         expected: expected.into(),
+        refusal,
     }
 }
 
@@ -74,13 +77,20 @@ pub fn validate_texts_in(
     for (key, text) in values {
         let field = resolve_in(schema, key, |k| values.get(k).cloned())?;
         entry(field, text, alloc).map_err(|refusal| match refusal {
-            ValidationError::BadValue { expected, .. } => bad(key, expected),
+            ValidationError::BadValue {
+                expected, refusal, ..
+            } => bad(key, expected, refusal),
             other => other,
         })?;
     }
     for field in schema.fields() {
         if field.is_required() && !holds(values, &root_path(field.key())) {
-            return Err(bad(field.key(), "a value — it is required"));
+            let name = Text::new_in(Alloc::rust(), field.key()).map(Value::from);
+            return Err(bad(
+                field.key(),
+                "a value — it is required",
+                Some(Refusal::new(vocab::REQUIRED, name.ok())),
+            ));
         }
     }
     Ok(())
@@ -110,10 +120,12 @@ fn entry(field: FieldRef<'_>, text: &str, alloc: Alloc) -> Result<(), Validation
         Kind::Map(_) | Kind::MapOf(_) => Err(bad(
             field.key(),
             "an object written {} when empty (its members are keyed below it)",
+            Refusal::of(field.as_value(), vocab::TYPE),
         )),
         Kind::List { .. } | Kind::Tuple(_) => Err(bad(
             field.key(),
             "a list written [] when empty (its items are keyed [0], [1], ...)",
+            Refusal::of(field.as_value(), vocab::TYPE),
         )),
         _ => {
             read_text(field, text, alloc)?;

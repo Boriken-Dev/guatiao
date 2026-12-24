@@ -104,7 +104,9 @@ a frame; `at` is the byte of the frame it went wrong at), `:no_schema` (a
 value on a channel no schema was announced on), `:not_a_schema` (a schema
 frame whose value is not a schema) or `:invalid` (a value its channel's
 schema refuses: `key` the field, `expected` what it accepts or `known`
-the fields there are). `status` is the status it crossed with
+the fields there are, `keyword` the JSON Schema keyword that refused as
+the schema spells it (`"minLength"`) and `limit` that keyword's value in
+the schema as Julia data, `nothing` where it has none). `status` is the status it crossed with
 (`BadValue`, `NotFound`, `WrongKind`), `channel` the channel it named (0
 when the frame ended before one), `kind` its kind byte. Nothing the
 frame carried is quoted.
@@ -119,6 +121,8 @@ struct Refused <: GuatiaoException
     key::String
     expected::Union{String,Nothing}
     known::Union{Vector{String},Nothing}
+    keyword::Union{String,Nothing}
+    limit::Any
 end
 Guatiao.status(e::Refused) = e.status
 Base.showerror(io::IO, e::Refused) =
@@ -238,9 +242,11 @@ function accept(r::Receiver, data::AbstractVector{UInt8})
             d = found isa Dict ? found : Dict{String,Any}()
             known = get(d, "known", nothing)
             expected = get(d, "expected", nothing)
+            keyword = get(d, "keyword", nothing)
             throw(Refused(REFUSALS[e.refusal], Status(status), text, e.channel, e.kind, Int(e.at),
                 String(get(d, "key", "")), expected isa String ? expected : nothing,
-                known isa Vector ? String[String(k) for k in known] : nothing))
+                known isa Vector ? String[String(k) for k in known] : nothing,
+                keyword isa String ? keyword : nothing, get(d, "limit", nothing)))
         end
         check(status, text)
         error("unreachable: a refused status throws")

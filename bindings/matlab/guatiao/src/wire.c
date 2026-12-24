@@ -255,15 +255,23 @@ int cmd_receiver_accept(gt_call *c) {
   memset(&e, 0, sizeof e);
   guatiao_status st = gt_core.guatiao_wire_receiver_accept(r->recv, frame, &e);
 
-  char words[1024], key[256], expected[512];
-  mxArray *known = NULL;
+  char words[1024], key[256], expected[512], keyword[64];
+  mxArray *known = NULL, *limit = NULL;
   text_into(&e.message, words, sizeof words);
   read_detail(&e.detail, key, sizeof key, expected, sizeof expected, &known);
+  keyword[0] = '\0';
+  const guatiao_value *kw = guatiao_map_find(&e.detail, guatiao_cstr("keyword"));
+  if (kw) text_into(kw, keyword, sizeof keyword);
+  const guatiao_value *lim = guatiao_map_find(&e.detail, guatiao_cstr("limit"));
+  /* The limit read now, while the detail it lives in is held; [] where
+   * the schema gives none or it cannot be read. */
+  if (lim && !gt_read(c, lim, NULL, &limit)) limit = NULL;
   gt_free(&e.message);
   gt_free(&e.detail);
 
   if (!st) {
     mxArray *value = NULL;
+    if (limit) mxDestroyArray(limit);
     if (e.value.tag != GUATIAO_ABSENT) {
       uint64_t id = gt_owner_new(&e.value, r->alloc);
       if (!id) {
@@ -290,16 +298,15 @@ int cmd_receiver_accept(gt_call *c) {
   case GUATIAO_WIRE_INVALID: refusal = "invalid"; break;
   default: break;
   }
-  if (!refusal) {
+  if (!refusal || !soft) {
     if (known) mxDestroyArray(known);
-    return gt_fail(c, st, "%s", words[0] ? words : "the frame was refused");
-  }
-  if (!soft) {
-    if (known) mxDestroyArray(known);
+    if (limit) mxDestroyArray(limit);
+    if (!refusal) return gt_fail(c, st, "%s", words[0] ? words : "the frame was refused");
     return gt_fail_detail(c, st, refusal, "%s", words[0] ? words : refusal);
   }
-  const char *names[9] = {"refusal", "status", "channel", "kind", "at", "key", "expected", "known", "message"};
-  mxArray *p = mxCreateStructMatrix(1, 1, 9, names);
+  const char *names[11] = {"refusal", "status", "channel", "kind",  "at",     "key",
+                           "expected", "known", "keyword", "limit", "message"};
+  mxArray *p = mxCreateStructMatrix(1, 1, 11, names);
   mxSetField(p, 0, "refusal", gt_cstr_mx(refusal));
   mxSetField(p, 0, "status", gt_cstr_mx(gt_status_name(st)));
   mxSetField(p, 0, "channel", uint64_mx(e.channel));
@@ -310,6 +317,9 @@ int cmd_receiver_accept(gt_call *c) {
   mxArray *x = gt_utf8_mx(guatiao_str_from(expected, strlen(expected)));
   mxSetField(p, 0, "expected", x ? x : gt_cstr_mx(""));
   mxSetField(p, 0, "known", known ? known : mxCreateCellMatrix(1, 0));
+  mxArray *w = gt_utf8_mx(guatiao_str_from(keyword, strlen(keyword)));
+  mxSetField(p, 0, "keyword", w ? w : gt_cstr_mx(""));
+  mxSetField(p, 0, "limit", limit ? limit : mxCreateDoubleMatrix(0, 0, mxREAL));
   mxArray *m = gt_utf8_mx(guatiao_str_from(words, strlen(words)));
   mxSetField(p, 0, "message", m ? m : gt_cstr_mx(""));
   gt_answer(c, 0, gt_cstr_mx(""));

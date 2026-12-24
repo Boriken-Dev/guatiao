@@ -54,7 +54,9 @@ extern "C" {
  `GUATIAO_ERR_BAD_VALUE` when it does not, and `out_error` — which may be
  null — receives a map: `kind` (`malformed`, `unknown_field`,
  `duplicate_section`, `condition_refused` or `cyclic_condition`), `at`,
- whichever of `path`, `id`, `field` and `expected` apply, and a
+ whichever of `path`, `id`, `field` and `expected` apply, for a refused
+ condition the `keyword` of the field's schema that refuses it and that
+ keyword's `limit` as `guatiao_schema_validate` names them, and a
  `message`. It never carries a value the form compares with.
 
  `GUATIAO_ERR_ALLOC` when `out_error` was asked for and `alloc` cannot
@@ -350,9 +352,13 @@ guatiao_status guatiao_intake_unflatten(const guatiao_value *schema,
  an entry or a required field is refused, with `out_error` (which may
  be null) holding the map `guatiao_schema_validate` writes: `key` the
  store key (`agent[1].port`), then `known` (the names the schema
- declares) for an undeclared key or `expected` for a refused text, and
- `message`. `expected` names the spelling wanted and never quotes the
- text. `GUATIAO_ERR_WRONG_KIND` when `schema` is not a schema or `flat`
+ declares) for an undeclared key or `expected`, `keyword` and `limit`
+ for a refused text, and `message`. `keyword` and `limit` are the JSON
+ Schema keyword that refused and its value in the schema, as
+ `guatiao_schema_validate` names them (a payload under no chosen arm is
+ `x-variant-tag`, a member its arm does not declare
+ `additionalProperties`). `expected` names the spelling wanted and
+ never quotes the text. `GUATIAO_ERR_WRONG_KIND` when `schema` is not a schema or `flat`
  is not a map of strings.
 
  `out_error` is written the absent marker on entry. A null or unusable

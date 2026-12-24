@@ -87,7 +87,9 @@ const ProviderFormKey = "form"
 // Check is nil when form fits schema, else the reason as a map: `kind`
 // (`malformed`, `unknown_field`, `duplicate_section`,
 // `condition_refused` or `cyclic_condition`), `at`, whichever of `path`,
-// `id`, `field` and `expected` apply, and a `message`.
+// `id`, `field` and `expected` apply, and a `message`; a refused condition
+// adds the field's `keyword` and `limit`, the JSON Schema keyword that
+// refuses the value and its value in the schema.
 func Check(schema, form any) (map[string]any, error) {
 	var why map[string]any
 	err := guatiao.WithNodes([]any{schema, form}, func(n []unsafe.Pointer) error {

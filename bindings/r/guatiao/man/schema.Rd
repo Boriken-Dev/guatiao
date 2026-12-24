@@ -38,7 +38,9 @@ For \code{field}, the slot's class.}
 class generator, invisibly. \code{field}: a field description.
 \code{from_value}: an object of \code{type}. \code{redact}, \code{unredact}: a new value.
 \code{validate}: \code{NULL} when the schema accepts the value, else the
-refusal as a list (\code{key}, \code{message}, ...), which never quotes the value.
+refusal as a list (\code{key}, \code{message}, \code{expected} or \code{known},
+and for a refused value \code{keyword}, the JSON Schema keyword that refused, and
+\code{limit}, its value in the schema), which never quotes the value.
 }
 \description{
 A configuration is an S4 class: \code{schema_of} reads an object schema from

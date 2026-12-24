@@ -100,6 +100,12 @@ export class NotASchema extends WrongKind implements Where {
 /**
  * A value its channel's schema refuses: `key` is the field, and `expected`
  * what it accepts or `known` the fields there are.
+ *
+ * `keyword` is the JSON Schema keyword that refused, as the schema spells it
+ * (`'minLength'`, `'required'`), and `limit` that keyword's value in the
+ * schema (`'20'`, a number as the text that wrote it; the missing member's
+ * name), for wording the refusal in another language; each is `undefined`
+ * where the schema gives none. Neither holds anything of the refused value.
  */
 export class Invalid extends BadValue implements Where {
   readonly channel: bigint;
@@ -107,11 +113,19 @@ export class Invalid extends BadValue implements Where {
   readonly key: string;
   readonly expected: string | undefined;
   readonly known: readonly string[] | undefined;
+  readonly keyword: string | undefined;
+  readonly limit: unknown;
 
   constructor(
     status: number,
     message: string,
-    where: Where & { key: string; expected?: string | undefined; known?: readonly string[] | undefined },
+    where: Where & {
+      key: string;
+      expected?: string | undefined;
+      known?: readonly string[] | undefined;
+      keyword?: string | undefined;
+      limit?: unknown;
+    },
   ) {
     super(status, message);
     this.channel = where.channel;
@@ -119,6 +133,8 @@ export class Invalid extends BadValue implements Where {
     this.key = where.key;
     this.expected = where.expected;
     this.known = where.known;
+    this.keyword = where.keyword;
+    this.limit = where.limit;
   }
 }
 
@@ -219,6 +235,8 @@ export class Receiver implements Disposable {
             key: typeof found?.key === 'string' ? found.key : '',
             expected: typeof found?.expected === 'string' ? found.expected : undefined,
             known: Array.isArray(known) ? (known as string[]) : undefined,
+            keyword: typeof found?.keyword === 'string' ? found.keyword : undefined,
+            limit: found?.limit,
           });
         }
       }

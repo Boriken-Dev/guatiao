@@ -145,7 +145,11 @@ case("the conversation runs through one receiver", with_library(with_repo({
     expect_true(!grepl("hunter2", conditionMessage(e), fixed = TRUE))
     if (!is.null(step$kind)) expect_equal(e$kind, as.integer(wire_number(step$kind)))
     if (!is.null(step$at)) expect_equal(e$at, wire_number(step$at))
-    if (!is.null(step$key)) expect_equal(e$key, step$key)
+    if (!is.null(step$key)) {
+      expect_equal(e$key, step$key)
+      expect_identical(e$keyword, step$keyword)
+      expect_identical(e$limit, step$limit)
+    }
   }
   rcv$close()
   rcv$close()

@@ -3866,6 +3866,7 @@ pub fn guatiao::schema::read::Kind<'a>::fmt(&self, &mut core::fmt::Formatter<'_>
 impl<'a> core::marker::Copy for guatiao::schema::read::Kind<'a>
 pub struct guatiao::schema::read::ArmRef<'a>
 impl<'a> guatiao::schema::read::ArmRef<'a>
+pub fn guatiao::schema::read::ArmRef<'a>::as_value(&self) -> &'a guatiao::value::value::Value
 pub fn guatiao::schema::read::ArmRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::title(&self) -> &'a str
@@ -4057,6 +4058,7 @@ impl<'a> core::marker::Copy for guatiao::schema::read::Kind<'a>
 pub guatiao::schema::ValidationError::BadValue
 pub guatiao::schema::ValidationError::BadValue::expected: alloc::string::String
 pub guatiao::schema::ValidationError::BadValue::key: alloc::string::String
+pub guatiao::schema::ValidationError::BadValue::refusal: core::option::Option<guatiao::schema::Refusal>
 pub guatiao::schema::ValidationError::UnknownOption
 pub guatiao::schema::ValidationError::UnknownOption::key: alloc::string::String
 pub guatiao::schema::ValidationError::UnknownOption::known: alloc::vec::Vec<alloc::string::String>
@@ -4087,6 +4089,7 @@ pub fn guatiao::schema::build::ArmBuilder::extra(self, &str, core::result::Resul
 pub fn guatiao::schema::build::ArmBuilder::extra_alloc(&self) -> guatiao::value::alloc::Alloc
 pub struct guatiao::schema::ArmRef<'a>
 impl<'a> guatiao::schema::read::ArmRef<'a>
+pub fn guatiao::schema::read::ArmRef<'a>::as_value(&self) -> &'a guatiao::value::value::Value
 pub fn guatiao::schema::read::ArmRef<'a>::description(&self) -> &'a str
 pub fn guatiao::schema::read::ArmRef<'a>::fields(&self) -> impl core::iter::traits::iterator::Iterator<Item = guatiao::schema::read::FieldRef<'a>> + use<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::title(&self) -> &'a str
@@ -4222,6 +4225,20 @@ pub fn guatiao::schema::build::KindBuilder::fmt(&self, &mut core::fmt::Formatter
 impl guatiao::schema::build::Extras for guatiao::schema::build::KindBuilder
 pub fn guatiao::schema::build::KindBuilder::extra(self, &str, core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>) -> guatiao::schema::build::KindBuilder
 pub fn guatiao::schema::build::KindBuilder::extra_alloc(&self) -> guatiao::value::alloc::Alloc
+pub struct guatiao::schema::Refusal
+impl guatiao::schema::Refusal
+pub fn guatiao::schema::Refusal::keyword(&self) -> &'static str
+pub fn guatiao::schema::Refusal::limit(&self) -> core::option::Option<&guatiao::value::value::Value>
+pub fn guatiao::schema::Refusal::new(&'static str, core::option::Option<guatiao::value::value::Value>) -> guatiao::schema::Refusal
+pub fn guatiao::schema::Refusal::of(&guatiao::value::value::Value, &'static str) -> core::option::Option<guatiao::schema::Refusal>
+impl core::clone::Clone for guatiao::schema::Refusal
+pub fn guatiao::schema::Refusal::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::Refusal
+impl core::cmp::PartialEq for guatiao::schema::Refusal
+pub fn guatiao::schema::Refusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::Refusal
+pub fn guatiao::schema::Refusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::schema::Refusal
 pub struct guatiao::schema::SchemaBuilder
 impl guatiao::schema::build::SchemaBuilder
 pub fn guatiao::schema::build::SchemaBuilder::description(self, &str) -> guatiao::schema::build::SchemaBuilder

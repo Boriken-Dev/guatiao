@@ -293,8 +293,9 @@ close(r)
   (`:malformed`, `:no_schema`, `:not_a_schema`, `:invalid`), `status`
   (`Guatiao.status(e)`: `BadValue`, `NotFound`, `WrongKind`, `BadValue`),
   `message`, `channel`, `kind` (the frame's byte), `at` (a malformed
-  frame's byte), and for `:invalid` `key`, `expected` or `known`. It
-  changes nothing the receiver keeps and quotes nothing it was given.
+  frame's byte), and for `:invalid` `key`, `expected` or `known`, and
+  `keyword` and `limit` (the JSON Schema keyword that refused and its value
+  in the schema, `nothing` where it has none). It changes nothing the receiver keeps and quotes nothing it was given.
 
 ## Registry
 

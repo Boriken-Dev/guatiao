@@ -70,7 +70,8 @@ pub struct WireEvent {
     /// The refusal in words, a STRING; ABSENT when the frame was read.
     pub message: Value,
     /// For `GUATIAO_WIRE_INVALID`, the map `guatiao_schema_validate` writes
-    /// (`key`, then `expected` or `known`, and `message`); ABSENT otherwise.
+    /// (`key`, then `expected`, `keyword` and `limit` or `known`, and
+    /// `message`); ABSENT otherwise.
     pub detail: Value,
 }
 

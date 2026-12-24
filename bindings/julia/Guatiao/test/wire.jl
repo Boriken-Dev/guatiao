@@ -151,6 +151,10 @@ end
         haskey(step, :kind) && @test err.kind == parse(Int, step.kind.text)
         haskey(step, :at) && @test err.at == parse(Int, step.at.text)
         haskey(step, :key) && @test err.key == step.key
+        if haskey(step, :key)
+            @test err.keyword == (haskey(step, :keyword) ? step.keyword : nothing)
+            @test err.limit == (haskey(step, :limit) ? step.limit : nothing)
+        end
     end
     close(r)
     close(r)

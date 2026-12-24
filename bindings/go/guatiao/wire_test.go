@@ -321,6 +321,12 @@ func TestTheConversationRunsThroughOneReceiver(t *testing.T) {
 		if key, ok := step["key"].(string); ok && refused.Key != key {
 			t.Errorf("step %d: key %q, want %q", i, refused.Key, key)
 		}
+		if keyword, _ := step["keyword"].(string); refused.Keyword != keyword {
+			t.Errorf("step %d: keyword %q, want %q", i, refused.Keyword, keyword)
+		}
+		if limit := step["limit"]; refused.Limit != limit {
+			t.Errorf("step %d: limit %v, want %v", i, refused.Limit, limit)
+		}
 	}
 	r.Close()
 	r.Close()

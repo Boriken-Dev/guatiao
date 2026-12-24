@@ -518,7 +518,9 @@
    "frame": "01070700",
    "refusal": "invalid",
    "channel": 7,
-   "key": "greeting"
+   "key": "greeting",
+   "keyword": "required",
+   "limit": "greeting"
   },
   {
    "frame": "01070702086772656574696e670402686906736563726574040768756e74657232",

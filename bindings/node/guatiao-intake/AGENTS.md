@@ -50,7 +50,8 @@ intake.unflatten(schema, 'auth', store); // a Value to close, or undefined
 
 - `check`: `null` when the form fits; otherwise the error map (`kind`,
   `at`, and whichever of `path`, `id`, `field`, `expected`, `message`
-  apply).
+  apply; a refused condition adds the field's `keyword` and `limit`, the
+  JSON Schema keyword that refuses the value and its value in the schema).
 - `at(value, path)`: a dot is a member, a bracket a list position or a
   map key, decided by what it applies to; `undefined` for a path that
   names nothing or is no path.

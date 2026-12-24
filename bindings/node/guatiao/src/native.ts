@@ -336,6 +336,7 @@ const CORE: readonly Declared[] = [
   ['void *guatiao_wire_receiver_new(void *alloc)'],
   ['uint32_t guatiao_wire_receiver_accept(void *recv, guatiao_bytes frame, void *event)'],
   ['void guatiao_wire_receiver_free(void *recv)'],
+  ['uint32_t guatiao_schema_validate(void *schema, void *config, void *alloc, void *out_error)'],
   ['uint32_t guatiao_schema_redact(void *schema, void *value, guatiao_str placeholder, void *alloc, void *out)'],
   ['uint32_t guatiao_schema_unredact(void *schema, void *submitted, void *stored, guatiao_str placeholder, void *alloc, void *out)'],
   ['uint32_t guatiao_date_add_span(void *date, void *span, void *out)'],

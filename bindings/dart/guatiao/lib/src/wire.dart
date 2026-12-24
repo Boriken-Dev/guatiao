@@ -63,6 +63,12 @@ class NotASchema extends WrongKind implements Refused {
 
 /// A value its channel's schema refuses: [key] is the field, and
 /// [expected] what it accepts or [known] the fields there are.
+///
+/// [keyword] is the JSON Schema keyword that refused, as the schema spells
+/// it (`minLength`, `required`), and [limit] that keyword's value in the
+/// schema (`20`, the missing member's name), for wording the refusal in
+/// another language; each is `null` where the schema gives none. Neither
+/// holds anything of the refused value.
 class Invalid extends BadValue implements Refused {
   Invalid(
     super.code,
@@ -71,8 +77,10 @@ class Invalid extends BadValue implements Refused {
     this.kind,
     this.key,
     this.expected,
-    this.known,
-  );
+    this.known, {
+    this.keyword,
+    this.limit,
+  });
 
   @override
   final int channel;
@@ -81,6 +89,8 @@ class Invalid extends BadValue implements Refused {
   final String key;
   final String? expected;
   final List<String>? known;
+  final String? keyword;
+  final Object? limit;
 }
 
 /// The exception a refused frame throws: [refusal] is the event's
@@ -113,6 +123,8 @@ GuatiaoException refusalFor(
         map['key'] as String? ?? '',
         map['expected'] as String?,
         known is List ? known.cast<String>() : null,
+        keyword: map['keyword'] as String?,
+        limit: map['limit'],
       );
   }
   return statusException(status, words);

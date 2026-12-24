@@ -651,7 +651,9 @@ for (const frame of frames) {
 - A refusal throws one of `Refused` (`channel`, `kind`, `message`), each
   also the status's class: `Malformed` (a `BadValue`, `at` the byte of the
   frame), `NoSchema` (`NotFound`), `NotASchema` (`WrongKind`), `Invalid`
-  (`BadValue`; `key` the field, `expected` or `known`). It changes nothing
+  (`BadValue`; `key` the field, `expected` or `known`, and `keyword` and
+  `limit`: the JSON Schema keyword that refused and its value in the
+  schema, a number as its text, `undefined` where it has none). It changes nothing
   the receiver keeps and quotes nothing it was given.
 
 ## Secrets

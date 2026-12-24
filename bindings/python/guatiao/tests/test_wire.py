@@ -122,7 +122,9 @@ def test_the_frame_builders(case):
 
 
 def test_a_builder_takes_plain_python():
-    assert wire.send(7, {"greeting": "hello"}) == bytes.fromhex(_VECTORS["frames"][1]["hex"])
+    assert wire.send(7, {"greeting": "hello"}) == bytes.fromhex(
+        _VECTORS["frames"][1]["hex"]
+    )
 
 
 _REFUSALS = {
@@ -162,6 +164,8 @@ def test_the_conversation():
                 assert error.at == step["at"], step
             if "key" in step:
                 assert error.key == step["key"], step
+                assert error.keyword == step.get("keyword"), step
+                assert error.limit == step.get("limit"), step
 
 
 def test_a_closed_receiver_refuses():
@@ -174,7 +178,11 @@ def test_a_closed_receiver_refuses():
 
 def test_the_constants_are_the_headers():
     header = (
-        Path(__file__).resolve().parents[4] / "crates" / "guatiao" / "include" / "guatiao.h"
+        Path(__file__).resolve().parents[4]
+        / "crates"
+        / "guatiao"
+        / "include"
+        / "guatiao.h"
     ).read_text(encoding="utf-8")
     for frame in wire.Frame:
         assert f"#define GUATIAO_FRAME_{frame.name} {frame.value}\n" in header
@@ -220,5 +228,7 @@ def test_python_written_wire_refuses_what_from_python_refuses():
             Value.from_python(obj)
         with pytest.raises(error):
             ffi.from_python(obj)
-    with Value({"x": [True, None]}) as inner, Value({"ref": {"x": [True, None]}}) as whole:
+    with Value({"x": [True, None]}) as inner, Value(
+        {"ref": {"x": [True, None]}}
+    ) as whole:
         assert ffi.from_python({"ref": inner}) == whole.to_wire()

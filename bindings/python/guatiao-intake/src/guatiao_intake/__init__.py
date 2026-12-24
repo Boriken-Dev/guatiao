@@ -125,7 +125,8 @@ def _alloc(given: "ffi.Alloc | None", lib: Any) -> "ffi.Alloc":
 def check(schema: Ref, form: Ref, *, alloc: "ffi.Alloc | None" = None) -> Any:
     """`None` when `form` fits `schema`; otherwise the error map
     (`kind`, `at`, and whichever of `path`/`id`/`field`/`expected`/
-    `message` apply) `guatiao_intake_check` writes."""
+    `message` apply; a refused condition adds the field's `keyword` and
+    `limit`) `guatiao_intake_check` writes."""
     lib = library()
     alloc_struct = _alloc(alloc, lib)
     out = ffi.Node()
@@ -463,7 +464,8 @@ def validate_texts(
     `flat` and each passes its field's constraints; otherwise the error map
     `guatiao_intake_validate_texts` writes: `key` (the store key, such as
     `agent[1].port`), `known` for an undeclared key or `expected` for a
-    refused text, and `message`. The text is never quoted.
+    refused text with the JSON Schema `keyword` that refused and its
+    `limit` in the schema, and `message`. The text is never quoted.
 
     `flat` is as for `unflatten`; one that is not a map of strings raises
     `TypeError`."""

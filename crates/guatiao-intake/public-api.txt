@@ -289,6 +289,7 @@ pub guatiao_intake::FormError::ConditionRefused
 pub guatiao_intake::FormError::ConditionRefused::at: alloc::string::String
 pub guatiao_intake::FormError::ConditionRefused::expected: alloc::string::String
 pub guatiao_intake::FormError::ConditionRefused::field: alloc::string::String
+pub guatiao_intake::FormError::ConditionRefused::refusal: core::option::Option<guatiao::schema::Refusal>
 pub guatiao_intake::FormError::CyclicCondition
 pub guatiao_intake::FormError::CyclicCondition::path: alloc::string::String
 pub guatiao_intake::FormError::DuplicateSection

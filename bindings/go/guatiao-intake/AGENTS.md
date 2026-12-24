@@ -64,7 +64,7 @@ value, err := intake.Unflatten(schema, "auth", store) // a Value to close, or ni
   fits the schema, else the reason: `kind` (`malformed`, `unknown_field`,
   `duplicate_section`, `condition_refused` or `cyclic_condition`), `at`,
   whichever of `path`, `id`, `field` and `expected` apply, and a
-  `message`.
+  `message`; a refused condition adds the field's `keyword` and `limit`.
 - `Layout(schema, form any) ([]Section, error)`: `Section{Section
   map[string]any; Fields []string}`, the default section's `Section` nil.
 - `IsVisible(schema, form any, key string, values any) (bool, error)`:

@@ -143,7 +143,9 @@ unsafe fn views<'a>(
 /// `GUATIAO_ERR_BAD_VALUE` when it does not, and `out_error` — which may be
 /// null — receives a map: `kind` (`malformed`, `unknown_field`,
 /// `duplicate_section`, `condition_refused` or `cyclic_condition`), `at`,
-/// whichever of `path`, `id`, `field` and `expected` apply, and a
+/// whichever of `path`, `id`, `field` and `expected` apply, for a refused
+/// condition the `keyword` of the field's schema that refuses it and that
+/// keyword's `limit` as `guatiao_schema_validate` names them, and a
 /// `message`. It never carries a value the form compares with.
 ///
 /// `GUATIAO_ERR_ALLOC` when `out_error` was asked for and `alloc` cannot
@@ -198,41 +200,48 @@ pub unsafe extern "C" fn guatiao_intake_check(
 /// The failure as a map a C caller already knows how to read.
 fn describe(error: &FormError, alloc: Alloc) -> Option<Value> {
     let mut out = Map::new_in(alloc);
-    let mut text = |key: &str, text: &str| -> Option<()> {
+    let text = |out: &mut Map, key: &str, text: &str| -> Option<()> {
         out.try_set(key, Text::new_in(alloc, text).map(Value::from).ok()?)
             .ok()
     };
     match error {
         FormError::Malformed { at, expected } => {
-            text("kind", "malformed")?;
-            text("at", at)?;
-            text("expected", expected)?;
+            text(&mut out, "kind", "malformed")?;
+            text(&mut out, "at", at)?;
+            text(&mut out, "expected", expected)?;
         }
         FormError::UnknownField { at, path } => {
-            text("kind", "unknown_field")?;
-            text("at", at)?;
-            text("path", path)?;
+            text(&mut out, "kind", "unknown_field")?;
+            text(&mut out, "at", at)?;
+            text(&mut out, "path", path)?;
         }
         FormError::DuplicateSection { id } => {
-            text("kind", "duplicate_section")?;
-            text("id", id)?;
+            text(&mut out, "kind", "duplicate_section")?;
+            text(&mut out, "id", id)?;
         }
         FormError::ConditionRefused {
             at,
             field,
             expected,
+            refusal,
         } => {
-            text("kind", "condition_refused")?;
-            text("at", at)?;
-            text("field", field)?;
-            text("expected", expected)?;
+            text(&mut out, "kind", "condition_refused")?;
+            text(&mut out, "at", at)?;
+            text(&mut out, "field", field)?;
+            text(&mut out, "expected", expected)?;
+            if let Some(refusal) = refusal {
+                text(&mut out, "keyword", refusal.keyword())?;
+                if let Some(limit) = refusal.limit() {
+                    out.try_set("limit", limit.clone_in(alloc).ok()?).ok()?;
+                }
+            }
         }
         FormError::CyclicCondition { path } => {
-            text("kind", "cyclic_condition")?;
-            text("path", path)?;
+            text(&mut out, "kind", "cyclic_condition")?;
+            text(&mut out, "path", path)?;
         }
     }
-    text("message", &error.to_string())?;
+    text(&mut out, "message", &error.to_string())?;
     Some(out.into())
 }
 

@@ -754,6 +754,76 @@ reported. A secret is compared as it is and reported as the placeholder
 on each side that has a value, and a key the schema does not declare is
 reported the same way. Local `$ref`s are followed.
 
+## Why a value was refused
+
+`guatiao_schema_validate` in C (and `validate` in every binding,
+`guatiao_intake_validate_texts` for a store of text, the wire receiver's
+`detail`) answers a refused value as a **map**. A value the schema does
+not accept:
+
+```json
+{"key": "name", "expected": "text of at least 20 characters",
+ "keyword": "minLength", "limit": 20,
+ "message": "field 'name' expects text of at least 20 characters"}
+```
+
+- `key`: where, written for a person: a member after a `.`, an element's
+  position or an entry's key in brackets (`tls.port`, `peers[1]`,
+  `env[HOME]`); the root is `""`.
+- `expected`: what would have been accepted, a sentence in English for a
+  person.
+- `keyword`: the JSON Schema keyword that refused, as the schema spells
+  it. An application wording the refusal in its own language reads this
+  and `limit`, not `expected`.
+- `limit`: that keyword's own value, copied from the schema: a number
+  keeping the text that declared it, a string, a list. Left out where the
+  keyword has no value a person could be told.
+- `message`: `expected` in a whole sentence naming the key.
+
+A key the schema does not declare, where it refuses undeclared keys, is
+`{"key", "known", "message"}` instead, `known` the declared keys in
+order.
+
+**Of two limits read together, the one broken is named**: `5` against
+`{"minimum": 10, "maximum": 20}` is `minimum`, `10`, while `expected`
+stays "a number between 10 and 20". A refusal no keyword stands behind
+has neither `keyword` nor `limit`: a tree nested past the depth bound, an
+allocator that could not hold the value, a field whose schema declares no
+kind, a value under an open schema (`{}`) whose text starts like JSON and
+is not.
+
+**Nothing a field holds is in the map.** `limit` comes from the schema
+alone, never from the value. What the map does tell of the value is where
+it was refused: `key` names the entries of an open map and the undeclared
+members on the way there, as the value spells them.
+
+| `keyword` | refuses | `limit` |
+| --- | --- | --- |
+| `type` | a value of another type, or text not spelled as the type | the `type` as written: `"integer"`, `"bytes"`, `["string", "null"]` |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | a number outside the bound (a minus sign below a `minimum` of zero is `minimum`'s) | the bound: `10` |
+| `multipleOf` | a number that is not a multiple | the step: `5` |
+| `minLength`, `maxLength` | text with too few or too many characters (code points) | the length: `20` |
+| `pattern` | text the pattern does not match (where the build enforces patterns) | the pattern's text |
+| `enum` | a value not in the list | the list |
+| `const` | a value other than the constant | the constant |
+| `oneOf` | a value no constant of a `oneOf` of constants is | left out |
+| `not` | a value the `not` schema accepts | left out |
+| `anyOf` | a value no arm accepts | left out |
+| `minItems`, `maxItems` | a list with too few or too many items | the count: `2` |
+| `uniqueItems` | an element equal to an earlier one (the key names it) | `true` |
+| `items` | a tuple longer than its `prefixItems` under `items: false` | left out |
+| `additionalProperties` | a member an object does not declare, under `additionalProperties: false` (the key names it) | `false` |
+| `propertyNames` | a key of a map its key schema refuses | left out |
+| `required` | a missing member (the key names it) | the member's name |
+| `x-variant-tag` | an object whose tag names no arm | the names the arms go by, a list |
+
+An element, an entry or a member answers to its own schema, so a list of
+integers refusing `"x"` at `ports[2]` is `type`, `"integer"`.
+
+`crates/guatiao/tests/vectors/refusals.json` holds cases of a schema, a
+value and the map expected without `message` (`null` for a value that is
+accepted); the Rust, Python, Dart and Node suites run them.
+
 ## A source's settings
 
 A source file (one that exports `guatiao_source` and declares `source=` in

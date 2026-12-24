@@ -322,6 +322,14 @@ contains
       if (.not. item%is_absent()) then
         call check_text(why%key, text_at(step, 'key'), label // ': the refused field')
         call check(why%detail%tag() == GUATIAO_TAG_MAP, label // ': the detail map')
+        call check_text(why%keyword, text_at(step, 'keyword'), label // ': the keyword that refused')
+        tree = step%key('limit')
+        if (tree%is_absent()) then
+          call check(why%limit%is_absent(), label // ': no limit')
+        else
+          call check_text(text_at(why%detail, 'limit'), text_at(step, 'limit'), label // ': the keyword''s limit')
+          call check(why%limit%tag() == GUATIAO_TAG_STRING, label // ': the limit is the member''s name')
+        end if
       else
         call check(why%detail%is_absent(), label // ': no detail')
       end if

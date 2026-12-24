@@ -41,7 +41,8 @@ intake.form_for(form_doc, schema, "path")  # a Value, or None
 
 - `check(schema, form, *, alloc=None)`: `None` when `form` fits
   `schema`; otherwise the error map `guatiao_intake_check` writes (`kind`,
-  `at`, and whichever of `path`/`id`/`field`/`expected`/`message` apply).
+  `at`, and whichever of `path`/`id`/`field`/`expected`/`message` apply;
+  a refused condition adds the field's `keyword` and `limit`).
 - `layout(schema, form, *, alloc=None)`: the schema's fields grouped into
   sections and put in order.
 - `is_visible(schema, form, key, values) -> bool`: whether the field
@@ -80,7 +81,8 @@ intake.flat_keys(schema, "auth")           # list[str]; WrongKind for an unknown
 intake.flatten(schema, "auth", value)      # dict[str, str]; WrongKind when it does not apply
 intake.unflatten(schema, "auth", store)    # Value (close it), or None; store is a
                                            # Mapping[str, str] or a Value/Ref onto one
-intake.validate_texts(schema, store)       # None, or the error map {key, known | expected, message}
+intake.validate_texts(schema, store)       # None, or the error map
+                                           # {key, known | expected keyword limit, message}
 ```
 
 A container with entries never writes its own key; an empty list is `"[]"`
@@ -96,7 +98,9 @@ that is not text to text raises `TypeError`.
 `unflatten` would leave out: `None` when every key is declared, reads as its
 field's kind and passes the field's constraints, else
 `{"key": "agent[1].port", "expected" | "known": ..., "message": ...}` with the
-store key; the text is never quoted. A required field is satisfied by any
+store key; the text is never quoted. A refused text's map also holds
+`keyword`, the JSON Schema keyword that refused (`"minimum"`), and `limit`,
+its value in the schema (`10`), each left out where the schema gives none. A required field is satisfied by any
 entry at or under its key.
 
 ## Arguments and answers

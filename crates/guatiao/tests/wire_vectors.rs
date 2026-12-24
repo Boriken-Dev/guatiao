@@ -219,6 +219,13 @@ fn the_conversation_runs_through_the_c_receiver() {
                     let detail = TryAsRef::<Map>::try_as_ref(&event.detail).expect("a map");
                     assert_eq!(detail.get("key").map(text_of), Some(key), "{step}");
                     assert!(detail.get("message").is_some());
+                    for name in ["keyword", "limit"] {
+                        assert_eq!(
+                            detail.get(name).map(text_of),
+                            step[name].as_str(),
+                            "{name} in {step}"
+                        );
+                    }
                 } else {
                     assert_eq!(event.detail.tag(), Ok(Tag::GUATIAO_ABSENT), "{step}");
                 }

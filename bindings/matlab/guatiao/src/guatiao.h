@@ -706,7 +706,8 @@ typedef struct guatiao_wire_event {
   struct guatiao_value message;
   /*
    For `GUATIAO_WIRE_INVALID`, the map `guatiao_schema_validate` writes
-   (`key`, then `expected` or `known`, and `message`); ABSENT otherwise.
+   (`key`, then `expected`, `keyword` and `limit` or `known`, and
+   `message`); ABSENT otherwise.
    */
   struct guatiao_value detail;
 } guatiao_wire_event;
@@ -3167,6 +3168,19 @@ guatiao_status guatiao_merge(uint32_t mode,
  and what would have been accepted — never the value that was refused,
  because a field may be marked sensitive and an error type that
  quotes its input is one that eventually logs a passphrase.
+
+ A refused value's map is `{key, expected, keyword, limit, message}`:
+ `expected` a sentence for a person, `keyword` the JSON Schema keyword
+ that refused as the schema spells it (`"minLength"`, `"type"`,
+ `"required"`, `"x-variant-tag"`), and `limit` that keyword's own value
+ copied from the schema (`20`, `"integer"`, a pattern's text, an
+ `enum`'s list; for `required` the missing member's name, for
+ `x-variant-tag` the list of arm names). Of two bounds read together
+ the broken one is named. `limit` is left out where the keyword has no
+ value to tell (`anyOf`, `oneOf`, `not`, `items`, `propertyNames`), and
+ both are left out where no keyword refused (a tree nested too deep, a
+ field declaring no kind). An undeclared key's map is `{key, known,
+ message}`. `docs/encodings.md` lists every keyword.
 
  A non-null `out_error` is written the absent marker on entry, so a
  call that failed for any other reason — a null pointer, an allocator

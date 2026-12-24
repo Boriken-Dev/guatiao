@@ -47,6 +47,8 @@ module guatiao_wire
   !> Why a frame was refused. `code` is GUATIAO_WIRE_MALFORMED (`at` the
   !> byte of the frame, from 0), _NO_SCHEMA, _NOT_A_SCHEMA or _INVALID
   !> (`key` the field, `expected` what it accepts when the schema says,
+  !> `keyword` the JSON Schema keyword that refused, '' where none did,
+  !> `limit` that keyword's value in the schema, absent where it has none,
   !> `detail` the map guatiao_validate answers); `channel` and `kind` are
   !> what the frame named. Nothing the frame carried is quoted.
   type :: guatiao_wire_refusal
@@ -56,6 +58,8 @@ module guatiao_wire
     integer(int64) :: at = 0
     character(:), allocatable :: key
     character(:), allocatable :: expected
+    character(:), allocatable :: keyword
+    type(guatiao_value) :: limit
     character(:), allocatable :: message
     type(guatiao_value) :: detail
   end type
@@ -312,12 +316,16 @@ contains
         refused%at = int(ev%at, int64)
         refused%message = words
         refused%key = ''
+        refused%keyword = ''
         if (.not. detail%is_absent()) then
           item = detail%key('key')
           call item%get(refused%key, stat=got)
           if (got /= GUATIAO_OK) refused%key = ''
           item = detail%key('expected')
           if (item%tag() == GUATIAO_TAG_STRING) call item%get(refused%expected, stat=got)
+          item = detail%key('keyword')
+          if (item%tag() == GUATIAO_TAG_STRING) call item%get(refused%keyword, stat=got)
+          refused%limit = detail%key('limit')
           refused%detail = detail
         end if
       end if

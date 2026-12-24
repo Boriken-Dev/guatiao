@@ -7,8 +7,9 @@ import 'module.dart';
 import 'value_web.dart';
 
 /// `null` when [schema] accepts [value], otherwise the error map
-/// `guatiao_schema_validate` writes: `key`, `known` or `expected`, and
-/// `message`; see the VM's `validate`, which this matches.
+/// `guatiao_schema_validate` writes: `key`, `known` or `expected` with
+/// `keyword` and `limit`, and `message`; see the VM's `validate`, which this
+/// matches.
 Map<String, Object?>? validate(Ref schema, Ref value, {Address? alloc}) {
   final m = WasmModule.current;
   final allocator = alloc ?? m.defaultAlloc;
