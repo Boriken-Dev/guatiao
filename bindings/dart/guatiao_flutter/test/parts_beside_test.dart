@@ -230,9 +230,9 @@ void main() {
     expect(m.isVisible('', 'url'), isTrue);
   });
 
-  test('a field hidden from the start is not asked for its part', () {
+  test('a field hidden from the start hides what stands beside it', () {
     final m = model({'on': false, 'provider': 'a'});
-    expect(m.layout().expand((group) => group.fields), isNot(contains('url')));
+    expect(m.isVisible('', 'url'), isFalse);
     expect(m.check(), isEmpty);
     m.setValue('on', true);
     expect(m.check().keys, ['url']);

@@ -189,11 +189,15 @@ another; which settings those are is known once the provider is chosen.
 `FormModel(partFor:)` asks the app for them.
 
 - `typedef PartFor = FormPart? Function(FormFieldSlot field)`: `null` for
-  an ordinary field, drawn by its own schema. It is asked for each shown
-  field (the slot's `schema` is the field's own, its `holder` and `root`
-  the record as it stands) when the model opens, after every change to the
-  record, and at `model.partsChanged()`; a hidden field keeps its last
-  answer, and one hidden from the start is not asked. The slot it is given
+  an ordinary field, drawn by its own schema, and for one whose part is not
+  chosen. **Never `null` for a part chosen and not known yet: that is
+  `FormPartPending`.** What a field holds while it is answered `null` is no
+  part's, so a part named later shows empty and the stored value is left
+  out of `value()`. It is asked for each field, hidden ones too (what they
+  hold leaves with their part), but not for what is inside a hidden one,
+  when the model opens, after every change to the record, and at
+  `model.partsChanged()`; the slot's `schema` is the field's own, its
+  `holder` and `root` the record as it stands. The slot it is given
   is the model's own: `problem` is the model's issue, `note` is `null`, it
   is `enabled` unless `readOnly`.
 - `FormPartReady(id, {required schema, form, beside = false, held = []})`:
@@ -210,13 +214,16 @@ another; which settings those are is known once the provider is chosen.
   declares belongs to the `id` stored with it: kept while that `id` is
   chosen, left out when another is (with two such parts in one holder, it
   goes with the first that switches).
-- `FormPartPending(id)`: being asked for. The field says so
+- `FormPartPending(id, {beside = false})`: being asked for. The field says so
   (`FormWords.partPending`, `form-part-pending-<path>`) and takes no input;
   what it holds stays in `value()` as it was, and `check()` reports the
   field, so a form is not saved over what nobody has seen.
-- `FormPartUnknown(id, why)`: cannot be had. The field shows `why`
+- `FormPartUnknown(id, why, {beside = false})`: cannot be had. The field shows `why`
   (`form-part-unknown-<path>`) and takes no input; `check()` lets it pass,
   so what is stored is written back untouched.
+- `beside` on a part not ready: say it wherever the settings stand flat, or
+  what is stored beside the field cannot be told from the holder's own and
+  stays when another `id` is chosen.
 - Values belong to their `id`. What the record held when the form opened
   belongs to the `id` chosen then (or to no part, for a field answered
   `null`). Choosing another moves what the field holds aside, with what was
@@ -226,7 +233,9 @@ another; which settings those are is known once the provider is chosen.
   under the same name, not a secret, not through `keepSecret` and not in a
   text box (each `id` draws new controls). `value()` holds the chosen part
   alone; what was kept for the others is wiped at `close`.
-- `held`: paths within the part of values that exist and may not be shown,
+- `held`: paths within the part of values that exist for this `id` and may
+  not be shown (name none for an `id` nothing is stored for: `unredact`
+  would put another's value in the placeholder's place),
   as `FormModel(held:)` names them for the record (beside the field, from
   the holder), taken in the first time the `id` is ready.
 - Every path inside a part reads, checks and writes as anywhere else:

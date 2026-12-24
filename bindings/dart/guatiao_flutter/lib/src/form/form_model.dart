@@ -47,20 +47,28 @@ class FormGroup {
 }
 
 /// Answers the part shown for the field [field] describes, or `null` for
-/// an ordinary field, drawn by its own schema.
+/// an ordinary field, drawn by its own schema, and for one whose part is not
+/// chosen: what it holds is then no part's, and goes to none chosen after.
+/// For a part chosen that is not known yet, answer [FormPartPending].
 ///
-/// It is asked for each shown field when the model opens, after every
-/// change to the record, and at [FormModel.partsChanged].
+/// It is asked for each field when the model opens, after every change to
+/// the record, and at [FormModel.partsChanged]; for a hidden field too, so
+/// that what it holds leaves with its part, but not for what is inside one.
 typedef PartFor = FormPart? Function(FormFieldSlot field);
 
 /// A part of a form whose schema depends on another field: whose it is
 /// ([id]), and whether its schema is known.
 sealed class FormPart {
-  const FormPart(this.id);
+  const FormPart(this.id, {this.beside = false});
 
   /// Whose part it is, such as the provider chosen: what the field holds
   /// belongs to it, and never passes to another.
   final String id;
+
+  /// Whether its members stand next to the field, in the object that holds
+  /// it, rather than being the field's own value. A part not ready says so
+  /// too: what stands there is known to be its own by nothing else.
+  final bool beside;
 }
 
 /// A part whose schema is known: its fields are drawn from [schema] and
@@ -70,19 +78,17 @@ final class FormPartReady extends FormPart {
     super.id, {
     required this.schema,
     this.form,
-    this.beside = false,
+    super.beside,
     Iterable<String> held = const [],
   }) : held = List.unmodifiable(held);
 
   final Map<String, Object?> schema;
   final Map<String, Object?>? form;
 
-  /// Whether its members stand next to the field, in the object that holds
-  /// it, rather than being the field's own value.
-  final bool beside;
-
-  /// Paths, within the part, of values that exist and may not be shown, as
-  /// `FormModel(held:)` names them for the record.
+  /// Paths, within the part, of values that exist for this [id] and may not
+  /// be shown, as `FormModel(held:)` names them for the record. An id for
+  /// which nothing is stored names none: the placeholder written there would
+  /// stand for what another id holds.
   final List<String> held;
 }
 
@@ -90,14 +96,14 @@ final class FormPartReady extends FormPart {
 /// holds stays in the value as it is, and `check()` reports it, so a form is
 /// not saved over what nobody has seen.
 final class FormPartPending extends FormPart {
-  const FormPartPending(super.id);
+  const FormPartPending(super.id, {super.beside});
 }
 
 /// A part that cannot be had, such as one no host reports: the field says
 /// [why] and takes no input, and what it holds is written back untouched,
 /// `check()` letting it pass.
 final class FormPartUnknown extends FormPart {
-  const FormPartUnknown(super.id, this.why);
+  const FormPartUnknown(super.id, this.why, {super.beside});
 
   final String why;
 }
@@ -303,6 +309,10 @@ class FormModel extends ChangeNotifier {
   /// What a part not chosen holds, by the field's path and its id (`null`
   /// while the field had no part).
   final _kept = <String, Map<String?, _Stash>>{};
+
+  /// The fields that hold a value of their own, no part having been
+  /// answered for them, by the round that was first so.
+  final _ordinary = <String, int>{};
 
   /// The rounds of asking, so a field switches at most once in one.
   var _round = 0;
@@ -806,7 +816,7 @@ class FormModel extends ChangeNotifier {
   /// At most this many passes over the fields in one round of asking.
   static const _passes = 64;
 
-  /// Asks [_partFor] for every shown field, again after each answer that
+  /// Asks [_partFor] for every field, again after each answer that
   /// changes what is shown, until the answers stand.
   void _askParts() {
     final partFor = _partFor;
@@ -827,11 +837,11 @@ class FormModel extends ChangeNotifier {
     }
   }
 
-  /// One pass over the shown fields; answers whether an answer changed
+  /// One pass over the fields; answers whether an answer changed
   /// what is shown, which ends the pass.
   bool _askPass(PartFor partFor) {
     for (final visit in _walk()) {
-      if (visit.hidden || visit.depth >= _deepest) continue;
+      if (visit.depth >= _deepest) continue;
       final answer = partFor(_slotOf(visit));
       if (_closed) return false;
       if (_apply(visit, answer) || _askAgain) return true;
@@ -876,7 +886,20 @@ class FormModel extends ChangeNotifier {
     final id = answer?.id;
     if (answer is FormPartReady) _checkBeside(place, answer, visit.scopeSchema);
     if (state == null) {
-      if (answer == null) return false;
+      if (answer == null) {
+        _ordinary.putIfAbsent(place, () => _round);
+        return false;
+      }
+      // What a field held for no part passes to none chosen after.
+      final since = _ordinary.remove(place);
+      if (since != null && since < _round && !answer.beside) {
+        final held = _take([place], place);
+        if (held.isEmpty) {
+          held.close();
+        } else {
+          (_kept[place] ??= {})[null] = held;
+        }
+      }
       final fresh = _parts[place] = _PartState(id, answer);
       _ready(place, fresh, visit.scopeSchema);
       return true;
@@ -897,7 +920,8 @@ class FormModel extends ChangeNotifier {
       _regionOf(
         place,
         state,
-        beside: answer is FormPartReady ? answer.beside : state.beside,
+        beside:
+            state.beside || (state.answer != null && (answer?.beside ?? false)),
         holder: visit.scopeSchema,
       ),
       place,
@@ -1028,6 +1052,7 @@ class FormModel extends ChangeNotifier {
     move(_original, stash.original);
     move(_parts, stash.parts, own: false);
     move(_kept, stash.kept, own: false);
+    move(_ordinary, stash.ordinary, own: false);
     moveSet(_touched, stash.touched);
     moveSet(_cleared, stash.cleared);
     moveSet(_held, stash.held);
@@ -1048,6 +1073,7 @@ class FormModel extends ChangeNotifier {
     _original.addAll(stash.original);
     _parts.addAll(stash.parts);
     _kept.addAll(stash.kept);
+    _ordinary.addAll(stash.ordinary);
     _touched.addAll(stash.touched);
     _cleared.addAll(stash.cleared);
     _held.addAll(stash.held);
@@ -2152,6 +2178,7 @@ class FormModel extends ChangeNotifier {
     _remapMap(_parts, moved);
     _remapMap(_compiled, moved);
     _remapMap(_kept, moved);
+    _remapMap(_ordinary, moved);
     for (final byId in _kept.values) {
       for (final stash in byId.values) {
         stash.remap(moved);
@@ -2177,6 +2204,7 @@ class FormModel extends ChangeNotifier {
   /// they compiled and kept.
   void _dropPartsWhere(bool Function(String place) where) {
     _parts.removeWhere((key, _) => where(key));
+    _ordinary.removeWhere((key, _) => where(key));
     for (final key in _compiled.keys.toList()) {
       if (!where(key)) continue;
       for (final compiled in _compiled.remove(key)!.values) {
@@ -2533,10 +2561,7 @@ class _PartState {
   _Compiled? compiled;
 
   /// Whether its members stand beside the field.
-  bool get beside {
-    final ready = answer;
-    return ready is FormPartReady && ready.beside;
-  }
+  bool get beside => answer?.beside ?? false;
 }
 
 /// A ready part's schema and form, compiled once per place and id.
@@ -2563,9 +2588,17 @@ class _Stash {
   final original = <String, guatiao.Value?>{};
   final parts = <String, _PartState>{};
   final kept = <String, Map<String?, _Stash>>{};
+  final ordinary = <String, int>{};
   final touched = <String>{};
   final cleared = <String>{};
   final held = <String>{};
+
+  bool get isEmpty =>
+      values.isEmpty &&
+      drafts.isEmpty &&
+      original.isEmpty &&
+      kept.isEmpty &&
+      held.isEmpty;
 
   /// The native values it holds, at any depth.
   Iterable<guatiao.Value> get memory sync* {
@@ -2589,6 +2622,7 @@ class _Stash {
     _remapMap(original, moved);
     _remapMap(parts, moved);
     _remapMap(kept, moved);
+    _remapMap(ordinary, moved);
     _remapSet(touched, moved);
     _remapSet(cleared, moved);
     _remapSet(held, moved);
