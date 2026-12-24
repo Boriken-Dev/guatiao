@@ -111,10 +111,13 @@ class Palabras extends FormWords {
   @override
   String keyTaken(String key) => '$key ya está.';
   @override
-  String invalid(FieldSchema field, String? expected, String message) =>
-      field.node['minLength'] != null
-      ? 'Al menos ${field.node['minLength']} letras.'
-      : 'Valor no válido.';
+  String invalid(FieldSchema field, FormRefusal refusal) =>
+      switch (refusal.keyword) {
+        'minLength' => 'Al menos ${refusal.limit} letras.',
+        'maxLength' => 'Como mucho ${refusal.limit} letras.',
+        'multipleOf' => 'Un múltiplo de ${refusal.limit}.',
+        _ => 'Valor no válido.',
+      };
 }
 
 final schema = {
@@ -430,4 +433,55 @@ void main() {
     expect(spanish, isNot(contains('Port')));
     expect(spanish, contains('Al menos 8 letras.'));
   });
+
+  test('a refusal is worded by the keyword that refused and its limit', () {
+    final model = FormModel(
+      schema: obj({
+        'clave': {'type': 'string', 'minLength': 8},
+        'codigo': {'type': 'string', 'maxLength': 2},
+        'paso': {'type': 'integer', 'multipleOf': 5},
+      }),
+      words: const Palabras(),
+    );
+    addTearDown(model.dispose);
+    model
+      ..setText('clave', 'corta')
+      ..setText('codigo', 'abc')
+      ..setText('paso', '7');
+    expect(model.issues, {
+      'clave': 'Al menos 8 letras.',
+      'codigo': 'Como mucho 2 letras.',
+      'paso': 'Un múltiplo de 5.',
+    });
+  });
+
+  test('the English words keep the library\'s sentence', () {
+    final seen = <FormRefusal>[];
+    final model = FormModel(
+      schema: obj({
+        'codigo': {'type': 'string', 'maxLength': 2},
+      }),
+      words: _Seeing(seen),
+    );
+    addTearDown(model.dispose);
+    model.setText('codigo', 'abc');
+    expect(model.issues['codigo'], 'Expects text of at most 2 characters.');
+    expect(seen.single.keyword, 'maxLength');
+    expect(seen.single.limit, 2);
+    expect(seen.single.expected, 'text of at most 2 characters');
+    expect(seen.single.message, isNot(contains('abc')));
+  });
+}
+
+/// The English words, keeping each refusal they are given.
+class _Seeing extends FormWords {
+  const _Seeing(this.seen);
+
+  final List<FormRefusal> seen;
+
+  @override
+  String invalid(FieldSchema field, FormRefusal refusal) {
+    seen.add(refusal);
+    return super.invalid(field, refusal);
+  }
 }

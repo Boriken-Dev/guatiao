@@ -120,9 +120,16 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   bytes (`empty`), a read-only secret holding nothing, and the hint of an
   empty box with a default, in place of the default's text (`Default: 5`).
   `null` keeps the form's words.
-- `invalid(field, expected, message)` words what the library refused,
-  given the field's schema; `needed(field)` a required field with no
-  value.
+- `invalid(field, refusal)` words what the library refused, given the
+  field's schema and a `FormRefusal({keyword, limit, expected,
+  message})`: the JSON Schema keyword that refused as the schema spells it
+  and its limit copied from the schema (the missing member's name for
+  `required`, the arms' names for `x-variant-tag`, `null` for a keyword
+  whose limit is a subschema; both `null` where no keyword refused), what
+  the field expects when the refusal is of the field itself (`null` for an
+  entry or a member in it), and the library's English sentence, which
+  never quotes the value. English answers `Expects <expected>.`, else the
+  sentence. `needed(field)` words a required field with no value.
 - The rest: `requiredTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
   `number`, `several`, `notSet`, `trueChoice`, `falseChoice`,
   `notOffered`, `none`, `byDefault`, `custom`, `moreSettings`,

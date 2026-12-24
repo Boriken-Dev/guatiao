@@ -1505,8 +1505,12 @@ class FormModel extends ChangeNotifier {
     // member in it names that one in its message.
     return words.invalid(
       field,
-      key.isEmpty ? problem['expected'] as String? : null,
-      problem['message'] as String? ?? '',
+      FormRefusal(
+        keyword: problem['keyword'] as String?,
+        limit: problem['limit'],
+        expected: key.isEmpty ? problem['expected'] as String? : null,
+        message: problem['message'] as String? ?? '',
+      ),
     );
   }
 

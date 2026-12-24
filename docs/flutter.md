@@ -239,10 +239,12 @@ the `onPickBytes` and `onSaveBytes` callbacks the app supplies;
 `unavailable` and `unavailableChoices` grey a field or a choice out with its
 reason. `model.check()` answers whether the value may be saved, each shown
 field's problem by its path. Every text the form draws or answers comes from
-a `FormWords` an app may subclass (`FormModel(words: ...)`), and an app
-draws fields its own way with `fieldBuilder` or `frame`, each given a
-`FormFieldSlot` that reads and sets the field's value; `choicesFor` answers
-a field's choices from that slot. An entry of a list or a map of groups is
+a `FormWords` an app may subclass (`FormModel(words: ...)`), which words
+what the library refused by the keyword that refused and its limit
+(`FormWords.invalid`, given a `FormRefusal`), and an app draws fields its
+own way with `fieldBuilder` or `frame`, each given a `FormFieldSlot` that
+reads and sets the field's value; `choicesFor` answers a field's choices
+from that slot. An entry of a list or a map of groups is
 drawn by `entryBuilder` from its members' controls and buttons, begun with
 what `newEntry` answers, and a field holding nothing is called what
 `FieldText.unset` says. The package's own `AGENTS.md` lists every
