@@ -71,3 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - `FormFieldSlot.holder` is the record for a member of the record, not
   `null`.
+- A part beside its field is drawn inside an entry of a map of groups too,
+  whatever its key.
+- A held path naming a map's entry as a member (`env.KEY` for `env[KEY]`) is
+  held where the form draws it, not shown as empty.

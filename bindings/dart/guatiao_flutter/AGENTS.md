@@ -106,7 +106,10 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
 `held` path or a `partFor` keeps the whole value in the wiping allocator.
 Throws `StateError` when the form does not fit the schema,
 `ArgumentError` when the value is not a map, `FormatException` for a held
-path off the path grammar. `partFor` is under "Parts" below.
+path off the path grammar. A held path may name a map's entry either way
+(`env.KEY`, `env[KEY]`); every other path given to the model or the view is
+matched as the form spells it, `env[KEY]` for a map's entry and `tls.ca` for
+a member. `partFor` is under "Parts" below.
 `FormModel.forProvider({required schema, meta, value, words, held,
 partFor})` takes the form `providerForm` answers for a provider's
 configuration.

@@ -190,7 +190,7 @@ class FormModel extends ChangeNotifier {
       }
       for (final path in heldPaths) {
         _remove(path);
-        _held.add(path);
+        _held.add(_spelled(path));
       }
     } catch (_) {
       _scope.close();
@@ -537,6 +537,22 @@ class FormModel extends ChangeNotifier {
   /// (`held`).
   bool holds(String path) =>
       _drafts.containsKey(path) || _at(path) != null || _heldNow(path);
+
+  /// [path] as the form spells it, by what holds each step: a map's entry
+  /// `env[KEY]`, a member `tls.ca`. An app may write either for the other.
+  String _spelled(String path) {
+    var at = '';
+    for (final step in parsePath(path)) {
+      final owner = at.isEmpty ? schema : field(at);
+      at = owner?.isOpenMap ?? false
+          ? keyedPath(at, _keyOf(step))
+          : switch (step) {
+              KeyStep(:final key) => memberPath(at, key),
+              PositionStep(:final position) => entryPath(at, position),
+            };
+    }
+    return at;
+  }
 
   /// Whether [path] is held by a host and nothing at, above or under it
   /// was written since.
@@ -952,8 +968,7 @@ class FormModel extends ChangeNotifier {
     compiled.heldGiven = true;
     final anchor = answer.beside ? ownerPath(place) : place;
     for (final relative in answer.held) {
-      final path = _join(anchor, relative);
-      parsePath(path);
+      final path = _spelled(_join(anchor, relative));
       _remove(path);
       _held.add(path);
     }

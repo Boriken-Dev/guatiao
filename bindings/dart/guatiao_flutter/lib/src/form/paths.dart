@@ -42,17 +42,15 @@ String memberPath(String owner, String key) {
 /// The path of the entry at [position] of the list at [owner].
 String entryPath(String owner, int position) => '$owner[$position]';
 
-/// The path of what holds [path]: `''` for a member of the record.
+/// The path of what holds [path], in the spelling [path] has: `''` for a
+/// member of the record.
+///
+/// Cut from the text rather than written anew from the steps, which do not
+/// say whether a key was a member's (`a.b`) or a map entry's (`a[b]`).
 String ownerPath(String path) {
-  final steps = parsePath(path);
-  var owner = '';
-  for (final step in steps.take(steps.length - 1)) {
-    owner = switch (step) {
-      KeyStep(:final key) => memberPath(owner, key),
-      PositionStep(:final position) => entryPath(owner, position),
-    };
-  }
-  return owner;
+  final starts = <int>[];
+  _parse(path, starts);
+  return starts.isEmpty ? '' : path.substring(0, starts.last);
 }
 
 /// The path of the entry under [key] of the map at [owner].
@@ -85,11 +83,16 @@ final class PositionStep extends Step {
 }
 
 /// The steps of [path]; throws [FormatException] for text off the grammar.
-List<Step> parsePath(String path) {
+List<Step> parsePath(String path) => _parse(path, <int>[]);
+
+/// [parsePath], with where each step begins in [path], its separator or
+/// bracket included, added to [starts].
+List<Step> _parse(String path, List<int> starts) {
   final steps = <Step>[];
   var at = 0;
   var first = true;
   while (at < path.length) {
+    starts.add(at);
     final c = path[at];
     if (c == '[') {
       at += 1;
