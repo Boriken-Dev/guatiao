@@ -26,7 +26,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use greeter_kind::{Counter, Greeter, Listener};
-use guatiao::library::Registry;
+use guatiao::library::{Registry, SourceError};
 use guatiao::value::convert::TryAsRef;
 use guatiao::{List, Map, Value};
 
@@ -61,16 +61,46 @@ const CASES: &[Case] = &[
         run: every_slot_from_every_thread,
     },
     Case {
+        name: "one_julia_per_process",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: one_julia_per_process,
+    },
+    Case {
         name: "collections_while_the_main_thread_sleeps",
         julia: true,
         limit: Duration::from_secs(900),
         run: collections_while_the_main_thread_sleeps,
     },
     Case {
+        name: "packages_that_do_not_load",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: packages_that_do_not_load,
+    },
+    Case {
+        name: "a_changed_package_needs_a_new_process",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: a_changed_package_needs_a_new_process,
+    },
+    Case {
+        name: "a_package_from_elsewhere_is_refused_every_time",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: a_package_from_elsewhere_is_refused_every_time,
+    },
+    Case {
         name: "a_closed_library_opens_again",
         julia: true,
         limit: Duration::from_secs(900),
         run: a_closed_library_opens_again,
+    },
+    Case {
+        name: "a_julia_host_is_refused",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: a_julia_host_is_refused,
     },
 ];
 
@@ -471,6 +501,136 @@ fn every_slot_from_every_thread(context: &Context) {
     );
 }
 
+/// Two sources over the one Julia: the same file added twice serves in
+/// both registries; a source asking for another project, guatiao library
+/// or Julia is refused; a copy of the file is refused as a second Julia.
+fn one_julia_per_process(context: &Context) {
+    let dirs = [repo().join("examples/julia_provider")];
+    let mut first = Registry::new("first", "1.0");
+    first
+        .add_source_file(&context.source, &config(context, &dirs))
+        .expect("added");
+    let changed = first.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    let mut second = Registry::new("second", "1.0");
+    second
+        .add_source_file(&context.source, &config(context, &dirs))
+        .expect("added");
+    let changed = second.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    for registry in [&first, &second] {
+        let greeter = registry
+            .offer::<dyn Greeter>("JlGreeter_hello")
+            .expect("served")
+            .expect("as the greeter");
+        let greeter = greeter.default_instance().expect("its own instance");
+        assert_eq!(
+            greeting(&greeter.greet("ana").expect("greeted")),
+            "hello, ana"
+        );
+    }
+    // The first lets go; the second still serves the one library.
+    let key = first.loaded()[0].key.to_string();
+    first.retire(&key).expect("retired");
+    first.collect();
+    let greeter = second
+        .offer::<dyn Greeter>("JlGreeter_hello")
+        .expect("served")
+        .expect("as the greeter");
+    let greeter = greeter.default_instance().expect("its own instance");
+    assert_eq!(
+        greeting(&greeter.greet("bo").expect("greeted")),
+        "hello, bo"
+    );
+
+    let scratch = scratch("one_julia");
+    let mut other = Registry::new("other", "1.0");
+    let mut asks = config(context, &dirs);
+    asks.set("project", scratch.to_string_lossy().as_ref());
+    let words = refused_words(&mut other, &context.source, &asks);
+    println!("another project: {words}");
+    assert!(
+        words.contains("`project`") && words.contains("already runs"),
+        "{words}"
+    );
+    let mut asks = config(context, &dirs);
+    asks.set(
+        "library",
+        scratch.join("guatiao.dll").to_string_lossy().as_ref(),
+    );
+    let words = refused_words(&mut other, &context.source, &asks);
+    println!("another guatiao library: {words}");
+    assert!(words.contains("`library`"), "{words}");
+    // Another installation: a libjulia of this architecture and a system
+    // image are what the source checks before comparing.
+    if context.julia.is_none() {
+        println!("SKIPPED: another Julia, as the tests named none");
+        return;
+    }
+    let running = libjulia(context);
+    let (bin, lib) = if cfg!(windows) {
+        (scratch.join("other/bin"), scratch.join("other/lib/julia"))
+    } else {
+        (scratch.join("other/lib"), scratch.join("other/lib/julia"))
+    };
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::copy(&running, bin.join(running.file_name().unwrap())).unwrap();
+    std::fs::write(
+        lib.join(format!("sys{}", std::env::consts::DLL_SUFFIX)),
+        b"",
+    )
+    .unwrap();
+    let mut asks = config(context, &dirs);
+    asks.set("julia", scratch.join("other").to_string_lossy().as_ref());
+    let words = refused_words(&mut other, &context.source, &asks);
+    println!("another Julia: {words}");
+    assert!(
+        words.contains("`julia`") && words.contains("one Julia runs per process"),
+        "{words}"
+    );
+
+    // A copy of this file has a state of its own, and finds Julia running.
+    let copy = scratch.join(format!(
+        "{}guatiao_source_julia_copy{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    std::fs::copy(&context.source, &copy).unwrap();
+    let words = refused_words(&mut other, &copy, &config(context, &dirs));
+    println!("a copy of the file: {words}");
+    assert!(
+        words.contains("already runs a Julia this file did not start"),
+        "{words}"
+    );
+}
+
+fn refused_words(registry: &mut Registry, source: &Path, config: &Map) -> String {
+    match registry.add_source_file(source, config) {
+        Ok(name) => {
+            let changed = registry.refresh();
+            panic!("{name} was added and refreshed: {changed:?}")
+        }
+        Err(SourceError::Refused { message, .. }) => message,
+        Err(other) => other.to_string(),
+    }
+}
+
+/// libjulia of the installation the tests run.
+fn libjulia(context: &Context) -> PathBuf {
+    let root = context.julia.clone().expect("the tests name a Julia");
+    let names: &[&str] = if cfg!(windows) {
+        &["bin/libjulia.dll", "libjulia.dll"]
+    } else {
+        &["lib/libjulia.so", "../lib/libjulia.so", "libjulia.so"]
+    };
+    names
+        .iter()
+        .map(|n| root.join(n))
+        .find(|p| p.is_file())
+        .expect("libjulia in the installation")
+}
+
 /// Collections Julia's code starts on several host threads at once while
 /// the main thread sleeps outside Julia: each stops every thread Julia
 /// knows, the one it started first among them. Fails, rather than hangs,
@@ -535,6 +695,175 @@ fn collections_while_the_main_thread_sleeps(context: &Context) {
     );
 }
 
+/// A manifest naming a package nothing holds, a package that raises as it
+/// loads, and one whose version cannot be read: each refused in Julia's
+/// words or the source's, and the process goes on to serve the next.
+fn packages_that_do_not_load(context: &Context) {
+    let mut registry = Registry::new("failing", "1.0");
+    let mut config = config(context, &[repo().join("examples/julia_provider")]);
+    config.set(
+        "manifests",
+        text_list(&[
+            tests_dir().join("julia/missing.guatiao"),
+            tests_dir().join("julia/broken.guatiao"),
+            tests_dir().join("julia/unlisted.guatiao"),
+        ]),
+    );
+    registry
+        .add_source_file(&context.source, &config)
+        .expect("added");
+    let changed = registry.refresh();
+    let reason = |id: &str| -> String {
+        changed
+            .refused
+            .iter()
+            .find(|r| r.id.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("{id} refused: {changed:?}"))
+            .reason
+            .clone()
+    };
+    let missing = reason("NoSuchPackage");
+    println!("a missing package: {missing}");
+    assert!(
+        missing.contains("NoSuchPackage") && missing.contains("not found"),
+        "{missing}"
+    );
+    let broken = reason("Broken");
+    println!("a package that raises: {broken}");
+    assert!(
+        broken.contains("Broken does not load, on purpose"),
+        "{broken}"
+    );
+    let unlisted = reason("NotAnywhere");
+    assert!(unlisted.contains("no package `NotAnywhere`"), "{unlisted}");
+    let ids: Vec<&str> = changed.loaded.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["JlGreeter"], "{changed:?}");
+    let greeter = registry
+        .offer::<dyn Greeter>("JlGreeter_hello")
+        .expect("served")
+        .expect("as the greeter");
+    let greeter = greeter.default_instance().expect("its own instance");
+    assert_eq!(
+        greeting(&greeter.greet("ana").expect("greeted")),
+        "hello, ana"
+    );
+}
+
+/// A package edited after it was opened: the refresh refuses the new
+/// version, notes that it needs a new process, and the old build serves on.
+fn a_changed_package_needs_a_new_process(context: &Context) {
+    let dir = scratch("changed");
+    let package = dir.join("JlGreeter");
+    copy_dir(&repo().join("examples/julia_provider/JlGreeter"), &package);
+    std::fs::copy(
+        repo().join("examples/julia_provider/jl_greeter.guatiao"),
+        dir.join("jl_greeter.guatiao"),
+    )
+    .unwrap();
+    let mut registry = Registry::new("editor", "1.0");
+    registry
+        .add_source_file(
+            &context.source,
+            &config(context, core::slice::from_ref(&dir)),
+        )
+        .expect("added");
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+    assert_eq!(changed.loaded.len(), 1);
+
+    let project = package.join("Project.toml");
+    let text = std::fs::read_to_string(&project).unwrap();
+    std::fs::write(
+        &project,
+        text.replace("version = \"1.0.0\"", "version = \"1.1.0\""),
+    )
+    .unwrap();
+    let again = registry.refresh();
+    println!("after the edit: {again:?}");
+    assert!(
+        again.loaded.is_empty() && again.retired.is_empty(),
+        "{again:?}"
+    );
+    let refused = again
+        .refused
+        .iter()
+        .find(|r| r.id.as_deref() == Some("JlGreeter"))
+        .unwrap_or_else(|| panic!("the new version refused: {again:?}"));
+    assert!(
+        refused.reason.contains("needs a new process"),
+        "{refused:?}"
+    );
+    assert!(
+        refused.reason.contains("1.0.0") && refused.reason.contains("1.1.0"),
+        "{refused:?}"
+    );
+    // Notes are asked as a refresh lists, before it opens: the next one
+    // tells what this one's open found.
+    let third = registry.refresh();
+    println!("the refresh after: {third:?}");
+    assert!(
+        third.loaded.is_empty() && third.refused.is_empty(),
+        "{third:?}"
+    );
+    assert!(
+        again
+            .notes
+            .iter()
+            .chain(&third.notes)
+            .any(|(_, note)| note.subject() == "JlGreeter"
+                && note.text().contains("needs a new process")),
+        "{again:?} {third:?}"
+    );
+    let greeter = registry
+        .offer::<dyn Greeter>("JlGreeter_hello")
+        .expect("the old build serves on")
+        .expect("as the greeter");
+    assert_eq!(greeter.version(), "1.0.0");
+    let greeter = greeter.default_instance().expect("its own instance");
+    assert_eq!(
+        greeting(&greeter.greet("ana").expect("greeted")),
+        "hello, ana"
+    );
+}
+
+/// A package Julia finds first in another directory than the one its
+/// manifest names: refused by the source that loaded it and by the next.
+fn a_package_from_elsewhere_is_refused_every_time(context: &Context) {
+    let dir = scratch("elsewhere");
+    let provider = repo().join("examples/julia_provider");
+    copy_dir(&provider.join("JlGreeter"), &dir.join("JlGreeter"));
+    std::fs::copy(
+        provider.join("jl_greeter.guatiao"),
+        dir.join("jl_greeter.guatiao"),
+    )
+    .unwrap();
+    let mut config = config(context, &[dir]);
+    config.set(
+        "load_path",
+        text_list(&[
+            repo().join("bindings/julia"),
+            repo().join("examples/greeter_kind/julia"),
+            provider,
+        ]),
+    );
+    for name in ["first", "second"] {
+        let mut registry = Registry::new(name, "1.0");
+        registry
+            .add_source_file(&context.source, &config)
+            .expect("added");
+        let changed = registry.refresh();
+        println!("{name}: {changed:?}");
+        assert!(changed.loaded.is_empty(), "{changed:?}");
+        assert!(
+            changed
+                .refused
+                .iter()
+                .any(|r| r.reason.contains("outside the paths its manifest names")),
+            "{changed:?}"
+        );
+    }
+}
+
 /// A library retired and closed: a registry made later in the same process
 /// opens it again, its providers' own instances new ones.
 fn a_closed_library_opens_again(context: &Context) {
@@ -560,6 +889,82 @@ fn a_closed_library_opens_again(context: &Context) {
         let key = registry.loaded()[0].key.to_string();
         registry.retire(&key).expect("retired");
         assert_eq!(registry.collect(), [key], "round {round}: closed");
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A Julia process adding the source: refused in words, Julia goes on.
+fn a_julia_host_is_refused(context: &Context) {
+    let Some(program) = julia_program(context) else {
+        println!("SKIPPED: no `julia` program beside the installation named");
+        return;
+    };
+    // The binding's registry is the core's, which this file does not carry.
+    let Some(core) = std::env::var_os("GUATIAO_LIBRARY").filter(|v| !v.is_empty()) else {
+        println!(
+            "SKIPPED: GUATIAO_LIBRARY names no guatiao build (with `load`) for the Julia host"
+        );
+        return;
+    };
+    let script = format!(
+        r#"
+push!(LOAD_PATH, raw"{binding}")
+using Guatiao
+Guatiao.use_library(raw"{core}")
+reg = Guatiao.Registry("julia-host", "1.0")
+try
+    Guatiao.add_source_file!(reg, raw"{source}", Dict("dirs" => [raw"{examples}"]))
+    println("ADDED")
+catch e
+    println("REFUSED: ", sprint(showerror, e))
+end
+println("JULIA GOES ON: ", 1 + 1)
+"#,
+        binding = repo().join("bindings/julia").display(),
+        source = context.source.display(),
+        core = PathBuf::from(core).display(),
+        examples = repo().join("examples/julia_provider").display(),
+    );
+    let ran = Command::new(&program)
+        .args(["--startup-file=no", "--history-file=no", "-e", &script])
+        .output()
+        .expect("julia runs");
+    let out = String::from_utf8_lossy(&ran.stdout);
+    println!("{out}{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(ran.status.success(), "{:?}", ran.status);
+    assert!(
+        out.contains("REFUSED: ") && out.contains("already runs a Julia this file did not start"),
+        "{out}"
+    );
+    assert!(out.contains("JULIA GOES ON: 2"), "{out}");
+}
+
+fn julia_program(context: &Context) -> Option<PathBuf> {
+    let exe = format!("julia{}", std::env::consts::EXE_SUFFIX);
+    match &context.julia {
+        Some(root) => [
+            root.join("bin").join(&exe),
+            root.join(&exe),
+            root.join("../bin").join(&exe),
+        ]
+        .into_iter()
+        .find(|p| p.is_file()),
+        None => std::env::var_os("JULIA_BINDIR")
+            .map(|d| PathBuf::from(d).join(&exe))
+            .filter(|p| p.is_file())
+            .or_else(|| Some(PathBuf::from("julia"))),
     }
 }
 
