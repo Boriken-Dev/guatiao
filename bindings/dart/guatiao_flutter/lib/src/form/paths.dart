@@ -42,6 +42,19 @@ String memberPath(String owner, String key) {
 /// The path of the entry at [position] of the list at [owner].
 String entryPath(String owner, int position) => '$owner[$position]';
 
+/// The path of what holds [path]: `''` for a member of the record.
+String ownerPath(String path) {
+  final steps = parsePath(path);
+  var owner = '';
+  for (final step in steps.take(steps.length - 1)) {
+    owner = switch (step) {
+      KeyStep(:final key) => memberPath(owner, key),
+      PositionStep(:final position) => entryPath(owner, position),
+    };
+  }
+  return owner;
+}
+
 /// The path of the entry under [key] of the map at [owner].
 String keyedPath(String owner, String key) => '$owner${_bracket(key)}';
 

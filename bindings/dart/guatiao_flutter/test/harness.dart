@@ -25,8 +25,19 @@ Future<FormModel> show(
   SaveBytes? onSaveBytes,
   bool enabled = true,
   ChoicesFor? choicesFor,
+  FormWords words = const FormWords(),
+  Map<String, String> notes = const {},
+  FieldBuilder? fieldBuilder,
+  FieldFrame? frame,
+  bool unsetChoice = false,
+  FieldSubmitted? onSubmitted,
 }) async {
-  final model = FormModel(schema: schema, form: form, value: value);
+  final model = FormModel(
+    schema: schema,
+    form: form,
+    value: value,
+    words: words,
+  );
   addTearDown(model.dispose);
   tester.view.physicalSize = const Size(900, 3000);
   tester.view.devicePixelRatio = 1;
@@ -44,6 +55,11 @@ Future<FormModel> show(
             onSaveBytes: onSaveBytes,
             enabled: enabled,
             choicesFor: choicesFor,
+            notes: notes,
+            fieldBuilder: fieldBuilder,
+            frame: frame,
+            unsetChoice: unsetChoice,
+            onSubmitted: onSubmitted,
           ),
         ),
       ),

@@ -1008,7 +1008,7 @@ void main() {
         obj({
           'h': {'type': 'string', 'format': 'host'},
         }),
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1030,7 +1030,7 @@ void main() {
         obj({
           'h': {'type': 'string', 'format': 'host'},
         }),
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1060,7 +1060,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       m.setValue('h', 'bad');
       await tester.pump();
@@ -1076,7 +1076,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'bad'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1093,7 +1093,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'bad'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1114,7 +1114,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host', 'readOnly': true},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       expect(
         tester.widget<Autocomplete<String>>(field('h')).onSelected,
@@ -1129,7 +1129,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       expect(
         tester.widget<Autocomplete<String>>(field('h')).onSelected,
@@ -1174,7 +1174,7 @@ void main() {
           'c': {'type': 'string', 'format': 'color'},
         }),
         value: {'c': ''},
-        choicesFor: (format) => FieldChoices(const ['red', 'blue']),
+        choicesFor: (slot) => FieldChoices(const ['red', 'blue']),
       );
       expect(tester.takeException(), isNull);
     });
@@ -1185,7 +1185,7 @@ void main() {
         obj({
           'c': {'type': 'string', 'format': 'color'},
         }),
-        choicesFor: (format) => format == 'color'
+        choicesFor: (slot) => slot.format == 'color'
             ? FieldChoices(const ['red', 'blue'], labels: const {'red': 'Red'})
             : null,
       );
@@ -1270,6 +1270,71 @@ void main() {
       expect(m.issues, contains('nums[0]'));
       expect(m.issues, isNot(contains('nums[1]')));
       expect(m.text('nums[0]'), 'zz');
+    });
+
+    test('moving a list entry takes its drafts, issues and id along', () {
+      final m = plain(
+        obj({
+          'hosts': {
+            'type': 'array',
+            'items': obj({
+              'name': {'type': 'string'},
+              'port': {'type': 'integer'},
+              'tags': {
+                'type': 'array',
+                'items': {'type': 'string'},
+              },
+            }),
+          },
+        }),
+        {
+          'hosts': [
+            {'name': 'a'},
+            {'name': 'b'},
+            {'name': 'c'},
+          ],
+        },
+      );
+      final ids = m.entryIds('hosts');
+      m.setText('hosts[0].port', '1x');
+      m.setText('hosts[2].port', '2y');
+      m.addToList('hosts[0].tags', 't');
+      final innerIds = m.entryIds('hosts[0].tags');
+      m.moveInList('hosts', 0, 2);
+      expect(m.read('hosts'), [
+        {'name': 'b'},
+        {'name': 'c'},
+        {
+          'name': 'a',
+          'tags': ['t'],
+        },
+      ]);
+      expect(m.entryIds('hosts'), [ids[1], ids[2], ids[0]]);
+      expect(m.entryIds('hosts[2].tags'), innerIds);
+      expect(m.text('hosts[2].port'), '1x');
+      expect(m.text('hosts[1].port'), '2y');
+      expect(m.issues.keys.toSet(), {'hosts[1].port', 'hosts[2].port'});
+      m.moveInList('hosts', 2, 0);
+      expect(m.entryIds('hosts'), ids);
+      expect(m.text('hosts[0].port'), '1x');
+      expect(m.text('hosts[2].port'), '2y');
+      expect(() => m.moveInList('hosts', 0, 3), throwsRangeError);
+    });
+
+    test('moving an entry of a list of values', () {
+      final m = plain(
+        obj({
+          'nums': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+          },
+        }),
+        {
+          'nums': [1, 2, 3],
+        },
+      );
+      m.moveInList('nums', 2, 0);
+      expect(m.read('nums'), [3, 1, 2]);
     });
 
     test('a form that cannot be held is refused', () {

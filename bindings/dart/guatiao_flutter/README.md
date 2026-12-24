@@ -30,7 +30,21 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **Unavailable**: `unavailable` and `unavailableChoices` grey out a field
   or a choice the person lacks, with the reason as helper text and tooltip;
   the value is kept.
-- **Problems**: `problems` shows what is wrong with a field by its path.
+- **Problems**: `problems` shows what is wrong with a field by its path,
+  `notes` what the app says of it. `model.check()` answers whether the
+  value may be saved: every shown field's problem by its path, hidden
+  fields and those the app fills itself left out.
+- **Secrets held**: a held secret is cleared and kept again with a button
+  (`clearSecret`, `keepSecret`); `shownValue()` leaves hidden fields out.
+- **The app's words**: every text the form draws or answers comes from a
+  `FormWords`, English by default, which an app subclasses for its own
+  language and its own titles, help, units and placeholders per field.
+- **The app's drawing**: `fieldBuilder` wraps or replaces any field's
+  control, given a `FormFieldSlot` that reads and sets its value; `frame`
+  draws every field's title, help, note and problem around a bare control,
+  which still tells a screen reader all four (exclude your drawing of them
+  from semantics). `choicesFor` answers choices for
+  a slot, so they may depend on what the record holds.
 
 ```dart
 final model = FormModel(
@@ -49,7 +63,20 @@ IntakeFormView(model: model)
 ```
 
 `model.value()` answers the value as plain Dart; call `model.dispose()`
-when done. A provider's configuration form comes from
+when done. To speak Spanish:
+
+```dart
+class Palabras extends FormWords {
+  const Palabras();
+  @override
+  String requiredTitle(String title) => '$title (obligatorio)';
+  // ... every other text
+}
+
+final model = FormModel(schema: schema, words: const Palabras());
+```
+
+A provider's configuration form comes from
 `FormModel.forProvider(schema: ..., meta: ...)`.
 
 ## Native library

@@ -435,8 +435,9 @@ void main() {
       final m = await show(
         tester,
         schema,
-        choicesFor: (f) =>
-            f == 'host' ? const FieldChoices(['h1', 'h2'], open: false) : null,
+        choicesFor: (slot) => slot.format == 'host'
+            ? const FieldChoices(['h1', 'h2'], open: false)
+            : null,
       );
       expect(find.byKey(const Key('form-add-hosts')), findsNothing);
       await tester.tap(find.byKey(const Key('form-offer-hosts-h1')));
@@ -909,39 +910,41 @@ void main() {
   });
 
   group('plain fields keep main behaviour', () {
-    testWidgets(
-      'plain text field with pattern, minLength and enum says nothing new while typing',
-      (tester) async {
-        final schema = obj({
-          'code': {
-            'title': 'Code',
-            'type': 'string',
-            'pattern': r'^[a-z]+$',
-            'minLength': 4,
-          },
-        });
-        final m = await show(tester, schema);
-        await tester.enterText(textIn('code'), '1');
-        await tester.pump();
-        expect(m.read('code'), '1');
-        expect(m.issues, isEmpty);
+    testWidgets('a plain text field checks its own schema while typing', (
+      tester,
+    ) async {
+      final schema = obj({
+        'code': {
+          'title': 'Code',
+          'type': 'string',
+          'pattern': r'^[a-z]+$',
+          'minLength': 4,
+        },
+      });
+      final m = await show(tester, schema);
+      await tester.enterText(textIn('code'), '1');
+      await tester.pump();
+      // Held, and named in the issues, as a number past its bound is.
+      expect(m.read('code'), '1');
+      expect(m.issues.keys, ['code']);
+      expect(find.text(m.issues['code']!), findsOneWidget);
+      await tester.enterText(textIn('code'), 'abcd');
+      await tester.pump();
+      expect(m.issues, isEmpty);
 
-        final withEnum = FormModel(
-          schema: obj({
-            'mode': {
-              'type': 'string',
-              'pattern': r'^[a-z]+$',
-              'minLength': 4,
-              'enum': ['alpha', 'beta'],
-            },
-          }),
-        );
-        addTearDown(withEnum.dispose);
-        withEnum.setText('mode', '1');
-        expect(withEnum.read('mode'), '1');
-        expect(withEnum.issues, isEmpty);
-      },
-    );
+      final withEnum = FormModel(
+        schema: obj({
+          'mode': {
+            'type': 'string',
+            'enum': ['alpha', 'beta'],
+          },
+        }),
+      );
+      addTearDown(withEnum.dispose);
+      withEnum.setText('mode', '1');
+      expect(withEnum.read('mode'), '1');
+      expect(withEnum.issues.keys, ['mode']);
+    });
 
     testWidgets('plain list of texts with items pattern behaves as on main', (
       tester,

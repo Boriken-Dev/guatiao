@@ -237,7 +237,13 @@ A sensitive field is a password field (a read-only one is masked, with a
 reveal toggle and a copy action); a bytes field is filled and saved through
 the `onPickBytes` and `onSaveBytes` callbacks the app supplies;
 `unavailable` and `unavailableChoices` grey a field or a choice out with its
-reason. The package's own `AGENTS.md` lists every parameter.
+reason. `model.check()` answers whether the value may be saved, each shown
+field's problem by its path. Every text the form draws or answers comes from
+a `FormWords` an app may subclass (`FormModel(words: ...)`), and an app
+draws fields its own way with `fieldBuilder` or `frame`, each given a
+`FormFieldSlot` that reads and sets the field's value; `choicesFor` answers
+a field's choices from that slot. The package's own `AGENTS.md` lists every
+parameter.
 
 ## The example
 

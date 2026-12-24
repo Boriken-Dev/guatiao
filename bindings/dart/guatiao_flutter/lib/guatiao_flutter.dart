@@ -12,6 +12,16 @@ library;
 export 'src/form/field_schema.dart' show FieldSchema, VariantArm;
 export 'src/form/form_model.dart' show FieldHints, FormGroup, FormModel;
 export 'src/form/form_view.dart'
-    show ChoicesFor, FieldChoices, IntakeFormView, PickBytes, SaveBytes;
+    show
+        ChoicesFor,
+        FieldBuilder,
+        FieldChoices,
+        FieldFrame,
+        FieldSubmitted,
+        FormFieldSlot,
+        IntakeFormView,
+        PickBytes,
+        SaveBytes;
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting;
+export 'src/form/words.dart' show FieldText, FormWords;

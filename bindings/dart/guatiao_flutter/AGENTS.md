@@ -15,12 +15,33 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 ### `IntakeFormView`
 
-`IntakeFormView({required model, choicesFor, problems = {}, enabled = true,
-unavailable = {}, unavailableChoices = {}, onPickBytes, onSaveBytes})` draws
+`IntakeFormView({required model, choicesFor, problems = {}, notes = {},
+enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
+onSaveBytes, fieldBuilder, frame, unsetChoice = false, onSubmitted})` draws
 a `FormModel`; put it in a scrollable.
 
-- `choicesFor(format)` answers `FieldChoices?` for a text field's `format`.
+- `choicesFor(slot)` answers `FieldChoices?` for the field a `FormFieldSlot`
+  describes (its `format`, `widget`, `holder`, `root`), asked for every
+  field and again whenever anything in the record changes. A held value
+  no longer offered (by the app or the schema's `enum`) stays, shown with
+  `FormWords.notOffered`, and `value()` keeps it.
 - `problems`: path to message, shown before the model's own `issues`.
+- `notes`: path to text shown with the field (`form-note-<path>`); it
+  refuses nothing.
+- `fieldBuilder(context, slot, standard)` draws each field: answer
+  `standard` (the form's own control, which changes nothing), wrap it, or
+  draw another.
+- `frame(context, slot, control)`: when given, each control is drawn bare
+  (no title, help, note or problem text of its own; a problem still marks
+  its border) and the frame draws them from the slot. A screen reader hears
+  the title, help, problem and note from the control: put what the frame
+  draws of them in an `ExcludeSemantics`, or they are heard twice.
+- `unsetChoice: true` draws an optional boolean as a choice of not set, on
+  and off (`FormWords.notSet`, `trueChoice`, `falseChoice`), for when a
+  value not given means something of its own.
+- `onSubmitted(path)` hears Enter in a one-line field (text, number,
+  number-or-word, a map entry's value, an open choice); a text area takes
+  Enter as a new line, and the box adding an entry adds it.
 - `unavailable`: path to reason. The field is disabled and greyed with its
   reason, its value kept. Everything under it is disabled too, and an entry
   of a list or map can be named (`tags[1]`, `env[PATH]`). A container whose
@@ -33,24 +54,78 @@ a `FormModel`; put it in a scrollable.
 - `onPickBytes(path, field)` answers `Uint8List?`; `onSaveBytes(path, bytes,
   field)`. Without them a bytes field cannot be filled or saved. A sensitive
   bytes field shows `Set`, never a length.
-- `FieldChoices(values, {open = false, labels = {}})`: what a field that
-  names something may hold; `open` takes a typed value too.
-- Typedefs `ChoicesFor`, `PickBytes`, `SaveBytes`.
+- `FieldChoices(values, {open = false, labels = {}, details = {}})`: what a
+  field that names something may hold; `open` takes a typed value too;
+  `details` a second line under a value's label (a chip's tooltip in a
+  list).
+- `FormFieldSlot`: `model`, `path`, `schema`, `hints`, `required`,
+  `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's),
+  `problem`, `note`, `sensitive`; `format` (its entries' for a list),
+  `widget`, `isHeld`, `value` and `text` (`null` when `sensitive`: a secret,
+  or a field with one in it, says only that something is held), `setValue`,
+  `setText`, `remove`; `holder` (the object or list the field is in) and
+  `root` (the record), read-only views of the value as it stands now, its
+  secrets included, not copies.
+- A list of groups with two entries or more has up and down buttons on each
+  (`form-up-<path>-<i>`, `form-down-<path>-<i>`, `model.moveInList`),
+  disabled while either entry holds something unavailable.
+- A number-or-word field holding `null` shows the word chosen where the
+  schema's `default` is that word, and otherwise an empty box with the
+  default; nothing is written until it is touched.
+- Typedefs `ChoicesFor`, `FieldBuilder`, `FieldFrame`, `FieldSubmitted`,
+  `PickBytes`, `SaveBytes`.
+
+### `FormWords`
+
+Every text the package draws or answers: titles' marks, defaults, buttons,
+tooltips, semantics labels, dialog buttons and the texts of `issues` and
+`check()`. English by default; an app subclasses it and gives it to
+`FormModel(words:)`, which the view reads.
+
+- `textOf(path, field)` answers a `FieldText({title, help, unit,
+  placeholder})` in place of the schema's and the form's, or `null`.
+- `invalid(field, expected, message)` words what the library refused,
+  given the field's schema; `needed(field)` a required field with no
+  value.
+- The rest: `requiredTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
+  `number`, `several`, `notSet`, `trueChoice`, `falseChoice`,
+  `notOffered`, `none`, `byDefault`, `custom`, `moreSettings`,
+  `secretHeld`, `reveal`, `conceal`, `copy`, `clearSecret`, `keepSecret`,
+  `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
+  `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
+  `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
+  `notBase64`, `atLeast`, `atMost`, `keyTaken`.
 
 ### `FormModel` (a `ChangeNotifier`)
 
-`FormModel({required schema, form, value})`: `schema` and `form` plain maps;
+`FormModel({required schema, form, value, words = const FormWords()})`:
+`schema` and `form` plain maps;
 `form == null` uses guatiao_intake's `forSchema`. `value` is a map or a
 `Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field keeps the
 whole value in the wiping allocator. Throws `StateError` when the form does
 not fit the schema, `ArgumentError` when the value is not a map.
-`FormModel.forProvider({required schema, meta, value})` takes the form
+`FormModel.forProvider({required schema, meta, value, words})` takes the form
 `providerForm` answers for a provider's configuration.
 
 - Properties: `schema` (`FieldSchema`), `tree` (the `guatiao.Value` being
   filled in; change it through the model), `form` (plain Dart), `issues`
-  (path to text that did not read as its kind or broke a bound).
-- Reading: `value({issues})` the value as plain Dart (a map); `read(path)`
+  (path to text that did not read as its kind or that its schema
+  refuses).
+- Checking: `check({placeholder, except = {}})` answers path to problem
+  for every shown field, at the paths `issues`, `problems` and
+  `fieldNamedIn` use: a draft that did not read, a required field with no
+  value and no default, and the field's own schema through
+  `guatiao.validate`. Hidden fields are not checked (a hidden group's
+  members neither), nor those in `except` (fields the app fills itself),
+  nor keys the form does not draw; a secret holding `placeholder` is held,
+  not checked, nor is an entry of a list or map of secrets holding it (what
+  is typed beside it is). A `pattern` is checked only by a library built with core's
+  `regex` feature; elsewhere it is carried and not checked.
+- Reading: `value({issues})` the whole value as plain Dart (a map), hidden
+  fields and keys the form does not draw included; `shownValue({issues})`
+  the same without hidden fields at any depth (a hidden secret held since
+  the start and untouched stays, as leaving it out would remove it);
+  `read(path)`
   one field as plain Dart, `guatiao.absent` when unset; `holds(path)`;
   `text(path)` what a text box shows; `copyOf(path)` an independent
   `guatiao.Value` the caller closes (a secret's copy is in the wiping
@@ -60,7 +135,9 @@ not fit the schema, `ArgumentError` when the value is not a map.
   integer past 2^53 stays exact, bounds compare exactly, `0x1F` is not a
   number) and keeps text that does not read in a draft named in `issues`;
   `setValue`, `remove`; `addToList(path, value)`, `addTextToList(path, text,
-  {at})` (answers why it refused, or `null`), `removeFromList` (for an
+  {at})` (answers why it refused, or `null`), `moveInList(path, from, to)`
+  (drafts, issues, cleared secrets and entry ids move along),
+  `removeFromList` (for an
   `anyOf` of one single-value arm and an `array` arm over that kind, an
   untouched held `["a"]` stays a list until edited, an edited one-entry
   list becomes the value itself, two or more become a list, and an emptied
@@ -68,7 +145,15 @@ not fit the schema, `ArgumentError` when the value is not a map.
   `addToMap(path, key, [value])` (answers why it refused, or `null`: an
   existing key is refused), `removeFromMap`; `chooseArm(path, word)` and
   `chooseVariant(path, schema, name)` pick an arm and drop what the new
-  arm does not declare.
+  arm does not declare. A plain text or number field is checked against
+  its own schema as it is typed.
+- Secrets: `clearSecret(path)` removes a held secret, `keepSecret(path)`
+  takes that back (answers whether there was one to keep),
+  `isSecretCleared(path)`, `holdsSecret(path, key, field, [schema])` (it is
+  one or has one in it, by the schema or the form's `password` widget);
+  emptying a secret's box keeps what is held. A
+  held secret never reaches a text controller, a semantics label, an issue
+  or a `toString`.
 - Layout: `layout([path, schema])` the sections of a group (`FormGroup`: `id`,
   `title`, `help`, `fields`), `field(path)` a field's schema, `hints(path,
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
@@ -114,4 +199,5 @@ not fit the schema, `ArgumentError` when the value is not a map.
   sensitive read-only one is masked, with a reveal toggle and a copy action;
   a sensitive list or one-or-many field masks every held entry and obscures
   the entry box with a reveal toggle for newly typed input.
-- Widget keys: `form-field-<path>` on each control.
+- Widget keys: `form-field-<path>` on each control; `form-clear-<path>` and
+  `form-keep-<path>` on a held secret's buttons.
