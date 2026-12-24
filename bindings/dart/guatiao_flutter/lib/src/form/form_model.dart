@@ -672,6 +672,7 @@ class FormModel extends ChangeNotifier {
     _touch(path);
     _drafts.remove(path);
     _issues.remove(path);
+    _dropPartsUnder(path);
     _put(path, value);
     final owner = field(path);
     if (owner?.oneOrManyArm != null) _checkWhole(path, owner!);
@@ -830,7 +831,7 @@ class FormModel extends ChangeNotifier {
   /// what is shown, which ends the pass.
   bool _askPass(PartFor partFor) {
     for (final visit in _walk()) {
-      if (visit.hidden || visit.depth > _deepest) continue;
+      if (visit.hidden || visit.depth >= _deepest) continue;
       final answer = partFor(_slotOf(visit));
       if (_closed) return false;
       if (_apply(visit, answer) || _askAgain) return true;
@@ -1239,6 +1240,7 @@ class FormModel extends ChangeNotifier {
     _drafts.removeWhere((key, _) => isAtOrUnder(key, path));
     _issues.removeWhere((key, _) => isAtOrUnder(key, path));
     _ids.removeWhere((key, _) => isAtOrUnder(key, path));
+    _dropPartsUnder(path);
   }
 
   // --- lists ----------------------------------------------------------------
@@ -2139,31 +2141,23 @@ class FormModel extends ChangeNotifier {
       return now == null || now == old ? null : '$prefix$now]$rest';
     }
 
-    void remap<T>(Map<String, T> table) {
-      final out = <String, T>{};
-      for (final key in table.keys.toList()) {
-        final to = moved(key);
-        if (to != null) out[to] = table.remove(key) as T;
+    _remapMap(_drafts, moved);
+    _remapMap(_issues, moved);
+    _remapMap(_ids, moved);
+    _remapMap(_original, moved);
+    _remapSet(_touched, moved);
+    _remapSet(_cleared, moved);
+    _remapSet(_held, moved);
+    // Parts, compiled and kept, go with their entries.
+    _remapMap(_parts, moved);
+    _remapMap(_compiled, moved);
+    _remapMap(_kept, moved);
+    for (final byId in _kept.values) {
+      for (final stash in byId.values) {
+        stash.remap(moved);
       }
-      table.addAll(out);
     }
-
-    void remapSet(Set<String> table) {
-      final out = <String>{};
-      for (final key in table.toList()) {
-        final to = moved(key);
-        if (to != null && table.remove(key)) out.add(to);
-      }
-      table.addAll(out);
-    }
-
-    remap(_drafts);
-    remap(_issues);
-    remap(_ids);
-    remap(_original);
-    remapSet(_touched);
-    remapSet(_cleared);
-    remapSet(_held);
+    _dropCachesWhere((key) => isAtOrUnder(key, path) && key != path);
   }
 
   /// Forgets all the model keeps for an entry at [path] that is gone.
@@ -2175,7 +2169,32 @@ class FormModel extends ChangeNotifier {
     _touched.removeWhere((key) => isAtOrUnder(key, path));
     _cleared.removeWhere((key) => isAtOrUnder(key, path));
     _held.removeWhere((key) => isAtOrUnder(key, path));
+    _dropPartsWhere((key) => isAtOrUnder(key, path));
+    _dropCachesWhere((key) => isAtOrUnder(key, path));
   }
+
+  /// Forgets the parts of the fields [where] answers for, releasing what
+  /// they compiled and kept.
+  void _dropPartsWhere(bool Function(String place) where) {
+    _parts.removeWhere((key, _) => where(key));
+    for (final key in _compiled.keys.toList()) {
+      if (!where(key)) continue;
+      for (final compiled in _compiled.remove(key)!.values) {
+        compiled.scope.close();
+      }
+    }
+    for (final key in _kept.keys.toList()) {
+      if (!where(key)) continue;
+      for (final stash in _kept.remove(key)!.values) {
+        stash.close();
+      }
+    }
+  }
+
+  /// [_dropPartsWhere] for the fields under [path], whose values are
+  /// replaced or gone: what comes next at their paths is not theirs.
+  void _dropPartsUnder(String path) =>
+      _dropPartsWhere((key) => key != path && isAtOrUnder(key, path));
 
   /// The longest field path [reason] names, for showing a refusal on its
   /// field.
