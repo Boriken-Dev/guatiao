@@ -435,8 +435,9 @@ void main() {
       final m = await show(
         tester,
         schema,
-        choicesFor: (f) =>
-            f == 'host' ? const FieldChoices(['h1', 'h2'], open: false) : null,
+        choicesFor: (slot) => slot.format == 'host'
+            ? const FieldChoices(['h1', 'h2'], open: false)
+            : null,
       );
       expect(find.byKey(const Key('form-add-hosts')), findsNothing);
       await tester.tap(find.byKey(const Key('form-offer-hosts-h1')));

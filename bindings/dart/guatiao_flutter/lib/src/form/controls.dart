@@ -15,12 +15,23 @@ InputDecoration _decoration(
 }) {
   final title = form.titleOf(path, schema);
   final help = form.helpOf(path, schema);
+  final problem = form.problemAt(path);
+  if (form.bare) {
+    // A frame draws the texts; the error border stays.
+    return InputDecoration(
+      error: problem == null ? null : const SizedBox.shrink(),
+      hintText: hint,
+      suffixText: suffix,
+      suffixIcon: suffixIcon,
+      border: const OutlineInputBorder(),
+    );
+  }
   return InputDecoration(
     labelText: required ? form.words.requiredTitle(title) : title,
     helperText: help.isEmpty ? null : help,
     helperMaxLines: 6,
     errorMaxLines: 6,
-    errorText: form.problemAt(path),
+    errorText: problem,
     hintText: hint,
     suffixText: suffix,
     suffixIcon: suffixIcon,
@@ -155,6 +166,12 @@ class _Titled extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final help = form.helpOf(path, schema);
+    if (form.bare) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -225,7 +242,8 @@ class _TextControlState extends State<_TextControl> {
     final held = _sensitive && _controller.text.isEmpty && model.holds(path);
     final hint = held
         ? words.secretHeld
-        : widget.hints.placeholder ?? _defaultText(words, schema);
+        : widget.form.placeholderOf(path, schema, widget.hints) ??
+              _defaultText(words, schema);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync(model.text(widget.path) ?? '');
     return TextField(
@@ -255,7 +273,9 @@ class _TextControlState extends State<_TextControl> {
         schema,
         required: widget.required,
         hint: hint,
-        suffix: isNumber ? widget.hints.unit : null,
+        suffix: isNumber
+            ? widget.form.unitOf(path, schema, widget.hints)
+            : null,
         suffixIcon: _sensitive
             ? Row(
                 mainAxisSize: MainAxisSize.min,
@@ -299,6 +319,7 @@ class _TextControlState extends State<_TextControl> {
               }
             }
           : null,
+      onSubmitted: multiline ? null : widget.form.submitted(path),
     );
   }
 }
@@ -424,7 +445,7 @@ class _SliderControl extends StatelessWidget {
     );
     final steps = high - low;
     final whole = schema.isInteger;
-    final unit = hints.unit;
+    final unit = form.unitOf(path, schema, hints);
     final words = whole ? _wholeText(shown, schema) : shown.toStringAsFixed(2);
     final problem = form.problemAt(path);
     return _Titled(
@@ -500,6 +521,16 @@ class _Switch extends StatelessWidget {
         ? null
         : Text(form.helpOf(path, schema));
     void set(bool? value) => form.model.setValue(path, value == true);
+    if (form.bare) {
+      final Widget bare = checkbox
+          ? Checkbox(value: on, onChanged: editable ? set : null)
+          : Switch(value: on, onChanged: editable ? set : null);
+      return Align(
+        key: Key('form-field-$path'),
+        alignment: AlignmentDirectional.centerStart,
+        child: locked == null ? bare : Tooltip(message: locked, child: bare),
+      );
+    }
     final Widget tile = checkbox
         ? CheckboxListTile(
             key: Key('form-field-$path'),
@@ -534,16 +565,30 @@ int? _heldIndex(Object? held, List<Object?> values) {
 /// One of a closed set of values (`enum`, `const`, a `oneOf` of `const`s),
 /// as a dropdown.
 class _Choice extends StatelessWidget {
-  const _Choice(this.form, this.path, this.schema, this.required);
+  const _Choice(
+    this.form,
+    this.path,
+    this.schema,
+    this.required, {
+    this.values,
+    this.labelOf,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final bool required;
 
+  /// The values offered, when not the schema's own choices.
+  final List<Object?>? values;
+
+  /// How a value is shown, when not by the schema's labels.
+  final String Function(Object? value)? labelOf;
+
   @override
   Widget build(BuildContext context) {
-    final values = [...schema.choices!];
+    final values = [...?this.values ?? schema.choices];
+    final offered = values.length;
     final held = form.model.read(path);
     var current = _heldIndex(held, values);
     if (current == null && held is! guatiao.Absent) {
@@ -555,12 +600,20 @@ class _Choice extends StatelessWidget {
         ? null
         : form.choiceReason(path, values[current]);
     final editable = form.canEdit(path, schema) && heldReason == null;
+    String label(int at) {
+      final shown = labelOf?.call(values[at]) ?? schema.labelOf(values[at]);
+      // A held value not offered stays, marked as such.
+      return at < offered ? shown : form.words.notOffered(shown);
+    }
+
     final labels = [
       if (!required)
         schema.hasDefault
-            ? form.words.defaultIs(schema.labelOf(fallback))
+            ? form.words.defaultIs(
+                labelOf?.call(fallback) ?? schema.labelOf(fallback),
+              )
             : form.words.notSet,
-      for (final value in values) schema.labelOf(value),
+      for (var at = 0; at < values.length; at++) label(at),
     ];
     final dropdown = DropdownButtonFormField<int>(
       key: Key('form-field-$path'),
@@ -579,7 +632,7 @@ class _Choice extends StatelessWidget {
             return DropdownMenuItem(
               value: at,
               enabled: reason == null,
-              child: _choiceLabel(context, schema.labelOf(values[at]), reason),
+              child: _choiceLabel(context, label(at), reason),
             );
           }(),
       ],
@@ -626,6 +679,7 @@ class _RadioChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = [...schema.choices!];
+    final offered = values.length;
     final held = form.model.read(path);
     var current = _heldIndex(held, values);
     if (current == null && held is! guatiao.Absent) {
@@ -636,6 +690,9 @@ class _RadioChoice extends StatelessWidget {
         ? null
         : form.choiceReason(path, values[current]);
     final editable = form.canEdit(path, schema) && heldReason == null;
+    String label(int at) => at < offered
+        ? schema.labelOf(values[at])
+        : form.words.notOffered(schema.labelOf(values[at]));
     return _Titled(
       key: Key('form-field-$path'),
       form: form,
@@ -680,7 +737,7 @@ class _RadioChoice extends StatelessWidget {
                     enabled: editable && reason == null,
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(schema.labelOf(values[at])),
+                    title: Text(label(at)),
                     subtitle: reason == null ? null : Text(reason),
                   );
                   return reason == null
@@ -724,11 +781,35 @@ class _PickerState extends State<_Picker> {
     // What is held, not what was typed and refused.
     final held = form.model.read(path);
     final heldReason = held is String ? form.choiceReason(path, held) : null;
+    final offered = {...choices.values, ...?schema.suggestions};
+    String label(String value) {
+      final shown = choices.labels[value] ?? value;
+      // A held value not offered stays, marked as such.
+      return offered.contains(value) ? shown : form.words.notOffered(shown);
+    }
+
+    Widget option(String value, String? reason) {
+      final detail = choices.details[value];
+      final main = _choiceLabel(context, label(value), reason);
+      if (detail == null) return main;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          main,
+          Text(
+            detail,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      );
+    }
+
     if (!choices.open) {
       final values = <String>[
-        ...{...choices.values, ...?schema.suggestions, ?stored}..remove(''),
+        ...{...offered, ?stored}..remove(''),
       ];
-      String label(String value) => choices.labels[value] ?? value;
       final none = _defaultText(form.words, schema) ?? form.words.none;
       return DropdownButtonFormField<String>(
         key: Key('form-field-$path'),
@@ -746,11 +827,7 @@ class _PickerState extends State<_Picker> {
             DropdownMenuItem(
               value: value,
               enabled: form.choiceReason(path, value) == null,
-              child: _choiceLabel(
-                context,
-                label(value),
-                form.choiceReason(path, value),
-              ),
+              child: option(value, form.choiceReason(path, value)),
             ),
         ],
         onChanged: editable && heldReason == null
@@ -777,6 +854,32 @@ class _PickerState extends State<_Picker> {
       onSelected: editable && heldReason == null
           ? (value) => form.model.setText(path, value, at: schema)
           : null,
+      optionsViewBuilder: choices.details.isEmpty
+          ? null
+          : (context, onSelected, options) => Align(
+              alignment: AlignmentDirectional.topStart,
+              child: Material(
+                elevation: 4,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    children: [
+                      for (final value in options)
+                        ListTile(
+                          dense: true,
+                          title: Text(choices.labels[value] ?? value),
+                          subtitle: choices.details[value] == null
+                              ? null
+                              : Text(choices.details[value]!),
+                          onTap: () => onSelected(value),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
       fieldViewBuilder: (context, controller, focus, onSubmitted) =>
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
@@ -790,12 +893,19 @@ class _PickerState extends State<_Picker> {
                 focusNode: focus,
                 enabled: form.enabled && form.unavailableReason(path) == null,
                 readOnly: schema.readOnly || heldReason != null,
-                decoration: _decoration(
-                  form,
-                  path,
-                  schema,
-                  hint: _defaultText(form.words, schema),
-                ).copyWith(errorText: refused ?? form.problemAt(path)),
+                decoration: refused == null || form.bare
+                    ? _decoration(
+                        form,
+                        path,
+                        schema,
+                        hint: _defaultText(form.words, schema),
+                      )
+                    : _decoration(
+                        form,
+                        path,
+                        schema,
+                        hint: _defaultText(form.words, schema),
+                      ).copyWith(errorText: refused),
                 // A held unavailable choice is locked, and an unavailable
                 // one typed in is not taken.
                 onChanged: editable && heldReason == null
@@ -809,7 +919,10 @@ class _PickerState extends State<_Picker> {
                         }
                       }
                     : null,
-                onSubmitted: (_) => onSubmitted(),
+                onSubmitted: (text) {
+                  onSubmitted();
+                  form.submitted(path)?.call(text);
+                },
               );
             },
           ),
@@ -832,12 +945,23 @@ class _NumberOrWord extends StatefulWidget {
 
 class _NumberOrWordState extends State<_NumberOrWord> {
   late final Object? _word = widget.schema.wordArm!.choices!.first;
-  late final _controller = TextEditingController(
-    text: widget.form.model.read(widget.path) == _word
-        ? ''
-        : widget.form.model.text(widget.path) ?? '',
-  );
+  late final _controller = TextEditingController(text: _boxText());
   late final _sync = _TextSync(_controller, _controller.text);
+
+  /// Whether the field takes the word: it holds it, or holds `null` where
+  /// the schema's default is the word, `null` being a key not given.
+  bool _lifted() {
+    final held = widget.form.model.read(widget.path);
+    return held == _word ||
+        (held == null && widget.schema.defaultValue == _word);
+  }
+
+  /// What the number box shows: nothing for the word or for `null`.
+  String _boxText() {
+    final held = widget.form.model.read(widget.path);
+    if (held == null || held == _word) return '';
+    return widget.form.model.text(widget.path) ?? '';
+  }
 
   @override
   void dispose() {
@@ -849,13 +973,13 @@ class _NumberOrWordState extends State<_NumberOrWord> {
   Widget build(BuildContext context) {
     final model = widget.form.model;
     final schema = widget.schema;
-    final lifted = model.read(widget.path) == _word;
+    final lifted = _lifted();
     final wordArm = schema.wordArm!;
     final editable = widget.form.canEdit(widget.path, schema);
     // The word is a choice like any other: held unavailable, it is
     // locked; unavailable, it is not newly chosen.
     final wordReason = widget.form.choiceReason(widget.path, _word);
-    _sync.sync(lifted ? '' : model.text(widget.path) ?? '');
+    _sync.sync(_boxText());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -869,8 +993,9 @@ class _NumberOrWordState extends State<_NumberOrWord> {
             widget.path,
             schema,
             hint: _defaultText(widget.form.words, schema),
-            suffix: widget.hints.unit,
+            suffix: widget.form.unitOf(widget.path, schema, widget.hints),
           ),
+          onSubmitted: widget.form.submitted(widget.path),
           onChanged: (text) {
             _sync.typed();
             // A word typed in is the choice it names: one the person lacks
@@ -1157,6 +1282,39 @@ class _DialogGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final problem = form.problemAt(path);
     final theme = Theme.of(context);
+    final open = TextButton(
+      key: Key('form-open-$path'),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(form.titleOf(path, schema)),
+          content: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: form.model,
+              builder: (context, _) =>
+                  _Fields(form: form, path: path, schema: schema),
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: Key('form-close-$path'),
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(form.words.close),
+            ),
+          ],
+        ),
+      ),
+      child: Text(
+        form.canEdit(path, schema) ? form.words.edit : form.words.view,
+      ),
+    );
+    if (form.bare) {
+      return Align(
+        key: Key('form-field-$path'),
+        alignment: AlignmentDirectional.centerStart,
+        child: open,
+      );
+    }
     return ListTile(
       key: Key('form-field-$path'),
       contentPadding: EdgeInsets.zero,
@@ -1166,32 +1324,7 @@ class _DialogGroup extends StatelessWidget {
           : form.helpOf(path, schema).isEmpty
           ? null
           : Text(form.helpOf(path, schema)),
-      trailing: TextButton(
-        key: Key('form-open-$path'),
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(form.titleOf(path, schema)),
-            content: SingleChildScrollView(
-              child: ListenableBuilder(
-                listenable: form.model,
-                builder: (context, _) =>
-                    _Fields(form: form, path: path, schema: schema),
-              ),
-            ),
-            actions: [
-              TextButton(
-                key: Key('form-close-$path'),
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(form.words.close),
-              ),
-            ],
-          ),
-        ),
-        child: Text(
-          form.canEdit(path, schema) ? form.words.edit : form.words.view,
-        ),
-      ),
+      trailing: open,
     );
   }
 }
@@ -1425,7 +1558,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
                     key: Key('form-offer-$path-${label(value)}'),
                     avatar: const Icon(Icons.add, size: 16),
                     label: Text(label(value)),
-                    tooltip: reason,
+                    tooltip: reason ?? app?.details[value],
                     onPressed: editable && reason == null
                         ? () => model.addToList(
                             path,
@@ -1467,8 +1600,10 @@ class _ListOfValuesState extends State<_ListOfValues> {
               decoration: InputDecoration(
                 isDense: true,
                 labelText: words.addTo(form.titleOf(path, widget.schema)),
-                hintText: widget.hints?.placeholder,
-                suffixText: isNumber ? widget.hints?.unit : null,
+                hintText: form.placeholderOf(path, items, widget.hints),
+                suffixText: isNumber
+                    ? form.unitOf(path, items, widget.hints)
+                    : null,
                 errorText: _refused,
                 suffixIcon: secret
                     ? Row(
@@ -1571,6 +1706,9 @@ class _ListOfGroups extends StatelessWidget {
     final model = form.model;
     final ids = model.entryIds(path);
     final editable = form.canEdit(path, schema);
+    bool lockedPair(int first, int second) =>
+        form.lockReason(entryPath(path, first)) != null ||
+        form.lockReason(entryPath(path, second)) != null;
     return _Titled(
       key: Key('form-field-$path'),
       form: form,
@@ -1586,6 +1724,17 @@ class _ListOfGroups extends StatelessWidget {
             reason: form.unavailable[entryPath(path, at)],
             lock: form.removeLock(path, at, ids.length),
             onRemove: editable ? () => model.removeFromList(path, at) : null,
+            moves: ids.length > 1,
+            upKey: Key('form-up-$path-$at'),
+            downKey: Key('form-down-$path-$at'),
+            // A move changes both entries' paths, so it waits while
+            // either holds something unavailable.
+            onUp: editable && at > 0 && !lockedPair(at - 1, at)
+                ? () => model.moveInList(path, at, at - 1)
+                : null,
+            onDown: editable && at + 1 < ids.length && !lockedPair(at, at + 1)
+                ? () => model.moveInList(path, at, at + 1)
+                : null,
             child: _Fields(
               form: form,
               path: entryPath(path, at),
@@ -1616,6 +1765,11 @@ class _Entry extends StatelessWidget {
     this.onRemove,
     this.reason,
     this.lock,
+    this.moves = false,
+    this.upKey,
+    this.downKey,
+    this.onUp,
+    this.onDown,
     super.key,
   });
 
@@ -1623,6 +1777,14 @@ class _Entry extends StatelessWidget {
   final FormWords words;
   final Widget child;
   final VoidCallback? onRemove;
+
+  /// Whether it has buttons moving it up and down, and what they do;
+  /// `null` disables one.
+  final bool moves;
+  final Key? upKey;
+  final Key? downKey;
+  final VoidCallback? onUp;
+  final VoidCallback? onDown;
 
   /// Why this entry may not be changed, shown with it.
   final String? reason;
@@ -1647,6 +1809,20 @@ class _Entry extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text(title)),
+                if (moves) ...[
+                  IconButton(
+                    key: upKey,
+                    tooltip: words.moveUp(title),
+                    icon: const Icon(Icons.arrow_upward),
+                    onPressed: onUp,
+                  ),
+                  IconButton(
+                    key: downKey,
+                    tooltip: words.moveDown(title),
+                    icon: const Icon(Icons.arrow_downward),
+                    onPressed: onDown,
+                  ),
+                ],
                 IconButton(
                   tooltip: lock ?? words.remove(title),
                   icon: const Icon(Icons.delete_outline),
@@ -1869,6 +2045,7 @@ class _EntryTextState extends State<_EntryText> {
             : null,
         errorText: widget.form.problemAt(widget.path),
       ),
+      onSubmitted: widget.form.submitted(widget.path),
       // An emptied entry is still an entry: it keeps its key.
       onChanged: (text) {
         _sync.typed();

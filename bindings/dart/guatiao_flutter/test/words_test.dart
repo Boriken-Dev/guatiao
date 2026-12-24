@@ -33,6 +33,16 @@ class Palabras extends FormWords {
   @override
   String get notSet => 'Sin valor';
   @override
+  String get trueChoice => 'Sí';
+  @override
+  String get falseChoice => 'No';
+  @override
+  String notOffered(String label) => '$label (ya no se ofrece)';
+  @override
+  String moveUp(String what) => 'Subir $what';
+  @override
+  String moveDown(String what) => 'Bajar $what';
+  @override
   String get none => 'Ninguno';
   @override
   String get byDefault => 'Por omisión';
@@ -335,8 +345,9 @@ Future<Set<String>> drawn(WidgetTester tester, FormWords inWords) async {
           child: IntakeFormView(
             model: m,
             problems: m.check(),
-            choicesFor: (format) =>
-                const FieldChoices(['a', 'b'], labels: {'a': 'Ninguna'}),
+            choicesFor: (slot) => slot.format == null
+                ? null
+                : const FieldChoices(['a', 'b'], labels: {'a': 'Ninguna'}),
             onPickBytes: (path, field) async => null,
             onSaveBytes: (path, bytes, field) async {},
           ),

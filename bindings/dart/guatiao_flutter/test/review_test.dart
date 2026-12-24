@@ -1008,7 +1008,7 @@ void main() {
         obj({
           'h': {'type': 'string', 'format': 'host'},
         }),
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1030,7 +1030,7 @@ void main() {
         obj({
           'h': {'type': 'string', 'format': 'host'},
         }),
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1060,7 +1060,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       m.setValue('h', 'bad');
       await tester.pump();
@@ -1076,7 +1076,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'bad'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1093,7 +1093,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'bad'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
         unavailableChoices: {
           'h': {'bad': 'Not allowed'},
         },
@@ -1114,7 +1114,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host', 'readOnly': true},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       expect(
         tester.widget<Autocomplete<String>>(field('h')).onSelected,
@@ -1129,7 +1129,7 @@ void main() {
           'h': {'type': 'string', 'format': 'host'},
         }),
         value: {'h': 'good'},
-        choicesFor: (format) => FieldChoices(const ['good', 'bad'], open: true),
+        choicesFor: (slot) => FieldChoices(const ['good', 'bad'], open: true),
       );
       expect(
         tester.widget<Autocomplete<String>>(field('h')).onSelected,
@@ -1174,7 +1174,7 @@ void main() {
           'c': {'type': 'string', 'format': 'color'},
         }),
         value: {'c': ''},
-        choicesFor: (format) => FieldChoices(const ['red', 'blue']),
+        choicesFor: (slot) => FieldChoices(const ['red', 'blue']),
       );
       expect(tester.takeException(), isNull);
     });
@@ -1185,7 +1185,7 @@ void main() {
         obj({
           'c': {'type': 'string', 'format': 'color'},
         }),
-        choicesFor: (format) => format == 'color'
+        choicesFor: (slot) => slot.format == 'color'
             ? FieldChoices(const ['red', 'blue'], labels: const {'red': 'Red'})
             : null,
       );

@@ -91,8 +91,8 @@ List<Literal> literals(String source) {
 /// The quoted texts in [source] that read as words for a person: a text
 /// with a space or a capital at its start, once what it interpolates is
 /// taken out. A key, a schema keyword, a raw string (a regular expression),
-/// what a `RegExp` is built from and the message of what is thrown are
-/// not.
+/// what a `RegExp` is built from, the message of what is thrown and what
+/// a `toString` answers are not.
 List<String> shownTexts(String source) {
   final found = <String>[];
   for (final (:text, :raw, :at) in literals(source)) {
@@ -108,6 +108,7 @@ List<String> shownTexts(String source) {
           1,
     );
     if (statement.contains('throw ') ||
+        statement.contains('toString()') ||
         statement.trimRight().endsWith('RegExp(')) {
       continue;
     }

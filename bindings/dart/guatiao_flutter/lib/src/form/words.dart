@@ -4,13 +4,17 @@
 
 import 'field_schema.dart';
 
-/// What a field is called and how it is explained, in place of its
-/// schema's `title` and `description`: a `null` keeps the schema's own.
+/// What a field is called, how it is explained, the unit it is in and
+/// what its empty box shows, in place of its schema's `title` and
+/// `description` and its form's `unit` and `placeholder`: a `null` keeps
+/// theirs.
 class FieldText {
-  const FieldText({this.title, this.help});
+  const FieldText({this.title, this.help, this.unit, this.placeholder});
 
   final String? title;
   final String? help;
+  final String? unit;
+  final String? placeholder;
 }
 
 /// Every text a form draws or answers, in English. An app in another
@@ -24,8 +28,9 @@ class FormWords {
 
   // --- fields ---------------------------------------------------------------
 
-  /// A title and a help for the field at [path], whose schema is [field],
-  /// in place of the schema's, or `null` to keep the schema's own.
+  /// A title, a help, a unit and a placeholder for the field at [path],
+  /// whose schema is [field], in place of its schema's and its form's, or
+  /// `null` to keep theirs.
   FieldText? textOf(String path, FieldSchema field) => null;
 
   /// A required field's title, as its label shows it.
@@ -60,6 +65,14 @@ class FormWords {
 
   /// An optional field holding nothing, with no default.
   String get notSet => 'Not set';
+
+  /// An optional boolean drawn as a choice: its two values.
+  String get trueChoice => 'On';
+  String get falseChoice => 'Off';
+
+  /// A choice a field holds that is not offered now, [label] being how
+  /// the choice is shown.
+  String notOffered(String label) => '$label (not offered now)';
 
   /// A list of choices' empty entry.
   String get none => 'None';
@@ -129,6 +142,10 @@ class FormWords {
 
   /// Taking out the entry at [position] (from 1), whose value is not shown.
   String removeEntry(int position) => 'Remove entry $position';
+
+  /// Moving [what], an entry as it is shown, one place up or down.
+  String moveUp(String what) => 'Move $what up';
+  String moveDown(String what) => 'Move $what down';
 
   /// The box asking for a new key of the map titled [title].
   String newKey(String title) => 'Add to $title: name';
