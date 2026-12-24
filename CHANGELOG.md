@@ -31,8 +31,8 @@ write now.
   field; `shownValue()` leaves hidden fields out; a held secret can be
   cleared and kept again; an entry of a list of groups moves up and down.
   Every text comes from a `FormWords` the app may replace. The view takes
-  a `fieldBuilder` and a `frame` over a `FormFieldSlot` (which a screen
-  reader still hears once), `notes`, `unsetChoice`, `onSubmitted` and
+  a `fieldBuilder` and a `frame` over a `FormFieldSlot` (the control still
+  tells a screen reader its texts), `notes`, `unsetChoice`, `onSubmitted` and
   choices with `details`; `choicesFor` takes the slot in place of a
   format.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
