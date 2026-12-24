@@ -17,7 +17,9 @@ export 'src/form/form_model.dart'
         FormGroup,
         FormModel,
         FormPart,
+        FormPartPending,
         FormPartReady,
+        FormPartUnknown,
         PartFor;
 export 'src/form/form_view.dart'
     show

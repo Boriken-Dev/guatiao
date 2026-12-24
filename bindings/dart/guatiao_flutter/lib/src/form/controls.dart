@@ -1298,6 +1298,18 @@ class _PartControl extends StatelessWidget {
         schema: schema,
         problem: form.problemAt(path),
         children: [
+          if (part case FormPartPending())
+            Text(
+              form.words.partPending,
+              key: Key('form-part-pending-$path'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (part case FormPartUnknown(:final why))
+            Text(
+              why,
+              key: Key('form-part-unknown-$path'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (own != null)
             DecoratedBox(
               decoration: BoxDecoration(

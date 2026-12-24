@@ -86,6 +86,22 @@ final class FormPartReady extends FormPart {
   final List<String> held;
 }
 
+/// A part being asked for: the field says so and takes no input, what it
+/// holds stays in the value as it is, and `check()` reports it, so a form is
+/// not saved over what nobody has seen.
+final class FormPartPending extends FormPart {
+  const FormPartPending(super.id);
+}
+
+/// A part that cannot be had, such as one no host reports: the field says
+/// [why] and takes no input, and what it holds is written back untouched,
+/// `check()` letting it pass.
+final class FormPartUnknown extends FormPart {
+  const FormPartUnknown(super.id, this.why);
+
+  final String why;
+}
+
 /// A number kept as its exact text, written with `Value.number`.
 class _NumberText {
   const _NumberText(this.text);
@@ -778,6 +794,10 @@ class FormModel extends ChangeNotifier {
   }
 
   // --- parts ----------------------------------------------------------------
+
+  /// Asks for every shown field's part again, as after a change: the app
+  /// knows more now, such as a schema it was waiting on.
+  void partsChanged() => _changed();
 
   /// At most this many parts nested in one another are asked for.
   static const _deepest = 8;
@@ -1600,6 +1620,14 @@ class FormModel extends ChangeNotifier {
       if (visit.hidden) continue;
       if (except.any((skipped) => isAtOrUnder(path, skipped))) continue;
       if (_underHeld(path)) continue;
+      switch (visit.part?.answer) {
+        case FormPartPending():
+          found[path] = words.partPending;
+          continue;
+        case FormPartUnknown():
+          continue;
+        default:
+      }
       // A field whose part stands beside it holds nothing of its own.
       if (visit.part?.beside == true && visit.part?.compiled != null) continue;
       // A field drawn whole answers for what is typed in its entries too;
@@ -1784,8 +1812,11 @@ class FormModel extends ChangeNotifier {
       final whole =
           schema.oneOrManyArm != null ||
           (schema.numberArm != null && schema.wordArm != null);
+      // A part not ready holds what it holds, unread.
+      final waiting = part?.answer != null && part!.compiled == null;
       final descends =
           !whole &&
+          !waiting &&
           (variant ||
               (memberArm != null && isMap) ||
               schema.hasMembers ||
