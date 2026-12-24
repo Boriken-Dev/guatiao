@@ -17,8 +17,8 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 `IntakeFormView({required model, choicesFor, problems = {}, notes = {},
 enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
-onSaveBytes, fieldBuilder, frame, unsetChoice = false, onSubmitted})` draws
-a `FormModel`; put it in a scrollable.
+onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
+false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 
 - `choicesFor(slot)` answers `FieldChoices?` for the field a `FormFieldSlot`
   describes (its `format`, `widget`, `holder`, `root`), asked for every
@@ -31,6 +31,31 @@ a `FormModel`; put it in a scrollable.
 - `fieldBuilder(context, slot, standard)` draws each field: answer
   `standard` (the form's own control, which changes nothing), wrap it, or
   draw another.
+- `entryBuilder(context, entry, standard)` draws each entry of a list or a
+  map of groups: answer `standard` (the form's own entry, which changes
+  nothing), wrap it, or draw another from the `FormEntrySlot`. An entry
+  keeps its controls' state and focus when it moves or one before it is
+  taken out, drawn either way; a builder that keys what it draws by the
+  entry's path loses that.
+- `FormEntrySlot`: `model`, `path` (the entry's), `ownerPath`, `schema`
+  (each entry's), `position` (a list's) or `entryKey` (a map's), `title`,
+  `enabled`, `reason` (why it may not be changed) and `lock` (why it may
+  not be taken out); `members`, the shown members' controls by key in the
+  order the form lays them out (a part's members beside its field among
+  them, the field itself left out), each drawn as anywhere else
+  (`fieldBuilder` and `frame` apply), and `advanced`, those folded behind
+  "more settings", which `members` leaves out; `moveUp`, `moveDown`,
+  `remove`, `null` where the form's own button is disabled or absent; and
+  `buttons`, those buttons as the form draws them, keys and tooltips
+  included. It holds no value: a secret is read only through its member's
+  control.
+- `newEntry(field)` answers the map an entry the person adds to a list or a
+  map of groups begins with, given the list's or map's `FormFieldSlot`, or
+  `null` for an empty one (the default without it). A key not given takes
+  its default, as in an empty entry; a key given is written, and stays
+  even when it is the default. An answer that is not a map with text keys
+  is an `ArgumentError` naming no value. What it answers is not a change by
+  the person: a secret in it is held, drawn as set and never shown.
 - `frame(context, slot, control)`: when given, each control is drawn bare
   (no title, help, note or problem text of its own; a problem still marks
   its border) and the frame draws them from the slot. A screen reader hears
@@ -69,12 +94,14 @@ a `FormModel`; put it in a scrollable.
   `sensitive`, its `isHeld` true.
 - A list of groups with two entries or more has up and down buttons on each
   (`form-up-<path>-<i>`, `form-down-<path>-<i>`, `model.moveInList`),
-  disabled while either entry holds something unavailable.
+  disabled while either entry holds something unavailable; every entry of a
+  list or map of groups has a remove button (`form-remove-<path>-<i>`,
+  `form-remove-<path>-<key>`).
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
-- Typedefs `ChoicesFor`, `FieldBuilder`, `FieldFrame`, `FieldSubmitted`,
-  `PickBytes`, `SaveBytes`.
+- Typedefs `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
+  `FieldSubmitted`, `NewEntry`, `PickBytes`, `SaveBytes`.
 
 ### `FormWords`
 
@@ -84,7 +111,15 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
 `FormModel(words:)`, which the view reads.
 
 - `textOf(path, field)` answers a `FieldText({title, help, unit,
-  placeholder})` in place of the schema's and the form's, or `null`.
+  placeholder, unset})` in place of the schema's and the form's, or `null`;
+  it is the one place a field's words are given. `unset` is what the field
+  is called wherever the form says it holds nothing: a choice's and a
+  picker's empty entry (`notSet`, `none`, or `defaultIs` with a default),
+  an optional boolean drawn as a choice, a union's arm or a variant not
+  chosen (`byDefault`, `notSet`), an empty list or one-or-many field, empty
+  bytes (`empty`), a read-only secret holding nothing, and the hint of an
+  empty box with a default, in place of the default's text (`Default: 5`).
+  `null` keeps the form's words.
 - `invalid(field, expected, message)` words what the library refused,
   given the field's schema; `needed(field)` a required field with no
   value.
@@ -300,4 +335,6 @@ another; which settings those are is known once the provider is chosen.
 - Widget keys: `form-field-<path>` on each control (a part's group too);
   `form-clear-<path>` and `form-keep-<path>` on a held secret's buttons;
   `form-part-pending-<path>` and `form-part-unknown-<path>` on a part's
-  message.
+  message. A key naming a path is found by `find.byKey(Key('form-...'))`,
+  and follows the entry it is in as it moves, so it is not a `ValueKey`: a
+  `ValueKey` compared with it is not equal; find the widget by it instead.

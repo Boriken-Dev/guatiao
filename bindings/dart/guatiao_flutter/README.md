@@ -81,7 +81,13 @@ is shown with, and the value being filled in kept as a guatiao value.
   draws every field's title, help, note and problem around a bare control,
   which still tells a screen reader all four (exclude your drawing of them
   from semantics). `choicesFor` answers choices for
-  a slot, so they may depend on what the record holds.
+  a slot, so they may depend on what the record holds. `entryBuilder`
+  draws each entry of a list or map of groups from its members' controls
+  and buttons, and the entry keeps its controls' state and focus as it
+  moves; `newEntry` answers what an added entry begins with.
+- **What an empty field is called**: `FieldText.unset`, from
+  `FormWords.textOf`, names a field holding nothing wherever the form says
+  so, its default's text included.
 - **Held by a host**: `held` names paths whose values exist and may not be
   shown; each shows as set, is not checked, and can be replaced or cleared.
   `value(placeholder: ...)` writes the placeholder there for `unredact` to
@@ -122,6 +128,28 @@ class Palabras extends FormWords {
 
 final model = FormModel(schema: schema, words: const Palabras());
 ```
+
+Each agent of a list on one line, its members side by side and then its
+buttons, and a new one named after its place:
+
+```dart
+IntakeFormView(
+  model: model,
+  entryBuilder: (context, entry, standard) => Row(
+    children: [
+      for (final member in entry.members.values) Expanded(child: member),
+      ...entry.buttons,
+    ],
+  ),
+  newEntry: (field) => {
+    'name': 'agent ${field.model.lengthOf(field.path) + 1}',
+  },
+)
+```
+
+Key nothing the builder draws by the entry's path, which changes as the
+entry moves; `entry.advanced` holds the members folded away, which this
+example leaves out.
 
 A provider's configuration form comes from
 `FormModel.forProvider(schema: ..., meta: ...)`.
