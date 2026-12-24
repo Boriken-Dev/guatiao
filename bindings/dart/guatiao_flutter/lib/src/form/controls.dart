@@ -1757,15 +1757,16 @@ class _ReadOnlyListUnion extends StatelessWidget {
 }
 
 class _ListOfGroups extends StatelessWidget {
-  const _ListOfGroups(this.form, this.path, this.schema, this.items);
+  const _ListOfGroups(this.form, this.slot, this.items);
 
   final _FormContext form;
-  final String path;
-  final FieldSchema schema;
+  final FormFieldSlot slot;
   final FieldSchema items;
 
   @override
   Widget build(BuildContext context) {
+    final path = slot.path;
+    final schema = slot.schema;
     final model = form.model;
     final ids = model.entryIds(path);
     final editable = form.canEdit(path, schema);
@@ -1806,7 +1807,7 @@ class _ListOfGroups extends StatelessWidget {
           child: TextButton.icon(
             key: form.keyAt('form-add-', path),
             onPressed: editable
-                ? () => model.addToList(path, <String, Object?>{})
+                ? () => model.addToList(path, form.entryBegun(slot))
                 : null,
             icon: const Icon(Icons.add),
             label: Text(form.words.addTo(form.titleOf(path, schema))),
@@ -2170,15 +2171,16 @@ class _EntryTextState extends State<_EntryText> {
 }
 
 class _MapOfGroups extends StatelessWidget {
-  const _MapOfGroups(this.form, this.path, this.schema, this.values);
+  const _MapOfGroups(this.form, this.slot, this.values);
 
   final _FormContext form;
-  final String path;
-  final FieldSchema schema;
+  final FormFieldSlot slot;
   final FieldSchema values;
 
   @override
   Widget build(BuildContext context) {
+    final path = slot.path;
+    final schema = slot.schema;
     final model = form.model;
     final editable = form.canEdit(path, schema);
     return _Titled(
@@ -2206,7 +2208,9 @@ class _MapOfGroups extends StatelessWidget {
           path: path,
           label: form.words.newKey(form.titleOf(path, schema)),
           onAdd: editable
-              ? (key) => model.addToMap(path, key, <String, Object?>{})
+              ? (key) => model.mapKeys(path).contains(key)
+                    ? model.addToMap(path, key)
+                    : model.addToMap(path, key, form.entryBegun(slot))
               : null,
         ),
       ],

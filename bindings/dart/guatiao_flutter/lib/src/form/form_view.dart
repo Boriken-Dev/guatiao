@@ -69,6 +69,12 @@ typedef EntryBuilder = Widget Function(
   Widget standard,
 );
 
+/// Answers the map a new entry of the list or map of groups [field]
+/// describes begins with, or `null` for an empty one. A key not given takes
+/// its schema's default, as in an empty entry; a key given is written, and
+/// stays when it is the default.
+typedef NewEntry = Object? Function(FormFieldSlot field);
+
 /// One entry of a list or a map of groups, as the form would draw it.
 ///
 /// It holds no value: what the entry holds is read through [model] at
@@ -176,6 +182,7 @@ class IntakeFormView extends StatelessWidget {
     this.onSaveBytes,
     this.fieldBuilder,
     this.entryBuilder,
+    this.newEntry,
     this.frame,
     this.unsetChoice = false,
     this.onSubmitted,
@@ -221,6 +228,10 @@ class IntakeFormView extends StatelessWidget {
   /// the form's own entry.
   final EntryBuilder? entryBuilder;
 
+  /// What an entry the person adds to a list or a map of groups begins
+  /// with; without it, an empty one.
+  final NewEntry? newEntry;
+
   /// Draws each field's title, help, note and problem around its control,
   /// which is then drawn bare but tells a screen reader all of them.
   final FieldFrame? frame;
@@ -249,6 +260,7 @@ class IntakeFormView extends StatelessWidget {
         onSaveBytes: onSaveBytes,
         fieldBuilder: fieldBuilder,
         entryBuilder: entryBuilder,
+        newEntry: newEntry,
         frame: frame,
         unsetChoice: unsetChoice,
         onSubmitted: onSubmitted,
@@ -272,6 +284,7 @@ class _FormContext {
     required this.onSaveBytes,
     required this.fieldBuilder,
     required this.entryBuilder,
+    required this.newEntry,
     required this.frame,
     required this.unsetChoice,
     required this.onSubmitted,
@@ -288,6 +301,7 @@ class _FormContext {
   final SaveBytes? onSaveBytes;
   final FieldBuilder? fieldBuilder;
   final EntryBuilder? entryBuilder;
+  final NewEntry? newEntry;
   final FieldFrame? frame;
   final bool unsetChoice;
   final FieldSubmitted? onSubmitted;
@@ -299,6 +313,21 @@ class _FormContext {
     '$prefix$path$suffix',
     '$prefix${placeOf(path, model.entryIds)}$suffix',
   );
+
+  /// What a new entry of the list or map of groups [field] describes
+  /// begins with: [newEntry]'s answer, else an empty map.
+  Map<String, Object?> entryBegun(FormFieldSlot field) {
+    final begun = newEntry?.call(field);
+    if (begun == null) return <String, Object?>{};
+    // The value is not named: it may hold a secret.
+    if (begun is! Map || begun.keys.any((key) => key is! String)) {
+      final what = begun.runtimeType;
+      throw ArgumentError(
+        'newEntry answered a $what, not a map with text keys',
+      );
+    }
+    return Map<String, Object?>.from(begun);
+  }
 
   /// Whether controls are drawn bare, their texts left to a frame.
   bool get bare => frame != null;
@@ -658,7 +687,7 @@ class _Control extends StatelessWidget {
     } else if (schema.isList) {
       final items = schema.items ?? FieldSchema(const {});
       control = items.hasMembers
-          ? _ListOfGroups(form, path, schema, items)
+          ? _ListOfGroups(form, slot, items)
           : _ListOfValues(form, path, schema, items, choices, hints: hints);
     } else if (schema.arms.any((arm) => arm.isList) &&
         (form.model.read(path) is List ||
@@ -667,7 +696,7 @@ class _Control extends StatelessWidget {
     } else if (schema.isOpenMap) {
       final values = schema.values ?? FieldSchema(const {});
       control = values.hasMembers
-          ? _MapOfGroups(form, path, schema, values)
+          ? _MapOfGroups(form, slot, values)
           : _MapOfValues(form, path, schema, values);
     } else if (schema.isBool && form.unsetChoice && !required) {
       control = _Choice(

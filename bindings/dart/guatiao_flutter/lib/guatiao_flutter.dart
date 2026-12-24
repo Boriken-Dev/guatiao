@@ -31,6 +31,7 @@ export 'src/form/form_view.dart'
         FieldSubmitted,
         FormEntrySlot,
         IntakeFormView,
+        NewEntry,
         PickBytes,
         SaveBytes;
 export 'src/form/paths.dart'
