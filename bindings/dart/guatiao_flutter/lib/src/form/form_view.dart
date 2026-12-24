@@ -304,11 +304,14 @@ class _Fields extends StatelessWidget {
       var advancedProblem = false;
       for (final key in group.fields) {
         if (!model.isVisible(path, key, schema)) continue;
-        final field = schema.member(key);
-        if (field == null) continue;
+        final member = memberAt(model, path, schema, key);
+        if (member == null) continue;
+        final field = member.schema;
         final full = memberPath(path, key);
+        // A member of a part beside its field is a new control per id.
+        final id = member.partId;
         final control = _Control(
-          key: ValueKey('form-control-$full'),
+          key: ValueKey('form-control-$full${id == null ? '' : '#$id'}'),
           form: form,
           scopePath: path,
           scopeSchema: schema,
@@ -316,7 +319,7 @@ class _Fields extends StatelessWidget {
           path: full,
           schema: field,
           hints: model.hints(path, key, schema),
-          required: schema.requiredKeys.contains(key),
+          required: member.required,
         );
         if (field.advanced) {
           advanced.add(control);
@@ -455,6 +458,11 @@ class _Control extends StatelessWidget {
     );
     final choices = form.choicesFor?.call(slot);
     final part = partAt(form.model, path);
+    final answer = part?.answer;
+    // A part standing beside the field is drawn by its holder.
+    if (answer is FormPartReady && answer.beside && part?.schema != null) {
+      return SizedBox.shrink(key: Key('form-field-$path'));
+    }
     final Widget control;
     if (part != null) {
       control = _PartControl(form, path, schema, part.answer, part.schema);

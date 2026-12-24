@@ -302,21 +302,97 @@ class FormModel extends ChangeNotifier {
   /// Lays out the members of what is at [path] (`''` for the record), in
   /// sections, in order. [at] is that field's schema, when the caller has
   /// it.
+  ///
+  /// The members of a part standing beside its field follow that field.
   List<FormGroup> layout([String path = '', FieldSchema? at]) {
     final scope = _scopeAt(path, at);
     if (scope == null) return const [];
+    final beside = <String, List<String>>{};
+    for (final MapEntry(key: place, value: state) in _parts.entries) {
+      final compiled = state.compiled;
+      if (compiled == null || !state.beside || ownerPath(place) != path) {
+        continue;
+      }
+      final last = parsePath(place).last;
+      if (last is KeyStep) beside[last.key] = _besideOrder(compiled);
+    }
     return [
       for (final group in intake.layout(scope.schema, scope.form))
         () {
           final section = (group['section'] as Map?)?.cast<String, Object?>();
+          final fields = (group['fields'] as List).cast<String>();
           return FormGroup(
             id: section?['id'] as String? ?? '',
             title: section?['title'] as String? ?? '',
             help: section?['description'] as String? ?? '',
-            fields: (group['fields'] as List).cast<String>(),
+            fields: beside.isEmpty
+                ? fields
+                : [
+                    for (final key in fields) ...[key, ...?beside[key]],
+                  ],
           );
         }(),
     ];
+  }
+
+  /// A beside part's members in the order its own form lays them out.
+  List<String> _besideOrder(_Compiled compiled) => compiled.order ??= [
+    for (final group in intake.layout(
+      compiled.scope.schema,
+      compiled.scope.form,
+    ))
+      ...(group['fields'] as List).cast<String>(),
+  ];
+
+  /// The field at [holder] with a ready part beside it declaring [key],
+  /// and that part; `null` when none does.
+  (String, _Compiled)? _beside(String holder, String key) {
+    for (final MapEntry(key: place, value: state) in _parts.entries) {
+      final compiled = state.compiled;
+      if (compiled != null &&
+          state.beside &&
+          ownerPath(place) == holder &&
+          compiled.schema.member(key) != null) {
+        return (place, compiled);
+      }
+    }
+    return null;
+  }
+
+  /// The schema of the member [key] of what is at [path], whose schema is
+  /// [at]: its own, or that of a part standing beside a field there, with
+  /// whether it is required, its schema as written and the part's id.
+  ({
+    FieldSchema schema,
+    Map<String, Object?> node,
+    bool required,
+    _Compiled? part,
+    String? partId,
+  })?
+  _memberOf(String path, FieldSchema at, String key) {
+    final own = at.member(key);
+    final properties = at.node['properties'];
+    final raw = properties is Map ? properties[key] : null;
+    if (own != null && raw is Map) {
+      return (
+        schema: own,
+        node: raw.cast<String, Object?>(),
+        required: at.requiredKeys.contains(key),
+        part: null,
+        partId: null,
+      );
+    }
+    final found = _beside(path, key);
+    if (found == null) return null;
+    final (place, compiled) = found;
+    final node = (compiled.scope.schemaJson['properties'] as Map)[key] as Map;
+    return (
+      schema: compiled.schema.member(key)!,
+      node: node.cast<String, Object?>(),
+      required: compiled.schema.requiredKeys.contains(key),
+      part: compiled,
+      partId: _parts[place]!.id,
+    );
   }
 
   /// The schema of the field at [path].
@@ -333,7 +409,8 @@ class FormModel extends ChangeNotifier {
   /// The form's hints for [key] (a member, or `owner.member` for a
   /// variant's field) of what is at [path].
   FieldHints hints(String path, String key, [FieldSchema? at]) {
-    final fields = _scopeAt(path, at)?.formJson['fields'];
+    final fields = (_beside(path, key)?.$2.scope ?? _scopeAt(path, at))
+        ?.formJson['fields'];
     final found = fields is Map ? fields[key] : null;
     return FieldHints(found is Map ? found.cast<String, Object?>() : const {});
   }
@@ -354,7 +431,8 @@ class FormModel extends ChangeNotifier {
             _hasPasswordWidget(own.scope.formJson))) {
       return true;
     }
-    final fields = _scopeAt(path, at)?.formJson['fields'];
+    final fields = (_beside(path, key)?.$2.scope ?? _scopeAt(path, at))
+        ?.formJson['fields'];
     return fields is Map &&
         fields.entries.any(
           (entry) =>
@@ -364,8 +442,15 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Whether [key] of what is at [path] shows now, by what it holds.
+  ///
+  /// A member of a part standing beside a field is hidden with that field.
   bool isVisible(String path, String key, [FieldSchema? at]) {
-    final scope = _scopeAt(path, at);
+    final beside = _beside(path, key);
+    if (beside != null) {
+      final last = parsePath(beside.$1).last;
+      if (last is KeyStep && !isVisible(path, last.key, at)) return false;
+    }
+    final scope = beside?.$2.scope ?? _scopeAt(path, at);
     if (scope == null) return true;
     final held = path.isEmpty ? tree : _at(path);
     if (held != null && held.tag == guatiao.Tag.map) {
@@ -768,6 +853,7 @@ class FormModel extends ChangeNotifier {
     final place = visit.path;
     final state = _parts[place];
     final id = answer?.id;
+    if (answer is FormPartReady) _checkBeside(place, answer, visit.scopeSchema);
     if (state == null) {
       if (answer == null) return false;
       final fresh = _parts[place] = _PartState(id, answer);
@@ -786,7 +872,15 @@ class FormModel extends ChangeNotifier {
     if (state.switchedIn == _round) return false;
     final kept = _kept[place] ??= {};
     kept.remove(state.id)?.close();
-    kept[state.id] = _take(_regionOf(place, state), place);
+    kept[state.id] = _take(
+      _regionOf(
+        place,
+        state,
+        beside: answer is FormPartReady ? answer.beside : state.beside,
+        holder: visit.scopeSchema,
+      ),
+      place,
+    );
     state
       ..id = id
       ..answer = answer
@@ -811,8 +905,9 @@ class FormModel extends ChangeNotifier {
     state.compiled = compiled;
     if (compiled.heldGiven) return;
     compiled.heldGiven = true;
+    final anchor = answer.beside ? ownerPath(place) : place;
     for (final relative in answer.held) {
-      final path = _join(place, relative);
+      final path = _join(anchor, relative);
       parsePath(path);
       _remove(path);
       _held.add(path);
@@ -825,8 +920,7 @@ class FormModel extends ChangeNotifier {
       final problem = intake.check(scope.schema, scope.form);
       if (problem != null) {
         throw StateError(
-          'The form of part ${answer.id} does not fit its schema: '
-          '${problem['message']}',
+          'The form of part ${answer.id} does not fit: ${problem['message']}',
         );
       }
     } catch (_) {
@@ -838,7 +932,48 @@ class FormModel extends ChangeNotifier {
   }
 
   /// The paths what [state]'s part holds lies at or under.
-  List<String> _regionOf(String place, _PartState state) => [place];
+  /// For a part beside its field, the holder's members its schema does not
+  /// declare, but those another part beside a field there declares.
+  List<String> _regionOf(
+    String place,
+    _PartState state, {
+    required bool beside,
+    required FieldSchema holder,
+  }) {
+    if (!beside) return [place];
+    final owner = ownerPath(place);
+    final held = owner.isEmpty ? tree : _at(owner);
+    final keys = <String>{
+      if (held != null && held.tag == guatiao.Tag.map) ...held.asMap().keys,
+      ...?state.compiled?.schema.memberKeys,
+    };
+    return [
+      for (final key in keys)
+        if (holder.member(key) == null &&
+            !_parts.entries.any(
+              (other) =>
+                  other.key != place &&
+                  other.value.beside &&
+                  ownerPath(other.key) == owner &&
+                  other.value.compiled?.schema.member(key) != null,
+            ))
+          memberPath(owner, key),
+    ];
+  }
+
+  /// Compiles [answer] for [place] and refuses a part beside its field that
+  /// declares a key [holder] declares too.
+  void _checkBeside(String place, FormPartReady answer, FieldSchema holder) {
+    if (!answer.beside) return;
+    final compiled = (_compiled[place] ??= {})[answer.id] ??= _compile(answer);
+    for (final key in compiled.schema.memberKeys) {
+      if (holder.member(key) != null) {
+        throw StateError(
+          'Part ${answer.id} beside $place declares $key, as its holder does',
+        );
+      }
+    }
+  }
 
   /// Moves what lies at or under [roots] out of the tree and the model, in
   /// the wiping allocator, the part of the field at [place] itself aside.
@@ -918,11 +1053,23 @@ class FormModel extends ChangeNotifier {
     var longest = -1;
     for (final MapEntry(key: place, value: state) in _parts.entries) {
       final compiled = state.compiled;
-      if (compiled == null || state.beside) continue;
-      if (place.length > longest && isAtOrUnder(path, place)) {
-        found = compiled.scope;
-        relative = _relative(place, path);
-        longest = place.length;
+      if (compiled == null) continue;
+      if (!state.beside) {
+        if (place.length > longest && isAtOrUnder(path, place)) {
+          found = compiled.scope;
+          relative = _relative(place, path);
+          longest = place.length;
+        }
+        continue;
+      }
+      final holder = ownerPath(place);
+      for (final key in compiled.schema.memberKeys) {
+        final root = memberPath(holder, key);
+        if (root.length > longest && isAtOrUnder(path, root)) {
+          found = compiled.scope;
+          relative = _relative(holder, path);
+          longest = root.length;
+        }
       }
     }
     return (found, relative);
@@ -1453,6 +1600,8 @@ class FormModel extends ChangeNotifier {
       if (visit.hidden) continue;
       if (except.any((skipped) => isAtOrUnder(path, skipped))) continue;
       if (_underHeld(path)) continue;
+      // A field whose part stands beside it holds nothing of its own.
+      if (visit.part?.beside == true && visit.part?.compiled != null) continue;
       // A field drawn whole answers for what is typed in its entries too;
       // one whose members are walked answers for itself alone.
       var typed = false;
@@ -1672,20 +1821,19 @@ class FormModel extends ChangeNotifier {
       void members(String at, FieldSchema scope, Map<String, Object?> root) {
         for (final group in layout(at, scope)) {
           for (final key in group.fields) {
-            final member = scope.member(key);
-            final raw = (scope.node['properties'] as Map)[key];
-            if (member == null || raw is! Map) continue;
+            final member = _memberOf(at, scope, key);
+            if (member == null) continue;
             visit(
               memberPath(at, key),
-              raw.cast<String, Object?>(),
-              member,
-              required: scope.requiredKeys.contains(key),
+              member.node,
+              member.schema,
+              required: member.required,
               hidden: !isVisible(at, key, scope),
               scopePath: at,
               scopeSchema: scope,
               relative: key,
-              root: root,
-              depth: innerDepth,
+              root: member.part?.scope.schemaJson ?? root,
+              depth: member.part == null ? innerDepth : innerDepth + 1,
             );
           }
         }
@@ -1732,20 +1880,19 @@ class FormModel extends ChangeNotifier {
 
     for (final group in layout()) {
       for (final key in group.fields) {
-        final member = schema.member(key);
-        final raw = (schema.node['properties'] as Map?)?[key];
-        if (member == null || raw is! Map) continue;
+        final member = _memberOf('', schema, key);
+        if (member == null) continue;
         visit(
           memberPath('', key),
-          raw.cast<String, Object?>(),
-          member,
-          required: schema.requiredKeys.contains(key),
+          member.node,
+          member.schema,
+          required: member.required,
           hidden: !isVisible('', key),
           scopePath: '',
           scopeSchema: schema,
           relative: key,
-          root: schema.node,
-          depth: 0,
+          root: member.part?.scope.schemaJson ?? schema.node,
+          depth: member.part == null ? 0 : 1,
         );
       }
     }
@@ -2026,7 +2173,17 @@ class FormModel extends ChangeNotifier {
     walk('', schema);
     for (final MapEntry(key: place, value: state) in _parts.entries) {
       final compiled = state.compiled;
-      if (compiled != null && !state.beside) walk(place, compiled.schema);
+      if (compiled == null) continue;
+      if (!state.beside) {
+        walk(place, compiled.schema);
+        continue;
+      }
+      final holder = ownerPath(place);
+      for (final key in compiled.schema.memberKeys) {
+        final here = memberPath(holder, key);
+        paths.add(here);
+        walk(here, compiled.schema.member(key)!);
+      }
     }
     paths.sort((a, b) => b.length.compareTo(a.length));
     for (final path in paths) {
@@ -2207,6 +2364,20 @@ FormFieldSlot formFieldSlot({
   sensitive: sensitive,
 );
 
+/// The member [key] of what [model] holds at [path], whose schema is [at]:
+/// its schema, whether it is required, and the id of the part beside a
+/// field it belongs to. For the view.
+({FieldSchema schema, bool required, String? partId})? memberAt(
+  FormModel model,
+  String path,
+  FieldSchema at,
+  String key,
+) {
+  final found = model._memberOf(path, at, key);
+  if (found == null) return null;
+  return (schema: found.schema, required: found.required, partId: found.partId);
+}
+
 /// The part the field at [path] of [model] has, and its schema while it
 /// is ready; `null` for an ordinary field. For the view.
 ({FormPart answer, FieldSchema? schema})? partAt(FormModel model, String path) {
@@ -2327,6 +2498,9 @@ class _Compiled {
 
   /// Whether its held paths were taken in.
   bool heldGiven = false;
+
+  /// Its members as its form lays them out, once asked.
+  List<String>? order;
 }
 
 /// What a part not chosen holds: its values, in the wiping allocator, and
