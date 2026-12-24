@@ -39,6 +39,14 @@ InputDecoration _decoration(
   );
 }
 
+/// What the empty box of the field at [path] shows for its default: the
+/// app's word for it holding nothing, else the default's text; `null` with
+/// no default.
+String? _defaultHint(_FormContext form, String path, FieldSchema schema) {
+  final shown = _defaultText(form.words, schema);
+  return shown == null ? null : form.unsetOf(path, schema) ?? shown;
+}
+
 /// How a field's default reads in an empty box.
 String? _defaultText(FormWords words, FieldSchema schema) {
   final shown = switch (schema.defaultValue) {
@@ -246,7 +254,7 @@ class _TextControlState extends State<_TextControl> {
     final hint = held
         ? words.secretHeld
         : widget.form.placeholderOf(path, schema, widget.hints) ??
-              _defaultText(words, schema);
+              _defaultHint(widget.form, path, schema);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync(model.text(widget.path) ?? '');
     return TextField(
@@ -396,7 +404,10 @@ class _SecretViewState extends State<_SecretView> {
         widget.form,
         widget.path,
         widget.schema,
-        hint: !held ? widget.form.words.notSet : null,
+        hint: !held
+            ? widget.form.unsetOf(widget.path, widget.schema) ??
+                  widget.form.words.notSet
+            : null,
         suffixIcon: !held
             ? null
             : Row(
@@ -611,11 +622,12 @@ class _Choice extends StatelessWidget {
 
     final labels = [
       if (!required)
-        schema.hasDefault
-            ? form.words.defaultIs(
-                labelOf?.call(fallback) ?? schema.labelOf(fallback),
-              )
-            : form.words.notSet,
+        form.unsetOf(path, schema) ??
+            (schema.hasDefault
+                ? form.words.defaultIs(
+                    labelOf?.call(fallback) ?? schema.labelOf(fallback),
+                  )
+                : form.words.notSet),
       for (var at = 0; at < values.length; at++) label(at),
     ];
     final dropdown = DropdownButtonFormField<int>(
@@ -724,11 +736,12 @@ class _RadioChoice extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    schema.hasDefault
-                        ? form.words.defaultIs(
-                            schema.labelOf(schema.defaultValue),
-                          )
-                        : form.words.notSet,
+                    form.unsetOf(path, schema) ??
+                        (schema.hasDefault
+                            ? form.words.defaultIs(
+                                schema.labelOf(schema.defaultValue),
+                              )
+                            : form.words.notSet),
                   ),
                 ),
               for (var at = 0; at < values.length; at++)
@@ -813,7 +826,10 @@ class _PickerState extends State<_Picker> {
       final values = <String>[
         ...{...offered, ?stored}..remove(''),
       ];
-      final none = _defaultText(form.words, schema) ?? form.words.none;
+      final none =
+          form.unsetOf(path, schema) ??
+          _defaultText(form.words, schema) ??
+          form.words.none;
       return DropdownButtonFormField<String>(
         key: form.keyAt('form-field-', path),
         isExpanded: true,
@@ -901,13 +917,13 @@ class _PickerState extends State<_Picker> {
                         form,
                         path,
                         schema,
-                        hint: _defaultText(form.words, schema),
+                        hint: _defaultHint(form, path, schema),
                       )
                     : _decoration(
                         form,
                         path,
                         schema,
-                        hint: _defaultText(form.words, schema),
+                        hint: _defaultHint(form, path, schema),
                       ).copyWith(errorText: refused),
                 // A held unavailable choice is locked, and an unavailable
                 // one typed in is not taken.
@@ -995,7 +1011,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
             widget.form,
             widget.path,
             schema,
-            hint: _defaultText(widget.form.words, schema),
+            hint: _defaultHint(widget.form, widget.path, schema),
             suffix: widget.form.unitOf(widget.path, schema, widget.hints),
           ),
           onSubmitted: widget.form.submitted(widget.path),
@@ -1053,6 +1069,7 @@ class _ArmChoice extends StatelessWidget {
     final current = usesMembers ? _memberValue : model.text(path) ?? '';
     final heldReason = usesMembers ? null : form.choiceReason(path, current);
     final memberLabel = member.title.isEmpty ? form.words.custom : member.title;
+    final unchosen = form.unsetOf(path, schema) ?? form.words.byDefault;
     String label(String word) => schema.wordArm!.labelOf(word);
     // What is held but not offered (a word the schema does not list, a
     // number) is listed too, so the box can show it.
@@ -1072,13 +1089,13 @@ class _ArmChoice extends StatelessWidget {
           initialValue: current,
           decoration: _decoration(form, path, schema),
           selectedItemBuilder: (context) => [
-            Text(form.words.byDefault),
+            Text(unchosen),
             for (final word in words) Text(label(word)),
             if (unlisted != null) Text(unlisted),
             Text(memberLabel),
           ],
           items: [
-            DropdownMenuItem(value: '', child: Text(form.words.byDefault)),
+            DropdownMenuItem(value: '', child: Text(unchosen)),
             for (final word in words)
               DropdownMenuItem(
                 value: word,
@@ -1141,8 +1158,9 @@ class _VariantChoice extends StatelessWidget {
         ? null
         : form.choiceReason(path, arms[current].name);
     final editable = form.canEdit(path, schema) && heldReason == null;
+    final unchosen = form.unsetOf(path, schema) ?? form.words.notSet;
     final labels = [
-      if (!control.required) form.words.notSet,
+      if (!control.required) unchosen,
       for (final arm in arms) arm.label,
     ];
     // A new arm drops the fields it does not declare, so the choice waits
@@ -1199,7 +1217,7 @@ class _VariantChoice extends StatelessWidget {
           ],
           items: [
             if (!control.required)
-              DropdownMenuItem(value: -1, child: Text(form.words.notSet)),
+              DropdownMenuItem(value: -1, child: Text(unchosen)),
             for (var i = 0; i < arms.length; i++)
               DropdownMenuItem(
                 value: i,
@@ -1415,7 +1433,7 @@ class _BytesControl extends StatelessWidget {
     final save = form.onSaveBytes;
     final words = form.words;
     final size = !present
-        ? words.empty
+        ? form.unsetOf(path, schema) ?? words.empty
         : secret
         ? words.held
         : words.bytes(bytes?.length ?? 0);
@@ -1558,7 +1576,9 @@ class _ListOfValuesState extends State<_ListOfValues> {
         if (!entries.contains(value)) value,
     ];
     final words = form.words;
-    final fallback = _defaultText(words, widget.schema);
+    final fallback =
+        form.unsetOf(path, widget.schema) ??
+        (secret ? null : _defaultText(words, widget.schema));
     final editable = form.canEdit(path, widget.schema);
     final isNumber = items.isInteger || items.isNumber;
     Widget withReason(Widget chip, String? reason) => reason == null
@@ -1635,7 +1655,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
               }(),
           ],
         ),
-        if (entries.isEmpty && !secret && fallback != null)
+        if (entries.isEmpty && fallback != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(fallback, style: theme.textTheme.bodySmall),
@@ -1732,7 +1752,10 @@ class _ReadOnlyListUnion extends StatelessWidget {
       problem: form.problemAt(path),
       children: [
         if (entries.isEmpty)
-          Text(form.words.notSet, style: Theme.of(context).textTheme.bodySmall)
+          Text(
+            form.unsetOf(path, schema) ?? form.words.notSet,
+            style: Theme.of(context).textTheme.bodySmall,
+          )
         else
           Wrap(
             spacing: 6,

@@ -360,6 +360,11 @@ class _FormContext {
   String? placeholderOf(String path, FieldSchema schema, FieldHints? hints) =>
       words.textOf(path, schema)?.placeholder ?? hints?.placeholder;
 
+  /// What the field at [path] is called while it holds nothing, by the app,
+  /// or `null` to keep the form's words.
+  String? unsetOf(String path, FieldSchema schema) =>
+      words.textOf(path, schema)?.unset;
+
   /// The host's problem with [path], else the model's own.
   String? problemAt(String path) => problems[path] ?? model.issues[path];
 
