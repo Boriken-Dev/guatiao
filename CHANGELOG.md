@@ -2202,6 +2202,25 @@ write now.
 
 ### Changed
 
+- **A refusal names the keyword that refused and its limit.** The map
+  `guatiao_schema_validate` writes holds `keyword` and `limit` after
+  `expected`: the JSON Schema keyword as the schema spells it (`minimum`,
+  `maxLength`, `pattern`, `enum`, `required`, `x-variant-tag`...) and that
+  keyword's own value copied from the schema, its number's exact text kept
+  (the missing member's name for `required`, the arms' names for
+  `x-variant-tag`; no `limit` for a keyword whose value is a subschema;
+  neither key where no keyword refused, as for a tree nested too deep).
+  `docs/encodings.md` states it, and `crates/guatiao/tests/vectors/refusals.json`
+  is run by the Rust, Python, Dart and Node suites. In Rust,
+  `ValidationError::BadValue` carries `refusal: Option<Refusal>`
+  (`Refusal::keyword`, `limit`); the wire receiver's invalid detail holds
+  both, and so does each binding's type for it (`Invalid` in Python, Node
+  and Dart, `Refused` in Go and Julia, the receiver's refusal in R, MATLAB
+  and Octave, and Fortran). guatiao-intake's `validate_texts` and
+  `guatiao_intake_check` say the same of a store's and a condition's
+  refusal (`FormError::ConditionRefused` carries `refusal`).
+  `guatiao_flutter`'s `FormWords.invalid(field, refusal)` takes a
+  `FormRefusal` with the keyword and limit beside `expected` and `message`.
 - **A library through which records crossed stays mapped.** From the
   first record lent through its slots, the `unload` slot `providers!`
   writes answers `GUATIAO_ERR_BUSY` for good, so `unload` and `collect`

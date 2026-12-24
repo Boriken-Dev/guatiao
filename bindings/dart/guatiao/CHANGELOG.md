@@ -104,6 +104,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`validate` names the keyword that refused and its limit**:
+  `keyword` and `limit` after `expected` in the map it answers, and on the
+  wire receiver's `Invalid`.
 - **A generated kind states each slot's C signature** (`Kind.signature`,
   in the gate's letters) and brackets a remote's call with `gateEnter` and
   `gateLeave` from `package:guatiao/kind_glue.dart`: regenerate a kind's

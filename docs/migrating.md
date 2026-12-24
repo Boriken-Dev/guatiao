@@ -402,6 +402,19 @@ read and edited as schemas with `any_of`, `any_of_mut`, `set_any_of` and
 `remove_any_of`. An `anyOf` that is not a list of schemas is still carried
 and written back unchanged.
 
+### `ValidationError::BadValue` carries the keyword that refused
+
+`BadValue` holds `refusal: Option<Refusal>` beside `key` and `expected`:
+the keyword that refused and its limit. A pattern that named the two
+fields names the third or ends in `..`, and code that built a `BadValue`
+gives it a `refusal` (`None` where no keyword stands behind it, or
+`Refusal::new(keyword, limit)`).
+
+```text
+before   ValidationError::BadValue { key, expected }
+now      ValidationError::BadValue { key, expected, .. }
+```
+
 ### Refused where they used to pass
 
 - **A field key declared twice**: `SchemaBuilder::finish`,
@@ -1021,6 +1034,12 @@ now      unflatten(schema, "port", {"port": "5900"})  ->  5900     (a number)
 
 The grammar is "A value in a flat store" in
 [encodings](encodings.md#a-value-in-a-flat-store).
+
+### `FormError::ConditionRefused` carries the keyword that refused
+
+It holds `refusal: Option<Refusal>` after `expected`, as
+`ValidationError::BadValue` does: a pattern naming its fields names it or
+ends in `..`.
 
 ## The C surface
 

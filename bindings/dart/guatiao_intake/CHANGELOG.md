@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`check` and `validateTexts` name the keyword that refused and its
+  limit**: `keyword` and `limit` after `expected` in a refusal's map.
 - **The flat store holds every value**: `unflatten` reads each leaf typed
   by its field (a number, a bool, bytes from base64, an open value from
   JSON), `flatten` writes bytes as base64 and an open value as compact
