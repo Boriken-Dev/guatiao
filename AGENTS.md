@@ -589,7 +589,10 @@ Four workflows:
   Julia's LTS and current release on the three platforms, with the C
   greeter, the guatiao-source-py bridge and the Go library file, a stated skip
   failing the job, then `GuatiaoSerde`'s and `GuatiaoIntake`'s, each in a
-  temporary environment holding the core from the checkout. Its `r` job
+  temporary environment holding the core from the checkout. Its
+  `julia-source` job runs `crates/guatiao-source-julia`'s tests on the same
+  versions and platforms, from a Rust, a C, a Python and a Julia host, a
+  stated skip failing the job. Its `r` job
   runs `R CMD check` of `bindings/r/guatiao` on R 4.2 and the current release on
   the three platforms, with every greeter the `julia` job has, a stated
   skip or a check WARNING failing the job, then installs it and checks

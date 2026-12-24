@@ -645,6 +645,54 @@ jobs:
         env:
           GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
 
+  julia-source:
+    name: guatiao-source-julia (julia ${{ matrix.julia }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Julia packages served to a Rust host, a C host, a Python host and a
+    # Julia host (refused). Its own workspace, so its tests run here and
+    # nowhere else. A stated skip (no Julia, no compiler, no built file)
+    # fails the job.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        julia: ["lts", "1"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/guatiao-source-julia
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ matrix.julia }}
+      - name: Build the guatiao library the C, Python and Julia hosts load
+        run: cargo build -p guatiao --features load
+      - name: Build the source
+        run: cargo build --manifest-path crates/guatiao-source-julia/Cargo.toml
+      - name: Test, from a Rust host, a C host and a Julia host
+        run: cargo test --manifest-path crates/guatiao-source-julia/Cargo.toml
+        env:
+          GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
+          GUATIAO_REQUIRE_ALL: "1"
+      - name: Test, from a Python host
+        run: |
+          pip install -e "bindings/python/guatiao[dev]"
+          python -m pytest bindings/python/guatiao/tests/test_julia_source.py -rs
+        env:
+          GUATIAO_LIBRARY: ${{ github.workspace }}/target/debug
+          GUATIAO_REQUIRE_ALL: "1"
+
   node:
     name: Node bindings (node${{ matrix.node }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
