@@ -9,7 +9,9 @@ opened when they appear or change, and closed once nothing holds them.
 `guatiao-source-js` is QuickJS as one, serving libraries written as the Node
 binding's providers ([JavaScript without Node](js.md)), and
 `guatiao-source-wasm` one for WebAssembly modules compiled from any language
-([providers compiled to WebAssembly](wasm.md#providers-compiled-to-webassembly)).
+([providers compiled to WebAssembly](wasm.md#providers-compiled-to-webassembly)),
+and `guatiao-source-julia` one for Julia packages
+([serving Julia to any host](julia.md#serving-julia-to-any-host)).
 `guatiao-bridge` is what every such bridge shares, so a bridge for a new
 language is its runtime and its value conversion, and nothing else.
 The Rhai source ([rhai.md](rhai.md)) is a worked example of a pinned
@@ -145,7 +147,7 @@ a host that applies its own profile.
 
 A source lists the manifests of its own type and passes over those of
 guatiao's sources (`manifest::TYPES`: `python`, `js`, `lua`, `wasm`,
-`rhai`); one with no `type`, or a type that is neither, is listed and
+`rhai`, `julia`); one with no `type`, or a type that is neither, is listed and
 refused when opened. A bridge of your own picks a type no other source
 uses, as `guatiao::source!` names it; guatiao's sources report its
 manifests as naming none of theirs, so keep its libraries in directories

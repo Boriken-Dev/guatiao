@@ -35,3 +35,12 @@ The example host, [`../julia_host`](../julia_host/), does so. Any host in
 the same process, written in any language, calls these providers through
 the same tables it calls a Rust or C library's through: the binding's
 tests have the Rust caller in `greeter_caller` do it.
+
+## In any host
+
+A host that does not run Julia adds `guatiao-source-julia`
+([`crates/guatiao-source-julia`](../../crates/guatiao-source-julia/)), which
+starts Julia and serves the package by its manifest,
+[`jl_greeter.guatiao`](jl_greeter.guatiao): its `paths` put this directory
+on `LOAD_PATH`, and the source's `load_path` names where `Guatiao` and
+`GreeterKind` are (`bindings/julia`, `examples/greeter_kind/julia`).

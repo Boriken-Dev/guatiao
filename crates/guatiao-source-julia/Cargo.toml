@@ -1,0 +1,52 @@
+[package]
+name = "guatiao-source-julia"
+description = "A guatiao source of Julia packages: any guatiao host loads providers written in Julia"
+version = "0.0.0-alpha.1"
+edition = "2024"
+rust-version = "1.89"
+repository = "https://github.com/Boriken-Dev/guatiao"
+license = "MPL-2.0"
+readme = "README.md"
+# Not published until its first release is decided.
+publish = false
+exclude = [".*", "*.local.*"]
+
+# A workspace of its own, as the other sources are: its tests need a Julia
+# installation, which no other crate here does.
+[workspace]
+
+[lib]
+name = "guatiao_source_julia"
+# Only a cdylib: what a host maps with `add_source_file`. Nothing links it,
+# and nothing links Julia: libjulia is opened when the first library opens.
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["derive"] }
+# Manifests, stamps, refresh and the source table: Julia is its engine,
+# and the Julia binding builds its own kind tables, so it needs no mechanism.
+guatiao-bridge = { path = "../guatiao-bridge", version = "=0.0.0-alpha.1", features = ["yaml"] }
+
+# Opening libjulia and finding this file's own path.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load", "provider"] }
+# The kinds the Julia greeters serve.
+greeter_kind = { path = "../../examples/greeter_kind" }
+
+# A process per case: one Julia per process, and a case that hangs is
+# killed rather than waited for.
+[[test]]
+name = "cases"
+harness = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+std_instead_of_core = "warn"
+std_instead_of_alloc = "warn"
+alloc_instead_of_core = "warn"

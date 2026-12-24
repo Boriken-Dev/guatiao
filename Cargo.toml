@@ -30,6 +30,7 @@ members = [
 ]
 # Each its own workspace: the page builds only for wasm32, the Python
 # bridge needs a Python to link against, which nothing else here does,
+# the Julia source's tests need a Julia installation,
 # the Lua crates choose one Lua each, by exclusive features, the
 # JavaScript source compiles QuickJS, the Rhai source builds Rhai and
 # libffi, and the WebAssembly source, its Rust guest crate and example
@@ -40,6 +41,7 @@ members = [
 exclude = [
     "examples/wire_over_webtransport/client",
     "crates/guatiao-source-py",
+    "crates/guatiao-source-julia",
     "crates/guatiao-source-lua",
     "crates/guatiao-source-js",
     "crates/guatiao-source-wasm",

@@ -22,6 +22,7 @@ public surface); this file is about the repository.
 | `crates/guatiao/src/library/foreign/` | the foreign loader (`static-dlopen`, which `load` turns on): a statically linked Linux host loads native libraries through the system's own `ld.so`, handed a program written in memory (`helper.rs`: headers and tables, no code; nothing compiled or linked at build time), entered on a thread that becomes the foreign C library's first; library code runs on its workers through stubs (`world.rs`, `bare.rs`, the code that runs on either side), calls into the host come back to a host thread; the registry uses it by itself on a static host (`Dlopen`); Linux x86_64 and aarch64, nothing elsewhere; its tests are meant for a musl target (`cargo test -p guatiao --features load,provider --target x86_64-unknown-linux-musl --test foreign`, or aarch64, with `GUATIAO_LIBRARY_DIR` naming `derived_greeter` built for glibc), and `examples/channel_echo`'s `rust_echo` runs the channel rules through it the same way |
 | `examples/channel_echo/` | an echo provider of the channel (a cdylib keeping every rule from a thread of its own); `kind/` is `channel_echo_kind`, the provider kind that starts a channel from a sink, with its header and description; `tests/rules/` is the rule suite every echo and host runs (`hold_every_rule`; `hold_every_inline_rule` for a provider with no thread of its own), `tests/planted_breaks.rs` shows each rule's test failing on a provider that breaks it, `tests/c/host.c` is a C host; `python/`, `node/` (QuickJS and Node) and `lua/` are the echo in those languages, run from `crates/guatiao-source-{py,js,lua}/tests/channel.rs`; `bindings/python/guatiao/tests/test_channel.py` and `bindings/node/guatiao/test/channel.test.ts` are hosts in those languages receiving on the echo's thread |
 | `crates/guatiao-source-py/` | a source of libraries written in Python: a cdylib exporting `guatiao_source`, built with pyo3 for the stable ABI; a workspace of its own (no other build needs a Python to link), not published |
+| `crates/guatiao-source-julia/` | a source of libraries written in Julia: a cdylib exporting `guatiao_source` that opens libjulia at run time (nothing links Julia) and serves packages written with the Julia binding's `@provider` through `Guatiao.library_of`; Julia runs once per process on a thread of its own, parked in a GC-safe region between requests, and a provider's slots are called from any host thread; `src/serve.jl` is the Julia half; a workspace of its own, not published; `tests/cases.rs` runs each case in a process of its own under a time limit (a Rust host, a C host, a Julia host, the refusals, collections from several threads), `tests/julia/` holds the packages and manifests they use, the Python host's test is `bindings/python/guatiao/tests/test_julia_source.py` |
 | `crates/guatiao-source-lua/` | a source of libraries written in Lua (a guatiao-bridge engine, Lua built in from C: `lua54` default, `lua55`, `luau`), and Lua's side of guatiao (values, handles on kinds, a registry) the loadable module builds on; cdylib + rlib, a workspace of its own (exclusive Lua features), not published |
 | `crates/guatiao-source-js/` | a source of libraries written in JavaScript, run by QuickJS (rquickjs) built into the file: a cdylib exporting `guatiao_source`, libraries written as the Node binding's providers; a workspace of its own (no other build needs a C compiler for QuickJS), not published; its tests are in `crates/guatiao-source-js/tests`, the Python host's in `bindings/python/guatiao/tests/test_js_source.py` |
 | `examples/js_provider/` | `quickjs_greeter/`, a library in JavaScript that runs under the Node binding and the guatiao-source-js source, and `quickjs_trees/`, one taking trees as plain data; `README.md` has the commands |
@@ -57,7 +58,7 @@ public surface); this file is about the repository.
 | `examples/go_host/` | a host program in Go: scans for greeters in any language, registers the Go library, optionally adds `guatiao-source-py`, calls every slot; its tests call the Rust, C, Python and Go greeters both ways |
 | `examples/go_provider/` | `go_greeter/`, a library written in Go (the package is the library), and `cshared/`, the same as a `-buildmode=c-shared` file the Rust example host scans |
 | `examples/julia_host/` | a host program in Julia: scans for greeters in any language, registers the Julia library, optionally adds `guatiao-source-py`, calls every slot; the binding's tests run it |
-| `examples/julia_provider/` | `JlGreeter/`, a library written in Julia (the package is the library) |
+| `examples/julia_provider/` | `JlGreeter/`, a library written in Julia (the package is the library), and `jl_greeter.guatiao`, the manifest guatiao-source-julia serves it by |
 | `examples/r_host/` | a host program in R: scans for greeters in any language, registers the R library, optionally adds `guatiao-source-py`, calls every slot; the binding's tests run it |
 | `examples/r_provider/` | `rgreeter/`, a library written in R (the package is the library) |
 | `examples/matlab_host/` | a host program in MATLAB or Octave: scans for greeters in any language, registers the M library, optionally adds `guatiao-source-py`, calls every slot; the binding's tests run it |
@@ -464,6 +465,22 @@ PYO3_PYTHON=python3 cargo build --manifest-path crates/guatiao-source-py/Cargo.t
 GUATIAO_LIBRARY=target/debug cargo test --manifest-path crates/guatiao-source-py/Cargo.toml
 ```
 
+The `guatiao-source-julia` source, against a Julia of the same architecture
+(on Windows ARM64 an x64 build, `--target x86_64-pc-windows-msvc`, as Julia
+ships only for x64). `GUATIAO_JULIA` names the installation, else
+`JULIA_BINDIR` or the `julia` on `PATH`; without one the cases needing
+Julia state a skip (`GUATIAO_REQUIRE_ALL=1` fails it). Each case runs in a
+process of its own; packages precompile into a depot under the target
+directory unless `JULIA_DEPOT_PATH` is set. `GUATIAO_LIBRARY` names the
+guatiao build (with `load`) the C host links; the Python suite finds the
+source in its own `target/debug` (or `GUATIAO_JULIA_SOURCE`):
+
+```bash
+cargo build --manifest-path crates/guatiao-source-julia/Cargo.toml
+GUATIAO_JULIA=$HOME/.local/julia/julia-1.13.2 GUATIAO_LIBRARY=target/debug \
+  cargo test --manifest-path crates/guatiao-source-julia/Cargo.toml
+```
+
 The WebAssembly source, its Rust guest crate and its Go guest package:
 
 ```bash
@@ -572,7 +589,10 @@ Four workflows:
   Julia's LTS and current release on the three platforms, with the C
   greeter, the guatiao-source-py bridge and the Go library file, a stated skip
   failing the job, then `GuatiaoSerde`'s and `GuatiaoIntake`'s, each in a
-  temporary environment holding the core from the checkout. Its `r` job
+  temporary environment holding the core from the checkout. Its
+  `julia-source` job runs `crates/guatiao-source-julia`'s tests on the same
+  versions and platforms, from a Rust, a C, a Python and a Julia host, a
+  stated skip failing the job. Its `r` job
   runs `R CMD check` of `bindings/r/guatiao` on R 4.2 and the current release on
   the three platforms, with every greeter the `julia` job has, a stated
   skip or a check WARNING failing the job, then installs it and checks

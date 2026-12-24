@@ -586,9 +586,11 @@ under its id and keeps it: linked, not mapped, so `unload!` answers
 `WrongKind` and `retire!` takes it out.
 
 A host in this process, written in any language, calls a Julia provider
-through the same table it calls one written in Rust or C. A library file
-written in Julia that any host's scan loads would need Julia embedded in
-it; the package offers none.
+through the same table it calls one written in Rust or C. A host in a
+process not running Julia adds `guatiao-source-julia`, a source file that
+starts Julia and serves packages through `library_of`
+(`crates/guatiao-source-julia/AGENTS.md`); a library file a scan maps
+cannot be written in Julia, whose slots are made at run time.
 
 ## FFI: for a package over another guatiao library
 

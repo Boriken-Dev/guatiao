@@ -1,0 +1,6 @@
+# A package no directory holds; its version is stated, so Julia is asked.
+type = "julia"
+package = "NoSuchPackage"
+version = "1.0.0"
+kinds = ["greeter"]
+paths = ["."]

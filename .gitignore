@@ -24,6 +24,7 @@ CLAUDE*
 /target/
 # The Python bridge is a workspace of its own, with its own build output.
 /crates/guatiao-source-py/target/
+/crates/guatiao-source-julia/target/
 /crates/guatiao-source-lua/target/
 /crates/guatiao-source-js/target/
 /crates/guatiao-source-remote/rdma-tests/target/
