@@ -1,0 +1,172 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'field_schema.dart';
+
+/// What a field is called and how it is explained, in place of its
+/// schema's `title` and `description`: a `null` keeps the schema's own.
+class FieldText {
+  const FieldText({this.title, this.help});
+
+  final String? title;
+  final String? help;
+}
+
+/// Every text a form draws or answers, in English. An app in another
+/// language extends it and overrides what it says; the form asks it for
+/// each text where the text is shown.
+///
+/// A [FormModel] answers its issues in these words, and an
+/// [IntakeFormView] draws with the words of the model it shows.
+class FormWords {
+  const FormWords();
+
+  // --- fields ---------------------------------------------------------------
+
+  /// A title and a help for the field at [path], whose schema is [field],
+  /// in place of the schema's, or `null` to keep the schema's own.
+  FieldText? textOf(String path, FieldSchema field) => null;
+
+  /// A required field's title, as its label shows it.
+  String requiredTitle(String title) => '$title (required)';
+
+  /// What an empty field takes when nothing is given, [shown] being the
+  /// default as the field shows a value.
+  String defaultIs(String shown) => 'Default: $shown';
+
+  /// A boolean default, as [defaultIs] shows it.
+  String get switchedOn => 'on';
+  String get switchedOff => 'off';
+
+  /// A number as a person reads it: a whole one in groups of three.
+  String number(num value) {
+    final text = value.toString();
+    if (value is! int) return text;
+    final out = StringBuffer();
+    for (var index = 0; index < text.length; index++) {
+      if (index > 0 &&
+          (text.length - index) % 3 == 0 &&
+          text[index - 1] != '-') {
+        out.write(',');
+      }
+      out.write(text[index]);
+    }
+    return out.toString();
+  }
+
+  /// Several values in one line, a list's default.
+  String several(List<String> values) => values.join(', ');
+
+  /// An optional field holding nothing, with no default.
+  String get notSet => 'Not set';
+
+  /// A list of choices' empty entry.
+  String get none => 'None';
+
+  /// A union's entry for leaving the field to its default.
+  String get byDefault => 'Default';
+
+  /// A union's arm of fields of its own, when it has no title.
+  String get custom => 'Custom';
+
+  /// Where the fields few people change are folded away.
+  String get moreSettings => 'More settings';
+
+  // --- secrets --------------------------------------------------------------
+
+  /// A secret's empty box, over a secret that is held.
+  String get secretHeld => 'Set; type to replace it';
+
+  /// Showing, and hiding again, what a secret's box holds.
+  String get reveal => 'Show';
+  String get conceal => 'Hide';
+
+  /// Copying a secret shown read-only.
+  String get copy => 'Copy';
+
+  /// Taking a held secret out, and putting it back.
+  String get clearSecret => 'Clear';
+  String get keepSecret => 'Keep the one held';
+
+  // --- bytes ----------------------------------------------------------------
+
+  /// A bytes field holding nothing.
+  String get empty => 'Empty';
+
+  /// A secret's bytes, which show no length.
+  String get held => 'Set';
+
+  /// How many bytes a field holds.
+  String bytes(int count) => '${number(count)} bytes';
+
+  /// Picking a file, handing one out, and emptying the field.
+  String get choose => 'Choose';
+  String get save => 'Save';
+  String get clear => 'Clear';
+
+  // --- groups ---------------------------------------------------------------
+
+  /// Opening a group drawn in a window of its own, as one that may be
+  /// changed or one that may only be seen; and closing it.
+  String get edit => 'Edit';
+  String get view => 'View';
+  String get close => 'Close';
+
+  // --- lists and maps -------------------------------------------------------
+
+  /// The entry at [position] (from 1) of the list titled [title].
+  String entry(String title, int position) => '$title $position';
+
+  /// Adding an entry to the list or map titled [title].
+  String addTo(String title) => 'Add to $title';
+
+  /// The button that adds what is typed.
+  String get add => 'Add';
+
+  /// Taking out [what], an entry as it is shown.
+  String remove(String what) => 'Remove $what';
+
+  /// Taking out the entry at [position] (from 1), whose value is not shown.
+  String removeEntry(int position) => 'Remove entry $position';
+
+  /// The box asking for a new key of the map titled [title].
+  String newKey(String title) => 'Add to $title: name';
+
+  /// The box holding the value under [key] of a map.
+  String valueOf(String key) => 'Value of $key';
+
+  // --- issues ---------------------------------------------------------------
+
+  /// Text that does not read as a boolean.
+  String get notBoolean => 'true or false, please.';
+
+  /// Text that does not read as an integer.
+  String get notWhole => 'A whole number, please.';
+
+  /// Text that does not read as a number.
+  String get notNumber => 'A number, please.';
+
+  /// Text that is not the base64 its field holds bytes in.
+  String get notBase64 => 'Not base64.';
+
+  /// A number below the field's `minimum`, [bound].
+  String atLeast(Object bound) => 'At least $bound.';
+
+  /// A number above the field's `maximum`, [bound].
+  String atMost(Object bound) => 'At most $bound.';
+
+  /// A `required` field, whose schema is [field], holding nothing.
+  String needed(FieldSchema field) => 'This is needed.';
+
+  /// A key the map holds already.
+  String keyTaken(String key) => '$key is there already.';
+
+  /// What the library refuses in a field whose schema is [field]:
+  /// [expected] is what it expects (`text of at least 4 characters`) when
+  /// the refusal is of the field itself, `null` when it is of an entry or
+  /// a member in it, and [message] the library's own English sentence,
+  /// which names that entry or member and never quotes the value.
+  String invalid(FieldSchema field, String? expected, String message) =>
+      expected != null && expected.isNotEmpty ? 'Expects $expected.' : message;
+}

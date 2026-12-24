@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'field_schema.dart';
 import 'form_model.dart';
 import 'paths.dart';
+import 'words.dart';
 
 part 'controls.dart';
 
@@ -129,6 +130,19 @@ class _FormContext {
   final PickBytes? onPickBytes;
   final SaveBytes? onSaveBytes;
 
+  /// The words everything is drawn with: the model's.
+  FormWords get words => model.words;
+
+  /// What the field at [path] is called: the app's title for it, else its
+  /// schema's.
+  String titleOf(String path, FieldSchema schema) =>
+      words.textOf(path, schema)?.title ?? schema.title;
+
+  /// How the field at [path] is explained: the app's help for it, else
+  /// its schema's `description`.
+  String helpOf(String path, FieldSchema schema) =>
+      words.textOf(path, schema)?.help ?? schema.description;
+
   /// The host's problem with [path], else the model's own.
   String? problemAt(String path) => problems[path] ?? model.issues[path];
 
@@ -227,6 +241,7 @@ class _Fields extends StatelessWidget {
       if (basic.isEmpty && advanced.isEmpty) continue;
       children.add(
         _Section(
+          words: model.words,
           id: path.isEmpty ? group.id : '$path/${group.id}',
           title: group.title,
           help: group.help,
@@ -247,6 +262,7 @@ class _Fields extends StatelessWidget {
 /// of only the latter is folded whole.
 class _Section extends StatelessWidget {
   const _Section({
+    required this.words,
     required this.id,
     required this.title,
     required this.help,
@@ -255,6 +271,7 @@ class _Section extends StatelessWidget {
     required this.showAdvanced,
   });
 
+  final FormWords words;
   final String id;
   final String title;
   final String help;
@@ -274,7 +291,9 @@ class _Section extends StatelessWidget {
       childrenPadding: const EdgeInsets.only(bottom: 8),
       children: advanced,
     );
-    if (basic.isEmpty) return folded(title.isEmpty ? 'More settings' : title);
+    if (basic.isEmpty) {
+      return folded(title.isEmpty ? words.moreSettings : title);
+    }
     return Padding(
       key: ValueKey('form-section-$id'),
       padding: const EdgeInsets.only(bottom: 16),
@@ -293,7 +312,7 @@ class _Section extends StatelessWidget {
             ),
           const SizedBox(height: 8),
           ...basic,
-          if (advanced.isNotEmpty) folded('More settings'),
+          if (advanced.isNotEmpty) folded(words.moreSettings),
         ],
       ),
     );

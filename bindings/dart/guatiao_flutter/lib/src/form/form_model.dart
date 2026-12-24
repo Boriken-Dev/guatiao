@@ -10,6 +10,7 @@ import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
+import 'words.dart';
 
 /// The hints a form gives one field: guatiao_intake's `widget`,
 /// `placeholder`, `unit` and, for a field with members, its own `form`.
@@ -71,12 +72,15 @@ class FormModel extends ChangeNotifier {
   /// form guatiao_intake's `forSchema` implies), holding [value]: a plain
   /// Dart map or a `guatiao.Ref` onto one, copied either way.
   ///
+  /// Its issues, and what the view draws, are in [words].
+  ///
   /// Throws [StateError] when the form does not fit the schema, and
   /// [ArgumentError] when [value] is not a map.
   FormModel({
     required Map<String, Object?> schema,
     Map<String, Object?>? form,
     Object? value,
+    this.words = const FormWords(),
   }) : schema = FieldSchema(schema),
        _scope = _Scope.of(schema, form) {
     try {
@@ -116,6 +120,7 @@ class FormModel extends ChangeNotifier {
     required Object schema,
     Object? meta,
     Object? value,
+    FormWords words = const FormWords(),
   }) {
     final schemaJson = _plainMap(schema, 'schema');
     final found = intake.providerForm(schema, meta);
@@ -127,7 +132,12 @@ class FormModel extends ChangeNotifier {
         found.close();
       }
     }
-    return FormModel(schema: schemaJson, form: form, value: value);
+    return FormModel(
+      schema: schemaJson,
+      form: form,
+      value: value,
+      words: words,
+    );
   }
 
   /// Whether any field the schema describes is `x-sensitive` or
@@ -160,6 +170,9 @@ class FormModel extends ChangeNotifier {
 
   /// The schema of the whole record.
   final FieldSchema schema;
+
+  /// The words its issues are in, and the view draws with.
+  final FormWords words;
 
   final _Scope _scope;
   final _scopes = <String, _Scope>{};
@@ -367,7 +380,7 @@ class FormModel extends ChangeNotifier {
     final checked = known != null && identical(known.of, at.node)
         ? known
         : (_fieldSchemas[path] = _HeldSchema(at.node, known));
-    return _validateAgainst(checked.value, held);
+    return _validateAgainst(checked.value, held, at);
   }
 
   /// Refuses [text] typed into the field at [path] for [reason]: nothing is
@@ -421,13 +434,13 @@ class FormModel extends ChangeNotifier {
       return switch (text.trim()) {
         'true' => (true, null),
         'false' => (false, null),
-        _ => (const _Untaken('true or false, please.'), null),
+        _ => (_Untaken(words.notBoolean), null),
       };
     }
     if (at.isInteger) {
       final trimmed = text.trim();
       if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(trimmed)) {
-        return (const _Untaken('A whole number, please.'), null);
+        return (_Untaken(words.notWhole), null);
       }
       final whole = BigInt.parse(trimmed);
       return (_NumberText(whole.toString()), _outOfBoundsWhole(at, whole));
@@ -443,13 +456,13 @@ class FormModel extends ChangeNotifier {
           ? double.tryParse(trimmed)
           : null;
       if (number == null || !number.isFinite) {
-        return (const _Untaken('A number, please.'), null);
+        return (_Untaken(words.notNumber), null);
       }
       final spelled = json.hasMatch(trimmed) ? trimmed : '$number';
       return (_NumberText(spelled), _outOfBounds(at, number));
     }
     if (at.isText) {
-      if (at.isBase64 && !_isBase64(text)) return (text, 'Not base64.');
+      if (at.isBase64 && !_isBase64(text)) return (text, words.notBase64);
       return (text, null);
     }
     final arms = at.arms;
@@ -470,26 +483,26 @@ class FormModel extends ChangeNotifier {
     return (text, null);
   }
 
-  static String? _outOfBounds(FieldSchema at, double number) {
+  String? _outOfBounds(FieldSchema at, double number) {
     final low = at.minimum;
     final high = at.maximum;
     if (low != null && number < FieldSchema.boundToDouble(low)) {
-      return 'At least $low.';
+      return words.atLeast(low);
     }
     if (high != null && number > FieldSchema.boundToDouble(high)) {
-      return 'At most $high.';
+      return words.atMost(high);
     }
     return null;
   }
 
   /// [_outOfBounds] for an integer, compared exactly however large.
-  static String? _outOfBoundsWhole(FieldSchema at, BigInt number) {
+  String? _outOfBoundsWhole(FieldSchema at, BigInt number) {
     final low = at.minimum;
     final high = at.maximum;
     final floor = at.minimumWhole;
     final ceiling = at.maximumWhole;
-    if (floor != null && number < floor) return 'At least $low.';
-    if (ceiling != null && number > ceiling) return 'At most $high.';
+    if (floor != null && number < floor) return words.atLeast(low!);
+    if (ceiling != null && number > ceiling) return words.atMost(high!);
     return null;
   }
 
@@ -714,7 +727,7 @@ class FormModel extends ChangeNotifier {
     final candidate = _valueOf(typed, sensitive: sensitive);
     final String? refused;
     try {
-      refused = _validateAgainst(schemas.items, candidate) ?? issue;
+      refused = _validateAgainst(schemas.items, candidate, itemSchema) ?? issue;
     } finally {
       if (sensitive) candidate.wipe();
       candidate.close();
@@ -813,7 +826,7 @@ class FormModel extends ChangeNotifier {
       return;
     }
     final schemas = _schemasForOneOrMany(path, owner);
-    final issue = _validateAgainst(schemas.whole, held);
+    final issue = _validateAgainst(schemas.whole, held, owner);
     if (issue == null) {
       _issues.remove(path);
     } else {
@@ -821,17 +834,24 @@ class FormModel extends ChangeNotifier {
     }
   }
 
-  static String? _validateAgainst(guatiao.Ref schema, guatiao.Ref value) {
+  /// What [schema], that of [field], refuses in [value], in [words], or
+  /// `null`.
+  String? _validateAgainst(
+    guatiao.Ref schema,
+    guatiao.Ref value,
+    FieldSchema field,
+  ) {
     final problem = guatiao.validate(schema, value);
     if (problem == null) return null;
     final key = problem['key'] as String? ?? '';
-    final expected = problem['expected'] as String?;
-    // A field or item schema passed as the root has an empty key, so the
-    // library's `field '' expects ...` reads better without the empty quotes.
-    if (key.isEmpty && expected != null && expected.isNotEmpty) {
-      return 'Expects $expected.';
-    }
-    return problem['message'] as String? ?? 'Invalid value.';
+    // The field's own schema is checked as the root, with an empty key:
+    // what it expects is said of the field. A refusal of an entry or a
+    // member in it names that one in its message.
+    return words.invalid(
+      field,
+      key.isEmpty ? problem['expected'] as String? : null,
+      problem['message'] as String? ?? '',
+    );
   }
 
   static guatiao.Value _valueOf(Object? value, {required bool sensitive}) {
@@ -864,7 +884,7 @@ class FormModel extends ChangeNotifier {
   /// A key the map holds already is refused, with nothing changed: the
   /// answer says why. `null` once it is added.
   String? addToMap(String path, String key, [Object? value = '']) {
-    if (mapKeys(path).contains(key)) return '$key is there already.';
+    if (mapKeys(path).contains(key)) return words.keyTaken(key);
     if (_at(path)?.tag != guatiao.Tag.map) _put(path, <String, Object?>{});
     _put(keyedPath(path, key), value);
     _changed();
@@ -990,7 +1010,7 @@ class FormModel extends ChangeNotifier {
               _refuses(visit.node, held, visit.descends));
       if (unset) {
         if (visit.required && !visit.schema.hasDefault) {
-          found[path] = 'This is needed.';
+          found[path] = words.needed(visit.schema);
         }
         continue;
       }
@@ -1259,7 +1279,7 @@ class FormModel extends ChangeNotifier {
     }
     final checked = guatiao.Value.fromDart(own);
     try {
-      return _validateAgainst(checked, held);
+      return _validateAgainst(checked, held, FieldSchema(node));
     } finally {
       checked.close();
     }

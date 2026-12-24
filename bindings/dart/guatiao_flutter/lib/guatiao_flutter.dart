@@ -15,3 +15,4 @@ export 'src/form/form_view.dart'
     show ChoicesFor, FieldChoices, IntakeFormView, PickBytes, SaveBytes;
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting;
+export 'src/form/words.dart' show FieldText, FormWords;
