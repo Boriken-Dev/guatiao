@@ -1,0 +1,4 @@
+type = "julia"
+package = "GcChurn"
+kinds = ["greeter"]
+paths = ["."]

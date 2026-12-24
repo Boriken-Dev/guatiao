@@ -1,0 +1,7 @@
+name = "GcChurn"
+uuid = "6b0f3c3e-2d55-4a8e-9a3c-5f0e1d2c7b41"
+version = "0.1.0"
+
+[deps]
+GreeterKind = "9e991860-a3ce-4e7c-afaf-42217d661b0a"
+Guatiao = "b1f2b27c-1136-47bf-954e-12ce17b83e3e"
