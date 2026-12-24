@@ -935,6 +935,7 @@ fn step_in<'a>(
                     expected: format!(
                         "something with members — '{whole}' reads through it as if it had them"
                     ),
+                    refusal: None,
                 }
             } else {
                 ValidationError::UnknownOption {
@@ -963,6 +964,7 @@ fn step_in<'a>(
                  checked until one is chosen",
                 names.join(", ")
             ),
+            refusal: None,
         });
     };
     let wanted = name_of(segment);
@@ -983,6 +985,7 @@ fn step_in<'a>(
                     accepted.join(", ")
                 )
             },
+            refusal: None,
         }
     })
 }

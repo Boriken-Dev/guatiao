@@ -412,7 +412,7 @@ fn describe_validation(error: &ValidationError, alloc: Alloc) -> Option<Value> {
             }
             out.try_set("known", list).ok()?;
         }
-        ValidationError::BadValue { key, expected } => {
+        ValidationError::BadValue { key, expected, .. } => {
             out.try_set("key", text(key)?).ok()?;
             out.try_set("expected", text(expected)?).ok()?;
         }

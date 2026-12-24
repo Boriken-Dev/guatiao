@@ -31,11 +31,11 @@ use core::cmp::Ordering;
 
 use crate::value::convert::TryAsRef;
 
-use super::ValidationError;
 use super::read::{
     FieldRef, Kind, SchemaRef, is_nullable, member_text, members, peel, prefix_items,
 };
 use super::vocab;
+use super::{Refusal, ValidationError};
 use crate::value::alloc::Alloc;
 use crate::value::error::MAX_DEPTH;
 use crate::value::read::bool_or;
@@ -155,56 +155,64 @@ fn read_in(
     if depth >= MAX_DEPTH {
         return Err(too_deep(key));
     }
-    let refused = || bad(key, "memory to hold the value");
+    let no_memory = || bad(key, "memory to hold the value");
     let kind = Kind::read(Some(schema));
     match kind {
         Kind::Str { .. } => Text::new_in(alloc, text)
             .map(Value::from)
-            .map_err(|_| refused()),
+            .map_err(|_| no_memory()),
         Kind::Bool if BOOL_WORDS.contains(&text) => Ok(Value::from(bool_is_true(text))),
-        Kind::Bool => Err(bad(key, "a boolean (1/0, true/false, yes/no)")),
+        Kind::Bool => Err(refused(
+            key,
+            "a boolean (1/0, true/false, yes/no)",
+            by(schema, vocab::TYPE),
+        )),
         Kind::Int { .. } if is_integer_text(text) => Number::new_in(alloc, text)
             .map(Value::from)
-            .map_err(|_| refused()),
-        Kind::Int { .. } => Err(bad(key, "a whole number")),
+            .map_err(|_| no_memory()),
+        Kind::Int { .. } => Err(refused(key, "a whole number", by(schema, vocab::TYPE))),
         Kind::Float { .. } if number_of(text).is_some() => Number::new_in(alloc, text)
             .map(Value::from)
-            .map_err(|_| refused()),
-        Kind::Float { .. } => Err(bad(key, "a number")),
+            .map_err(|_| no_memory()),
+        Kind::Float { .. } => Err(refused(key, "a number", by(schema, vocab::TYPE))),
         Kind::Enum(owner) => {
             match members(owner).find(|(member, _)| member_text(member) == Some(text)) {
-                Some((member, _)) => member.clone_in(alloc).map_err(|_| refused()),
-                None => Err(bad(key, one_of_members(kind))),
+                Some((member, _)) => member.clone_in(alloc).map_err(|_| no_memory()),
+                None => Err(refused(key, one_of_members(kind), enumeration(owner))),
             }
         }
         Kind::Bytes => match crate::value::base64::decode(text) {
             Some(mut bytes) => {
                 let built = Buffer::new_in(alloc, &bytes)
                     .map(Value::from)
-                    .map_err(|_| refused());
+                    .map_err(|_| no_memory());
                 if alloc.is_wiping() {
                     crate::value::wipe::Wipe::wipe(&mut bytes);
                 }
                 built
             }
-            None => Err(bad(key, BYTES_EXPECTED)),
+            None => Err(refused(key, BYTES_EXPECTED, by(schema, vocab::TYPE))),
         },
         Kind::Unknown(_) => match open_value(text, alloc) {
             Some(Ok(value)) => Ok(value),
             Some(Err(())) => Err(bad(key, OPEN_EXPECTED)),
             None => Text::new_in(alloc, text)
                 .map(Value::from)
-                .map_err(|_| refused()),
+                .map_err(|_| no_memory()),
         },
         Kind::Union(any_of) => TryAsRef::<List>::try_as_ref(any_of)
             .map(|list| &list[..])
             .unwrap_or(&[])
             .iter()
             .find_map(|arm| read_in(arm, key, text, alloc, depth + 1).ok())
-            .ok_or_else(|| bad(key, "one of the accepted forms")),
-        Kind::Null => Err(bad(key, "null")),
+            .ok_or_else(|| refused(key, "one of the accepted forms", bare(vocab::ANY_OF))),
+        Kind::Null => Err(refused(key, "null", by(schema, vocab::TYPE))),
         Kind::Missing => Err(bad(key, "a declared kind — this field declares none")),
-        _ => Err(bad(key, "a value written by its members, not as one text")),
+        _ => Err(refused(
+            key,
+            "a value written by its members, not as one text",
+            by(schema, vocab::TYPE),
+        )),
     }
 }
 
@@ -227,11 +235,67 @@ fn open_value(text: &str, alloc: Alloc) -> Option<Result<Value, ()>> {
     }
 }
 
+/// A refusal no keyword stands behind.
 fn bad(key: impl Into<String>, expected: impl Into<String>) -> ValidationError {
+    refused(key, expected, None)
+}
+
+/// A refusal by the keyword `by` names.
+fn refused(
+    key: impl Into<String>,
+    expected: impl Into<String>,
+    by: Option<Refusal>,
+) -> ValidationError {
     ValidationError::BadValue {
         key: key.into(),
         expected: expected.into(),
+        refusal: by,
     }
+}
+
+/// A refusal by `keyword` of `schema` (after the wrappers [`peel`]
+/// removes), its limit the keyword's value copied; `None` when the schema
+/// does not hold the keyword.
+fn by(schema: &Value, keyword: &'static str) -> Option<Refusal> {
+    let value = TryAsRef::<Map>::try_as_ref(peel(schema))?.get(keyword)?;
+    Some(Refusal::new(keyword, Some(value.clone())))
+}
+
+/// A refusal by `keyword` with no limit a person could be told.
+fn bare(keyword: &'static str) -> Option<Refusal> {
+    Some(Refusal::new(keyword, None))
+}
+
+/// A refusal by `keyword` whose limit is a text the schema holds: the
+/// missing member of `required`.
+fn naming(keyword: &'static str, text: &str) -> Option<Refusal> {
+    Some(Refusal::new(
+        keyword,
+        Text::new_in(Alloc::rust(), text).map(Value::from).ok(),
+    ))
+}
+
+/// The refusal of an enumeration: its `enum` list, its `const`, or its
+/// `oneOf` of constants, whichever the schema writes.
+fn enumeration(owner: &Value) -> Option<Refusal> {
+    by(owner, vocab::ENUM)
+        .or_else(|| by(owner, vocab::CONST))
+        .or_else(|| bare(vocab::ONE_OF))
+}
+
+/// The refusal of a tag naming no arm: `x-variant-tag`, its limit the
+/// names the arms go by.
+fn arms_of(kind: Kind<'_>) -> Option<Refusal> {
+    let mut names = List::new_in(Alloc::rust());
+    for arm in kind.arms() {
+        let Ok(name) = Text::new_in(Alloc::rust(), arm.value()) else {
+            return bare(vocab::X_VARIANT_TAG);
+        };
+        if names.try_push(name).is_err() {
+            return bare(vocab::X_VARIANT_TAG);
+        }
+    }
+    Some(Refusal::new(vocab::X_VARIANT_TAG, Some(names.into())))
 }
 
 /// Whether `field` accepts `text`.
@@ -297,7 +361,7 @@ fn against(
     if let Some(excluded) = excluded(schema)
         && against(excluded, key, value, depth + 1, alloc).is_ok()
     {
-        return Err(bad(key, other_than(excluded)));
+        return Err(refused(key, other_than(excluded), bare(vocab::NOT)));
     }
     let kind = Kind::read(Some(schema));
     let own = peel(schema);
@@ -310,13 +374,28 @@ fn against(
         } => {
             // Code points, as JSON Schema counts: `chars`, never `len`.
             let n = value.chars().count() as u64;
-            if min_length.is_some_and(|m| n < m) || max_length.is_some_and(|m| n > m) {
-                return Err(bad(key, lengths(min_length, max_length)));
+            let broken = if min_length.is_some_and(|m| n < m) {
+                Some(vocab::MIN_LENGTH)
+            } else if max_length.is_some_and(|m| n > m) {
+                Some(vocab::MAX_LENGTH)
+            } else {
+                None
+            };
+            if let Some(keyword) = broken {
+                return Err(refused(
+                    key,
+                    lengths(min_length, max_length),
+                    by(own, keyword),
+                ));
             }
             if let Some(pattern) = pattern
                 && !super::pattern::matches(pattern, value)
             {
-                return Err(bad(key, format!("text matching {pattern}")));
+                return Err(refused(
+                    key,
+                    format!("text matching {pattern}"),
+                    by(own, vocab::PATTERN),
+                ));
             }
             Ok(())
         }
@@ -324,16 +403,20 @@ fn against(
             if BOOL_WORDS.contains(&value) {
                 Ok(())
             } else {
-                Err(bad(key, "a boolean (1/0, true/false, yes/no)"))
+                Err(refused(
+                    key,
+                    "a boolean (1/0, true/false, yes/no)",
+                    by(own, vocab::TYPE),
+                ))
             }
         }
         Kind::Int { multiple_of, .. } => {
             if !is_integer_text(value) {
-                return Err(bad(key, "a whole number"));
+                return Err(refused(key, "a whole number", by(own, vocab::TYPE)));
             }
             let bounds = Bounds::read(own);
-            if !bounds.admit(value) {
-                return Err(bad(key, bounds.describe()));
+            if let Some(keyword) = bounds.broken(value) {
+                return Err(refused(key, bounds.describe(), by(own, keyword)));
             }
             // `-0` is zero, and an unsigned Rust type still refuses the
             // spelling: below a minimum of zero, a minus sign is refused.
@@ -342,15 +425,20 @@ fn against(
                     .min
                     .is_some_and(|m| compare(m, "0").is_some_and(Ordering::is_ge))
             {
-                return Err(bad(
+                return Err(refused(
                     key,
                     format!("{}, written without a minus sign", bounds.describe()),
+                    by(own, vocab::MINIMUM),
                 ));
             }
             if let Some(step) = multiple_of
                 && !int_is_multiple(value, step)
             {
-                return Err(bad(key, format!("a multiple of {step}")));
+                return Err(refused(
+                    key,
+                    format!("a multiple of {step}"),
+                    by(own, vocab::MULTIPLE_OF),
+                ));
             }
             Ok(())
         }
@@ -359,27 +447,31 @@ fn against(
             // and `1e999` are not numbers, and NaN would otherwise sail
             // through a bounded range, failing every comparison.
             let Some(x) = number_of(value) else {
-                return Err(bad(key, "a number"));
+                return Err(refused(key, "a number", by(own, vocab::TYPE)));
             };
             let bounds = Bounds::read(own);
-            if !bounds.admit(value) {
-                return Err(bad(key, bounds.describe()));
+            if let Some(keyword) = bounds.broken(value) {
+                return Err(refused(key, bounds.describe(), by(own, keyword)));
             }
             if let Some(step) = multiple_of
                 && !float_is_multiple(x, step)
             {
-                return Err(bad(key, format!("a multiple of {step}")));
+                return Err(refused(
+                    key,
+                    format!("a multiple of {step}"),
+                    by(own, vocab::MULTIPLE_OF),
+                ));
             }
             Ok(())
         }
-        Kind::Enum(_) => {
+        Kind::Enum(owner) => {
             if kind.choices().any(|c| c.value() == value) {
                 Ok(())
             } else {
-                Err(bad(key, one_of_members(kind)))
+                Err(refused(key, one_of_members(kind), enumeration(owner)))
             }
         }
-        Kind::Null => Err(bad(key, "null")),
+        Kind::Null => Err(refused(key, "null", by(own, vocab::TYPE))),
         // THE TEXT FORM OF A TAGGED FIELD IS ITS DISCRIMINANT, and
         // nothing else. Behaviourally identical to an enum over the arm
         // values, which is what lets a flat `?auth=userpass` keep
@@ -391,7 +483,11 @@ fn against(
             if kind.arms().any(|a| a.value() == value) {
                 Ok(())
             } else {
-                Err(bad(key, format!("one of {}", arm_names(kind))))
+                Err(refused(
+                    key,
+                    format!("one of {}", arm_names(kind)),
+                    arms_of(kind),
+                ))
             }
         }
         // ANY arm accepting is enough, which is `anyOf` rather than strict
@@ -406,7 +502,11 @@ fn against(
             {
                 Ok(())
             } else {
-                Err(bad(key, "one of the accepted forms"))
+                Err(refused(
+                    key,
+                    "one of the accepted forms",
+                    bare(vocab::ANY_OF),
+                ))
             }
         }
         // Bytes are written as padded standard base64, the one spelling
@@ -418,7 +518,7 @@ fn against(
                 }
                 Ok(())
             }
-            None => Err(bad(key, BYTES_EXPECTED)),
+            None => Err(refused(key, BYTES_EXPECTED, by(own, vocab::TYPE))),
         },
         // TWO KINDS WITH NO SINGLE-LINE SPELLING: a list needs a
         // separator and an object needs a whole syntax, so there is no
@@ -487,17 +587,35 @@ impl<'a> Bounds<'a> {
         }
     }
 
-    /// Whether the number written as `text` lies within every bound,
-    /// compared exactly: no width, no rounding, so `u64::MAX + 1` is past
-    /// a maximum of `u64::MAX` and `1.5` is past a maximum of `1`.
-    fn admit(&self, text: &str) -> bool {
+    /// The keyword of the first bound the number written as `text` lies
+    /// outside, or `None` within every one, compared exactly: no width, no
+    /// rounding, so `u64::MAX + 1` is past a maximum of `u64::MAX` and
+    /// `1.5` is past a maximum of `1`.
+    fn broken(&self, text: &str) -> Option<&'static str> {
         let is = |bound: Option<&str>, ok: fn(Ordering) -> bool| {
             bound.is_none_or(|b| compare(text, b).is_none_or(ok))
         };
-        is(self.min, Ordering::is_ge)
-            && is(self.max, Ordering::is_le)
-            && is(self.exclusive_min, Ordering::is_gt)
-            && is(self.exclusive_max, Ordering::is_lt)
+        [
+            (
+                self.min,
+                Ordering::is_ge as fn(Ordering) -> bool,
+                vocab::MINIMUM,
+            ),
+            (self.max, Ordering::is_le, vocab::MAXIMUM),
+            (
+                self.exclusive_min,
+                Ordering::is_gt,
+                vocab::EXCLUSIVE_MINIMUM,
+            ),
+            (
+                self.exclusive_max,
+                Ordering::is_lt,
+                vocab::EXCLUSIVE_MAXIMUM,
+            ),
+        ]
+        .into_iter()
+        .find(|&(bound, ok, _)| !is(bound, ok))
+        .map(|(_, _, keyword)| keyword)
     }
 
     /// What a refusal says it wanted.
@@ -687,21 +805,22 @@ fn value_against(
     if let Some(excluded) = excluded(schema)
         && value_against(excluded, key, value, depth + 1).is_ok()
     {
-        return Err(bad(key, other_than(excluded)));
+        return Err(refused(key, other_than(excluded), bare(vocab::NOT)));
     }
+    let typed = || by(schema, vocab::TYPE);
     match kind {
         Kind::Null => {
             return if tag == Ok(Tag::GUATIAO_NULL) {
                 Ok(())
             } else {
-                Err(bad(key, "null"))
+                Err(refused(key, "null", typed()))
             };
         }
         Kind::Bytes => {
             return if tag == Ok(Tag::GUATIAO_BYTES) {
                 Ok(())
             } else {
-                Err(bad(key, "bytes"))
+                Err(refused(key, "bytes", typed()))
             };
         }
         // A scalar is the type its kind names, and only then are its
@@ -711,18 +830,19 @@ fn value_against(
             return if tag == Ok(Tag::GUATIAO_BOOL) {
                 Ok(())
             } else {
-                Err(bad(key, "a boolean (true or false)"))
+                Err(refused(key, "a boolean (true or false)", typed()))
             };
         }
         Kind::Int { .. } | Kind::Float { .. } => {
             let Some(number) = TryAsRef::<Number>::try_as_ref(value) else {
-                return Err(bad(
+                return Err(refused(
                     key,
                     if matches!(kind, Kind::Int { .. }) {
                         "a whole number"
                     } else {
                         "a number"
                     },
+                    typed(),
                 ));
             };
             return against(
@@ -735,19 +855,19 @@ fn value_against(
         }
         Kind::Str { .. } => {
             let Some(text) = TryAsRef::<str>::try_as_ref(value) else {
-                return Err(bad(key, "text"));
+                return Err(refused(key, "text", typed()));
             };
             return against(schema, key, text, depth, Alloc::rust());
         }
         // Both keywords apply: a member of the `enum` is refused when it
         // is not of the `type` beside it.
         Kind::Enum(owner) => {
-            return if type_admits(owner, value)
-                && members(owner).any(|(member, _)| same_json(member, value))
-            {
+            return if !type_admits(owner, value) {
+                Err(refused(key, one_of_members(kind), by(owner, vocab::TYPE)))
+            } else if members(owner).any(|(member, _)| same_json(member, value)) {
                 Ok(())
             } else {
-                Err(bad(key, one_of_members(kind)))
+                Err(refused(key, one_of_members(kind), enumeration(owner)))
             };
         }
         Kind::Union(any_of) => {
@@ -760,16 +880,20 @@ fn value_against(
             {
                 Ok(())
             } else {
-                Err(bad(key, "one of the accepted forms"))
+                Err(refused(
+                    key,
+                    "one of the accepted forms",
+                    bare(vocab::ANY_OF),
+                ))
             };
         }
         Kind::List { items, min, max } => {
             let Some(elements) = TryAsRef::<List>::try_as_ref(value).map(|list| &list[..]) else {
-                return Err(bad(key, "a list"));
+                return Err(refused(key, "a list", typed()));
             };
             let n = elements.len() as u64;
-            if min.is_some_and(|m| n < m) || max.is_some_and(|m| n > m) {
-                return Err(bad(
+            if let Some(keyword) = items_broken(n, min, max) {
+                return Err(refused(
                     key,
                     match (min, max) {
                         (Some(lo), Some(hi)) => format!("a list of between {lo} and {hi} items"),
@@ -777,6 +901,7 @@ fn value_against(
                         (None, Some(hi)) => format!("a list of at most {hi} items"),
                         (None, None) => "a list".to_string(),
                     },
+                    by(schema, keyword),
                 ));
             }
             for (i, element) in elements.iter().enumerate() {
@@ -785,13 +910,17 @@ fn value_against(
             if flag(schema, vocab::UNIQUE_ITEMS)
                 && let Some(i) = first_repeat(elements)
             {
-                return Err(bad(at_index(key, i), "an element equal to no earlier one"));
+                return Err(refused(
+                    at_index(key, i),
+                    "an element equal to no earlier one",
+                    by(schema, vocab::UNIQUE_ITEMS),
+                ));
             }
             return Ok(());
         }
         Kind::Tuple(owner) => {
             let Some(elements) = TryAsRef::<List>::try_as_ref(value).map(|list| &list[..]) else {
-                return Err(bad(key, "a list"));
+                return Err(refused(key, "a list", typed()));
             };
             let positions = prefix_items(owner);
             let n = elements.len() as u64;
@@ -799,8 +928,8 @@ fn value_against(
                 count(owner, vocab::MIN_ITEMS),
                 count(owner, vocab::MAX_ITEMS),
             );
-            if min.is_some_and(|m| n < m) || max.is_some_and(|m| n > m) {
-                return Err(bad(
+            if let Some(keyword) = items_broken(n, min, max) {
+                return Err(refused(
                     key,
                     match (min, max) {
                         (Some(lo), Some(hi)) if lo == hi => format!("a list of exactly {lo} items"),
@@ -809,6 +938,7 @@ fn value_against(
                         (None, Some(hi)) => format!("a list of at most {hi} items"),
                         (None, None) => "a list".to_string(),
                     },
+                    by(owner, keyword),
                 ));
             }
             let rest = TryAsRef::<Map>::try_as_ref(owner).and_then(|m| m.get(vocab::ITEMS));
@@ -820,9 +950,10 @@ fn value_against(
                     (None, Some(v))
                         if v.tag() == Ok(Tag::GUATIAO_BOOL) && !bool_or(Some(v), true) =>
                     {
-                        return Err(bad(
+                        return Err(refused(
                             key,
                             format!("a list of at most {} items", positions.len()),
+                            bare(vocab::ITEMS),
                         ));
                     }
                     (None, Some(v)) if TryAsRef::<Map>::try_as_ref(v).is_some() => {
@@ -834,7 +965,11 @@ fn value_against(
             if flag(schema, vocab::UNIQUE_ITEMS)
                 && let Some(i) = first_repeat(elements)
             {
-                return Err(bad(at_index(key, i), "an element equal to no earlier one"));
+                return Err(refused(
+                    at_index(key, i),
+                    "an element equal to no earlier one",
+                    by(schema, vocab::UNIQUE_ITEMS),
+                ));
             }
             return Ok(());
         }
@@ -843,10 +978,10 @@ fn value_against(
             // and no such thing as an undeclared one. What is declared is
             // the value, and every entry answers to it.
             if tag != Ok(Tag::GUATIAO_MAP) {
-                return Err(bad(key, "an object"));
+                return Err(refused(key, "an object", typed()));
             }
             let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
-                return Err(bad(key, "keys that are text"));
+                return Err(refused(key, "keys that are text", typed()));
             };
             names_against(owner, key, map, depth)?;
             let Some(element) = TryAsRef::<Map>::try_as_ref(owner)
@@ -869,10 +1004,10 @@ fn value_against(
         }
         Kind::Map(owner) => {
             if tag != Ok(Tag::GUATIAO_MAP) {
-                return Err(bad(key, "an object"));
+                return Err(refused(key, "an object", typed()));
             }
             let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
-                return Err(bad(key, "keys that are text"));
+                return Err(refused(key, "keys that are text", typed()));
             };
             names_against(owner, key, map, depth)?;
             // The same two rules a variant arm's payload obeys: a key the
@@ -892,7 +1027,11 @@ fn value_against(
             }
             for field in kind.fields() {
                 if field.is_required() && !map.contains_key(field.key()) {
-                    return Err(bad(nested(key, field.key()), "a value — it is required"));
+                    return Err(refused(
+                        nested(key, field.key()),
+                        "a value — it is required",
+                        naming(vocab::REQUIRED, field.key()),
+                    ));
                 }
             }
             return Ok(());
@@ -917,19 +1056,21 @@ fn value_against(
     };
 
     if tag != Ok(Tag::GUATIAO_MAP) {
-        return Err(bad(
+        return Err(refused(
             key,
             format!("an object carrying a '{discriminant}' discriminant"),
+            typed(),
         ));
     }
     let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
-        return Err(bad(key, "keys that are text"));
+        return Err(refused(key, "keys that are text", typed()));
     };
     let chosen = str_or(map.get(discriminant), "");
     let Some(arm) = kind.arms().find(|a| a.value() == chosen) else {
-        return Err(bad(
+        return Err(refused(
             key,
             format!("a '{discriminant}' naming one of {}", arm_names(kind)),
+            arms_of(kind),
         ));
     };
 
@@ -952,9 +1093,10 @@ fn value_against(
 
     for field in arm.fields() {
         if field.is_required() && !map.contains_key(field.key()) {
-            return Err(bad(
+            return Err(refused(
                 nested(key, field.key()),
                 format!("a value — it is required by the '{chosen}' arm"),
+                naming(vocab::REQUIRED, field.key()),
             ));
         }
     }
@@ -990,8 +1132,13 @@ fn names_against(owner: &Value, key: &str, map: &Map, depth: u32) -> Result<(), 
     };
     for entry in map {
         let at = format!("{key}[{}]", entry.key());
-        against(names, &at, entry.key(), depth + 1, Alloc::rust())
-            .map_err(|_| bad(at.clone(), "a key the map's key type can read"))?;
+        against(names, &at, entry.key(), depth + 1, Alloc::rust()).map_err(|_| {
+            refused(
+                at.clone(),
+                "a key the map's key type can read",
+                bare(vocab::PROPERTY_NAMES),
+            )
+        })?;
     }
     Ok(())
 }
@@ -1011,6 +1158,18 @@ fn count(schema: &Value, key: &str) -> Option<u64> {
         .and_then(|m| m.get(key))
         .and_then(TryAsRef::<Number>::try_as_ref)
         .and_then(|n| AsRef::<str>::as_ref(n).parse().ok())
+}
+
+/// The keyword a list of `n` items breaks, `minItems` or `maxItems`, or
+/// `None` within both.
+fn items_broken(n: u64, min: Option<u64>, max: Option<u64>) -> Option<&'static str> {
+    if min.is_some_and(|m| n < m) {
+        Some(vocab::MIN_ITEMS)
+    } else if max.is_some_and(|m| n > m) {
+        Some(vocab::MAX_ITEMS)
+    } else {
+        None
+    }
 }
 
 /// The position of the first element equal to an earlier one, as
@@ -1065,7 +1224,11 @@ fn undeclared(
     refusal: impl FnOnce() -> String,
 ) -> Result<(), ValidationError> {
     match undeclared_rule(owner) {
-        Undeclared::Refused => Err(bad(path, refusal())),
+        Undeclared::Refused => Err(refused(
+            path,
+            refusal(),
+            by(owner, vocab::ADDITIONAL_PROPERTIES),
+        )),
         Undeclared::Accepted => Ok(()),
         Undeclared::Checked(schema) => value_against(schema, path, value, depth + 1),
     }
@@ -1167,10 +1330,10 @@ pub fn validate_map(schema: SchemaRef<'_>, values: &Value) -> Result<(), Validat
         return value_against(root, "", values, 0);
     }
     if values.tag() != Ok(Tag::GUATIAO_MAP) {
-        return Err(bad("", "a map of values"));
+        return Err(refused("", "a map of values", by(root, vocab::TYPE)));
     }
     let Some(map) = TryAsRef::<Map>::try_as_ref(values) else {
-        return Err(bad("", "keys that are text"));
+        return Err(refused("", "keys that are text", by(root, vocab::TYPE)));
     };
     for entry in map {
         let key = entry.key();
@@ -1195,7 +1358,11 @@ pub fn validate_map(schema: SchemaRef<'_>, values: &Value) -> Result<(), Validat
         if field.is_required()
             && !TryAsRef::<Map>::try_as_ref(values).is_some_and(|m| m.contains_key(field.key()))
         {
-            return Err(bad(field.key(), "a value — it is required"));
+            return Err(refused(
+                field.key(),
+                "a value — it is required",
+                naming(vocab::REQUIRED, field.key()),
+            ));
         }
     }
     Ok(())

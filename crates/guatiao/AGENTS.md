@@ -1435,9 +1435,21 @@ before it was wrapped left earlier blocks unwiped. A tree built in
 `Alloc::wiping()` has no such blocks (below). `==` is `T`'s own, not
 constant-time.
 
-`ValidationError` is `UnknownOption { .. }` or `BadValue { .. }`. **An
-error never quotes the value it refused** — a field may be sensitive —
-it says what would have been accepted.
+`ValidationError` is `UnknownOption { key, known }` or `BadValue { key,
+expected, refusal }`. **An error never quotes the value it refused** — a
+field may be sensitive — it says what would have been accepted.
+`refusal: Option<Refusal>` names what refused, for a caller that words it
+itself: `Refusal::keyword()` the JSON Schema keyword as the schema spells
+it (`"minLength"`, `"type"`, `"required"`, `"x-variant-tag"`) and
+`Refusal::limit()` that keyword's value copied from the schema (`20`,
+`"integer"`, the pattern, the `enum` list; for `required` the missing
+member's name, for `x-variant-tag` the arm names; `None` for `anyOf`,
+`oneOf`, `not`, `items`, `propertyNames`). Of two bounds read together the
+broken one is named (`5` against 10..20 is `minimum`, 10). `None` where
+no keyword refused (nested too deep, no memory, no kind declared).
+`Refusal::new(keyword, limit)` builds one. `guatiao_schema_validate`'s
+map carries both as `keyword` and `limit`, after `expected`;
+`docs/encodings.md` lists every keyword.
 
 **Validation is depth-bounded** by `MAX_DEPTH`, like every other walk
 here: it runs over two trees a caller supplied, and either nested past

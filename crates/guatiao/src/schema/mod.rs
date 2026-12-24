@@ -122,6 +122,8 @@ pub use redact::{redact, redact_in, unredact, unredact_in};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
 
+use crate::value::types::Value;
+
 /// Whether this build enforces a schema's `pattern`: `true` only with the
 /// `regex` feature.
 ///
@@ -162,7 +164,49 @@ pub enum ValidationError {
         /// What the field would have accepted, phrased for a person:
         /// `"a number between 0 and 9"`.
         expected: String,
+        /// The keyword that refused it and that keyword's limit, for a
+        /// caller that says it in its own words; `None` where no keyword
+        /// stands behind the refusal (a tree nested too deep, no memory, a
+        /// field that declares no kind).
+        refusal: Option<Refusal>,
     },
+}
+
+/// Which keyword of a schema refused a value, and that keyword's own value.
+///
+/// Of two limits read together the one that was broken is named: `5`
+/// against `minimum: 10, maximum: 20` is `minimum`, `10`. **Built from the
+/// schema alone**, never from the refused value, so it is as safe to show
+/// or log as the schema is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    // Boxed, so a `ValidationError` stays small in every `Result` it rides.
+    by: Box<(&'static str, Option<Value>)>,
+}
+
+impl Refusal {
+    /// A refusal by `keyword` (as the schema spells it: `"minLength"`,
+    /// `"x-variant-tag"`), with `limit`, the keyword's value in the schema
+    /// (`20`, `"integer"`, an `enum`'s list), or `None` where it has none a
+    /// person could be told (`anyOf`, `not`, a whole subschema).
+    pub fn new(keyword: &'static str, limit: Option<Value>) -> Refusal {
+        Refusal {
+            by: Box::new((keyword, limit)),
+        }
+    }
+
+    /// The keyword that refused, as the schema spells it.
+    pub fn keyword(&self) -> &'static str {
+        self.by.0
+    }
+
+    /// The keyword's own value in the schema: a number keeping the text
+    /// that declared it, a type's name, a pattern, an `enum`'s list; for
+    /// `required` the missing member's name, for `x-variant-tag` the names
+    /// the arms go by.
+    pub fn limit(&self) -> Option<&Value> {
+        self.by.1.as_ref()
+    }
 }
 
 impl core::fmt::Display for ValidationError {
@@ -175,7 +219,7 @@ impl core::fmt::Display for ValidationError {
                 }
                 Ok(())
             }
-            ValidationError::BadValue { key, expected } => {
+            ValidationError::BadValue { key, expected, .. } => {
                 write!(f, "field '{key}' expects {expected}")
             }
         }

@@ -284,7 +284,7 @@ fn resolve_in_a_store_follows_the_selected_arm() {
     // message a person can act on without bisecting it.
     let refused = flat::resolve_in(s, "host.min", selected(&[])).expect_err("host is text");
     match refused {
-        guatiao::schema::ValidationError::BadValue { key, expected } => {
+        guatiao::schema::ValidationError::BadValue { key, expected, .. } => {
             assert_eq!(key, "host", "the step that failed");
             assert!(expected.contains("members"), "{expected}");
         }
@@ -549,7 +549,7 @@ fn a_store_refusal_names_the_prefix_that_failed() {
     let refused =
         flat::resolve_in(s, "connection.host.deeper", nothing).expect_err("a text has no members");
     match refused {
-        guatiao::schema::ValidationError::BadValue { key, expected } => {
+        guatiao::schema::ValidationError::BadValue { key, expected, .. } => {
             assert_eq!(
                 key, "connection.host",
                 "the prefix that failed, not the whole"

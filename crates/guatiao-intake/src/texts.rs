@@ -32,6 +32,7 @@ fn bad(key: &str, expected: impl Into<String>) -> ValidationError {
     ValidationError::BadValue {
         key: key.to_string(),
         expected: expected.into(),
+        refusal: None,
     }
 }
 
