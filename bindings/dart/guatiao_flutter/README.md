@@ -12,6 +12,43 @@ stay free of Flutter.
 > widgets as a package, so it follows the theme of an app built on that one,
 > and needs Flutter 3.47 or later.
 
+## Installation
+
+```bash
+flutter pub add guatiao_flutter
+```
+
+From git, name the package and override the two it builds on, all at one
+revision: they ask for each other from pub.dev, and pub takes a git one in
+its place only where the root package overrides it. `ref` is the full
+40-character commit.
+
+```yaml
+dependencies:
+  guatiao_flutter:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao
+      ref: 0123456789abcdef0123456789abcdef01234567
+      path: bindings/dart/guatiao_flutter
+dependency_overrides:
+  guatiao:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao
+      ref: 0123456789abcdef0123456789abcdef01234567
+      path: bindings/dart/guatiao
+  guatiao_intake:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao
+      ref: 0123456789abcdef0123456789abcdef01234567
+      path: bindings/dart/guatiao_intake
+```
+
+An app that also imports package:guatiao or package:guatiao_intake itself
+names it under `dependencies` too, with the same `git` entry. A checkout
+works the same way with `path:` in place of `git:`. The libraries are built
+by the packages' hooks, as
+[package:guatiao](https://pub.dev/packages/guatiao#installation) says.
+
 ## Forms
 
 `IntakeFormView` draws a form for a schema: a control for each field by

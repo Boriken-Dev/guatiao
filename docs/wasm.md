@@ -34,6 +34,12 @@ gives a `.wasm` file for this target. Sizes, as a release build and after
 
 A module imports nothing and exports its functions and its `memory`.
 
+Build the module's crate alone (`-p`): the features other crates of a
+workspace turn on for `guatiao` are then not joined to its own, and `load`,
+which stops the build, stays out. Where the workspace's shared entry for
+`guatiao` (`[workspace.dependencies]`) names `load`, give the module's crate a
+workspace and a lock file of its own.
+
 ## Two ways in
 
 **From Rust compiled to wasm**, use the crate as anywhere else. Nothing
