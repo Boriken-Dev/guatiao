@@ -184,7 +184,23 @@ fn julia_mapped() -> bool {
         // SAFETY: a NUL-terminated name; no reference is taken.
         !unsafe { GetModuleHandleW(name.as_ptr()) }.is_null()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn _dyld_image_count() -> u32;
+            fn _dyld_get_image_name(index: u32) -> *const core::ffi::c_char;
+        }
+        // SAFETY: dyld's own list; a name is null past its end, else a
+        // NUL-terminated path kept while its image is loaded.
+        (0..unsafe { _dyld_image_count() }).any(|at| {
+            let name = unsafe { _dyld_get_image_name(at) };
+            !name.is_null()
+                && unsafe { core::ffi::CStr::from_ptr(name) }
+                    .to_string_lossy()
+                    .contains("/libjulia.")
+        })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         std::fs::read_to_string("/proc/self/maps").is_ok_and(|maps| maps.contains("libjulia"))
     }
@@ -225,6 +241,15 @@ fn no_julia_is_refused_in_words(context: &Context) {
         };
         head.extend_from_slice(&machine.to_le_bytes());
         ("libjulia.dll", head)
+    } else if cfg!(target_os = "macos") {
+        let mut head = 0xfeed_facf_u32.to_le_bytes().to_vec();
+        let machine: u32 = if cfg!(target_arch = "x86_64") {
+            0x0100_000c
+        } else {
+            0x0100_0007
+        };
+        head.extend_from_slice(&machine.to_le_bytes());
+        ("libjulia.dylib", head)
     } else {
         let mut head = b"\x7fELF\x02\x01\x01".to_vec();
         head.resize(18, 0);
@@ -630,6 +655,12 @@ fn libjulia(context: &Context) -> PathBuf {
     let root = context.julia.clone().expect("the tests name a Julia");
     let names: &[&str] = if cfg!(windows) {
         &["bin/libjulia.dll", "libjulia.dll"]
+    } else if cfg!(target_os = "macos") {
+        &[
+            "lib/libjulia.dylib",
+            "../lib/libjulia.dylib",
+            "libjulia.dylib",
+        ]
     } else {
         &["lib/libjulia.so", "../lib/libjulia.so", "libjulia.so"]
     };

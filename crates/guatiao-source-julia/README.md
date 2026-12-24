@@ -86,6 +86,10 @@ build with `load` for the C host to link. Each case runs in a process of
 its own under a time limit; packages precompile into a depot under the
 test's target directory.
 
+Every case passes with Julia 1.10 and 1.13 on Windows x64 (emulated on
+ARM64), Linux aarch64 and macOS x64. Linux x64 and Apple silicon are not
+tested.
+
 ## Licence
 
 MPL 2.0, as the rest of guatiao.
