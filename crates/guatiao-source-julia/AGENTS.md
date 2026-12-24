@@ -74,10 +74,6 @@ through the host for its `version`, without starting Julia; none found is
 a refusal naming the paths. A package is served only from its own
 `paths`: one Julia loaded from elsewhere is refused, naming both.
 
-`julia` is not among `guatiao-bridge`'s `manifest::TYPES`: guatiao's other
-sources report a `julia` manifest in a directory they read as broken.
-Keep Julia manifests in directories of their own.
-
 ## What each slot does
 
 - **`list`**: every manifest, in path order, each once. A candidate's id

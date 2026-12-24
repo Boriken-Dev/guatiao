@@ -227,7 +227,7 @@ built with `from_settings` alone. An engine's `start` loads its kinds with
 
 ```rust
 pub struct ManifestFormat { pub serves, pub id_key, pub code_extensions, pub skip_dirs }
-manifest::TYPES = ["python", "js", "lua", "wasm", "rhai", "remote"]
+manifest::TYPES = ["python", "js", "lua", "wasm", "rhai", "julia", "remote"]
 manifest::find(&format, dirs, files, host: Option<Host>) -> Vec<Found>
 manifest::read(&format, path, host: Option<Host>) -> Option<Found>   // through host.read_file when Some
 manifest::content_stamp(&bytes) -> String   // FNV-1a 64-bit, 16 hex digits

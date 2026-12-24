@@ -23,8 +23,9 @@ write now.
   a second Julia, a process already running Julia, no Julia found and a
   Julia built for another architecture are refused in words, and a package
   changed after it was loaded is refused with a note that its new version
-  needs a new process. `examples/julia_provider/jl_greeter.guatiao` serves
-  the example package.
+  needs a new process. `julia` joins `guatiao_bridge::manifest::TYPES`, so
+  the other sources pass over its manifests.
+  `examples/julia_provider/jl_greeter.guatiao` serves the example package.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
   masks secret list entries, and protects held lists in unhandled unions.**
   `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm

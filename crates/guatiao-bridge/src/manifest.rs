@@ -157,7 +157,7 @@ fn name_numbers(file_name: &str) -> Option<NameNumbers> {
 /// The `type`s guatiao's own sources serve: each the name its
 /// `guatiao::source!` declares. A `remote` manifest describes a peer, not
 /// a library.
-pub const TYPES: &[&str] = &["python", "js", "lua", "wasm", "rhai", "remote"];
+pub const TYPES: &[&str] = &["python", "js", "lua", "wasm", "rhai", "julia", "remote"];
 
 /// The most code files a stamp looks at under one library's paths, and
 /// how deep it walks: a library is a package, not a disk.
@@ -734,7 +734,7 @@ mod tests {
         for file in ["untyped.guatiao", "numbered.guatiao"] {
             let why = broken_why(&found, file);
             assert!(why.contains("`type` is missing or not text"), "{why}");
-            assert!(why.contains("python, js, lua, wasm, rhai"), "{why}");
+            assert!(why.contains("python, js, lua, wasm, rhai, julia"), "{why}");
         }
         let why = broken_why(&found, "typo.guatiao");
         assert!(why.contains("`type` names none of the sources"), "{why}");
@@ -767,7 +767,7 @@ mod tests {
         );
         let why = broken_why(&found, "u.guatiao");
         assert!(
-            why.contains("python, js, lua, wasm, rhai, remote, toy"),
+            why.contains("python, js, lua, wasm, rhai, julia, remote, toy"),
             "{why}"
         );
         let _ = std::fs::remove_dir_all(&dir);

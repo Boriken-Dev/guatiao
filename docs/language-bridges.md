@@ -147,12 +147,11 @@ a host that applies its own profile.
 
 A source lists the manifests of its own type and passes over those of
 guatiao's sources (`manifest::TYPES`: `python`, `js`, `lua`, `wasm`,
-`rhai`); one with no `type`, or a type that is neither, is listed and
+`rhai`, `julia`); one with no `type`, or a type that is neither, is listed and
 refused when opened. A bridge of your own picks a type no other source
 uses, as `guatiao::source!` names it; guatiao's sources report its
 manifests as naming none of theirs, so keep its libraries in directories
-of their own. `julia`, guatiao-source-julia's type, is not in
-`manifest::TYPES`: keep Julia manifests in directories of their own too.
+of their own.
 
 A refresh lists the manifests, running nothing; the stamp of each is the
 manifest's content and the newest modification of a code file under its
