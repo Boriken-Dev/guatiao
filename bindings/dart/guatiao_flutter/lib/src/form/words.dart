@@ -4,17 +4,30 @@
 
 import 'field_schema.dart';
 
-/// What a field is called, how it is explained, the unit it is in and
-/// what its empty box shows, in place of its schema's `title` and
-/// `description` and its form's `unit` and `placeholder`: a `null` keeps
-/// theirs.
+/// What a field is called, how it is explained, the unit it is in, what
+/// its empty box shows and what it is called while it holds nothing, in
+/// place of its schema's `title` and `description`, its form's `unit` and
+/// `placeholder` and the form's own words: a `null` keeps theirs.
 class FieldText {
-  const FieldText({this.title, this.help, this.unit, this.placeholder});
+  const FieldText({
+    this.title,
+    this.help,
+    this.unit,
+    this.placeholder,
+    this.unset,
+  });
 
   final String? title;
   final String? help;
   final String? unit;
   final String? placeholder;
+
+  /// What the field is called wherever the form says it holds nothing: a
+  /// choice's or a picker's empty entry, a union's or a variant's arm not
+  /// chosen, an empty list, bytes or read-only secret, and the hint of an
+  /// empty box with a default, in place of the default's text
+  /// ([FormWords.defaultIs]).
+  final String? unset;
 }
 
 /// Every text a form draws or answers, in English. An app in another
@@ -28,9 +41,10 @@ class FormWords {
 
   // --- fields ---------------------------------------------------------------
 
-  /// A title, a help, a unit and a placeholder for the field at [path],
-  /// whose schema is [field], in place of its schema's and its form's, or
-  /// `null` to keep theirs.
+  /// A title, a help, a unit, a placeholder and what it is called while
+  /// it holds nothing, for the field at [path], whose schema is [field], in
+  /// place of its schema's, its form's and the form's own words, or `null`
+  /// to keep theirs.
   FieldText? textOf(String path, FieldSchema field) => null;
 
   /// What a field shows while its part is being asked for, and what

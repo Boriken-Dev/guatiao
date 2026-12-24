@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(entryBuilder:)` draws each entry of a list or a map of
+  groups from a `FormEntrySlot`: its shown members' controls by key (those
+  folded behind "more settings" in `advanced`), its reason and lock, its
+  move and remove callbacks and the form's own buttons. An entry keeps its
+  controls' state and focus when it moves or one before it is removed,
+  with a builder or without. Each entry's remove button has a key,
+  `form-remove-<path>-<i>` or `form-remove-<path>-<key>`.
+- `IntakeFormView(newEntry:)` answers the map an entry the person adds to
+  a list or a map of groups begins with; an empty one without it.
+- `FieldText.unset`: what a field holding nothing is called wherever the
+  form says so, the hint naming its default included.
+
+### Changed
+
+- A widget key naming a path (`form-field-<path>` and the others) is still
+  found by `find.byKey(Key(...))`, but is not a `ValueKey`: a `ValueKey`
+  compared with it is not equal to it.
+
 - Parts: `FormModel(partFor:)` asks the app, for each shown field, for the
   part drawn there when its schema depends on another field:
   `FormPartReady(id, schema:, form:, beside:, held:)`, drawn as the field's

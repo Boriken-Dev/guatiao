@@ -60,8 +60,77 @@ FormModel readmeParts(
   return model;
 }
 
+// The README's entries example, as it is written there.
+Widget readmeEntries(FormModel model) {
+  return IntakeFormView(
+    model: model,
+    entryBuilder: (context, entry, standard) => Row(
+      children: [
+        for (final member in entry.members.values) Expanded(child: member),
+        ...entry.buttons,
+      ],
+    ),
+    newEntry: (field) => {
+      'name': 'agent ${field.model.lengthOf(field.path) + 1}',
+    },
+  );
+}
+
 void main() {
   setUpAll(setUpGuatiao);
+
+  testWidgets('the README entries example draws an entry on one line', (
+    tester,
+  ) async {
+    final model = FormModel(
+      schema: {
+        'type': 'object',
+        'properties': {
+          'agents': {
+            'type': 'array',
+            'title': 'Agent',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'name': {'type': 'string'},
+                'port': {'type': 'integer'},
+              },
+            },
+          },
+        },
+      },
+      value: {
+        'agents': [
+          {'name': 'a', 'port': 1},
+        ],
+      },
+    );
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: readmeEntries(model)),
+        ),
+      ),
+    );
+    final row = find.ancestor(
+      of: find.byKey(const Key('form-field-agents[0].name')),
+      matching: find.byType(Row),
+    );
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byKey(const Key('form-field-agents[0].port')),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('form-add-agents')));
+    await tester.pump();
+    expect(model.value()['agents'], [
+      {'name': 'a', 'port': 1},
+      {'name': 'agent 2'},
+    ]);
+  });
 
   test('the README parts example asks, then draws, the settings', () {
     final catalog = <String, Map<String, Object?>>{};

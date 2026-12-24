@@ -47,6 +47,15 @@ write now.
   keeps and the form may not show, which `value(placeholder:)` writes as
   the placeholder `unredact` puts back. `FormFieldSlot.holder` is the
   record for a member of the record.
+- **`guatiao_flutter`'s forms let the app draw an entry and begin it.**
+  `IntakeFormView(entryBuilder:)` draws each entry of a list or a map of
+  groups from a `FormEntrySlot` (its members' controls by key, the folded
+  ones apart, its reason and lock, its move and remove callbacks and the
+  form's own buttons), and an entry keeps its controls' state and focus
+  when it moves or one before it is removed; `newEntry` answers what an
+  added entry begins with. `FieldText.unset` names a field holding nothing
+  wherever the form says so, in place of its default's text too. A widget
+  key naming a path is found by `find.byKey` but is no longer a `ValueKey`.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
   masks secret list entries, and protects held lists in unhandled unions.**
   `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm

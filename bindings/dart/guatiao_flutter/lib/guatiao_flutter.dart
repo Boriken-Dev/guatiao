@@ -24,11 +24,14 @@ export 'src/form/form_model.dart'
 export 'src/form/form_view.dart'
     show
         ChoicesFor,
+        EntryBuilder,
         FieldBuilder,
         FieldChoices,
         FieldFrame,
         FieldSubmitted,
+        FormEntrySlot,
         IntakeFormView,
+        NewEntry,
         PickBytes,
         SaveBytes;
 export 'src/form/paths.dart'
