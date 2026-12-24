@@ -6,7 +6,6 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
-import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 import 'package:material_ui/material_ui.dart';
 
 import 'field_schema.dart';
@@ -63,98 +62,6 @@ typedef FieldFrame = Widget Function(
 
 /// Hears Enter pressed in the one-line field at [path].
 typedef FieldSubmitted = void Function(String path);
-
-/// One field as the form draws it, for an app's [FieldBuilder],
-/// [FieldFrame] and [ChoicesFor]: what it is, how it is shown now, and
-/// its value, read and set through the model.
-///
-/// The slot of a secret, or of a field with one in it, says whether
-/// anything is held ([isHeld]) and gives no value: [value] and [text] are
-/// `null`.
-class FormFieldSlot {
-  FormFieldSlot._({
-    required this.model,
-    required this.path,
-    required this.schema,
-    required this.hints,
-    required this.required,
-    required this.enabled,
-    required this.title,
-    required this.help,
-    required this.problem,
-    required this.note,
-    required this.sensitive,
-  });
-
-  final FormModel model;
-
-  /// The field's path, in guatiao_intake's grammar.
-  final String path;
-  final FieldSchema schema;
-
-  /// The form's hints for it: `widget`, `placeholder`, `unit`.
-  final FieldHints hints;
-  final bool required;
-
-  /// Whether a person may change it now.
-  final bool enabled;
-
-  /// What it is called and how it is explained: the app's words for it
-  /// ([FormWords.textOf]), else its schema's.
-  final String title;
-  final String help;
-
-  /// What is wrong with it (the host's problem, else the model's issue),
-  /// and the app's note on it; `null` when there is none.
-  final String? problem;
-  final String? note;
-
-  /// Whether it is a secret or holds one, by its schema or its form.
-  final bool sensitive;
-
-  /// The `format` it names, or its entries' for a list.
-  String? get format =>
-      schema.format ??
-      schema.items?.format ??
-      schema.oneOrManyArm?.items?.format;
-
-  /// The form's `widget` for it.
-  String? get widget => hints.widget;
-
-  /// Whether anything is held or typed there.
-  bool get isHeld => model.holds(path);
-
-  /// What it holds as plain Dart, `guatiao.absent` when nothing; `null`
-  /// when it is [sensitive].
-  Object? get value => sensitive ? null : model.read(path);
-
-  /// What its text box shows; `null` when it is [sensitive].
-  String? get text => sensitive ? null : model.text(path);
-
-  /// Sets it to [value], as [FormModel.setValue] does.
-  void setValue(Object? value) => model.setValue(path, value);
-
-  /// Sets it from [text], read as its kind, as [FormModel.setText] does.
-  void setText(String? text) => model.setText(path, text, at: schema);
-
-  /// Clears it.
-  void remove() => model.remove(path);
-
-  /// The object the field is a member of (an entry's list or map), as it
-  /// stands now: a read-only view of the value, not a copy, a secret
-  /// beside the field included; `null` when nothing holds it yet.
-  guatiao.Ref? get holder => intake.at(model.tree, ownerPath(path));
-
-  /// The whole record as it stands now, a read-only view of the value, its
-  /// secrets included.
-  guatiao.Ref get root {
-    final tree = model.tree;
-    return guatiao.Ref.borrowedFrom(tree, tree.requireNode);
-  }
-
-  @override
-  String toString() => 'FormFieldSlot($path)';
-}
 
 /// Asks the person for the bytes of the field at [path], whose schema is
 /// [field] (its `contentMediaType` says what they are); `null` when they
@@ -397,11 +304,14 @@ class _Fields extends StatelessWidget {
       var advancedProblem = false;
       for (final key in group.fields) {
         if (!model.isVisible(path, key, schema)) continue;
-        final field = schema.member(key);
-        if (field == null) continue;
+        final member = memberAt(model, path, schema, key);
+        if (member == null) continue;
+        final field = member.schema;
         final full = memberPath(path, key);
+        // A member of a part beside its field is a new control per id.
+        final id = member.partId;
         final control = _Control(
-          key: ValueKey('form-control-$full'),
+          key: ValueKey('form-control-$full${id == null ? '' : '#$id'}'),
           form: form,
           scopePath: path,
           scopeSchema: schema,
@@ -409,7 +319,7 @@ class _Fields extends StatelessWidget {
           path: full,
           schema: field,
           hints: model.hints(path, key, schema),
-          required: schema.requiredKeys.contains(key),
+          required: member.required,
         );
         if (field.advanced) {
           advanced.add(control);
@@ -531,7 +441,7 @@ class _Control extends StatelessWidget {
   Widget build(BuildContext context) {
     final words = form.words;
     final widget = hints.widget;
-    final slot = FormFieldSlot._(
+    final slot = formFieldSlot(
       model: form.model,
       path: path,
       schema: schema,
@@ -542,16 +452,21 @@ class _Control extends StatelessWidget {
       help: form.helpOf(path, schema),
       problem: form.problemAt(path),
       note: form.notes[path],
-      sensitive: form.model.holdsSecret(
-        scopePath,
-        relativeKey,
-        schema,
-        scopeSchema,
-      ),
+      sensitive:
+          form.model.holdsSecret(scopePath, relativeKey, schema, scopeSchema) ||
+          isHeldPath(form.model, path),
     );
     final choices = form.choicesFor?.call(slot);
+    final part = partAt(form.model, path);
+    final answer = part?.answer;
+    // A part standing beside the field is drawn by its holder.
+    if (answer is FormPartReady && answer.beside && part?.schema != null) {
+      return SizedBox.shrink(key: Key('form-field-$path'));
+    }
     final Widget control;
-    if (schema.isBytes) {
+    if (part != null) {
+      control = _PartControl(form, path, schema, part.answer, part.schema);
+    } else if (schema.isBytes) {
       control = _BytesControl(form, path, schema);
     } else if (schema.variantTag != null) {
       control = _VariantChoice(this);

@@ -212,7 +212,9 @@ class _TextControl extends StatefulWidget {
 
 class _TextControlState extends State<_TextControl> {
   late final _sensitive =
-      widget.schema.sensitive || widget.hints.widget == 'password';
+      widget.schema.sensitive ||
+      widget.hints.widget == 'password' ||
+      isHeldPath(widget.form.model, widget.path);
 
   // A secret is never put back in a box: an empty one keeps what is held,
   // which the model keeps until it is cleared.
@@ -1267,6 +1269,66 @@ class _Group extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// A field whose schema is its part's: the part's fields under the field's
+/// title, a new set of controls for each id.
+class _PartControl extends StatelessWidget {
+  const _PartControl(this.form, this.path, this.schema, this.part, this.own);
+
+  final _FormContext form;
+  final String path;
+
+  /// The field's schema, as its holder declares it.
+  final FieldSchema schema;
+  final FormPart part;
+
+  /// The part's schema, while it is ready.
+  final FieldSchema? own;
+
+  @override
+  Widget build(BuildContext context) {
+    final own = this.own;
+    return KeyedSubtree(
+      key: ValueKey('form-part-$path#${part.id}'),
+      child: _Titled(
+        key: Key('form-field-$path'),
+        form: form,
+        path: path,
+        schema: schema,
+        problem: form.problemAt(path),
+        children: [
+          if (part case FormPartPending())
+            Text(
+              form.words.partPending,
+              key: Key('form-part-pending-$path'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (part case FormPartUnknown(:final why))
+            Text(
+              why,
+              key: Key('form-part-unknown-$path'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          if (own != null)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    color: Theme.of(context).dividerColor,
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: _Fields(form: form, path: path, schema: own),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A field with members of its own, in a window of its own

@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Parts: `FormModel(partFor:)` asks the app, for each shown field, for the
+  part drawn there when its schema depends on another field:
+  `FormPartReady(id, schema:, form:, beside:, held:)`, drawn as the field's
+  value or with its members beside it, `FormPartPending(id)` (no input;
+  `check()` reports it) and `FormPartUnknown(id, why)` (no input; written
+  back untouched). What a field holds belongs to its part's `id`, moved
+  aside in the wiping allocator when another is chosen, and never passes
+  to another. Parts per entry of lists and maps of groups, a part in a
+  part (eight deep at most); `partsChanged()` asks again; each schema is
+  compiled once per place and `id`. `FormWords.partPending`.
+- `FormModel(held:)`: paths whose values a host keeps, shown as set, not
+  checked, replaced or cleared with an undo; `value(placeholder:)` and
+  `shownValue(placeholder:)` write the placeholder there, and throw a
+  `StateError` naming the first such path without one.
+- `FormModel.forProvider` takes `held` and `partFor`.
+
 - `FormModel.check({placeholder, except})`: whether the value may be saved,
   every shown field's problem at the paths `issues` and `fieldNamedIn` use;
   `shownValue({issues})`, the value without hidden fields at any depth;
@@ -50,3 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The widgets draw with `package:material_ui` in place of
   `package:flutter/material.dart`: an app gives them that package's `Theme`
   and `Material`. Flutter 3.47 (Dart 3.13) or later.
+
+### Fixed
+
+- `FormFieldSlot.holder` is the record for a member of the record, not
+  `null`.

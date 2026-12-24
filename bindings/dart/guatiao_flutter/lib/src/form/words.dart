@@ -33,6 +33,10 @@ class FormWords {
   /// `null` to keep theirs.
   FieldText? textOf(String path, FieldSchema field) => null;
 
+  /// What a field shows while its part is being asked for, and what
+  /// `check()` answers for it.
+  String get partPending => 'Being asked for; wait for it.';
+
   /// A required field's title, as its label shows it.
   String requiredTitle(String title) => '$title (required)';
 
