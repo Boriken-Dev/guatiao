@@ -130,7 +130,9 @@ validate_texts(schema, &BTreeMap<String, String>) -> Result<(), ValidationError>
                        // read by its field's kind (`read_text`) and passing `validate_text`,
                        // a container's own key only `[]` or `{}`; a refusal names the STORE
                        // key (`agent[1].port`); a required field is satisfied by any entry
-                       // at or under its key
+                       // at or under its key; `BadValue`'s `refusal` is the core's keyword and
+                       // limit, a payload under no chosen arm `x-variant-tag` (the arm names),
+                       // a member its arm does not declare `additionalProperties`
 ```
 
 **The grammar**: a `.` is a field, `[0]` a list position **or** a map
@@ -289,7 +291,9 @@ layout(SchemaRef, FormRef) -> Vec<Group>       // Group { section: Option<Sectio
 is_visible(SchemaRef, FormRef, path: &str, values: &Value) -> Result<bool, FormError>
 
 FormError = Malformed { at, expected } | UnknownField { at, path }
-          | DuplicateSection { id } | ConditionRefused { at, field, expected }
+          | DuplicateSection { id }
+          | ConditionRefused { at, field, expected, refusal }  // refusal: Option<Refusal>,
+                                                  // the field's keyword and limit
           | CyclicCondition { path }              // #[non_exhaustive]
 
 // the keys a form is written with: `pub mod vocab`
@@ -439,7 +443,9 @@ guatiao_status guatiao_intake_validate_texts(const guatiao_value *schema, const 
 - `_check`: `GUATIAO_ERR_BAD_VALUE` on a misfit; `out_error` (may be null)
   gets `{ kind, at, path | id | field, expected, message }`, where `kind`
   is `malformed`, `unknown_field`, `duplicate_section`,
-  `condition_refused` or `cyclic_condition`.
+  `condition_refused` or `cyclic_condition`; `condition_refused` also
+  carries the field's `keyword` and `limit`, as `guatiao_schema_validate`
+  names them.
 - `_layout`: a list of `{ "section": <the section's map, or null>,
   "fields": [key, …] }`. **Keys, not copies** — a field's schema is one
   `guatiao_intake_resolve` away and its hints are in the form you passed.
@@ -458,7 +464,8 @@ guatiao_status guatiao_intake_validate_texts(const guatiao_value *schema, const 
   and each passes the field's constraints; `GUATIAO_ERR_BAD_VALUE` otherwise,
   with `out_error` (may be null) the map `guatiao_schema_validate` writes:
   `key` (the store key, `agent[1].port`), `known` (an undeclared key) or
-  `expected`, and `message`. The text is never quoted;
+  `expected` with `keyword` and `limit`, and `message`. The text is never
+  quoted;
   `GUATIAO_ERR_WRONG_KIND` for a schema that is not one or a store that is
   not a map of strings.
 - Every function: `GUATIAO_ERR_NULL` for a null required pointer, checked

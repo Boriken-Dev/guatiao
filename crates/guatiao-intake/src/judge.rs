@@ -23,10 +23,10 @@ use alloc::fmt;
 use guatiao::value::convert::TryAsRef;
 
 use crate::flat;
-use guatiao::schema::ValidationError;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
 use guatiao::schema::validate::{validate_text, validate_value};
 use guatiao::schema::vocab as schema_vocab;
+use guatiao::schema::{Refusal, ValidationError};
 use guatiao::value::error::MAX_DEPTH;
 
 use guatiao::value::types::{List, Map, Tag, Value};
@@ -72,6 +72,9 @@ pub enum FormError {
         field: String,
         /// What that field would accept.
         expected: String,
+        /// The keyword of the field's schema that refuses the value, and
+        /// its limit; `None` where no keyword stands behind the refusal.
+        refusal: Option<Refusal>,
     },
     /// A field is shown only when a chain of conditions leads back to
     /// itself, so it could never be shown.
@@ -96,6 +99,7 @@ impl fmt::Display for FormError {
                 at,
                 field,
                 expected,
+                ..
             } => write!(
                 f,
                 "{at} waits for '{field}' to hold a value it never could: it accepts {expected}"
@@ -184,10 +188,12 @@ fn under(error: FormError, prefix: &str) -> FormError {
             at,
             field,
             expected,
+            refusal,
         } => FormError::ConditionRefused {
             at: format!("{prefix}.{at}"),
             field,
             expected,
+            refusal,
         },
         // These two name a path or an id inside the sub-form rather than
         // a place in the document, and prefixing one would say it is a
@@ -389,25 +395,33 @@ fn check_condition(schema: SchemaRef<'_>, condition: &Value, at: String) -> Resu
                         at: format!("{at}.{here}"),
                         field: field.to_string(),
                         expected: "the name of one of its arms".to_string(),
+                        refusal: flat::arms_refusal(referenced.kind()),
                     });
                 }
             },
             _ => validate_value(referenced, value),
         };
-        accepted.map_err(|e| FormError::ConditionRefused {
-            at: format!("{at}.{here}"),
-            field: field.to_string(),
-            expected: expected_of(e),
+        accepted.map_err(|e| {
+            let (expected, refusal) = expected_of(e);
+            FormError::ConditionRefused {
+                at: format!("{at}.{here}"),
+                field: field.to_string(),
+                expected,
+                refusal,
+            }
         })?;
     }
     Ok(())
 }
 
-/// What a validation error says would have been accepted.
-fn expected_of(e: ValidationError) -> String {
+/// What a validation error says would have been accepted, and what
+/// refused.
+fn expected_of(e: ValidationError) -> (String, Option<Refusal>) {
     match e {
-        ValidationError::BadValue { expected, .. } => expected,
-        other => other.to_string(),
+        ValidationError::BadValue {
+            expected, refusal, ..
+        } => (expected, refusal),
+        other => (other.to_string(), None),
     }
 }
 

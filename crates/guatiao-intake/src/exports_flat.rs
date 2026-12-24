@@ -351,9 +351,13 @@ pub unsafe extern "C" fn guatiao_intake_unflatten(
 /// an entry or a required field is refused, with `out_error` (which may
 /// be null) holding the map `guatiao_schema_validate` writes: `key` the
 /// store key (`agent[1].port`), then `known` (the names the schema
-/// declares) for an undeclared key or `expected` for a refused text, and
-/// `message`. `expected` names the spelling wanted and never quotes the
-/// text. `GUATIAO_ERR_WRONG_KIND` when `schema` is not a schema or `flat`
+/// declares) for an undeclared key or `expected`, `keyword` and `limit`
+/// for a refused text, and `message`. `keyword` and `limit` are the JSON
+/// Schema keyword that refused and its value in the schema, as
+/// `guatiao_schema_validate` names them (a payload under no chosen arm is
+/// `x-variant-tag`, a member its arm does not declare
+/// `additionalProperties`). `expected` names the spelling wanted and
+/// never quotes the text. `GUATIAO_ERR_WRONG_KIND` when `schema` is not a schema or `flat`
 /// is not a map of strings.
 ///
 /// `out_error` is written the absent marker on entry. A null or unusable
@@ -412,9 +416,19 @@ fn describe_validation(error: &ValidationError, alloc: Alloc) -> Option<Value> {
             }
             out.try_set("known", list).ok()?;
         }
-        ValidationError::BadValue { key, expected, .. } => {
+        ValidationError::BadValue {
+            key,
+            expected,
+            refusal,
+        } => {
             out.try_set("key", text(key)?).ok()?;
             out.try_set("expected", text(expected)?).ok()?;
+            if let Some(refusal) = refusal {
+                out.try_set("keyword", text(refusal.keyword())?).ok()?;
+                if let Some(limit) = refusal.limit() {
+                    out.try_set("limit", limit.clone_in(alloc).ok()?).ok()?;
+                }
+            }
         }
         _ => {}
     }

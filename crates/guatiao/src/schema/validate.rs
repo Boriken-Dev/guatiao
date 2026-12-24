@@ -253,12 +253,9 @@ fn refused(
     }
 }
 
-/// A refusal by `keyword` of `schema` (after the wrappers [`peel`]
-/// removes), its limit the keyword's value copied; `None` when the schema
-/// does not hold the keyword.
+/// [`Refusal::of`].
 fn by(schema: &Value, keyword: &'static str) -> Option<Refusal> {
-    let value = TryAsRef::<Map>::try_as_ref(peel(schema))?.get(keyword)?;
-    Some(Refusal::new(keyword, Some(value.clone())))
+    Refusal::of(schema, keyword)
 }
 
 /// A refusal by `keyword` with no limit a person could be told.

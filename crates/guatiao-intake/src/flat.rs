@@ -28,10 +28,10 @@ use core::ops::Bound;
 use guatiao::value::convert::TryAsRef;
 
 use crate::path::{self, Segment};
-use guatiao::schema::ValidationError;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
 use guatiao::schema::validate::{read_text, text_for, text_of};
 use guatiao::schema::vocab as schema_vocab;
+use guatiao::schema::{Refusal, ValidationError};
 use guatiao::value::alloc::Alloc;
 use guatiao::value::error::MAX_DEPTH;
 use guatiao::value::error::ValueError;
@@ -964,7 +964,7 @@ fn step_in<'a>(
                  checked until one is chosen",
                 names.join(", ")
             ),
-            refusal: None,
+            refusal: arms_refusal(kind),
         });
     };
     let wanted = name_of(segment);
@@ -985,9 +985,23 @@ fn step_in<'a>(
                     accepted.join(", ")
                 )
             },
-            refusal: None,
+            refusal: Refusal::of(arm.as_value(), schema_vocab::ADDITIONAL_PROPERTIES),
         }
     })
+}
+
+/// The refusal of a tag naming no arm: `x-variant-tag`, its limit the
+/// names the arms go by, read from the schema.
+pub(crate) fn arms_refusal(kind: Kind<'_>) -> Option<Refusal> {
+    let mut names = List::new_in(Alloc::rust());
+    for arm in kind.arms() {
+        let name = Text::new_in(Alloc::rust(), arm.value()).ok()?;
+        names.try_push(name).ok()?;
+    }
+    Some(Refusal::new(
+        schema_vocab::X_VARIANT_TAG,
+        Some(names.into()),
+    ))
 }
 
 /// Whether a flat key names a secret, following the projection.

@@ -122,7 +122,8 @@ pub use redact::{redact, redact_in, unredact, unredact_in};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
 
-use crate::value::types::Value;
+use crate::value::convert::TryAsRef;
+use crate::value::types::{Map, Value};
 
 /// Whether this build enforces a schema's `pattern`: `true` only with the
 /// `regex` feature.
@@ -193,6 +194,14 @@ impl Refusal {
         Refusal {
             by: Box::new((keyword, limit)),
         }
+    }
+
+    /// A refusal by `keyword` of `schema`, its limit the keyword's value
+    /// copied; `None` when `schema` does not hold the keyword. Reads through
+    /// the wrappers an optional value adds (`anyOf: [X, null]`).
+    pub fn of(schema: &Value, keyword: &'static str) -> Option<Refusal> {
+        let value = TryAsRef::<Map>::try_as_ref(read::peel(schema))?.get(keyword)?;
+        Some(Refusal::new(keyword, Some(value.clone())))
     }
 
     /// The keyword that refused, as the schema spells it.

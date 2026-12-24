@@ -1250,6 +1250,7 @@ Kind::List { items, min, max }       // min/max: minItems/maxItems
 Kind::Tuple(schema)                  // prefixItems; .positions() reads each position's kind
 Kind::Enum(schema) / Kind::Null / Kind::Union(anyOf) / Kind::Variant { tag, arms }
 Kind: .choices() .alternatives() .arms() .items() .positions() .values() .fields() .name()
+ArmRef: .value() .title() .description() .fields() .as_value()   // .arms()' items
       // Map vs MapOf: a declared object vs one whose KEYS ARE DATA.
       // Told apart by having `properties`; `.values()` answers MapOf's
       // one value kind, as `.items()` answers a list's, and on a Map the
@@ -1447,7 +1448,9 @@ member's name, for `x-variant-tag` the arm names; `None` for `anyOf`,
 `oneOf`, `not`, `items`, `propertyNames`). Of two bounds read together the
 broken one is named (`5` against 10..20 is `minimum`, 10). `None` where
 no keyword refused (nested too deep, no memory, no kind declared).
-`Refusal::new(keyword, limit)` builds one. `guatiao_schema_validate`'s
+`Refusal::new(keyword, limit)` builds one, and `Refusal::of(&schema,
+keyword)` one whose limit is the keyword's value in `schema` (`None`
+when the schema does not hold it). `guatiao_schema_validate`'s
 map carries both as `keyword` and `limit`, after `expected`;
 `docs/encodings.md` lists every keyword.
 

@@ -425,6 +425,11 @@ impl<'a> ArmRef<'a> {
     pub(crate) fn schema(&self) -> &'a Value {
         self.schema
     }
+    /// The arm's own schema, as the value it is: what a caller reads a
+    /// keyword of the arm from (its `additionalProperties`, its `required`).
+    pub fn as_value(&self) -> &'a Value {
+        self.schema
+    }
     /// The arm's `title`, falling back to its discriminant.
     pub fn title(&self) -> &'a str {
         let l = text(self.schema, vocab::TITLE);
