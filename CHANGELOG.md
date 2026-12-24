@@ -26,6 +26,15 @@ write now.
   needs a new process. `julia` joins `guatiao_bridge::manifest::TYPES`, so
   the other sources pass over its manifests.
   `examples/julia_provider/jl_greeter.guatiao` serves the example package.
+- **`guatiao_flutter`'s forms for a product to put in place of its own.**
+  `FormModel.check()` answers whether the value may be saved, field by
+  field; `shownValue()` leaves hidden fields out; a held secret can be
+  cleared and kept again; an entry of a list of groups moves up and down.
+  Every text comes from a `FormWords` the app may replace. The view takes
+  a `fieldBuilder` and a `frame` over a `FormFieldSlot` (which a screen
+  reader still hears once), `notes`, `unsetChoice`, `onSubmitted` and
+  choices with `details`; `choicesFor` takes the slot in place of a
+  format.
 - **`guatiao_flutter` draws one-or-many `anyOf` fields as a list control,
   masks secret list entries, and protects held lists in unhandled unions.**
   `FieldSchema.oneOrManyArm` recognizes an `anyOf` of one single-value arm

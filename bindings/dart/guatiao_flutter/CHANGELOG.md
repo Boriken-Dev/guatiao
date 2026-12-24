@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormModel.check({placeholder, except})`: whether the value may be saved,
+  every shown field's problem at the paths `issues` and `fieldNamedIn` use;
+  `shownValue({issues})`, the value without hidden fields at any depth;
+  `clearSecret`, `keepSecret` and `isSecretCleared`, with buttons on a held
+  secret; `moveInList(path, from, to)`, with up and down buttons on a list
+  of groups.
+- A plain text or number field is checked against its own schema as it is
+  typed (`exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, lengths).
+- `FormWords` and `FieldText`: every text a form draws or answers, English
+  by default, given to `FormModel(words:)`; `textOf` answers a field's
+  title, help, unit and placeholder.
+- `IntakeFormView`'s `fieldBuilder` and `frame` over a `FormFieldSlot`,
+  `notes`, `unsetChoice` and `onSubmitted`; `FieldChoices.details`. A held
+  choice no longer offered is shown marked, and kept. A number-or-word field
+  holding `null` shows the word only where the schema's default is the
+  word.
 - `FieldSchema.oneOrManyArm`: recognizes an `anyOf` of one single-value arm
   and one `array` arm (null aside, in either order, with `minItems` at most
   1) whose `items` accept that kind.
@@ -29,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `choicesFor` takes a `FormFieldSlot` in place of a `format`, and is asked
+  for every field, again whenever the record changes.
 - The widgets draw with `package:material_ui` in place of
   `package:flutter/material.dart`: an app gives them that package's `Theme`
   and `Material`. Flutter 3.47 (Dart 3.13) or later.
