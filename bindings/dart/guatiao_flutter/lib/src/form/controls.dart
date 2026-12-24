@@ -212,7 +212,9 @@ class _TextControl extends StatefulWidget {
 
 class _TextControlState extends State<_TextControl> {
   late final _sensitive =
-      widget.schema.sensitive || widget.hints.widget == 'password';
+      widget.schema.sensitive ||
+      widget.hints.widget == 'password' ||
+      isHeldPath(widget.form.model, widget.path);
 
   // A secret is never put back in a box: an empty one keeps what is held,
   // which the model keeps until it is cleared.

@@ -542,12 +542,9 @@ class _Control extends StatelessWidget {
       help: form.helpOf(path, schema),
       problem: form.problemAt(path),
       note: form.notes[path],
-      sensitive: form.model.holdsSecret(
-        scopePath,
-        relativeKey,
-        schema,
-        scopeSchema,
-      ),
+      sensitive:
+          form.model.holdsSecret(scopePath, relativeKey, schema, scopeSchema) ||
+          isHeldPath(form.model, path),
     );
     final choices = form.choicesFor?.call(slot);
     final Widget control;

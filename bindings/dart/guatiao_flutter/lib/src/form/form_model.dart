@@ -74,13 +74,21 @@ class FormModel extends ChangeNotifier {
   ///
   /// Its issues, and what the view draws, are in [words].
   ///
-  /// Throws [StateError] when the form does not fit the schema, and
-  /// [ArgumentError] when [value] is not a map.
+  /// [held] names paths whose values exist (a host keeps them) and may not
+  /// be shown: each shows as set, is not checked, takes a new value, and
+  /// can be cleared with an undo ([clearSecret], [keepSecret]). What
+  /// [value] holds at a held path is taken out. [this.value] and
+  /// [shownValue] write their `placeholder` at a held path left untouched.
+  ///
+  /// Throws [StateError] when the form does not fit the schema,
+  /// [ArgumentError] when [value] is not a map, and [FormatException] for
+  /// a held path off guatiao_intake's grammar.
   FormModel({
     required Map<String, Object?> schema,
     Map<String, Object?>? form,
     Object? value,
     this.words = const FormWords(),
+    Iterable<String> held = const [],
   }) : schema = FieldSchema(schema),
        _scope = _Scope.of(schema, form) {
     try {
@@ -90,12 +98,17 @@ class FormModel extends ChangeNotifier {
           'The form does not fit its schema: ${problem['message']}',
         );
       }
+      final heldPaths = held.toList();
+      for (final path in heldPaths) {
+        parsePath(path);
+      }
       // A schema with a secret in it keeps the whole value in the wiping
       // allocator, so what is freed is overwritten first.
       final initial = value ?? const <String, Object?>{};
       tree =
           _hasSecret(schema) ||
               _hasPasswordWidget(form) ||
+              heldPaths.isNotEmpty ||
               (value is guatiao.Ref && value.isSensitive)
           ? guatiao.Value.sensitive(initial)
           : value is guatiao.Ref
@@ -104,6 +117,10 @@ class FormModel extends ChangeNotifier {
       if (tree.tag != guatiao.Tag.map) {
         tree.close();
         throw ArgumentError.value(value, 'value', 'not a map');
+      }
+      for (final path in heldPaths) {
+        _remove(path);
+        _held.add(path);
       }
     } catch (_) {
       _scope.close();
@@ -197,6 +214,9 @@ class FormModel extends ChangeNotifier {
 
   /// Secrets taken out with [clearSecret].
   final _cleared = <String>{};
+
+  /// Paths whose values exist and are not shown, in the order given.
+  final _held = <String>{};
   var _nextId = 0;
   bool _closed = false;
 
@@ -314,8 +334,47 @@ class FormModel extends ChangeNotifier {
     return at == null ? guatiao.absent : at.toDart(numbers: numbers);
   }
 
-  /// Whether anything is held at [path], or typed there.
-  bool holds(String path) => _drafts.containsKey(path) || _at(path) != null;
+  /// Whether anything is held at [path], typed there, or held by a host
+  /// (`held`).
+  bool holds(String path) =>
+      _drafts.containsKey(path) || _at(path) != null || _heldNow(path);
+
+  /// Whether [path] is held by a host and nothing at, above or under it
+  /// was written since.
+  bool _heldNow(String path) => _held.contains(path) && _untouched(path);
+
+  /// Whether [path] is at or under a path [_heldNow] holds.
+  bool _underHeld(String path) =>
+      _held.any((held) => isAtOrUnder(path, held) && _untouched(held));
+
+  /// The held paths left untouched, in the order given.
+  List<String> _heldUntouched() => [
+    for (final path in _held)
+      if (_untouched(path)) path,
+  ];
+
+  /// A copy of the tree with [placeholder] at every held path left
+  /// untouched, or `null` when there is none; throws [StateError] naming
+  /// the first when there is no [placeholder].
+  guatiao.Value? _withPlaceholders(String? placeholder) {
+    final held = _heldUntouched();
+    if (held.isEmpty) return null;
+    if (placeholder == null) {
+      throw StateError(
+        '${held.first} is held and untouched: give a placeholder for it',
+      );
+    }
+    final copy = guatiao.Value.sensitive(tree);
+    try {
+      for (final path in held) {
+        _putIn(copy, path, placeholder);
+      }
+      return copy;
+    } catch (_) {
+      copy.close();
+      rethrow;
+    }
+  }
 
   /// What a text box shows for [path]: the text as typed when it did not
   /// read as its kind, else the text of what is held, a number as its
@@ -545,9 +604,12 @@ class FormModel extends ChangeNotifier {
 
   // --- writing the tree ---------------------------------------------------
 
-  void _put(String path, Object? value) {
+  void _put(String path, Object? value) => _putIn(tree, path, value);
+
+  /// Writes [value] at [path] under [root], making what holds it.
+  void _putIn(guatiao.Ref root, String path, Object? value) {
     final steps = parsePath(path);
-    guatiao.Ref at = tree;
+    guatiao.Ref at = root;
     for (var i = 0; i < steps.length - 1; i++) {
       at = _child(at, steps[i], steps[i + 1]);
     }
@@ -981,9 +1043,22 @@ class FormModel extends ChangeNotifier {
 
   /// The value entered so far as plain Dart, with [issues] given every
   /// entry of [this.issues].
-  Map<String, Object?> value({Map<String, String>? issues}) {
+  ///
+  /// [placeholder] is written at every path held by a host (`held`) and left
+  /// untouched; with none, such a path throws [StateError] naming it, since
+  /// leaving it out would remove it.
+  Map<String, Object?> value({
+    Map<String, String>? issues,
+    String? placeholder,
+  }) {
+    final copy = _withPlaceholders(placeholder);
     issues?.addAll(_issues);
-    return (tree.toDart() as Map).cast<String, Object?>();
+    if (copy == null) return (tree.toDart() as Map).cast<String, Object?>();
+    try {
+      return (copy.toDart() as Map).cast<String, Object?>();
+    } finally {
+      copy.close();
+    }
   }
 
   /// What keeps the value from being saved, by the field's path: text that
@@ -1012,6 +1087,7 @@ class FormModel extends ChangeNotifier {
       final path = visit.path;
       if (visit.hidden) continue;
       if (except.any((skipped) => isAtOrUnder(path, skipped))) continue;
+      if (_underHeld(path)) continue;
       // A field drawn whole answers for what is typed in its entries too;
       // one whose members are walked answers for itself alone.
       var typed = false;
@@ -1047,16 +1123,21 @@ class FormModel extends ChangeNotifier {
   /// and the arms of unions), with [issues] given those of the fields
   /// shown. A hidden secret held since the start and untouched stays,
   /// since leaving it out would remove it from what is saved. A key the
-  /// schema does not declare stays as it is.
-  Map<String, Object?> shownValue({Map<String, String>? issues}) {
-    final copy = tree.isSensitive
-        ? guatiao.Value.sensitive(tree)
-        : tree.clone();
+  /// schema does not declare stays as it is. [placeholder] is written at a
+  /// held path as [value] writes it, hidden or not.
+  Map<String, Object?> shownValue({
+    Map<String, String>? issues,
+    String? placeholder,
+  }) {
+    final copy =
+        _withPlaceholders(placeholder) ??
+        (tree.isSensitive ? guatiao.Value.sensitive(tree) : tree.clone());
     try {
       final hidden = <String>[];
       for (final visit in _walk()) {
         if (!visit.hidden) continue;
         hidden.add(visit.path);
+        if (_underHeld(visit.path)) continue;
         if (_prune(copy, visit.path, visit.schema, secret: visit.secret)) {
           continue;
         }
@@ -1090,6 +1171,17 @@ class FormModel extends ChangeNotifier {
   /// cleared with [clearSecret]. Answers whether one was held; when none
   /// was, nothing changes and the answer is `false`.
   bool keepSecret(String path) {
+    if (_held.contains(path)) {
+      // A host holds it: it is put back as held, what was written dropped.
+      _cleared.remove(path);
+      _drafts.remove(path);
+      _issues.remove(path);
+      _touched.removeWhere((written) => isAtOrUnder(written, path));
+      _original.remove(path)?.close();
+      _remove(path);
+      _changed();
+      return true;
+    }
     _cleared.remove(path);
     if (!_original.containsKey(path)) return _at(path) != null;
     final original = _original[path];
@@ -1433,7 +1525,7 @@ class FormModel extends ChangeNotifier {
   /// Whether the field at [path] is a secret, by its schema or by its
   /// form (`widget: password`).
   bool _isSecret(String path) {
-    if (field(path)?.sensitive == true) return true;
+    if (_held.contains(path) || field(path)?.sensitive == true) return true;
     // A variant's field has its hints with the variant's owner, as
     // `owner.member`.
     final keys = <String>[];
@@ -1490,6 +1582,7 @@ class FormModel extends ChangeNotifier {
     remap(_original);
     remapSet(_touched);
     remapSet(_cleared);
+    remapSet(_held);
   }
 
   /// Forgets all the model keeps for an entry at [path] that is gone.
@@ -1500,6 +1593,7 @@ class FormModel extends ChangeNotifier {
     }
     _touched.removeWhere((key) => isAtOrUnder(key, path));
     _cleared.removeWhere((key) => isAtOrUnder(key, path));
+    _held.removeWhere((key) => isAtOrUnder(key, path));
   }
 
   /// The longest field path [reason] names, for showing a refusal on its
@@ -1567,6 +1661,11 @@ class FormModel extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Whether a host holds a value at or under [path] that [model] may not
+/// show (`held`); for the view, which draws such a field as a secret.
+bool isHeldPath(FormModel model, String path) =>
+    model._held.any((held) => isAtOrUnder(held, path));
 
 /// The list or map [path] is an entry of, or [path] itself when it ends in
 /// a member.
