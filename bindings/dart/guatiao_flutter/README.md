@@ -42,7 +42,8 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **The app's drawing**: `fieldBuilder` wraps or replaces any field's
   control, given a `FormFieldSlot` that reads and sets its value; `frame`
   draws every field's title, help, note and problem around a bare control,
-  which a screen reader still hears once. `choicesFor` answers choices for
+  which still tells a screen reader all four (exclude your drawing of them
+  from semantics). `choicesFor` answers choices for
   a slot, so they may depend on what the record holds.
 
 ```dart
@@ -74,7 +75,8 @@ class Palabras extends FormWords {
 
 final model = FormModel(schema: schema, words: const Palabras());
 ```
- A provider's configuration form comes from
+
+A provider's configuration form comes from
 `FormModel.forProvider(schema: ..., meta: ...)`.
 
 ## Native library

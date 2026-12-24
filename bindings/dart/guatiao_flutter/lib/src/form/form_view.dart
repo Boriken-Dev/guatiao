@@ -4,8 +4,6 @@
 
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:guatiao_intake/guatiao_intake.dart' as intake;
@@ -54,7 +52,9 @@ typedef FieldBuilder = Widget Function(
 );
 
 /// Draws around [control], drawn bare, the field's title, help, note and
-/// problem, which [slot] holds.
+/// problem, which [slot] holds. A screen reader hears those from [control]:
+/// what the frame draws of them goes in an [ExcludeSemantics], or it is
+/// heard twice.
 typedef FieldFrame = Widget Function(
   BuildContext context,
   FormFieldSlot slot,
@@ -68,8 +68,9 @@ typedef FieldSubmitted = void Function(String path);
 /// [FieldFrame] and [ChoicesFor]: what it is, how it is shown now, and
 /// its value, read and set through the model.
 ///
-/// A secret's slot says whether one is held ([isHeld]) and gives no value:
-/// [value] and [text] are `null`.
+/// The slot of a secret, or of a field with one in it, says whether
+/// anything is held ([isHeld]) and gives no value: [value] and [text] are
+/// `null`.
 class FormFieldSlot {
   FormFieldSlot._({
     required this.model,
@@ -108,7 +109,7 @@ class FormFieldSlot {
   final String? problem;
   final String? note;
 
-  /// Whether it is a secret, by its schema or its form.
+  /// Whether it is a secret or holds one, by its schema or its form.
   final bool sensitive;
 
   /// The `format` it names, or its entries' for a list.
@@ -124,10 +125,10 @@ class FormFieldSlot {
   bool get isHeld => model.holds(path);
 
   /// What it holds as plain Dart, `guatiao.absent` when nothing; `null`
-  /// for a secret.
+  /// when it is [sensitive].
   Object? get value => sensitive ? null : model.read(path);
 
-  /// What its text box shows; `null` for a secret.
+  /// What its text box shows; `null` when it is [sensitive].
   String? get text => sensitive ? null : model.text(path);
 
   /// Sets it to [value], as [FormModel.setValue] does.
@@ -140,11 +141,12 @@ class FormFieldSlot {
   void remove() => model.remove(path);
 
   /// The object the field is a member of (an entry's list or map), as it
-  /// stands now: a read-only view of the value, not a copy; `null` when
-  /// nothing holds it yet.
-  guatiao.Ref? get holder => intake.at(model.tree, _ownerOf(path));
+  /// stands now: a read-only view of the value, not a copy, a secret
+  /// beside the field included; `null` when nothing holds it yet.
+  guatiao.Ref? get holder => intake.at(model.tree, ownerPath(path));
 
-  /// The whole record as it stands now, a read-only view of the value.
+  /// The whole record as it stands now, a read-only view of the value, its
+  /// secrets included.
   guatiao.Ref get root {
     final tree = model.tree;
     return guatiao.Ref.borrowedFrom(tree, tree.requireNode);
@@ -152,19 +154,6 @@ class FormFieldSlot {
 
   @override
   String toString() => 'FormFieldSlot($path)';
-}
-
-/// The path of what holds [path]: `''` for a member of the record.
-String _ownerOf(String path) {
-  final steps = parsePath(path);
-  var owner = '';
-  for (final step in steps.take(steps.length - 1)) {
-    owner = switch (step) {
-      KeyStep(:final key) => memberPath(owner, key),
-      PositionStep(:final position) => entryPath(owner, position),
-    };
-  }
-  return owner;
 }
 
 /// Asks the person for the bytes of the field at [path], whose schema is
@@ -236,8 +225,7 @@ class IntakeFormView extends StatelessWidget {
   final FieldBuilder? fieldBuilder;
 
   /// Draws each field's title, help, note and problem around its control,
-  /// which is then drawn bare. A screen reader hears them once, from the
-  /// control: what the frame draws of them is seen, not heard.
+  /// which is then drawn bare but tells a screen reader all of them.
   final FieldFrame? frame;
 
   /// `true` draws an optional boolean as a choice of on, off or not set,
@@ -554,13 +542,12 @@ class _Control extends StatelessWidget {
       help: form.helpOf(path, schema),
       problem: form.problemAt(path),
       note: form.notes[path],
-      sensitive:
-          schema.sensitive ||
-          schema.items?.sensitive == true ||
-          schema.arms.any(
-            (arm) => arm.sensitive || arm.items?.sensitive == true,
-          ) ||
-          widget == 'password',
+      sensitive: form.model.holdsSecret(
+        scopePath,
+        relativeKey,
+        schema,
+        scopeSchema,
+      ),
     );
     final choices = form.choicesFor?.call(slot);
     final Widget control;
@@ -649,19 +636,14 @@ class _Control extends StatelessWidget {
         ?slot.problem,
         ?slot.note,
       ].where((text) => text.isNotEmpty).join('\n');
-      // The bare control is heard with all the field's texts, so the
-      // frame's drawing of them is left out of what a screen reader hears.
-      shown = _FrameSemantics(
-        heard: {slot.title, title, slot.help, ?slot.problem, ?slot.note},
-        child: frame(
-          context,
-          slot,
-          Semantics(
-            container: true,
-            label: title,
-            hint: said.isEmpty ? null : said,
-            child: control,
-          ),
+      shown = frame(
+        context,
+        slot,
+        Semantics(
+          container: true,
+          label: title,
+          hint: said.isEmpty ? null : said,
+          child: control,
         ),
       );
     } else if (slot.note case final note?) {
@@ -690,60 +672,5 @@ class _Control extends StatelessWidget {
       child: reason == null ? shown : _Greyed(path, reason, shown),
     );
     return form.fieldBuilder?.call(context, slot, standard) ?? standard;
-  }
-}
-
-/// A frame around a bare control: a text it draws that says one of the
-/// field's own ([heard]) is left out of the semantics tree, as the
-/// control carries it; whatever else it draws is heard as usual.
-class _FrameSemantics extends SingleChildRenderObjectWidget {
-  const _FrameSemantics({required this.heard, required super.child});
-
-  final Set<String> heard;
-
-  @override
-  _RenderFrameSemantics createRenderObject(BuildContext context) =>
-      _RenderFrameSemantics(heard);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderFrameSemantics renderObject,
-  ) {
-    renderObject.heard = heard;
-  }
-}
-
-class _RenderFrameSemantics extends RenderProxyBox {
-  _RenderFrameSemantics(this._heard);
-
-  Set<String> _heard;
-
-  set heard(Set<String> heard) {
-    if (setEquals(heard, _heard)) return;
-    _heard = heard;
-    markNeedsSemanticsUpdate();
-  }
-
-  // Presents the nearest descendants that have semantics of their own as
-  // this node's children, passing over a plain text that repeats one of
-  // the field's. Each is reached through its real parents, which place it.
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    void walk(RenderObject node) {
-      if (node is RenderParagraph && _heard.contains(node.text.toPlainText())) {
-        return;
-      }
-      final config = SemanticsConfiguration();
-      node.describeSemanticsConfiguration(config);
-      if (config.isSemanticBoundary || config.hasBeenAnnotated) {
-        visitor(node);
-        return;
-      }
-      node.visitChildrenForSemantics(walk);
-    }
-
-    final only = child;
-    if (only != null) walk(only);
   }
 }

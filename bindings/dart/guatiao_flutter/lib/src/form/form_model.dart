@@ -238,6 +238,25 @@ class FormModel extends ChangeNotifier {
     return FieldHints(found is Map ? found.cast<String, Object?>() : const {});
   }
 
+  /// Whether [key] of what is at [path], whose schema is [field], is a
+  /// secret or holds one at any depth: by its schema, or by the form
+  /// (`widget: password`).
+  bool holdsSecret(
+    String path,
+    String key,
+    FieldSchema field, [
+    FieldSchema? at,
+  ]) {
+    if (_hasSecret(field.node)) return true;
+    final fields = _scopeAt(path, at)?.formJson['fields'];
+    return fields is Map &&
+        fields.entries.any(
+          (entry) =>
+              isAtOrUnder('${entry.key}', key) &&
+              _hasPasswordWidget(entry.value),
+        );
+  }
+
   /// Whether [key] of what is at [path] shows now, by what it holds.
   bool isVisible(String path, String key, [FieldSchema? at]) {
     final scope = _scopeAt(path, at);
@@ -970,13 +989,14 @@ class FormModel extends ChangeNotifier {
   /// What keeps the value from being saved, by the field's path: text that
   /// did not read as its kind, a `required` field holding nothing and
   /// with no `default`, and what the field's own schema refuses
-  /// (`guatiao.validate`). The paths are those [problems] and
-  /// [fieldNamedIn] use, so the answer can be shown as the view's
-  /// `problems`; an empty map when nothing does.
+  /// (`guatiao.validate`). The paths are those the view's `problems` and
+  /// [fieldNamedIn] use, so the answer can be shown as `problems`; an
+  /// empty map when nothing does.
   ///
   /// Only fields shown now are checked: a hidden field, and everything
   /// under it, is not. A secret holding [placeholder] (what `redact` wrote
-  /// for a secret the host keeps) is held, and not checked. [except] names
+  /// for a secret the host keeps) is held, and not checked, nor is an entry
+  /// of a list or map of secrets holding it. [except] names
   /// fields the app fills itself, skipped with everything under them. A
   /// key the schema does not declare is not checked. A `pattern` is
   /// checked only by a library built to enforce patterns.
@@ -1014,12 +1034,9 @@ class FormModel extends ChangeNotifier {
         }
         continue;
       }
-      if (placeholderBytes != null &&
-          visit.secret &&
-          _holdsPlaceholder(held, placeholderBytes)) {
-        continue;
-      }
-      final refused = _refusal(visit.node, held, visit.descends);
+      final refused = placeholderBytes != null && visit.secret
+          ? _refusalBesides(visit, held, placeholderBytes)
+          : _refusal(visit.node, held, visit.descends);
       if (refused != null) found[path] = refused;
     }
     return found;
@@ -1170,6 +1187,7 @@ class FormModel extends ChangeNotifier {
           secret:
               schema.sensitive ||
               items?.sensitive == true ||
+              values?.sensitive == true ||
               schema.arms.any(
                 (arm) => arm.sensitive || arm.items?.sensitive == true,
               ) ||
@@ -1290,27 +1308,54 @@ class FormModel extends ChangeNotifier {
   bool _refuses(Map<String, Object?> node, guatiao.Ref held, bool descends) =>
       descends || _refusal(node, held, false) != null;
 
-  /// Whether [held], or an entry of it, is the text [placeholder], read
-  /// where it lives so no copy of a secret is made.
-  static bool _holdsPlaceholder(guatiao.Ref held, List<int> placeholder) {
-    bool same(guatiao.Ref text) =>
-        text.tag == guatiao.Tag.string &&
-        text.reveal((bytes) {
-          if (bytes.length != placeholder.length) return false;
-          for (var at = 0; at < bytes.length; at++) {
-            if (bytes[at] != placeholder[at]) return false;
-          }
-          return true;
-        });
-    if (held.tag == guatiao.Tag.list) {
-      final list = held.asList();
-      for (var at = 0; at < list.length; at++) {
-        if (same(list[at])) return true;
-      }
-      return false;
+  /// [_refusal] of a secret field, for all but what holds [placeholder]:
+  /// the field itself, or entries of a list or map of secrets.
+  String? _refusalBesides(
+    _Visit visit,
+    guatiao.Ref held,
+    List<int> placeholder,
+  ) {
+    if (_isText(held, placeholder)) return null;
+    final entries = switch (held.tag) {
+      guatiao.Tag.list => [
+        for (var at = 0; at < held.asList().length; at++) held.asList()[at],
+      ],
+      guatiao.Tag.map => [
+        for (final key in held.asMap().keys) held.asMap()[key]!,
+      ],
+      _ => const <guatiao.Ref>[],
+    };
+    final typed = [
+      for (final entry in entries)
+        if (!_isText(entry, placeholder)) entry,
+    ];
+    if (visit.descends || typed.length == entries.length) {
+      return _refusal(visit.node, held, visit.descends);
     }
-    return same(held);
+    final whole = visit.schema.oneOrManyArm ?? visit.schema;
+    // Two entries both held are not the same secret.
+    final own = _refusal({...whole.node, 'uniqueItems': false}, held, true);
+    if (own != null) return own;
+    final entry = held.tag == guatiao.Tag.list ? whole.items : whole.values;
+    if (entry == null) return null;
+    for (final each in typed) {
+      final refused = _refusal(entry.node, each, false);
+      if (refused != null) return refused;
+    }
+    return null;
   }
+
+  /// Whether [held] is the text [expected], read where it lives so no copy
+  /// of a secret is made.
+  static bool _isText(guatiao.Ref held, List<int> expected) =>
+      held.tag == guatiao.Tag.string &&
+      held.reveal((bytes) {
+        if (bytes.length != expected.length) return false;
+        for (var at = 0; at < bytes.length; at++) {
+          if (bytes[at] != expected[at]) return false;
+        }
+        return true;
+      });
 
   /// Takes out of [copy] what the hidden field at [path] holds, but for
   /// secrets held since the start and untouched; answers whether anything
@@ -1323,7 +1368,7 @@ class FormModel extends ChangeNotifier {
   }) {
     final held = intake.at(copy, path);
     if (held == null) return false;
-    if (secret || at.sensitive) return _untouched(path);
+    if (secret || at.sensitive || _isSecret(path)) return _untouched(path);
     if (held.tag == guatiao.Tag.map) {
       final variant = at.variantArm(
         at.variantTag == null ? null : held.asMap()[at.variantTag!]?.toDart(),
@@ -1389,10 +1434,18 @@ class FormModel extends ChangeNotifier {
   /// form (`widget: password`).
   bool _isSecret(String path) {
     if (field(path)?.sensitive == true) return true;
-    if (path.endsWith(']')) return false;
-    final dot = path.lastIndexOf('.');
-    final owner = dot < 0 ? '' : path.substring(0, dot);
-    return hints(owner, path.substring(dot + 1)).widget == 'password';
+    // A variant's field has its hints with the variant's owner, as
+    // `owner.member`.
+    final keys = <String>[];
+    var owner = path;
+    do {
+      final last = parsePath(owner).last;
+      if (last is! KeyStep) return false;
+      keys.insert(0, last.key);
+      owner = ownerPath(owner);
+    } while (owner.isNotEmpty && field(owner)?.variantTag != null);
+    final key = keys.skip(1).fold(keys.first, memberPath);
+    return hints(owner, key).widget == 'password';
   }
 
   /// Moves what the model keeps for entries of the list at [path] from

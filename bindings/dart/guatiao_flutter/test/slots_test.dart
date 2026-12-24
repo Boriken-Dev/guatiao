@@ -551,11 +551,11 @@ void main() {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(slot.title),
+            ExcludeSemantics(child: Text(slot.title)),
             control,
-            Text(slot.help),
-            if (slot.problem case final problem?) Text(problem),
-            if (slot.note case final note?) Text(note),
+            ExcludeSemantics(
+              child: Text([slot.help, ?slot.problem, ?slot.note].join(' / ')),
+            ),
             TextButton(onPressed: () {}, child: Text('More on ${slot.path}')),
           ],
         );

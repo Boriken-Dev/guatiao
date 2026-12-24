@@ -34,9 +34,8 @@ a `FormModel`; put it in a scrollable.
 - `frame(context, slot, control)`: when given, each control is drawn bare
   (no title, help, note or problem text of its own; a problem still marks
   its border) and the frame draws them from the slot. A screen reader hears
-  the title, help, problem and note once, from the control: a frame's text
-  repeating one of them is left out of the semantics tree, anything else
-  it draws is heard.
+  the title, help, problem and note from the control: put what the frame
+  draws of them in an `ExcludeSemantics`, or they are heard twice.
 - `unsetChoice: true` draws an optional boolean as a choice of not set, on
   and off (`FormWords.notSet`, `trueChoice`, `falseChoice`), for when a
   value not given means something of its own.
@@ -62,10 +61,11 @@ a `FormModel`; put it in a scrollable.
 - `FormFieldSlot`: `model`, `path`, `schema`, `hints`, `required`,
   `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's),
   `problem`, `note`, `sensitive`; `format` (its entries' for a list),
-  `widget`, `isHeld`, `value` and `text` (`null` for a secret: a secret's
-  slot says only that one is held), `setValue`, `setText`, `remove`;
-  `holder` (the object or list the field is in) and `root` (the record),
-  read-only views of the value as it stands now, not copies.
+  `widget`, `isHeld`, `value` and `text` (`null` when `sensitive`: a secret,
+  or a field with one in it, says only that something is held), `setValue`,
+  `setText`, `remove`; `holder` (the object or list the field is in) and
+  `root` (the record), read-only views of the value as it stands now, its
+  secrets included, not copies.
 - A list of groups with two entries or more has up and down buttons on each
   (`form-up-<path>-<i>`, `form-down-<path>-<i>`, `model.moveInList`),
   disabled while either entry holds something unavailable.
@@ -118,7 +118,8 @@ not fit the schema, `ArgumentError` when the value is not a map.
   `guatiao.validate`. Hidden fields are not checked (a hidden group's
   members neither), nor those in `except` (fields the app fills itself),
   nor keys the form does not draw; a secret holding `placeholder` is held,
-  not checked. A `pattern` is checked only by a library built with core's
+  not checked, nor is an entry of a list or map of secrets holding it (what
+  is typed beside it is). A `pattern` is checked only by a library built with core's
   `regex` feature; elsewhere it is carried and not checked.
 - Reading: `value({issues})` the whole value as plain Dart (a map), hidden
   fields and keys the form does not draw included; `shownValue({issues})`
@@ -148,7 +149,9 @@ not fit the schema, `ArgumentError` when the value is not a map.
   its own schema as it is typed.
 - Secrets: `clearSecret(path)` removes a held secret, `keepSecret(path)`
   takes that back (answers whether there was one to keep),
-  `isSecretCleared(path)`; emptying a secret's box keeps what is held. A
+  `isSecretCleared(path)`, `holdsSecret(path, key, field, [schema])` (it is
+  one or has one in it, by the schema or the form's `password` widget);
+  emptying a secret's box keeps what is held. A
   held secret never reaches a text controller, a semantics label, an issue
   or a `toString`.
 - Layout: `layout([path, schema])` the sections of a group (`FormGroup`: `id`,
