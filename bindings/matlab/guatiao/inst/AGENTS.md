@@ -190,8 +190,9 @@ refusal raises `guatiao:BadValue` naming the path (`at port: want an
 integer, got string`).
 
 `guatiao.validate(schema, value)`: `[]` when the JSON Schema accepts the
-value, else the refusal as data (key, message, ...), never quoting the
-value.
+value, else the refusal as data (key, message, expected or known, and for
+a refused value keyword, the JSON Schema keyword that refused, and limit,
+its value in the schema), never quoting the value.
 
 ## Dates, times, instants, spans, exact lengths
 
@@ -258,7 +259,9 @@ r.close();
   library's words; with two outputs, `[e, problem] = r.accept(frame)`
   answers `e = []` and `problem` = struct(`refusal`, `status`, `channel`,
   `kind` (the frame's kind byte), `at` (the byte of the frame, for
-  `malformed`), `key`, `expected`, `known` (for `invalid`), `message`).
+  `malformed`), `key`, `expected`, `known`, `keyword` and `limit` (for
+  `invalid`: the JSON Schema keyword that refused, `''` where none did,
+  and its value in the schema, `[]` where it has none), `message`).
   A refusal changes nothing the receiver keeps and quotes nothing it was
   given.
 

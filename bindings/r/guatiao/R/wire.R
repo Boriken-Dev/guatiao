@@ -31,6 +31,8 @@ wire_close <- function(channel) .Call(C_wire_frame, 2L, channel, NULL)
     fields$key <- if (is.character(detail$key)) detail$key else ""
     fields$expected <- detail$expected
     fields$known <- if (is.null(detail$known)) NULL else unlist(detail$known)
+    fields$keyword <- detail$keyword
+    fields$limit <- detail$limit
   }
   structure(class = c(paste0("guatiao_wire_", name), "guatiao_wire_refused", "guatiao_error", "error", "condition"),
     fields)

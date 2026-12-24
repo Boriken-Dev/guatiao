@@ -41,7 +41,8 @@ _Lib _open() {
 
 /// `null` when `form` fits `schema`, otherwise the error map
 /// `guatiao_intake_check` writes: `kind` and `at`, plus whichever of
-/// `path`, `id`, `field`, `expected` and `message` apply.
+/// `path`, `id`, `field`, `expected` and `message` apply; a refused
+/// condition adds the field's `keyword` and `limit`.
 Map<String, Object?>? check(
   Ref schema,
   Ref form, {
@@ -445,7 +446,8 @@ Value? unflatten(
 /// [flat] and each passes its field's constraints, otherwise the error map
 /// `guatiao_intake_validate_texts` writes: `key` (the store key, such as
 /// `agent[1].port`), `known` for an undeclared key or `expected` for a
-/// refused text, and `message`. The text is never quoted.
+/// refused text with the JSON Schema `keyword` that refused and its `limit`
+/// in the schema, and `message`. The text is never quoted.
 ///
 /// [flat] is as for [unflatten]; one that is not a map of strings throws an
 /// [ArgumentError].

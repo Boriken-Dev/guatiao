@@ -129,7 +129,8 @@ function plain(status: number, out: Value): unknown {
 
 /**
  * `null` when `form` fits `schema`; otherwise the error map (`kind`, `at`,
- * and whichever of `path`, `id`, `field`, `expected`, `message` apply).
+ * and whichever of `path`, `id`, `field`, `expected`, `message` apply; a
+ * refused condition adds the field's `keyword` and `limit`).
  */
 export function check(schema: unknown, form: unknown): Record<string, unknown> | null {
   return withNodes([schema, form], ([s, f]) =>

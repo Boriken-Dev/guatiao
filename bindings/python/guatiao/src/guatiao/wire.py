@@ -23,7 +23,15 @@ from typing import Any, Callable, NamedTuple, Optional
 
 from . import _abi, _lib
 from .errors import BadValue, GuatiaoError, NotFound, WrongKind, raise_for_status
-from .value import Ref, Value, _buffer_view, _free, _make_bytes, _node_to_python, _reading
+from .value import (
+    Ref,
+    Value,
+    _buffer_view,
+    _free,
+    _make_bytes,
+    _node_to_python,
+    _reading,
+)
 
 __all__ = [
     "Frame",
@@ -87,7 +95,14 @@ class Malformed(Refused, BadValue):
     """Bytes that are not a frame; `at` is the offset of the byte in the
     frame it went wrong at."""
 
-    def __init__(self, status: "int | str | None" = None, message: str = "", *, at: int = 0, **kw: Any) -> None:
+    def __init__(
+        self,
+        status: "int | str | None" = None,
+        message: str = "",
+        *,
+        at: int = 0,
+        **kw: Any,
+    ) -> None:
         super().__init__(status, message, **kw)
         self.at = at
 
@@ -102,7 +117,13 @@ class NotASchema(Refused, WrongKind):
 
 class Invalid(Refused, BadValue):
     """A value its channel's schema refuses: `key` is the field, and
-    `expected` what it accepts or `known` the fields there are."""
+    `expected` what it accepts or `known` the fields there are.
+
+    `keyword` is the JSON Schema keyword that refused, as the schema spells
+    it (`"minLength"`, `"required"`), and `limit` that keyword's value in
+    the schema (`20`, the missing member's name), for wording the refusal
+    in another language; either is `None` where the schema gives none.
+    Neither holds anything of the refused value."""
 
     def __init__(
         self,
@@ -112,12 +133,16 @@ class Invalid(Refused, BadValue):
         key: str = "",
         expected: Optional[str] = None,
         known: "Optional[list[str]]" = None,
+        keyword: Optional[str] = None,
+        limit: Any = None,
         **kw: Any,
     ) -> None:
         super().__init__(status, message, **kw)
         self.key = key
         self.expected = expected
         self.known = known
+        self.keyword = keyword
+        self.limit = limit
 
 
 def _frame(build: Any, *args: Any) -> bytes:
@@ -145,7 +170,9 @@ def announce(channel: int, schema: Any) -> bytes:
     """The frame that announces `schema` (a `Value`, a `Ref` or what
     `Value(...)` accepts) on `channel`. A later one replaces it."""
     lib = _lib.core()
-    return _with_node(schema, lambda node: _frame(lib.guatiao_wire_announce, channel, node))
+    return _with_node(
+        schema, lambda node: _frame(lib.guatiao_wire_announce, channel, node)
+    )
 
 
 def send(channel: int, value: Any) -> bytes:
@@ -173,7 +200,9 @@ class Receiver:
     def __init__(self) -> None:
         lib = _lib.core()
         self._lock = threading.Lock()
-        self._handle: Optional[int] = lib.guatiao_wire_receiver_new(ctypes.byref(lib.alloc))
+        self._handle: Optional[int] = lib.guatiao_wire_receiver_new(
+            ctypes.byref(lib.alloc)
+        )
         if not self._handle:
             raise BadValue("the allocator was refused")
 
@@ -185,7 +214,9 @@ class Receiver:
         with self._lock:
             if not self._handle:
                 raise ValueError("this receiver is closed")
-            status = lib.guatiao_wire_receiver_accept(self._handle, view, ctypes.byref(event))
+            status = lib.guatiao_wire_receiver_accept(
+                self._handle, view, ctypes.byref(event)
+            )
         try:
             message = _text(event.message)
             detail = _node_to_python(event.detail, "str")
@@ -214,6 +245,8 @@ class Receiver:
                 key=detail.get("key", ""),
                 expected=detail.get("expected"),
                 known=detail.get("known"),
+                keyword=detail.get("keyword"),
+                limit=detail.get("limit"),
                 **where,
             )
         raise_for_status(status, message)

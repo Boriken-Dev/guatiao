@@ -67,7 +67,8 @@ intake.formFor(formDoc, schema, 'path');   // a Value to close, or null
 
 - `Map<String, Object?>? check(Ref schema, Ref form, {alloc})`: `null`
   when `form` fits `schema`, else the error map (`kind`, `at`, and
-  whichever of `path`, `id`, `field`, `expected`, `message` apply).
+  whichever of `path`, `id`, `field`, `expected`, `message` apply; a
+  refused condition adds the field's `keyword` and `limit`).
 - `List<Map<String, Object?>> layout(Ref schema, Ref form, {alloc})`: the fields in
   sections, in order.
 - `bool isVisible(Ref schema, Ref form, String key, Ref values)`.
@@ -101,7 +102,8 @@ intake.flatKeys(schema, 'auth');          // List<String>; WrongKind for an unkn
 intake.flatten(schema, 'auth', value);    // Map<String, String>; WrongKind when it does not apply
 intake.unflatten(schema, 'auth', store);  // Value to close, or null; store is a
                                           // Map<String, String> or a Ref onto one
-intake.validateTexts(schema, store);      // null, or the error map {key, known | expected, message}
+intake.validateTexts(schema, store);      // null, or the error map
+                                          // {key, known | expected keyword limit, message}
 ```
 
 A container with entries never writes its own key; an empty list is `'[]'`
@@ -117,7 +119,9 @@ that is not text to text throws `ArgumentError`.
 `unflatten` would leave out: `null` when every key is declared, reads as its
 field's kind and passes the field's constraints, else
 `{'key': 'agent[1].port', 'expected' | 'known': ..., 'message': ...}` with the
-store key; the text is never quoted. A required field is satisfied by any
+store key; the text is never quoted. A refused text's map also holds
+`keyword`, the JSON Schema keyword that refused (`minimum`), and `limit`,
+its value in the schema (`10`), each left out where the schema gives none. A required field is satisfied by any
 entry at or under its key.
 
 ## Arguments and answers

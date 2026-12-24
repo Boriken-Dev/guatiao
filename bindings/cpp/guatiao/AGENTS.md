@@ -197,7 +197,9 @@ receiver keeps. One caller at a time.
 ## Schemas, secrets, layering
 
 `validate(schema, config)`: BAD_VALUE with detail `{key, expected or
-known, message}`, never the refused value. `redact(schema, value,
+known, message}`, a refused value's with `keyword` (the JSON Schema
+keyword that refused) and `limit` (its value in the schema) after
+`expected`, never the refused value. `redact(schema, value,
 placeholder, alloc)`: a copy with every secret (`x-sensitive`,
 `writeOnly`) and everything the schema does not describe replaced.
 `unredact(schema, submitted, stored, placeholder, alloc)` (`try_unredact`):

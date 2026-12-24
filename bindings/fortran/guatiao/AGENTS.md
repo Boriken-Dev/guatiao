@@ -209,7 +209,10 @@ writes `x-sensitive`. `%value()` is the document.
 against it and calls `decode`.
 
 `call guatiao_validate(schema, value, why, stat, errmsg)`: `GUATIAO_OK`,
-or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional).
+or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional):
+`key`, `expected` or `known`, `message`, and for a refused value
+`keyword`, the JSON Schema keyword that refused, and `limit`, its value in
+the schema.
 `call guatiao_redact(schema, value, placeholder, shown, stat, errmsg)`:
 a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
 replaced, local `$ref`s followed, and whatever it does not describe
@@ -274,7 +277,9 @@ call r%close()
   of the frame from 0), `GUATIAO_WIRE_NO_SCHEMA` (`GUATIAO_ERR_NOT_FOUND`),
   `GUATIAO_WIRE_NOT_A_SCHEMA` (`GUATIAO_ERR_WRONG_KIND`),
   `GUATIAO_WIRE_INVALID` (`GUATIAO_ERR_BAD_VALUE`, `key` the field,
-  `expected` what it accepts when the schema says, `detail` the map
+  `expected` what it accepts when the schema says, `keyword` the JSON
+  Schema keyword that refused (`''` where none did), `limit` its value in
+  the schema (absent where it has none), `detail` the map
   `guatiao_validate` answers); `channel`, `kind` and `message` too. It
   changes nothing the receiver keeps and quotes nothing it was given.
 

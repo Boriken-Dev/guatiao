@@ -125,3 +125,25 @@ def test_validate_texts_takes_a_value_and_refuses_what_is_not_a_text_store():
             intake.validate_texts(schema, {"port": 80})
         with pytest.raises(TypeError):
             intake.validate_texts(schema, ["port"])  # type: ignore[arg-type]
+
+
+def test_validate_texts_names_the_keyword_that_refused():
+    with Value.from_python(
+        {
+            "type": "object",
+            "properties": {"port": {"type": "integer", "minimum": 10, "maximum": 20}},
+            "required": ["port"],
+        }
+    ) as schema:
+        below = intake.validate_texts(schema, {"port": "5"})
+        assert (below["key"], below["keyword"], below["limit"]) == (
+            "port",
+            "minimum",
+            10,
+        )
+        above = intake.validate_texts(schema, {"port": "25"})
+        assert (above["keyword"], above["limit"]) == ("maximum", 20)
+        missing = intake.validate_texts(schema, {})
+        assert (missing["keyword"], missing["limit"]) == ("required", "port")
+        for answer in (below, above, missing):
+            assert "5" not in answer["expected"] and "25" not in answer["message"]

@@ -290,6 +290,16 @@ function run_conversation(r, vecs)
     end
     if s.has('key')
       expect_equal(p.key, str_of(s, 'key', ''), [label ' key']);
+      if s.has('keyword')
+        expect_equal(p.keyword, str_of(s, 'keyword', ''), [label ' keyword']);
+      else
+        expect_true(isempty(p.keyword), [label ' keyword']);
+      end
+      if s.has('limit')
+        expect_equal(p.limit, str_of(s, 'limit', ''), [label ' limit']);
+      else
+        expect_equal(p.limit, [], [label ' limit']);
+      end
     end
   end
 end

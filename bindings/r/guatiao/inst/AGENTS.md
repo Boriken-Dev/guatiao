@@ -175,8 +175,10 @@ refusal is a `guatiao_error` `BadValue` naming the path (`at agent.port:
 want an integer, got string`).
 
 `validate(schema, value)` answers `NULL` when the schema accepts the
-value, else the refusal as a list (`key`, `message`, ...), which never
-quotes the value.
+value, else the refusal as a list (`key`, `message`, `expected` or
+`known`, and for a refused value `keyword`, the JSON Schema keyword that
+refused, and `limit`, its value in the schema), which never quotes the
+value.
 
 ## Dates, times, instants, spans, exact lengths
 
@@ -288,7 +290,9 @@ rcv$close()
   package's allocator; one receiver serves one conversation.
 - A refusal signals `guatiao_wire_malformed` (`at`, the byte of the
   frame), `guatiao_wire_no_schema`, `guatiao_wire_not_a_schema` or
-  `guatiao_wire_invalid` (`key` the field, `expected` or `known`), each
+  `guatiao_wire_invalid` (`key` the field, `expected` or `known`, and
+  `keyword` and `limit`, the JSON Schema keyword that refused and its value
+  in the schema, `NULL` where it has none), each
   also a `guatiao_wire_refused` and a `guatiao_error` with its status
   (`BadValue`, `NotFound`, `WrongKind`, `BadValue`), carrying `refusal`,
   `channel` and `kind`. It changes nothing the receiver keeps and quotes

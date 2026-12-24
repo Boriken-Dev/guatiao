@@ -33,6 +33,8 @@ interface Vectors {
     kind?: number;
     at?: number;
     key?: string;
+    keyword?: string;
+    limit?: unknown;
     tree?: Tree;
   }[];
 }
@@ -334,7 +336,12 @@ describe('channels', () => {
       expect(String(error)).not.toContain('hunter2');
       if (step.kind !== undefined) expect(error.kind).toBe(step.kind);
       if (step.at !== undefined) expect((error as wire.Malformed).at).toBe(step.at);
-      if (step.key !== undefined) expect((error as wire.Invalid).key).toBe(step.key);
+      if (step.key !== undefined) {
+        const invalid = error as wire.Invalid;
+        expect(invalid.key).toBe(step.key);
+        expect(invalid.keyword).toBe(step.keyword);
+        expect(invalid.limit).toStrictEqual(step.limit);
+      }
     }
     receiver.close();
     receiver.close();

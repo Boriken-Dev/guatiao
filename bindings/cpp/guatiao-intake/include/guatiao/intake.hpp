@@ -43,7 +43,8 @@ inline result<value> answer(guatiao_status s, guatiao_value& out, const char* wh
 /// Whether `form` fits `schema`. A refusal is BAD_VALUE whose detail is a
 /// map: `kind` (`malformed`, `unknown_field`, `duplicate_section`,
 /// `condition_refused`, `cyclic_condition`), `at`, whichever of `path`,
-/// `id`, `field` and `expected` apply, and `message`.
+/// `id`, `field` and `expected` apply, and `message`; a refused condition
+/// adds the field's `keyword` and `limit`.
 inline result<void> try_check(view schema, view form) {
   guatiao_value err = detail::blank();
   guatiao_status s = guatiao_intake_check(schema.raw(), form.raw(), default_alloc(), &err);

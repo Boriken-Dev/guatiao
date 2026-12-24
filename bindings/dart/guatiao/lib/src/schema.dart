@@ -14,7 +14,10 @@ import 'value.dart';
 /// `null` when [schema] accepts [value], otherwise the error map
 /// `guatiao_schema_validate` writes: `key` (the field's key, `''` for the
 /// root), `known` for an undeclared key or `expected` for a refused value,
-/// and `message`. The refused value is never quoted.
+/// and `message`. A refused value's map also holds `keyword`, the JSON
+/// Schema keyword that refused (`minLength`), and `limit`, its value in the
+/// schema (`20`), each left out where the schema gives none. The refused
+/// value is never quoted.
 ///
 /// Throws [WrongKind] for a schema that is not a map, and [BadValue]
 /// when the refusal map could not be built.

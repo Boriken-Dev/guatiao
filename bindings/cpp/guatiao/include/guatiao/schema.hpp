@@ -28,8 +28,9 @@ inline ::guatiao::error with_detail(guatiao_status s, guatiao_value& d, const ch
 }  // namespace detail
 
 /// Whether `schema` accepts `config`. A refusal is BAD_VALUE with the
-/// map <guatiao.h> describes as its detail (`key`, then `expected` or
-/// `known`, and `message`): never the refused value itself.
+/// map <guatiao.h> describes as its detail (`key`, then `expected` with
+/// `keyword` and `limit`, or `known`, and `message`): never the refused
+/// value itself.
 inline result<void> try_validate(view schema, view config) {
   guatiao_value err = detail::blank();
   guatiao_status s = guatiao_schema_validate(schema.raw(), config.raw(), default_alloc(), &err);

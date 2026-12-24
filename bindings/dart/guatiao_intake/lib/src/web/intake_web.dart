@@ -295,7 +295,8 @@ Value? unflatten(Ref schema, String key, Object flat, {Address? alloc}) {
 /// `null` when [unflatten] would read every entry of the flat store
 /// [flat] and each passes its field's constraints, otherwise the error map
 /// `guatiao_intake_validate_texts` writes: `key` (the store key), `known`
-/// or `expected`, and `message`. [flat] is as for [unflatten].
+/// or `expected` with `keyword` and `limit`, and `message`. [flat] is as for
+/// [unflatten].
 Map<String, Object?>? validateTexts(Ref schema, Object flat, {Address? alloc}) {
   final m = library();
   final allocator = alloc ?? m.defaultAlloc;

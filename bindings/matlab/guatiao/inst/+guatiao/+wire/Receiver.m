@@ -21,7 +21,10 @@ classdef Receiver < handle
 % guatiao:BadValue:invalid (a value its schema refuses), never quoting
 % what arrived; with two outputs it answers event = [] and problem =
 % struct(refusal, status, channel, kind, at, key, expected, known,
-% message) instead. A refusal changes nothing the receiver keeps.
+% keyword, limit, message) instead: keyword the JSON Schema keyword that
+% refused ('minLength', '' where none did) and limit its value in the
+% schema ([] where it has none). A refusal changes nothing the receiver
+% keeps.
 %
 % guatiao.wire.Receiver('Alloc', a): what it answers is built in `a`.
 

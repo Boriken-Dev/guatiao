@@ -307,7 +307,10 @@ void main() {
           expect((e as wire.Malformed).at, step['at'], reason: '$step');
         }
         if (step.containsKey('key')) {
-          expect((e as wire.Invalid).key, step['key'], reason: '$step');
+          final invalid = e as wire.Invalid;
+          expect(invalid.key, step['key'], reason: '$step');
+          expect(invalid.keyword, step['keyword'], reason: '$step');
+          expect(invalid.limit, step['limit'], reason: '$step');
         }
       }
     }

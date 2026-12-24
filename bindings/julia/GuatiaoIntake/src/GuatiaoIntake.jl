@@ -75,7 +75,8 @@ end
     check(schema, form) -> Union{Nothing,Dict}
 
 `nothing` when `form` fits `schema`; otherwise the error map (`kind`,
-`at`, and whichever of `path`/`id`/`field`/`expected`/`message` apply).
+`at`, and whichever of `path`/`id`/`field`/`expected`/`message` apply; a
+refused condition adds the field's `keyword` and `limit`).
 """
 function check(schema, form)
     with_nodes(schema, form) do s, f

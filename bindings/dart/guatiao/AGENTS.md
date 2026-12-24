@@ -723,8 +723,9 @@ receiver.close();
 - A refusal throws a `Refused` (`channel`, `kind`, `message`) that is
   also the status's exception: `Malformed` (a `BadValue`, `at` the byte
   of the frame), `NoSchema` (`NotFound`), `NotASchema` (`WrongKind`),
-  `Invalid` (`BadValue`; `key` the field, `expected` or `known`). It
-  changes nothing the receiver keeps and quotes nothing it was given.
+  `Invalid` (`BadValue`; `key` the field, `expected` or `known`, and
+  `keyword` and `limit`: the JSON Schema keyword that refused and its
+  value in the schema, `null` where it has none). It changes nothing the receiver keeps and quotes nothing it was given.
 
 ## remote: a server's providers, from plain Dart
 
@@ -889,7 +890,11 @@ stored there. A new `Value`; close it. The same on the web.
 **Checking a value**: `validate(schema, value)` answers `null` when
 `schema` accepts `value`, else the error map `guatiao_schema_validate`
 writes (`key`, `known` or `expected`, and `message`), never quoting the
-refused value. `WrongKind` for a schema that is not a map. The same on
+refused value. A refused value's map also holds `keyword`, the JSON Schema
+keyword that refused (`minLength`, `required`), and `limit`, its value in
+the schema (`20`, the missing member's name), each left out where the
+schema gives none: what an application words in its own language.
+`docs/encodings.md` lists every keyword. `WrongKind` for a schema that is not a map. The same on
 the VM and the web.
 
 **Where a value differs**: `differences(schema, value, {baseline,

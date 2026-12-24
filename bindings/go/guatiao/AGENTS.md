@@ -542,6 +542,8 @@ type Refused struct {
 	Key      string   // RefusalInvalid: the field
 	Expected string   // RefusalInvalid: what it accepts
 	Known    []string // RefusalInvalid on an unknown field: the fields there are
+	Keyword  string   // RefusalInvalid: the JSON Schema keyword that refused ("minLength")
+	Limit    any      // RefusalInvalid: its value in the schema, plain Go data; nil for none
 	Message  string
 }
 ```
