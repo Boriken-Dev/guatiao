@@ -1,0 +1,10 @@
+# What guatiao-source-julia reads before starting Julia: the package, which
+# is the library (its id is the module's name), the kinds its providers
+# serve, and where it is. With no `version` here, the package's own
+# `Project.toml` states it. `paths` are relative to this file: directories
+# holding packages, put on Julia's LOAD_PATH; editing a `.jl` or `.toml`
+# file under them is what a refresh notices.
+type = "julia"
+package = "JlGreeter"
+kinds = ["greeter", "counter"]
+paths = ["."]

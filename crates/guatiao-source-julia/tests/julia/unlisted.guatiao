@@ -1,0 +1,5 @@
+# A package no directory holds and no version: listing it reads no version.
+type = "julia"
+package = "NotAnywhere"
+kinds = ["greeter"]
+paths = ["."]
