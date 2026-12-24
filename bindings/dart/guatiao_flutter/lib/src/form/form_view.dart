@@ -60,6 +60,91 @@ typedef FieldFrame = Widget Function(
   Widget control,
 );
 
+/// Draws the entry of a list or a map of groups [entry] describes:
+/// [standard], the form's own entry, as it is, wrapped, or another drawing
+/// of [FormEntrySlot.members] and [FormEntrySlot.buttons].
+typedef EntryBuilder = Widget Function(
+  BuildContext context,
+  FormEntrySlot entry,
+  Widget standard,
+);
+
+/// One entry of a list or a map of groups, as the form would draw it.
+///
+/// It holds no value: what the entry holds is read through [model] at
+/// [path], and a secret in it only through its members' controls.
+class FormEntrySlot {
+  const FormEntrySlot._({
+    required this.model,
+    required this.path,
+    required this.ownerPath,
+    required this.schema,
+    required this.position,
+    required this.entryKey,
+    required this.title,
+    required this.enabled,
+    required this.reason,
+    required this.lock,
+    required this.members,
+    required this.advanced,
+    required this.moveUp,
+    required this.moveDown,
+    required this.remove,
+    required this.buttons,
+  });
+
+  final FormModel model;
+
+  /// The entry's path (`agents[1]`, `env[PATH]`), and its list's or map's.
+  final String path;
+  final String ownerPath;
+
+  /// The schema each entry has.
+  final FieldSchema schema;
+
+  /// Where it stands in its list, or its key in its map; the other is
+  /// `null`.
+  final int? position;
+  final String? entryKey;
+
+  /// What the entry is called (`Agent 2`, or its key).
+  final String title;
+
+  /// Whether a person may change it now.
+  final bool enabled;
+
+  /// Why it may not be changed, as `unavailable` names it; `null` when it
+  /// may.
+  final String? reason;
+
+  /// Why it may not be taken out: it, or something in it or after it in
+  /// its list, is unavailable; `null` when it may.
+  final String? lock;
+
+  /// The controls of its shown members, by key, in the order the form lays
+  /// them out, each drawn as anywhere else (`fieldBuilder` and `frame`
+  /// apply); a part's members standing beside its field are among them.
+  final Map<String, Widget> members;
+
+  /// The shown members folded behind "more settings", which [members]
+  /// leaves out.
+  final Map<String, Widget> advanced;
+
+  /// Move it one place up or down in its list, and take it out; `null`
+  /// where the form's own button is disabled or absent.
+  final VoidCallback? moveUp;
+  final VoidCallback? moveDown;
+  final VoidCallback? remove;
+
+  /// The form's own buttons for it, with their keys
+  /// (`form-up-<list>-<i>`, `form-down-<list>-<i>`, `form-remove-<list>-<i>`,
+  /// `form-remove-<map>-<key>`) and tooltips.
+  final List<Widget> buttons;
+
+  @override
+  String toString() => 'FormEntrySlot($path)';
+}
+
 /// Hears Enter pressed in the one-line field at [path].
 typedef FieldSubmitted = void Function(String path);
 
@@ -90,6 +175,7 @@ class IntakeFormView extends StatelessWidget {
     this.onPickBytes,
     this.onSaveBytes,
     this.fieldBuilder,
+    this.entryBuilder,
     this.frame,
     this.unsetChoice = false,
     this.onSubmitted,
@@ -131,6 +217,10 @@ class IntakeFormView extends StatelessWidget {
   /// Draws each field in the app's way, given the form's own control.
   final FieldBuilder? fieldBuilder;
 
+  /// Draws each entry of a list or a map of groups in the app's way, given
+  /// the form's own entry.
+  final EntryBuilder? entryBuilder;
+
   /// Draws each field's title, help, note and problem around its control,
   /// which is then drawn bare but tells a screen reader all of them.
   final FieldFrame? frame;
@@ -158,6 +248,7 @@ class IntakeFormView extends StatelessWidget {
         onPickBytes: onPickBytes,
         onSaveBytes: onSaveBytes,
         fieldBuilder: fieldBuilder,
+        entryBuilder: entryBuilder,
         frame: frame,
         unsetChoice: unsetChoice,
         onSubmitted: onSubmitted,
@@ -180,6 +271,7 @@ class _FormContext {
     required this.onPickBytes,
     required this.onSaveBytes,
     required this.fieldBuilder,
+    required this.entryBuilder,
     required this.frame,
     required this.unsetChoice,
     required this.onSubmitted,
@@ -195,9 +287,18 @@ class _FormContext {
   final PickBytes? onPickBytes;
   final SaveBytes? onSaveBytes;
   final FieldBuilder? fieldBuilder;
+  final EntryBuilder? entryBuilder;
   final FieldFrame? frame;
   final bool unsetChoice;
   final FieldSubmitted? onSubmitted;
+
+  /// The key named [prefix], [path] and [suffix], matched from one build
+  /// to the next by where the field stands rather than by its position, so
+  /// an entry keeps its controls' state and focus when it moves.
+  Key keyAt(String prefix, String path, [String suffix = '']) => _PlaceKey(
+    '$prefix$path$suffix',
+    '$prefix${placeOf(path, model.entryIds)}$suffix',
+  );
 
   /// Whether controls are drawn bare, their texts left to a frame.
   bool get bare => frame != null;
@@ -286,44 +387,106 @@ class _FormContext {
       enabled && !schema.readOnly && unavailableReason(path) == null;
 }
 
+/// A key that a finder matches by [name], the path it is drawn at, and
+/// that a rebuild matches by [place], that path with each list position
+/// spelled as its entry's identity: a widget keeps its element, and its
+/// state and focus, while its entry moves or one before it is taken out.
+///
+/// Equal to a `ValueKey<String>` of [name] one way only, so that
+/// `find.byKey(Key('form-field-<path>'))` finds it; two of them are equal
+/// by [place], and hash by it.
+final class _PlaceKey extends LocalKey {
+  const _PlaceKey(this.name, this.place);
+
+  final String name;
+  final String place;
+
+  @override
+  bool operator ==(Object other) => other is _PlaceKey
+      ? other.place == place
+      : other is ValueKey<String> && other.value == name;
+
+  @override
+  int get hashCode => place.hashCode;
+
+  @override
+  String toString() => "[<'$name'>]";
+}
+
+/// The shown members of one section, in order: each control by its key,
+/// and whether it is folded behind "more settings".
+typedef _Members = ({FormGroup group, List<(String, Widget, bool)> members});
+
+/// The sections of what is at [path] with their shown members' controls.
+List<_Members> _membersOf(_FormContext form, String path, FieldSchema schema) {
+  final model = form.model;
+  final sections = <_Members>[];
+  for (final group in model.layout(path, schema)) {
+    final members = <(String, Widget, bool)>[];
+    for (final key in group.fields) {
+      if (!model.isVisible(path, key, schema)) continue;
+      final member = memberAt(model, path, schema, key);
+      if (member == null) continue;
+      final field = member.schema;
+      final full = memberPath(path, key);
+      // A member of a part beside its field is a new control per id; the
+      // field it stands beside draws nothing.
+      final id = member.partId;
+      final control = _Control(
+        key: ValueKey('form-control-$key${id == null ? '' : '#$id'}'),
+        form: form,
+        scopePath: path,
+        scopeSchema: schema,
+        relativeKey: key,
+        path: full,
+        schema: field,
+        hints: model.hints(path, key, schema),
+        required: member.required,
+      );
+      members.add((key, control, field.advanced));
+    }
+    sections.add((group: group, members: members));
+  }
+  return sections;
+}
+
+/// Whether the field at [path] draws nothing: a part ready beside it
+/// stands in its place.
+bool _standsAside(FormModel model, String path) {
+  final part = partAt(model, path);
+  final answer = part?.answer;
+  return answer is FormPartReady && answer.beside && part?.schema != null;
+}
+
 /// The members of what is at [path]: the record, a group, an entry.
 class _Fields extends StatelessWidget {
-  const _Fields({required this.form, required this.path, required this.schema});
+  const _Fields({
+    required this.form,
+    required this.path,
+    required this.schema,
+    this.sections,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
 
+  /// Its sections, when its caller has them already.
+  final List<_Members>? sections;
+
   @override
   Widget build(BuildContext context) {
-    final model = form.model;
     final children = <Widget>[];
-    for (final group in model.layout(path, schema)) {
+    for (final (:group, :members)
+        in sections ?? _membersOf(form, path, schema)) {
       final basic = <Widget>[];
       final advanced = <Widget>[];
       var advancedProblem = false;
-      for (final key in group.fields) {
-        if (!model.isVisible(path, key, schema)) continue;
-        final member = memberAt(model, path, schema, key);
-        if (member == null) continue;
-        final field = member.schema;
-        final full = memberPath(path, key);
-        // A member of a part beside its field is a new control per id.
-        final id = member.partId;
-        final control = _Control(
-          key: ValueKey('form-control-$full${id == null ? '' : '#$id'}'),
-          form: form,
-          scopePath: path,
-          scopeSchema: schema,
-          relativeKey: key,
-          path: full,
-          schema: field,
-          hints: model.hints(path, key, schema),
-          required: member.required,
-        );
-        if (field.advanced) {
+      for (final (key, control, folded) in members) {
+        if (folded) {
           advanced.add(control);
-          advancedProblem = advancedProblem || form.hasProblemIn(full);
+          advancedProblem =
+              advancedProblem || form.hasProblemIn(memberPath(path, key));
         } else {
           basic.add(control);
         }
@@ -331,8 +494,9 @@ class _Fields extends StatelessWidget {
       if (basic.isEmpty && advanced.isEmpty) continue;
       children.add(
         _Section(
-          words: model.words,
-          id: path.isEmpty ? group.id : '$path/${group.id}',
+          key: ValueKey(group.id),
+          words: form.words,
+          id: group.id,
           title: group.title,
           help: group.help,
           basic: basic,
@@ -359,6 +523,7 @@ class _Section extends StatelessWidget {
     required this.basic,
     required this.advanced,
     required this.showAdvanced,
+    super.key,
   });
 
   final FormWords words;
@@ -458,10 +623,9 @@ class _Control extends StatelessWidget {
     );
     final choices = form.choicesFor?.call(slot);
     final part = partAt(form.model, path);
-    final answer = part?.answer;
     // A part standing beside the field is drawn by its holder.
-    if (answer is FormPartReady && answer.beside && part?.schema != null) {
-      return SizedBox.shrink(key: Key('form-field-$path'));
+    if (_standsAside(form.model, path)) {
+      return SizedBox.shrink(key: form.keyAt('form-field-', path));
     }
     final Widget control;
     if (part != null) {
@@ -570,7 +734,7 @@ class _Control extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
               note,
-              key: Key('form-note-$path'),
+              key: form.keyAt('form-note-', path),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -584,7 +748,7 @@ class _Control extends StatelessWidget {
     final reason = form.unavailable[path];
     final standard = Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: reason == null ? shown : _Greyed(path, reason, shown),
+      child: reason == null ? shown : _Greyed(form, path, reason, shown),
     );
     return form.fieldBuilder?.call(context, slot, standard) ?? standard;
   }

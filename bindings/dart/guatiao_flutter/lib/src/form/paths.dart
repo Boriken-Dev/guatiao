@@ -148,3 +148,24 @@ List<Step> _parse(String path, List<int> starts) {
   }
   return steps;
 }
+
+/// [path] with each position in a list spelled as that entry's identity
+/// (`agents[#7].name`), which [idsOf] answers for the list at an owner's
+/// path: what stays the same of a field while its entry moves.
+String placeOf(String path, List<int> Function(String owner) idsOf) {
+  final starts = <int>[];
+  final steps = _parse(path, starts);
+  final out = StringBuffer();
+  for (var at = 0; at < steps.length; at++) {
+    final start = starts[at];
+    final end = at + 1 < starts.length ? starts[at + 1] : path.length;
+    final step = steps[at];
+    final ids = step is PositionStep ? idsOf(path.substring(0, start)) : null;
+    if (step is PositionStep && ids != null && step.position < ids.length) {
+      out.write('[#${ids[step.position]}]');
+    } else {
+      out.write(path.substring(start, end));
+    }
+  }
+  return out.toString();
+}
