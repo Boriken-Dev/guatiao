@@ -792,9 +792,10 @@ allocator that could not hold the value, a field whose schema declares no
 kind, a value under an open schema (`{}`) whose text starts like JSON and
 is not.
 
-**Nothing of the refused value is in the map.** `limit` comes from the
-schema alone, never from the value, so the map is as safe to show or log
-as the schema is, whatever the field holds.
+**Nothing a field holds is in the map.** `limit` comes from the schema
+alone, never from the value. What the map does tell of the value is where
+it was refused: `key` names the entries of an open map and the undeclared
+members on the way there, as the value spells them.
 
 | `keyword` | refuses | `limit` |
 | --- | --- | --- |
