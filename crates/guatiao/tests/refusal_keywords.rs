@@ -587,3 +587,44 @@ fn no_refusal_carries_anything_of_the_value() {
         assert!(!format!("{error:?}").contains(MARK), "{field}: {error:?}");
     }
 }
+
+/// `vectors/refusals.json`, the cases every language's suite runs: the
+/// map `guatiao_schema_validate` writes, without its `message`.
+#[test]
+fn every_vector_is_refused_as_written() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/refusals.json");
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("readable")).expect("JSON");
+    let cases = doc["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 30);
+    for case in cases {
+        let name = case["name"].as_str().expect("a name");
+        let schema = vectors::to_value(&case["schema"]);
+        let value = vectors::to_value(&case["value"]);
+        let mut error = Value::absent();
+        // SAFETY: both are well-formed values and `error` is writable.
+        let status =
+            unsafe { guatiao_schema_validate(&schema, &value, Alloc::rust().as_raw(), &mut error) };
+        if case["refusal"].is_null() {
+            assert_eq!(status, Status::GUATIAO_OK, "{name}");
+            continue;
+        }
+        assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE, "{name}");
+        let got = TryAsRef::<Map>::try_as_ref(&error).expect("a map");
+        let want = case["refusal"].as_object().expect("a map");
+        let mut keys: Vec<&str> = got.into_iter().map(|e| e.key()).collect();
+        keys.retain(|k| *k != "message");
+        let mut wanted: Vec<&str> = want.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(keys, wanted, "{name}");
+        for (key, expected) in want {
+            assert_eq!(
+                got.get(key),
+                Some(&vectors::to_value(expected)),
+                "{name}: {key} is {:?}",
+                got.get(key).map(Dump)
+            );
+        }
+    }
+}

@@ -1,0 +1,1049 @@
+{
+  "cases": [
+    {
+      "name": "text shorter than minLength",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "minLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "short"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text of at least 20 characters",
+        "keyword": "minLength",
+        "limit": 20
+      }
+    },
+    {
+      "name": "text longer than maxLength",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "maxLength": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "longer"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text of at most 3 characters",
+        "keyword": "maxLength",
+        "limit": 3
+      }
+    },
+    {
+      "name": "of two lengths the shorter is minLength",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "a"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text of between 2 and 4 characters",
+        "keyword": "minLength",
+        "limit": 2
+      }
+    },
+    {
+      "name": "of two lengths the longer is maxLength",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "abcde"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text of between 2 and 4 characters",
+        "keyword": "maxLength",
+        "limit": 4
+      }
+    },
+    {
+      "name": "a number below a range is minimum",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 5
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number between 10 and 20",
+        "keyword": "minimum",
+        "limit": 10
+      }
+    },
+    {
+      "name": "a number above a range is maximum",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 25
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number between 10 and 20",
+        "keyword": "maximum",
+        "limit": 20
+      }
+    },
+    {
+      "name": "a number inside a range is accepted",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 15
+      },
+      "refusal": null
+    },
+    {
+      "name": "exclusiveMinimum",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 0
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number greater than 0",
+        "keyword": "exclusiveMinimum",
+        "limit": 0
+      }
+    },
+    {
+      "name": "exclusiveMaximum",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "number",
+            "exclusiveMaximum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number less than 1",
+        "keyword": "exclusiveMaximum",
+        "limit": 1
+      }
+    },
+    {
+      "name": "multipleOf",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "multipleOf": 5
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 7
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a multiple of 5",
+        "keyword": "multipleOf",
+        "limit": 5
+      }
+    },
+    {
+      "name": "text where an integer is declared",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "x"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a whole number",
+        "keyword": "type",
+        "limit": "integer"
+      }
+    },
+    {
+      "name": "a boolean where a number is declared",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": true
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number",
+        "keyword": "type",
+        "limit": "number"
+      }
+    },
+    {
+      "name": "a number where a boolean is declared",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a boolean (true or false)",
+        "keyword": "type",
+        "limit": "boolean"
+      }
+    },
+    {
+      "name": "a number where text is declared",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text",
+        "keyword": "type",
+        "limit": "string"
+      }
+    },
+    {
+      "name": "a type written as a list",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "text",
+        "keyword": "type",
+        "limit": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "name": "a value outside an enum",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "c"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "one of a, b",
+        "keyword": "enum",
+        "limit": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "name": "an enum member of the wrong type",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "one of a, b",
+        "keyword": "type",
+        "limit": "string"
+      }
+    },
+    {
+      "name": "const",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "const": "x"
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "y"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "one of x",
+        "keyword": "const",
+        "limit": "x"
+      }
+    },
+    {
+      "name": "a oneOf of constants has no limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "oneOf": [
+              {
+                "const": "a",
+                "title": "A"
+              },
+              {
+                "const": "b",
+                "title": "B"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "c"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "one of a, b",
+        "keyword": "oneOf"
+      }
+    },
+    {
+      "name": "not has no limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "not": {
+              "enum": [
+                0
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 0
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a value other than 0",
+        "keyword": "not"
+      }
+    },
+    {
+      "name": "anyOf has no limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": "x"
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "one of the accepted forms",
+        "keyword": "anyOf"
+      }
+    },
+    {
+      "name": "minItems",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": []
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a list of at least 2 items",
+        "keyword": "minItems",
+        "limit": 2
+      }
+    },
+    {
+      "name": "maxItems",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": [
+          "a",
+          "b"
+        ]
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a list of at most 1 items",
+        "keyword": "maxItems",
+        "limit": 1
+      }
+    },
+    {
+      "name": "an element answers to its own schema",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": [
+          1,
+          2,
+          "x"
+        ]
+      },
+      "refusal": {
+        "key": "f[2]",
+        "expected": "a whole number",
+        "keyword": "type",
+        "limit": "integer"
+      }
+    },
+    {
+      "name": "uniqueItems names the repeat",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": [
+          1,
+          1
+        ]
+      },
+      "refusal": {
+        "key": "f[1]",
+        "expected": "an element equal to no earlier one",
+        "keyword": "uniqueItems",
+        "limit": true
+      }
+    },
+    {
+      "name": "items false past the positions has no limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer"
+              }
+            ],
+            "items": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": [
+          1,
+          2
+        ]
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a list of at most 1 items",
+        "keyword": "items"
+      }
+    },
+    {
+      "name": "additionalProperties false names the member",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "b": 1
+        }
+      },
+      "refusal": {
+        "key": "f.b",
+        "expected": "nothing — 'b' is not a declared field",
+        "keyword": "additionalProperties",
+        "limit": false
+      }
+    },
+    {
+      "name": "required names the missing member",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "a"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {}
+      },
+      "refusal": {
+        "key": "f.a",
+        "expected": "a value — it is required",
+        "keyword": "required",
+        "limit": "a"
+      }
+    },
+    {
+      "name": "required at the root",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "f"
+        ]
+      },
+      "value": {},
+      "refusal": {
+        "key": "f",
+        "expected": "a value — it is required",
+        "keyword": "required",
+        "limit": "f"
+      }
+    },
+    {
+      "name": "propertyNames has no limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 1
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "long": 1
+        }
+      },
+      "refusal": {
+        "key": "f[long]",
+        "expected": "a key the map's key type can read",
+        "keyword": "propertyNames"
+      }
+    },
+    {
+      "name": "a variant's tag naming no arm",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "a"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "b"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "kind": "z"
+        }
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a 'kind' naming one of a, b",
+        "keyword": "x-variant-tag",
+        "limit": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    {
+      "name": "a member the chosen arm requires",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "a"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "b"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "kind": "a"
+        }
+      },
+      "refusal": {
+        "key": "f.x",
+        "expected": "a value — it is required by the 'a' arm",
+        "keyword": "required",
+        "limit": "x"
+      }
+    },
+    {
+      "name": "a member the chosen arm does not declare",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "a"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "b"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "kind": "a",
+          "x": 1,
+          "y": 1
+        }
+      },
+      "refusal": {
+        "key": "f.y",
+        "expected": "nothing — 'y' is not declared by the 'a' arm",
+        "keyword": "additionalProperties",
+        "limit": false
+      }
+    },
+    {
+      "name": "a variant that is not an object",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "a"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "b"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 1
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "an object carrying a 'kind' discriminant",
+        "keyword": "type",
+        "limit": "object"
+      }
+    },
+    {
+      "name": "a variant's arm accepted",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "object",
+            "x-variant-tag": "kind",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "a"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "b"
+                  },
+                  "x": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": {
+          "kind": "b",
+          "x": 2
+        }
+      },
+      "refusal": null
+    },
+    {
+      "name": "elements declaring no kind have neither keyword nor limit",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "array",
+            "items": 5
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": [
+          1
+        ]
+      },
+      "refusal": {
+        "key": "f[0]",
+        "expected": "a declared kind — this field declares none"
+      }
+    }
+  ]
+}
