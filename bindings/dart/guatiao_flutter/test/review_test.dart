@@ -1272,6 +1272,71 @@ void main() {
       expect(m.text('nums[0]'), 'zz');
     });
 
+    test('moving a list entry takes its drafts, issues and id along', () {
+      final m = plain(
+        obj({
+          'hosts': {
+            'type': 'array',
+            'items': obj({
+              'name': {'type': 'string'},
+              'port': {'type': 'integer'},
+              'tags': {
+                'type': 'array',
+                'items': {'type': 'string'},
+              },
+            }),
+          },
+        }),
+        {
+          'hosts': [
+            {'name': 'a'},
+            {'name': 'b'},
+            {'name': 'c'},
+          ],
+        },
+      );
+      final ids = m.entryIds('hosts');
+      m.setText('hosts[0].port', '1x');
+      m.setText('hosts[2].port', '2y');
+      m.addToList('hosts[0].tags', 't');
+      final innerIds = m.entryIds('hosts[0].tags');
+      m.moveInList('hosts', 0, 2);
+      expect(m.read('hosts'), [
+        {'name': 'b'},
+        {'name': 'c'},
+        {
+          'name': 'a',
+          'tags': ['t'],
+        },
+      ]);
+      expect(m.entryIds('hosts'), [ids[1], ids[2], ids[0]]);
+      expect(m.entryIds('hosts[2].tags'), innerIds);
+      expect(m.text('hosts[2].port'), '1x');
+      expect(m.text('hosts[1].port'), '2y');
+      expect(m.issues.keys.toSet(), {'hosts[1].port', 'hosts[2].port'});
+      m.moveInList('hosts', 2, 0);
+      expect(m.entryIds('hosts'), ids);
+      expect(m.text('hosts[0].port'), '1x');
+      expect(m.text('hosts[2].port'), '2y');
+      expect(() => m.moveInList('hosts', 0, 3), throwsRangeError);
+    });
+
+    test('moving an entry of a list of values', () {
+      final m = plain(
+        obj({
+          'nums': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+          },
+        }),
+        {
+          'nums': [1, 2, 3],
+        },
+      );
+      m.moveInList('nums', 2, 0);
+      expect(m.read('nums'), [3, 1, 2]);
+    });
+
     test('a form that cannot be held is refused', () {
       expect(
         () => FormModel(

@@ -5,6 +5,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -470,6 +471,502 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Needs approval'), findsOneWidget);
       expect(m.read('mode'), 'a');
+    });
+  });
+
+  group('whether it may be saved', () {
+    FormModel model(
+      Map<String, Object?> schema, {
+      Map<String, Object?>? form,
+      Object? value,
+    }) {
+      final m = FormModel(schema: schema, form: form, value: value);
+      addTearDown(m.dispose);
+      return m;
+    }
+
+    test('text that did not read is named', () {
+      final m = model(
+        obj({
+          'count': {'type': 'integer'},
+        }),
+      );
+      m.setText('count', '12a');
+      expect(m.check(), {'count': m.issues['count']});
+    });
+
+    test('a required field with nothing and no default is named', () {
+      final m = model({
+        ...obj({
+          'name': {'type': 'string'},
+          'port': {'type': 'integer', 'default': 80},
+          'note': {'type': 'string'},
+        }),
+        'required': ['name', 'port'],
+      });
+      expect(m.check().keys, ['name']);
+      m.setText('name', 'a');
+      expect(m.check(), isEmpty);
+    });
+
+    test("a field's own schema is checked", () {
+      final m = model(
+        obj({
+          'ratio': {'type': 'number', 'exclusiveMinimum': 0},
+          'step': {'type': 'integer', 'multipleOf': 5},
+          'code': {'type': 'string', 'minLength': 3, 'maxLength': 4},
+          'tags': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'maxItems': 1,
+          },
+        }),
+        value: {
+          'ratio': 0,
+          'step': 7,
+          'code': 'ab',
+          'tags': ['a', 'b'],
+        },
+      );
+      expect(m.check().keys.toSet(), {'ratio', 'step', 'code', 'tags'});
+      m
+        ..setText('ratio', '0.5')
+        ..setText('step', '10')
+        ..setText('code', 'abc')
+        ..removeFromList('tags', 1);
+      expect(m.check(), isEmpty);
+    });
+
+    test('typing breaks a plain field\'s bounds in its issues', () {
+      final m = model(
+        obj({
+          'ratio': {'type': 'number', 'exclusiveMaximum': 1},
+          'step': {'type': 'integer', 'multipleOf': 5},
+          'code': {'type': 'string', 'maxLength': 2},
+        }),
+      );
+      m
+        ..setText('ratio', '1')
+        ..setText('step', '7')
+        ..setText('code', 'abc');
+      expect(m.issues.keys.toSet(), {'ratio', 'step', 'code'});
+      // Held and flagged, as a value below its minimum is.
+      expect(m.read('step'), 7);
+      m
+        ..setText('ratio', '0.5')
+        ..setText('step', '10')
+        ..setText('code', 'ab');
+      expect(m.issues, isEmpty);
+    });
+
+    test('a secret holding the placeholder is held, not checked', () {
+      final m = model(
+        {
+          ...obj({
+            'token': {'type': 'string', 'x-sensitive': true, 'minLength': 20},
+          }),
+          'required': ['token'],
+        },
+        value: {'token': '[redacted]'},
+      );
+      expect(m.check(placeholder: '[redacted]'), isEmpty);
+      expect(m.check().keys, ['token']);
+    });
+
+    test(
+      'a hidden field, and the members of a hidden one, are not checked',
+      () {
+        final m = model(
+          {
+            ...obj({
+              'tls': {'type': 'boolean'},
+              'ca': {'type': 'string'},
+              'proxy': {
+                ...obj({
+                  'host': {'type': 'string'},
+                }),
+                'required': ['host'],
+              },
+            }),
+            'required': ['ca'],
+          },
+          form: {
+            'fields': {
+              'ca': {
+                'visibleWhen': {'field': 'tls', 'equals': true},
+              },
+              'proxy': {
+                'visibleWhen': {'field': 'tls', 'equals': true},
+              },
+            },
+          },
+          value: {'tls': false, 'proxy': <String, Object?>{}},
+        );
+        expect(m.check(), isEmpty);
+        m.setValue('tls', true);
+        expect(m.check().keys.toSet(), {'ca', 'proxy.host'});
+      },
+    );
+
+    test('a field the app fills is not checked, nor what is under it', () {
+      final m = model(
+        {
+          ...obj({
+            'id': {'type': 'string'},
+            'owner': {
+              ...obj({
+                'name': {'type': 'string'},
+              }),
+              'required': ['name'],
+            },
+          }),
+          'required': ['id', 'owner'],
+        },
+        value: {'owner': <String, Object?>{}},
+      );
+      expect(m.check().keys.toSet(), {'id', 'owner.name'});
+      expect(m.check(except: {'id', 'owner'}), isEmpty);
+    });
+
+    test('a pattern is checked only where the library enforces one', () {
+      final m = model(
+        obj({
+          'code': {'type': 'string', 'pattern': r'^[a-z]+$'},
+        }),
+        value: {'code': 'ABC'},
+      );
+      final schema = guatiao.Value.fromDart({
+        'type': 'string',
+        'pattern': r'^a$',
+      });
+      final probe = guatiao.Value.fromDart('b');
+      final bool enforced;
+      try {
+        enforced = guatiao.validate(schema, probe) != null;
+      } finally {
+        schema.close();
+        probe.close();
+      }
+      // A library built without core's `regex` carries a pattern unchecked,
+      // and the form says nothing a second way.
+      expect(m.check().keys, enforced ? ['code'] : isEmpty);
+    });
+
+    test('its paths are those of problems and fieldNamedIn', () {
+      final m = model(
+        obj({
+          'tls': {
+            ...obj({
+              'ca': {'type': 'string', 'minLength': 2},
+            }),
+          },
+          'agents': {
+            'type': 'array',
+            'items': {
+              ...obj({
+                'name': {'type': 'string'},
+              }),
+              'required': ['name'],
+            },
+          },
+        }),
+        value: {
+          'tls': {'ca': 'x'},
+          'agents': [
+            {'name': 'one'},
+            <String, Object?>{},
+          ],
+        },
+      );
+      final found = m.check();
+      expect(found.keys.toSet(), {'tls.ca', 'agents[1].name'});
+      expect(m.fieldNamedIn("field 'tls.ca' expects more"), 'tls.ca');
+    });
+
+    testWidgets('its answer shows on each field as problems', (tester) async {
+      final schema = {
+        ...obj({
+          'tls': obj({
+            'ca': {'type': 'string', 'minLength': 2},
+          }),
+          'agents': {
+            'type': 'array',
+            'items': {
+              ...obj({
+                'name': {'type': 'string'},
+              }),
+              'required': ['name'],
+            },
+          },
+        }),
+      };
+      final value = {
+        'tls': {'ca': 'x'},
+        'agents': [<String, Object?>{}],
+      };
+      final probe = FormModel(schema: schema, value: value);
+      final found = probe.check();
+      probe.dispose();
+      await show(tester, schema, value: value, problems: found);
+      for (final MapEntry(:key, :value) in found.entries) {
+        expect(
+          find.descendant(of: field(key), matching: find.text(value)),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+    });
+
+    test('keys the form does not draw stay, and are not checked', () {
+      final m = model(
+        {
+          ...obj({
+            'name': {'type': 'string'},
+          }),
+          'additionalProperties': false,
+        },
+        value: {'name': 'a', 'extra': 5},
+      );
+      expect(m.value(), {'name': 'a', 'extra': 5});
+      expect(m.shownValue(), {'name': 'a', 'extra': 5});
+      expect(m.check(), isEmpty);
+    });
+  });
+
+  group('the value as shown', () {
+    final hiding = {
+      'fields': {
+        'ca': {
+          'visibleWhen': {'field': 'tls', 'equals': true},
+        },
+        'tls_opts': {
+          'visibleWhen': {'field': 'tls', 'equals': true},
+        },
+        'agents': {
+          'form': {
+            'fields': {
+              'token': {
+                'visibleWhen': {'field': 'auth', 'equals': true},
+              },
+            },
+          },
+        },
+      },
+    };
+    final schema = obj({
+      'tls': {'type': 'boolean'},
+      'ca': {'type': 'string'},
+      'tls_opts': obj({
+        'verify': {'type': 'boolean'},
+      }),
+      'agents': {
+        'type': 'array',
+        'items': obj({
+          'name': {'type': 'string'},
+          'auth': {'type': 'boolean'},
+          'token': {'type': 'string'},
+        }),
+      },
+    });
+
+    test('a hidden field is left out at any depth', () {
+      final m = FormModel(
+        schema: schema,
+        form: hiding,
+        value: {
+          'tls': false,
+          'ca': 'pem',
+          'tls_opts': {'verify': true},
+          'agents': [
+            {'name': 'a', 'auth': false, 'token': 't'},
+            {'name': 'b', 'auth': true, 'token': 'u'},
+          ],
+        },
+      );
+      addTearDown(m.dispose);
+      expect(m.shownValue(), {
+        'tls': false,
+        'agents': [
+          {'name': 'a', 'auth': false},
+          {'name': 'b', 'auth': true, 'token': 'u'},
+        ],
+      });
+      // The whole value is still the whole value.
+      expect(m.value()['ca'], 'pem');
+    });
+
+    test('issues come only from the fields shown', () {
+      final m = FormModel(
+        schema: obj({
+          'tls': {'type': 'boolean'},
+          'port': {'type': 'integer'},
+          'ca': {'type': 'integer'},
+        }),
+        form: {
+          'fields': {
+            'ca': {
+              'visibleWhen': {'field': 'tls', 'equals': true},
+            },
+          },
+        },
+        value: {'tls': false},
+      );
+      addTearDown(m.dispose);
+      m
+        ..setText('port', 'x')
+        ..setText('ca', 'y');
+      final issues = <String, String>{};
+      m.shownValue(issues: issues);
+      expect(issues.keys, ['port']);
+    });
+
+    test('a hidden secret held since the start stays until touched', () {
+      final secretSchema = obj({
+        'tls': {'type': 'boolean'},
+        'ca': {'type': 'string', 'x-sensitive': true},
+        'tls_opts': obj({
+          'key': {'type': 'string', 'x-sensitive': true},
+          'verify': {'type': 'boolean'},
+        }),
+      });
+      final m = FormModel(
+        schema: secretSchema,
+        form: {
+          'fields': {
+            'ca': (hiding['fields'] as Map)['ca'],
+            'tls_opts': (hiding['fields'] as Map)['tls_opts'],
+          },
+        },
+        value: {
+          'tls': true,
+          'ca': '[redacted]',
+          'tls_opts': {'key': '[redacted]', 'verify': true},
+        },
+      );
+      addTearDown(m.dispose);
+      m.setValue('tls', false);
+      // Leaving them out would remove them.
+      expect(m.shownValue(), {
+        'tls': false,
+        'ca': '[redacted]',
+        'tls_opts': {'key': '[redacted]'},
+      });
+      m.setValue('tls', true);
+      m.setText('ca', 'new');
+      m.setValue('tls', false);
+      expect(m.shownValue(), {
+        'tls': false,
+        'tls_opts': {'key': '[redacted]'},
+      });
+    });
+  });
+
+  group('clearing a secret', () {
+    final schema = obj({
+      'user': {'type': 'string'},
+      'token': {'type': 'string', 'x-sensitive': true},
+      'key': {'type': 'string', 'x-sensitive': true},
+    });
+
+    test('clearSecret removes what is held, keepSecret takes it back', () {
+      final m = FormModel(schema: schema, value: {'token': 'held', 'key': 'k'});
+      addTearDown(m.dispose);
+      m.clearSecret('token');
+      expect(m.holds('token'), isFalse);
+      expect(m.isSecretCleared('token'), isTrue);
+      expect(m.isSecretCleared('key'), isFalse);
+      expect(m.keepSecret('token'), isTrue);
+      expect(m.read('token'), 'held');
+      expect(m.isSecretCleared('token'), isFalse);
+      // Typed over, then kept: what was held comes back.
+      m.setText('token', 'typed');
+      expect(m.keepSecret('token'), isTrue);
+      expect(m.read('token'), 'held');
+    });
+
+    test('keepSecret where nothing was held answers false', () {
+      final m = FormModel(schema: schema);
+      addTearDown(m.dispose);
+      m.setText('token', 'typed');
+      expect(m.keepSecret('token'), isFalse);
+    });
+
+    test('redact, fill in, clear one: unredact gives the rest back', () {
+      final stored = {'user': 'a', 'token': 's1', 'key': 's2'};
+      final shown = guatiao.redact(schema, stored);
+      final m = FormModel(schema: schema, value: shown);
+      shown.close();
+      addTearDown(m.dispose);
+      m
+        ..setText('user', 'b')
+        ..clearSecret('token');
+      final back = guatiao.unredact(schema, m.value(), stored);
+      addTearDown(back.close);
+      expect(back.toDart(), {'user': 'b', 'key': 's2'});
+    });
+
+    testWidgets('emptying the box keeps what is held', (tester) async {
+      final m = await show(tester, schema, value: {'token': 'held'});
+      await tester.enterText(textIn('token'), 'typed');
+      await tester.pump();
+      expect(m.read('token'), 'typed');
+      await tester.enterText(textIn('token'), '');
+      await tester.pump();
+      expect(m.read('token'), 'held');
+    });
+
+    testWidgets('the clear button forgets it, and keep brings it back', (
+      tester,
+    ) async {
+      final m = await show(tester, schema, value: {'token': 'held'});
+      await tester.tap(find.byKey(const Key('form-clear-token')));
+      await tester.pump();
+      expect(m.holds('token'), isFalse);
+      // Typing then emptying after a clear leaves nothing held.
+      await tester.enterText(textIn('token'), 'typed');
+      await tester.pump();
+      await tester.enterText(textIn('token'), '');
+      await tester.pump();
+      expect(m.holds('token'), isFalse);
+      await tester.tap(find.byKey(const Key('form-keep-token')));
+      await tester.pump();
+      expect(m.read('token'), 'held');
+      expect(find.byKey(const Key('form-clear-token')), findsOneWidget);
+      expect(find.text('held'), findsNothing);
+    });
+
+    test('a cleared secret in a list entry moves with its entry', () {
+      final m = FormModel(
+        schema: obj({
+          'agents': {
+            'type': 'array',
+            'items': obj({
+              'name': {'type': 'string'},
+              'token': {'type': 'string', 'x-sensitive': true},
+            }),
+          },
+        }),
+        value: {
+          'agents': [
+            {'name': 'a', 'token': 'ta'},
+            {'name': 'b', 'token': 'tb'},
+            {'name': 'c', 'token': 'tc'},
+          ],
+        },
+      );
+      addTearDown(m.dispose);
+      m.clearSecret('agents[0].token');
+      m.moveInList('agents', 0, 2);
+      expect(m.read('agents'), [
+        {'name': 'b', 'token': 'tb'},
+        {'name': 'c', 'token': 'tc'},
+        {'name': 'a'},
+      ]);
+      expect(m.isSecretCleared('agents[2].token'), isTrue);
+      expect(m.isSecretCleared('agents[0].token'), isFalse);
+      expect(m.keepSecret('agents[2].token'), isTrue);
+      expect(m.read('agents[2]'), {'name': 'a', 'token': 'ta'});
+      expect(m.read('agents[0].token'), 'tb');
     });
   });
 }

@@ -201,13 +201,11 @@ class _TextControlState extends State<_TextControl> {
   late final _sensitive =
       widget.schema.sensitive || widget.hints.widget == 'password';
 
-  // A secret is never put back in a box: an empty one keeps what is held.
+  // A secret is never put back in a box: an empty one keeps what is held,
+  // which the model keeps until it is cleared.
   late final _controller = TextEditingController(
     text: _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
   );
-  late final guatiao.Value? _stored = _sensitive
-      ? widget.form.model.copyOf(widget.path)
-      : null;
   late final _sync = _TextSync(_controller, _controller.text);
 
   // Reveals what is typed in this box and nothing else: a held secret is
@@ -217,7 +215,6 @@ class _TextControlState extends State<_TextControl> {
   @override
   void dispose() {
     _controller.dispose();
-    _stored?.close();
     super.dispose();
   }
 
@@ -225,9 +222,11 @@ class _TextControlState extends State<_TextControl> {
   Widget build(BuildContext context) {
     final schema = widget.schema;
     final model = widget.form.model;
+    final path = widget.path;
     final isNumber = schema.isInteger || schema.isNumber;
     final multiline = widget.hints.widget == 'textarea' && !_sensitive;
-    final hint = _sensitive && _stored != null
+    final held = _sensitive && _controller.text.isEmpty && model.holds(path);
+    final hint = held
         ? 'Set; type to replace it'
         : widget.hints.placeholder ?? _defaultText(schema);
     final editable = widget.form.canEdit(widget.path, schema);
@@ -261,25 +260,44 @@ class _TextControlState extends State<_TextControl> {
         hint: hint,
         suffix: isNumber ? widget.hints.unit : null,
         suffixIcon: _sensitive
-            ? _RevealButton(
-                path: widget.path,
-                revealed: _revealed,
-                onToggle: () => setState(() => _revealed = !_revealed),
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _RevealButton(
+                    path: path,
+                    revealed: _revealed,
+                    onToggle: () => setState(() => _revealed = !_revealed),
+                  ),
+                  if (editable && held)
+                    IconButton(
+                      key: Key('form-clear-$path'),
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.backspace_outlined),
+                      onPressed: () => model.clearSecret(path),
+                    )
+                  else if (editable && model.isSecretCleared(path))
+                    IconButton(
+                      key: Key('form-keep-$path'),
+                      tooltip: 'Keep the one held',
+                      icon: const Icon(Icons.undo),
+                      onPressed: () {
+                        _controller.clear();
+                        model.keepSecret(path);
+                      },
+                    ),
+                ],
               )
             : null,
       ),
       onChanged: editable
           ? (text) {
               _sync.typed();
-              final stored = _stored;
               if (_sensitive && text.isEmpty) {
-                if (stored != null) {
-                  model.setValue(widget.path, stored);
-                } else {
-                  model.remove(widget.path);
+                if (model.isSecretCleared(path) || !model.keepSecret(path)) {
+                  model.remove(path);
                 }
               } else {
-                model.setText(widget.path, text, at: schema);
+                model.setText(path, text, at: schema);
               }
             }
           : null,
@@ -1776,16 +1794,12 @@ class _EntryTextState extends State<_EntryText> {
   late final _controller = TextEditingController(
     text: _secret ? '' : widget.form.model.text(widget.path) ?? '',
   );
-  late final guatiao.Value? _stored = _secret
-      ? widget.form.model.copyOf(widget.path)
-      : null;
   late final _sync = _TextSync(_controller, _controller.text);
   var _revealed = false;
 
   @override
   void dispose() {
     _controller.dispose();
-    _stored?.close();
     super.dispose();
   }
 
@@ -1811,7 +1825,9 @@ class _EntryTextState extends State<_EntryText> {
             : null,
         labelText: 'Value of ${widget.name}',
         helperText: widget.reason,
-        hintText: _secret && _stored != null ? 'Set; type to replace it' : null,
+        hintText: _secret && model.holds(widget.path)
+            ? 'Set; type to replace it'
+            : null,
         errorText: widget.form.problemAt(widget.path),
       ),
       // An emptied entry is still an entry: it keeps its key.
@@ -1819,9 +1835,9 @@ class _EntryTextState extends State<_EntryText> {
         _sync.typed();
         if (text.isNotEmpty) {
           model.setText(widget.path, text, at: widget.schema);
-        } else if (_stored case final stored?) {
-          model.setValue(widget.path, stored);
-        } else {
+        } else if (!_secret ||
+            model.isSecretCleared(widget.path) ||
+            !model.keepSecret(widget.path)) {
           model.setValue(widget.path, _blank(widget.schema));
         }
       },

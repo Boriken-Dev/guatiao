@@ -175,6 +175,15 @@ class FormModel extends ChangeNotifier {
   final _issues = <String, String>{};
   final _ids = <String, List<int>>{};
   final _oneOrManySchemas = <String, _OneOrManySchemas>{};
+  final _fieldSchemas = <String, _HeldSchema>{};
+
+  /// Paths written since the start, and what each secret among them held
+  /// before (`null` for nothing), in the wiping allocator.
+  final _touched = <String>{};
+  final _original = <String, guatiao.Value?>{};
+
+  /// Secrets taken out with [clearSecret].
+  final _cleared = <String>{};
   var _nextId = 0;
   bool _closed = false;
 
@@ -313,6 +322,7 @@ class FormModel extends ChangeNotifier {
   /// empty or `null` text clears it.
   void setText(String path, String? text, {FieldSchema? at}) {
     final schema = at ?? field(path) ?? FieldSchema(const {});
+    _touch(path);
     _drafts.remove(path);
     _issues.remove(path);
     if (text == null || text.isEmpty) {
@@ -337,16 +347,34 @@ class FormModel extends ChangeNotifier {
         }
       } else {
         _put(path, typed);
-        if (issue != null) _issues[path] = issue;
+        final refused = issue ?? _refusedPlain(path, schema);
+        if (refused != null) _issues[path] = refused;
       }
     }
     _changed();
+  }
+
+  /// What the schema of a plain text or number field at [path] refuses in
+  /// what it holds, bounds and lengths beyond `minimum` and `maximum`
+  /// included, or `null`.
+  String? _refusedPlain(String path, FieldSchema at) {
+    if (at.arms.isNotEmpty || !(at.isText || at.isInteger || at.isNumber)) {
+      return null;
+    }
+    final held = _at(path);
+    if (held == null) return null;
+    final known = _fieldSchemas[path];
+    final checked = known != null && identical(known.of, at.node)
+        ? known
+        : (_fieldSchemas[path] = _HeldSchema(at.node, known));
+    return _validateAgainst(checked.value, held);
   }
 
   /// Refuses [text] typed into the field at [path] for [reason]: nothing is
   /// held there, the text stays as typed, and [issues] names the reason,
   /// as for text that does not read as its kind.
   void refuse(String path, String text, String reason) {
+    _touch(path);
     _drafts[path] = text;
     _issues[path] = reason;
     // An entry of a list or map stays where it is, holding nothing.
@@ -361,6 +389,7 @@ class FormModel extends ChangeNotifier {
   /// Sets the field at [path] to [value], plain Dart (`TypedData` for
   /// bytes) or a `guatiao.Ref`, copied.
   void setValue(String path, Object? value) {
+    _touch(path);
     _drafts.remove(path);
     _issues.remove(path);
     _put(path, value);
@@ -381,6 +410,7 @@ class FormModel extends ChangeNotifier {
 
   /// Clears what is at [path] and everything under it.
   void remove(String path) {
+    _touch(path);
     _forgetUnder(path);
     _remove(path);
     _changed();
@@ -547,9 +577,12 @@ class FormModel extends ChangeNotifier {
     at.asMap()[_keyOf(step)] = value;
   }
 
-  void _remove(String path) {
+  void _remove(String path) => _removeIn(tree, path);
+
+  /// Takes out what is at [path] under [root]; nothing when nothing is.
+  void _removeIn(guatiao.Ref root, String path) {
     final steps = parsePath(path);
-    guatiao.Ref? at = tree;
+    guatiao.Ref? at = root;
     for (var i = 0; i < steps.length - 1 && at != null; i++) {
       at = _existing(at, steps[i]);
     }
@@ -574,20 +607,6 @@ class FormModel extends ChangeNotifier {
     }
     if (at.tag == guatiao.Tag.map) return at.asMap()[_keyOf(step)];
     return null;
-  }
-
-  /// Moves what [table] holds at or under [from] to [to].
-  void _rekey<T>(Map<String, T> table, String from, String to) {
-    final moved = {
-      for (final MapEntry(:key, :value) in table.entries)
-        if (isAtOrUnder(key, from)) key: value,
-    };
-    for (final key in moved.keys) {
-      table.remove(key);
-    }
-    for (final MapEntry(:key, :value) in moved.entries) {
-      table[to + key.substring(from.length)] = value;
-    }
   }
 
   void _forgetUnder(String path) {
@@ -757,20 +776,15 @@ class FormModel extends ChangeNotifier {
       }
     }
     final removed = entryPath(path, at);
-    _forgetUnder(removed);
+    _dropEntry(removed);
     _remove(removed);
     if (at < ids.length) ids.removeAt(at);
     // The entries after it move up one: what was typed or refused for
     // them goes with them.
     final length = lengthOf(path);
-    for (var next = at; next < length; next++) {
-      final from = entryPath(path, next + 1);
-      final to = entryPath(path, next);
-      for (final table in [_drafts, _issues]) {
-        _rekey(table, from, to);
-      }
-      _rekey(_ids, from, to);
-    }
+    _renumber(path, {
+      for (var next = at + 1; next <= length; next++) next: next - 1,
+    });
     _ids[path] = ids;
     if (oneOrMany) _checkWhole(path, owner!);
     _changed();
@@ -860,7 +874,7 @@ class FormModel extends ChangeNotifier {
   /// Takes out the entry under [key] of the map at [path].
   void removeFromMap(String path, String key) {
     final entry = keyedPath(path, key);
-    _forgetUnder(entry);
+    _dropEntry(entry);
     _remove(entry);
     _changed();
   }
@@ -874,6 +888,7 @@ class FormModel extends ChangeNotifier {
   /// Chooses a word at [path], or with `null` the arm with its own fields;
   /// `''` clears the field.
   void chooseArm(String path, String? word) {
+    _touch(path);
     _forgetUnder(path);
     if (word == null) {
       if (!usesMemberArm(path)) _put(path, <String, Object?>{});
@@ -904,6 +919,7 @@ class FormModel extends ChangeNotifier {
       remove(path);
       return;
     }
+    _touch(path);
     final keep = arm.memberKeys.toSet();
     final held = _at(path);
     if (held != null && held.tag == guatiao.Tag.map) {
@@ -929,6 +945,488 @@ class FormModel extends ChangeNotifier {
   Map<String, Object?> value({Map<String, String>? issues}) {
     issues?.addAll(_issues);
     return (tree.toDart() as Map).cast<String, Object?>();
+  }
+
+  /// What keeps the value from being saved, by the field's path: text that
+  /// did not read as its kind, a `required` field holding nothing and
+  /// with no `default`, and what the field's own schema refuses
+  /// (`guatiao.validate`). The paths are those [problems] and
+  /// [fieldNamedIn] use, so the answer can be shown as the view's
+  /// `problems`; an empty map when nothing does.
+  ///
+  /// Only fields shown now are checked: a hidden field, and everything
+  /// under it, is not. A secret holding [placeholder] (what `redact` wrote
+  /// for a secret the host keeps) is held, and not checked. [except] names
+  /// fields the app fills itself, skipped with everything under them. A
+  /// key the schema does not declare is not checked. A `pattern` is
+  /// checked only by a library built to enforce patterns.
+  Map<String, String> check({
+    String? placeholder,
+    Set<String> except = const {},
+  }) {
+    final found = <String, String>{};
+    final placeholderBytes = placeholder == null
+        ? null
+        : utf8.encode(placeholder);
+    for (final visit in _walk()) {
+      final path = visit.path;
+      if (visit.hidden) continue;
+      if (except.any((skipped) => isAtOrUnder(path, skipped))) continue;
+      // A field drawn whole answers for what is typed in its entries too;
+      // one whose members are walked answers for itself alone.
+      var typed = false;
+      for (final MapEntry(:key, :value) in _issues.entries) {
+        if (key == path || (!visit.descends && isAtOrUnder(key, path))) {
+          found[key] = value;
+          typed = true;
+        }
+      }
+      if (typed) continue;
+      final held = _at(path);
+      final unset =
+          held == null ||
+          held.tag == guatiao.Tag.absent ||
+          (held.tag == guatiao.Tag.nullValue &&
+              _refuses(visit.node, held, visit.descends));
+      if (unset) {
+        if (visit.required && !visit.schema.hasDefault) {
+          found[path] = 'This is needed.';
+        }
+        continue;
+      }
+      if (placeholderBytes != null &&
+          visit.secret &&
+          _holdsPlaceholder(held, placeholderBytes)) {
+        continue;
+      }
+      final refused = _refusal(visit.node, held, visit.descends);
+      if (refused != null) found[path] = refused;
+    }
+    return found;
+  }
+
+  /// The value as the person sees it, as plain Dart: [value] without the
+  /// fields hidden now, at any depth (in groups, lists and maps of groups,
+  /// and the arms of unions), with [issues] given those of the fields
+  /// shown. A hidden secret held since the start and untouched stays,
+  /// since leaving it out would remove it from what is saved. A key the
+  /// schema does not declare stays as it is.
+  Map<String, Object?> shownValue({Map<String, String>? issues}) {
+    final copy = tree.isSensitive
+        ? guatiao.Value.sensitive(tree)
+        : tree.clone();
+    try {
+      final hidden = <String>[];
+      for (final visit in _walk()) {
+        if (!visit.hidden) continue;
+        hidden.add(visit.path);
+        if (_prune(copy, visit.path, visit.schema, secret: visit.secret)) {
+          continue;
+        }
+        _removeIn(copy, visit.path);
+      }
+      if (issues != null) {
+        for (final MapEntry(:key, :value) in _issues.entries) {
+          if (!hidden.any((path) => isAtOrUnder(key, path))) {
+            issues[key] = value;
+          }
+        }
+      }
+      return (copy.toDart() as Map).cast<String, Object?>();
+    } finally {
+      copy.close();
+    }
+  }
+
+  /// Takes the secret held at [path] out of the value: emptying its box
+  /// keeps nothing afterwards, and [keepSecret] takes it back.
+  void clearSecret(String path) {
+    _touch(path);
+    _drafts.remove(path);
+    _issues.remove(path);
+    _remove(path);
+    _cleared.add(path);
+    _changed();
+  }
+
+  /// Puts back the secret [path] held before it was first changed, or
+  /// cleared with [clearSecret]. Answers whether one was held; when none
+  /// was, nothing changes and the answer is `false`.
+  bool keepSecret(String path) {
+    _cleared.remove(path);
+    if (!_original.containsKey(path)) return _at(path) != null;
+    final original = _original[path];
+    _drafts.remove(path);
+    _issues.remove(path);
+    _touched.remove(path);
+    if (original == null) {
+      _changed();
+      return false;
+    }
+    _put(path, original);
+    _changed();
+    return true;
+  }
+
+  /// Whether the secret at [path] was taken out with [clearSecret], and
+  /// not put back since.
+  bool isSecretCleared(String path) => _cleared.contains(path);
+
+  /// Moves the entry at position [from] of the list at [path] to position
+  /// [to], the others closing up around it, as `List.insert` after
+  /// `removeAt` would. What was typed or refused for an entry, its entry
+  /// id and a secret cleared in it move along. Throws [RangeError] for a
+  /// position outside the list.
+  void moveInList(String path, int from, int to) {
+    guatiao.Ref? held = tree;
+    for (final step in parsePath(path)) {
+      held = held == null ? null : _existing(held, step);
+    }
+    final length = held != null && held.tag == guatiao.Tag.list
+        ? held.asList().length
+        : 0;
+    RangeError.checkValidIndex(from, null, 'from', length);
+    RangeError.checkValidIndex(to, null, 'to', length);
+    if (from == to) return;
+    final ids = entryIds(path);
+    final list = held!.asList();
+    final moved = tree.isSensitive
+        ? guatiao.Value.sensitive(list[from])
+        : list[from].clone();
+    try {
+      list.removeAt(from);
+      list.insert(to, moved);
+    } finally {
+      moved.close();
+    }
+    final order = List<int>.generate(length, (at) => at)
+      ..removeAt(from)
+      ..insert(to, from);
+    _renumber(path, {for (var at = 0; at < length; at++) order[at]: at});
+    _ids[path] = [for (final old in order) ids[old]];
+    _changed();
+  }
+
+  /// Every field the form draws, at any depth, in the order it draws
+  /// them; a hidden field is listed and nothing under it is.
+  List<_Visit> _walk() {
+    final out = <_Visit>[];
+
+    void visit(
+      String path,
+      Map<String, Object?> node,
+      FieldSchema schema, {
+      required bool required,
+      required bool hidden,
+      required String scopePath,
+      required FieldSchema scopeSchema,
+      required String relative,
+    }) {
+      final held = hidden ? null : _at(path);
+      final isMap = held?.tag == guatiao.Tag.map;
+      final isList = held?.tag == guatiao.Tag.list;
+      final items = schema.items;
+      final values = schema.values;
+      final variant = schema.variantTag != null;
+      final memberArm = schema.memberArm;
+      final whole =
+          schema.oneOrManyArm != null ||
+          (schema.numberArm != null && schema.wordArm != null);
+      final descends =
+          !whole &&
+          (variant ||
+              (memberArm != null && isMap) ||
+              schema.hasMembers ||
+              (schema.isList && items != null && items.hasMembers) ||
+              (schema.isOpenMap && values != null && values.hasMembers));
+      out.add(
+        _Visit(
+          path: path,
+          node: node,
+          schema: schema,
+          required: required,
+          hidden: hidden,
+          descends: descends,
+          secret:
+              schema.sensitive ||
+              items?.sensitive == true ||
+              schema.arms.any(
+                (arm) => arm.sensitive || arm.items?.sensitive == true,
+              ) ||
+              hints(scopePath, relative, scopeSchema).widget == 'password',
+        ),
+      );
+      if (hidden || !descends || held == null) return;
+      void members(String at, FieldSchema scope) {
+        for (final group in layout(at, scope)) {
+          for (final key in group.fields) {
+            final member = scope.member(key);
+            final raw = (scope.node['properties'] as Map)[key];
+            if (member == null || raw is! Map) continue;
+            visit(
+              memberPath(at, key),
+              raw.cast<String, Object?>(),
+              member,
+              required: scope.requiredKeys.contains(key),
+              hidden: !isVisible(at, key, scope),
+              scopePath: at,
+              scopeSchema: scope,
+              relative: key,
+            );
+          }
+        }
+      }
+
+      if (variant) {
+        final arm = schema.variantArm(variantName(path, schema));
+        if (arm == null) return;
+        // A variant's fields take their hints and visibility from the
+        // variant's owner, as `owner.member`.
+        for (final key in arm.memberKeys) {
+          final raw = (arm.schema.node['properties'] as Map)[key];
+          if (raw is! Map) continue;
+          final inner = memberPath(relative, key);
+          visit(
+            memberPath(path, key),
+            raw.cast<String, Object?>(),
+            arm.schema.member(key)!,
+            required: arm.schema.requiredKeys.contains(key),
+            hidden: !isVisible(scopePath, inner, scopeSchema),
+            scopePath: scopePath,
+            scopeSchema: scopeSchema,
+            relative: inner,
+          );
+        }
+      } else if (memberArm != null) {
+        members(path, memberArm);
+      } else if (schema.hasMembers) {
+        if (isMap) members(path, schema);
+      } else if (schema.isList) {
+        if (isList) {
+          for (var at = 0; at < held.asList().length; at++) {
+            members(entryPath(path, at), items!);
+          }
+        }
+      } else if (isMap) {
+        for (final key in held.asMap().keys) {
+          members(keyedPath(path, key), values!);
+        }
+      }
+    }
+
+    for (final group in layout()) {
+      for (final key in group.fields) {
+        final member = schema.member(key);
+        final raw = (schema.node['properties'] as Map?)?[key];
+        if (member == null || raw is! Map) continue;
+        visit(
+          memberPath('', key),
+          raw.cast<String, Object?>(),
+          member,
+          required: schema.requiredKeys.contains(key),
+          hidden: !isVisible('', key),
+          scopePath: '',
+          scopeSchema: schema,
+          relative: key,
+        );
+      }
+    }
+    return out;
+  }
+
+  /// Why [node] refuses [held], or `null`. A field whose members are
+  /// checked one by one ([descends]) is checked for what it says of
+  /// itself: a list's or a map's count, nothing for a group.
+  String? _refusal(Map<String, Object?> node, guatiao.Ref held, bool descends) {
+    var own = node;
+    if (descends) {
+      final peeled = FieldSchema(node);
+      if (peeled.isList && held.tag == guatiao.Tag.list) {
+        own = {...peeled.node, 'items': const <String, Object?>{}};
+      } else if (peeled.isOpenMap && held.tag == guatiao.Tag.map) {
+        own = {
+          ...peeled.node,
+          'additionalProperties': const <String, Object?>{},
+        };
+      } else {
+        return null;
+      }
+    }
+    // A field's schema checked alone still finds the record's `$defs`.
+    for (final defs in const [r'$defs', 'definitions']) {
+      final found = schema.node[defs];
+      if (found != null && !own.containsKey(defs)) own = {...own, defs: found};
+    }
+    final checked = guatiao.Value.fromDart(own);
+    try {
+      return _validateAgainst(checked, held);
+    } finally {
+      checked.close();
+    }
+  }
+
+  /// Whether a `null` held at [node] stands for nothing: the schema does
+  /// not take `null` there, so it reads as a key not given.
+  bool _refuses(Map<String, Object?> node, guatiao.Ref held, bool descends) =>
+      descends || _refusal(node, held, false) != null;
+
+  /// Whether [held], or an entry of it, is the text [placeholder], read
+  /// where it lives so no copy of a secret is made.
+  static bool _holdsPlaceholder(guatiao.Ref held, List<int> placeholder) {
+    bool same(guatiao.Ref text) =>
+        text.tag == guatiao.Tag.string &&
+        text.reveal((bytes) {
+          if (bytes.length != placeholder.length) return false;
+          for (var at = 0; at < bytes.length; at++) {
+            if (bytes[at] != placeholder[at]) return false;
+          }
+          return true;
+        });
+    if (held.tag == guatiao.Tag.list) {
+      final list = held.asList();
+      for (var at = 0; at < list.length; at++) {
+        if (same(list[at])) return true;
+      }
+      return false;
+    }
+    return same(held);
+  }
+
+  /// Takes out of [copy] what the hidden field at [path] holds, but for
+  /// secrets held since the start and untouched; answers whether anything
+  /// under it stays, in which case [path] itself stays too.
+  bool _prune(
+    guatiao.Value copy,
+    String path,
+    FieldSchema at, {
+    bool secret = false,
+  }) {
+    final held = intake.at(copy, path);
+    if (held == null) return false;
+    if (secret || at.sensitive) return _untouched(path);
+    if (held.tag == guatiao.Tag.map) {
+      final variant = at.variantArm(
+        at.variantTag == null ? null : held.asMap()[at.variantTag!]?.toDart(),
+      );
+      final members = variant?.schema ?? at.memberArm ?? at;
+      if (members.hasMembers || variant != null) {
+        var kept = false;
+        for (final key in held.asMap().keys) {
+          final member = members.member(key);
+          final inner = memberPath(path, key);
+          if (key == variant?.tag) continue;
+          if (member != null && _prune(copy, inner, member)) {
+            kept = true;
+          } else {
+            _removeIn(copy, inner);
+          }
+        }
+        return kept;
+      }
+      final values = at.values;
+      if (at.isOpenMap && values != null) {
+        var kept = false;
+        for (final key in held.asMap().keys) {
+          final inner = keyedPath(path, key);
+          if (_prune(copy, inner, values)) {
+            kept = true;
+          } else {
+            _removeIn(copy, inner);
+          }
+        }
+        return kept;
+      }
+      return false;
+    }
+    final items = at.items;
+    if (held.tag == guatiao.Tag.list && items != null && items.hasMembers) {
+      // An entry keeps its place, emptied, so the ones after it do too.
+      var kept = false;
+      for (var entry = 0; entry < held.asList().length; entry++) {
+        if (_prune(copy, entryPath(path, entry), items)) kept = true;
+      }
+      return kept;
+    }
+    return false;
+  }
+
+  /// Whether nothing at, above or under [path] was written since the
+  /// start.
+  bool _untouched(String path) => !_touched.any(
+    (written) => isAtOrUnder(path, written) || isAtOrUnder(written, path),
+  );
+
+  /// Notes that [path] is written, keeping what a secret held before its
+  /// first change for [keepSecret].
+  void _touch(String path) {
+    if (!_original.containsKey(path) && _isSecret(path)) {
+      _original[path] = copyOf(path);
+    }
+    _touched.add(path);
+  }
+
+  /// Whether the field at [path] is a secret, by its schema or by its
+  /// form (`widget: password`).
+  bool _isSecret(String path) {
+    if (field(path)?.sensitive == true) return true;
+    if (path.endsWith(']')) return false;
+    final dot = path.lastIndexOf('.');
+    final owner = dot < 0 ? '' : path.substring(0, dot);
+    return hints(owner, path.substring(dot + 1)).widget == 'password';
+  }
+
+  /// Moves what the model keeps for entries of the list at [path] from
+  /// each old position in [newOf] to its new one.
+  void _renumber(String path, Map<int, int> newOf) {
+    String? moved(String key) {
+      final prefix = '$path[';
+      if (!key.startsWith(prefix)) return null;
+      final close = key.indexOf(']', prefix.length);
+      if (close < 0) return null;
+      final old = int.tryParse(key.substring(prefix.length, close));
+      final rest = key.substring(close + 1);
+      if (old == null ||
+          (rest.isNotEmpty && !rest.startsWith('.') && !rest.startsWith('['))) {
+        return null;
+      }
+      final now = newOf[old];
+      return now == null || now == old ? null : '$prefix$now]$rest';
+    }
+
+    void remap<T>(Map<String, T> table) {
+      final out = <String, T>{};
+      for (final key in table.keys.toList()) {
+        final to = moved(key);
+        if (to != null) out[to] = table.remove(key) as T;
+      }
+      table.addAll(out);
+    }
+
+    void remapSet(Set<String> table) {
+      final out = <String>{};
+      for (final key in table.toList()) {
+        final to = moved(key);
+        if (to != null && table.remove(key)) out.add(to);
+      }
+      table.addAll(out);
+    }
+
+    remap(_drafts);
+    remap(_issues);
+    remap(_ids);
+    remap(_original);
+    remapSet(_touched);
+    remapSet(_cleared);
+  }
+
+  /// Forgets all the model keeps for an entry at [path] that is gone.
+  void _dropEntry(String path) {
+    _forgetUnder(path);
+    for (final key in _original.keys.toList()) {
+      if (isAtOrUnder(key, path)) _original.remove(key)?.close();
+    }
+    _touched.removeWhere((key) => isAtOrUnder(key, path));
+    _cleared.removeWhere((key) => isAtOrUnder(key, path));
   }
 
   /// The longest field path [reason] names, for showing a refusal on its
@@ -980,6 +1478,14 @@ class FormModel extends ChangeNotifier {
       schemas.close();
     }
     _oneOrManySchemas.clear();
+    for (final held in _fieldSchemas.values) {
+      held.value.close();
+    }
+    _fieldSchemas.clear();
+    for (final original in _original.values) {
+      original?.close();
+    }
+    _original.clear();
   }
 
   @override
@@ -1088,4 +1594,43 @@ class _OneOrManySchemas {
     whole.close();
     items.close();
   }
+}
+
+/// A field's schema held as a guatiao value, for checking what it holds.
+class _HeldSchema {
+  /// [of] as a value; [replaced], the one held for the same path before,
+  /// is closed.
+  _HeldSchema(this.of, _HeldSchema? replaced)
+    : value = guatiao.Value.fromDart(of) {
+    replaced?.value.close();
+  }
+
+  final Map<String, Object?> of;
+  final guatiao.Value value;
+}
+
+/// One field as the form draws it, for [FormModel.check] and
+/// [FormModel.shownValue].
+class _Visit {
+  const _Visit({
+    required this.path,
+    required this.node,
+    required this.schema,
+    required this.required,
+    required this.hidden,
+    required this.descends,
+    required this.secret,
+  });
+
+  final String path;
+
+  /// Its schema as written, an optional value's `null` arm included.
+  final Map<String, Object?> node;
+  final FieldSchema schema;
+  final bool required;
+  final bool hidden;
+
+  /// Whether its members or entries are visited, each on its own.
+  final bool descends;
+  final bool secret;
 }
