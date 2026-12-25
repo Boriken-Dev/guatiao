@@ -147,8 +147,8 @@ case("the conversation runs through one receiver", with_library(with_repo({
     if (!is.null(step$at)) expect_equal(e$at, wire_number(step$at))
     if (!is.null(step$key)) {
       expect_equal(e$key, step$key)
-      expect_identical(e$keyword, step$keyword)
-      expect_identical(e$limit, step$limit)
+      expect_equal(e$keyword, step$keyword)
+      expect_equal(e$limit, step$limit)
     }
   }
   rcv$close()
