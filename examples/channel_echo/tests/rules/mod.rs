@@ -617,12 +617,22 @@ pub fn close_wakes_a_waiting_send(start: &Start, patience: Duration) -> Result<(
             finished.store(true, Ordering::Release);
         })
     };
-    // Long enough for the sender to be waiting, if the provider makes it.
-    std::thread::sleep(GRACE / 2);
-    let before = progress.load(Ordering::Acquire);
-    std::thread::sleep(GRACE / 2);
-    // No send finished in half a grace period: one is waiting for room.
-    let waiting = progress.load(Ordering::Acquire) == before && !finished.load(Ordering::Acquire);
+    // Until a send is waiting for room: some were taken, and then none for
+    // a grace period. A sender a busy machine has not started yet has none
+    // taken, so it is given longer.
+    let deadline = Instant::now() + HOLD;
+    let mut before = progress.load(Ordering::Acquire);
+    let waiting = loop {
+        std::thread::sleep(GRACE);
+        if finished.load(Ordering::Acquire) {
+            break false;
+        }
+        let taken = progress.load(Ordering::Acquire);
+        if taken == before && (taken > 0 || Instant::now() >= deadline) {
+            break true;
+        }
+        before = taken;
+    };
     channel.close(4, "closing a waiting send");
     after_close.store(true, Ordering::Release);
     let woke = within(GRACE * 3, || finished.load(Ordering::Acquire));
