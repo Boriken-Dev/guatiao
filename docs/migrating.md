@@ -644,6 +644,14 @@ compiled with one of them changes as said:
 - an object kind (`#[kind(object)]`) in `#[provider(..)]`: an object is
   made by a method and handed over, never served by a provider. A registry
   answers `KindMismatch::ObjectKind` for one.
+- any kind's method named `has_slot`, or two methods whose names are one
+  variant of `<Trait>Slot` (`foo_bar` and `foo__bar`): `#[guatiao::kind]`
+  adds `has_slot(&self, slot: <Trait>Slot) -> bool` to every kind's trait
+  and the enum `<Trait>Slot` beside it, so rename yours, and a type of
+  your own named `<Trait>Slot` in the kind's module;
+- a kind method named `<kind>_generation_<n>` in a kind that grew to
+  generation `n`: the table holds the word starting that generation under
+  that name.
 
 ### A description's `bytes_mut` belongs to an object kind
 

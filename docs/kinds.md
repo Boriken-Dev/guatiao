@@ -65,3 +65,85 @@ how it is built and asked: `config` (the configuration's JSON Schema, as
 a map), `create` (a function of a configuration answering an instance's
 state, `this` in its slots), `instances_only` and `available` (a function
 answering `()` or a reason); see [Rhai](rhai.md#built-from-a-configuration-asked-whether-it-runs).
+
+## Growing a kind
+
+A kind that is out (a library or a host somebody else built uses it) is
+changed only by appending. Its author marks each slot added after the kind
+was born with the **generation** it came in, numbered from 1 in the order
+of the slots, none left out:
+
+```rust
+#[guatiao::kind]
+pub trait Shelf: Send + Sync {
+    fn count(&self) -> u64;
+    fn pack(&self, basket: Object<dyn Basket>) -> Result<u64, ProviderError>;
+    /// 0 is no answer: ask `has_slot(ShelfSlot::Capacity)` first.
+    #[guatiao(since = 1)]
+    fn capacity(&self) -> u64 {
+        0
+    }
+}
+```
+
+The table keeps the slots the kind was born with where they were, and its
+header's floor hash covers them alone, so it does not change. Each later
+generation starts with a word holding a hash of its own, which stands for
+every slot up to that generation's last (`shelf_generation_1`, holding
+`SHELF_GENERATION_1`, in C). A host and a library built at different
+generations work together over the slots both know: an older table is
+taken and the slots past it are absent; a newer one is taken and what lies
+past the reader's generations is never looked at. A word holding another
+hash is refused, naming the kind and the generation: two authors appended
+different slots. The layout and the words are stated in
+[encodings](encodings.md#a-kind-that-grew); `examples/shelf_kind` is such a
+kind, at generation 1 beside its own generation 0 (`born/`), served and
+called from Rust and from C at both.
+
+**A slot of a later generation is optional and has a default body.** The
+derive refuses one without, saying why: a table built before the slot
+existed has no place for it. Called on a table that does not offer it,
+Rust's proxy runs that body, which may call the same provider's other
+slots (`put_many` putting the items one at a time through `put`); every
+other binding says the slot is not there.
+
+**A default that says "I didn't look".** Where a slot's absence is an
+answer the caller cannot tell from a real one (a limit of 0, a `None`
+read as "anything goes", a check that passes), write the default so it
+says it did not look: an error, a value no provider answers, or nothing
+the caller acts on. Where a slot is out already and its default cannot be
+changed, the caller **asks first**: every kind's trait has `has_slot`,
+which takes the slot's name from `<Trait>Slot` (`ShelfSlot::Capacity`) and
+answers, through a table, whether the other side fills that slot: no for
+a generation it was built before and for any optional slot it leaves
+null, of generation 0 too. An implementation in the same program answers
+yes; a wrapper passing calls on to another may override `has_slot` to
+answer what the inner one does. Across a library's edge only a null slot
+says no, so a wrapper served from a library that lacks what its inner
+provider lacks refuses the call with `GUATIAO_ERR_UNSUPPORTED` instead.
+`generations()` on an `Offer`, an `Object`, a lent object and a
+`Remote` says how many of the kind's generations the other side declares,
+so a host can tell "built before this existed" from "chose not to offer
+it". In C, a slot of generation `n` is offered when the table's
+`struct_size` reaches it, the generation's word holds its hash, and the
+slot is not null.
+
+**C fills a table with designated initialisers** (`.count = count`), so a
+word or slot a newer header adds is zero rather than shifting every slot
+after it. A table written before the kind grew and built unedited against
+the newer header holds 0 in the word and null in the generation's slots:
+that generation is not offered, and every reader takes it. A word of 0
+beside a filled slot is refused, naming the generation: the author filled
+the slots and forgot the word. A C reader checks that a table reaches the
+slots it calls, never that it is `sizeof` the header's struct, which a
+table built at an older generation is not. A provider need not fill every
+slot of a generation it declares.
+
+**What stays a break**: changing, removing or moving a slot; adding one
+without `since`; and adding one to a generation that is out already (the
+author has said a generation is out by building something others load;
+nothing checks that but the hash).
+
+**Fields are not slots.** A record or a map gaining a field leaves every
+hash as it is, and generations say nothing about it: a reader that refuses
+keys it does not know still refuses a newer caller's.

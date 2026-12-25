@@ -2119,6 +2119,40 @@ s.poll()?; let n = s.read(&mut buf);                                 // &mut thr
 drop(s);                                                             // the library's destroy runs, and drops the observer -- the host's destroy
 ```
 
+- **A kind grows by appending generations.** A method added to a kind that
+  is out is marked `#[guatiao(since = N)]` (generations from 1, in the
+  order of the methods, none left out) and has a default body; one
+  without is a compile error saying why. The table keeps generation 0
+  where it was under the same `FLOOR_HASH`, and each later generation
+  starts with a word (`GenerationWord`, `uintptr_t <kind>_generation_<n>`
+  in C) holding its hash, the module constant `<KIND>_GENERATION_<N>`.
+  `Kind::FLOOR` is generation 0's size, `Kind::SIZE` the whole table,
+  `Kind::GENERATIONS` each word's offset and hash. A table older than
+  this side's is taken, its later slots absent (the proxy runs the
+  default body); a newer one is read up to this side's last generation;
+  a word of 0 with its slots null is a generation not offered; a word
+  of another hash (`KindMismatch::GenerationHash`), a word of 0 beside a
+  filled slot (`GenerationUnstated`) or a size ending inside a
+  generation (`GenerationSize`) is refused. Every kind's trait has
+  `has_slot(&self, slot: <Trait>Slot) -> bool`, `<Trait>Slot` naming its
+  slots (`name()`, `since()`): through a table, whether the other side
+  fills the slot (no for a generation it was built before or an optional
+  slot left null); an implementation answers `true` and may override it.
+  `generations()` on `Remote`, `Offer`, `Object`, `Borrowed` and
+  `BorrowedMut` says how many generations the other side declares.
+  A method named `has_slot` or `<kind>_generation_<n>`, and two whose
+  names make one variant of `<Trait>Slot`, are refused.
+
+```rust
+#[guatiao::kind]
+pub trait Shelf: Send + Sync {
+    fn count(&self) -> u64;
+    #[guatiao(since = 1)]
+    fn capacity(&self) -> u64 { 0 }        // 0 is no answer: ask first
+}
+if shelf.has_slot(ShelfSlot::Capacity) { shelf.capacity(); }
+```
+
 - **What may cross.** Receiver `&self`; the trait names `Send + Sync`.
   Arguments: integers, floats, `bool`, `&str`, `&[u8]`, `&Value`,
   `Option<&Value>`, `&Map`, `&List`, `Value`, `Map` and `List` by value (handed

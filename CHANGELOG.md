@@ -14,6 +14,35 @@ write now.
 
 ### Added
 
+- **A kind grows by appending generations.** A slot added to a kind that
+  is out is marked `#[guatiao(since = N)]`, generations numbered from 1 in
+  the order of the slots, and has a default body (the derive refuses one
+  without, saying why). Its table keeps generation 0 where it was, under the
+  same floor hash, and starts each later generation with a word holding its
+  own hash (`uintptr_t <kind>_generation_<n>`, set to `<KIND>_GENERATION_<n>`
+  in C). A host and a library built at different generations work together
+  over the slots both know: a table is taken whether older or newer, a slot
+  past it is absent (the proxy runs its default body), a word of 0 with its
+  slots null is a generation not offered (what an unedited C table rebuilt
+  against a newer header holds), and a word holding another hash, a word of
+  0 beside a filled slot, or a size ending inside a generation is refused,
+  named (`KindMismatch::GenerationHash`, `GenerationUnstated`,
+  `GenerationSize`). A kind that never grew keeps its table, hash, header
+  and description byte for byte. The description says `since` on a later
+  slot and `generations` on the kind; `guatiao_kind_generation_hash`
+  computes a generation's hash from a kind as JSON; tables built at run
+  time follow the same rules serving and calling. `Kind::SIZE` and
+  `Kind::GENERATIONS` join `Kind::FLOOR`, which is now generation 0's size.
+  `examples/shelf_kind` is such a kind beside its generation 0, served and
+  called from Rust and C at both. `docs/kinds.md` says how to grow a kind.
+- **Asking whether the other side offers a slot.** Every kind's trait gains
+  `has_slot(&self, slot: <Trait>Slot) -> bool`, and the enum `<Trait>Slot`
+  names its slots: through a table it answers whether the other side fills
+  the slot (no for a generation it was built before, and for an optional
+  slot left null); an implementation answers yes and may override it.
+  `generations()` on `Remote`, `Offer`, `Object`, `Borrowed`, `BorrowedMut`
+  and `DescribedRemote` says how many of the kind's generations the other
+  side declares.
 - **`guatiao-source-julia`: Julia packages served to a host in any
   language.** A source file (`crates/guatiao-source-julia`, not published)
   that opens libjulia at run time and serves packages written with the Julia

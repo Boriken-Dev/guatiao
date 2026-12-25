@@ -1010,7 +1010,8 @@ a file beside the header (`include/<crate>.kinds.json`):
 - **A kind**: `name` (what a descriptor and a registry call it),
   `floor_hash` (the `<table>_FLOOR_HASH` its header defines), `object`
   (an object kind: its table has `destroy` right after the header), an
-  optional `doc`, and `slots`.
+  optional `doc`, and `slots`; a kind that grew adds `generations`, one
+  hash per generation after the first ([a kind that grew](#a-kind-that-grew)).
 - **A slot**: `name` (its field in the table), `required` (a slot every
   provider fills, not null; any other is optional, which a provider may
   leave null; the two come in any order, and the floor hash covers every
@@ -1027,7 +1028,9 @@ a file beside the header (`include/<crate>.kinds.json`):
   allocator, and every caller but Rust and C frees those words unread and
   reports the status with `[sensitive]` in their place, a script or
   WebAssembly guest included; what a caller builds from its own data for
-  such a slot's arguments is built there too), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
+  such a slot's arguments is built there too), an optional `since` (the
+  generation a slot added after the kind was born came in, from 1; absent
+  for a slot it was born with), and an optional `doc`. **`sensitive` is not part of the floor hash**: it
   changes which allocator a caller names, not the table, so a kind keeps
   its hash whether or not a slot is marked.
 - **An argument** is `name`, `type`, and for a tree or an object
@@ -1106,6 +1109,79 @@ without the library (Node's `kind()` and `kindsOf`, Python's `Kind`, Go's
 `guatiao.Kind.describe` and `guatiao.write_kinds`). The vectors' `refused`
 list holds one kind of each: `by` says whether every reader refuses it or
 which bindings do, and `with` the kinds the document holds beside it.
+
+### A kind that grew
+
+A kind grows by appending slots in **generations**. A slot it was born
+with says no `since`; each slot added later says the generation it came
+in, numbered from 1 in table order with none left out, and is optional.
+The kind then carries `generations`, the hash of each generation after
+the first, in order; a kind that never grew carries neither key, and its
+description, table and hash are what they were.
+
+```json
+{
+  "name": "shelf",
+  "floor_hash": 1954915229,
+  "generations": [663815443],
+  "object": false,
+  "slots": [
+    { "name": "count", "required": true, "fallible": false, "args": [], "answer": { "type": "u64" } },
+    { "name": "capacity", "required": false, "fallible": false, "since": 1, "args": [],
+      "answer": { "type": "u64" } }
+  ]
+}
+```
+
+**The table.** The header and the slots of generation 0 come first, as
+for any kind. Each later generation starts with one pointer-sized word
+(`uintptr_t <kind>_generation_<n>` in C, holding `<KIND>_GENERATION_<n>`)
+and its slots follow:
+
+```text
+struct_size | floor_hash      the header
+slot slot slot                generation 0
+hash word: generation 1       then its slots
+slot slot
+hash word: generation 2       then its slots
+slot
+```
+
+**The hashes.** `floor_hash` is the floor hash over generation 0 alone,
+so it does not change when the kind grows. Generation `n`'s hash is the
+same FNV-1a input carried on over every slot up to that generation's last,
+joined by `;` as before: it stands for everything before it too.
+`guatiao_kind_generation_hash(kind, n, alloc, &hash, &why)` computes it
+from the kind as JSON, generation 0 being the floor hash; one past the
+last answers `GUATIAO_ERR_NOT_FOUND`. The vectors' `generations` list
+holds kinds that grew (one an object kind), with each generation's input
+(`spelled`) and hash.
+
+**Reading a table.** `struct_size` says how far it goes: a table ends
+where a generation ends (or past the last one the reader knows), and any
+other size is refused, naming the sizes it could have. Of the
+generations the reader knows:
+
+| the table | what a reader does |
+| --- | --- |
+| ends before a generation | takes it; that generation's slots are absent |
+| holds the generation's hash in its word | the generation is offered; a null slot in it is absent |
+| holds 0 in the word, every slot of the generation null | the generation is not offered: what a table written for an older header holds when built against a newer one |
+| holds 0 in the word beside a filled slot | refused, naming the kind and the generation |
+| holds another hash in the word | refused, naming the kind and the generation |
+| goes on past the reader's last generation | taken; nothing past it is read |
+
+A reader counts the generations the table declares: 1 for one built as
+the kind was born, `n + 1` when `n` is the last it offers, counting no
+further than its own.
+
+**What is refused in a description**, by the library's reader and the
+derive alike: a `since` of 0, a first slot with a `since` (a kind is born
+with a slot), a generation number left out, a slot of an earlier
+generation after one of a later, a later slot that is `required`, and
+`generations` missing, of another length than the slots reach, or present
+on a kind no slot of which says `since`. The vectors'
+`generations_refused` list holds them with the words.
 
 **Records are Rust's and C's.** A record is a `repr(C)` struct whose
 fields a peer may follow (pointers, functions), so only a language that
