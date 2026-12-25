@@ -1,0 +1,93 @@
+{
+  "kinds": [
+    {
+      "name": "shelf",
+      "floor_hash": 1144830774,
+      "generations": [
+        2999282920
+      ],
+      "object": false,
+      "doc": "A shelf of items.",
+      "slots": [
+        {
+          "name": "count",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "How many kinds of item it holds."
+        },
+        {
+          "name": "pack",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "basket",
+              "type": "object",
+              "kind": "basket",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Packs two of each item into the basket the caller hands over,\nanswering how many went in."
+        },
+        {
+          "name": "capacity",
+          "required": false,
+          "fallible": false,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "How many items it has room for. A shelf built before the kind grew\nhas no slot for it, and this body answers 0, which is no answer:\nask `has_slot(ShelfSlot::Capacity)` first."
+        }
+      ]
+    },
+    {
+      "name": "basket",
+      "floor_hash": 2948259170,
+      "generations": [
+        2973962051
+      ],
+      "object": true,
+      "doc": "Where a shelf puts what it packs: implemented by the HOST and handed\nover, the library owning it from the call on.",
+      "slots": [
+        {
+          "name": "put",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "item",
+              "type": "str"
+            }
+          ],
+          "doc": "One item, put in."
+        },
+        {
+          "name": "put_many",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "item",
+              "type": "str"
+            },
+            {
+              "name": "times",
+              "type": "u64"
+            }
+          ],
+          "doc": "`times` of one item, put in at once. A basket built before the kind\ngrew has no slot for it, and this body puts them in one at a time."
+        }
+      ]
+    }
+  ]
+}

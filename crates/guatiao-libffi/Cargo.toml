@@ -41,6 +41,9 @@ guatiao = { path = "../guatiao", features = ["provider", "load"] }
 guatiao-serde = { path = "../guatiao-serde", features = ["json"] }
 # The example kinds the tests build tables for.
 greeter_kind = { path = "../../examples/greeter_kind" }
+# A kind that grew, at each of its generations.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 # Loads the C caller `tests/described_kinds.rs` compiles.
 libloading = "0.8"
 

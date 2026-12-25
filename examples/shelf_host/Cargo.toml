@@ -1,0 +1,20 @@
+[package]
+name = "shelf_host"
+description = "Hosts in Rust and C of a kind that grew, each built at both of its generations, over libraries built at both"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[dev-dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider", "load"] }
+shelf_kind = { path = "../shelf_kind" }
+shelf_kind_born = { path = "../shelf_kind/born" }
+# Built for their files, which the tests load.
+shelf_library = { path = "../shelf_library" }
+shelf_library_born = { path = "../shelf_library/born" }
+
+[lints]
+workspace = true

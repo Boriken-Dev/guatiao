@@ -1,0 +1,59 @@
+{
+  "kinds": [
+    {
+      "name": "shelf",
+      "floor_hash": 1144830774,
+      "object": false,
+      "doc": "A shelf of items.",
+      "slots": [
+        {
+          "name": "count",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "How many kinds of item it holds."
+        },
+        {
+          "name": "pack",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "basket",
+              "type": "object",
+              "kind": "basket",
+              "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "u64"
+          },
+          "doc": "Packs two of each item into the basket the caller hands over,\nanswering how many went in."
+        }
+      ]
+    },
+    {
+      "name": "basket",
+      "floor_hash": 2948259170,
+      "object": true,
+      "doc": "Where a shelf puts what it packs: implemented by the HOST and handed\nover, the library owning it from the call on.",
+      "slots": [
+        {
+          "name": "put",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "item",
+              "type": "str"
+            }
+          ],
+          "doc": "One item, put in."
+        }
+      ]
+    }
+  ]
+}

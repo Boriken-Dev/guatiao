@@ -36,6 +36,18 @@ impl Kinds {
             if **known == kind {
                 return Ok(());
             }
+            if known.floor_hash() == kind.floor_hash() && known.generations() != kind.generations()
+            {
+                return Err(BridgeError::Table(format!(
+                    "two descriptions of the kind `{}` differ in their generations ({} and {} \
+                     after the first, hashes {:?} and {:?})",
+                    kind.name(),
+                    known.generations().len(),
+                    kind.generations().len(),
+                    known.generations(),
+                    kind.generations()
+                )));
+            }
             return Err(BridgeError::Table(format!(
                 "two descriptions of the kind `{}` differ (floor hashes {} and {})",
                 kind.name(),
@@ -196,6 +208,27 @@ mod tests {
         let other = greeter().replace("\"floor_hash\":", "\"floor_hash\":1");
         assert!(kinds.add_json(&other).is_err());
         assert_eq!(kinds.names().collect::<Vec<_>>(), ["greeter"]);
+    }
+
+    #[test]
+    fn two_generations_of_one_kind_are_two_descriptions() {
+        let slot =
+            r#"{"name":"a","required":true,"fallible":false,"args":[],"answer":{"type":"i64"}}"#;
+        let later = r#"{"name":"b","required":false,"fallible":false,"since":1,"args":[]}"#;
+        let born = format!(r#"{{"name":"k","floor_hash":7,"object":false,"slots":[{slot}]}}"#);
+        let grown = format!(
+            r#"{{"name":"k","floor_hash":7,"generations":[8],"object":false,"slots":[{slot},{later}]}}"#
+        );
+        let mut kinds = Kinds::new();
+        assert_eq!(kinds.add_json(&grown).expect("a kind that grew"), 1);
+        let Err(BridgeError::Table(why)) = kinds.add_json(&born) else {
+            panic!("generation 0 alone is another description");
+        };
+        assert_eq!(
+            why,
+            "two descriptions of the kind `k` differ in their generations (1 and 0 after the \
+             first, hashes [8] and [])"
+        );
     }
 
     /// The document a provider of greeter and counter carries is the one

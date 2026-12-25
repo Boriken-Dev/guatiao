@@ -1,0 +1,19 @@
+[package]
+name = "shelf_library_born"
+description = "An example guatiao library of the shelf kind, built before the kinds grew"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+guatiao = { path = "../../../crates/guatiao", features = ["provider"] }
+shelf_kind_born = { path = "../../shelf_kind/born" }
+
+[lints]
+workspace = true
