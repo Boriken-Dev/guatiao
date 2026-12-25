@@ -20,6 +20,7 @@ members = [
     "examples/shelf_library",
     "examples/shelf_library/born",
     "examples/shelf_host",
+    "examples/shelf_caller",
     "examples/derived_greeter",
     "examples/source_library",
     "examples/greeter_host",

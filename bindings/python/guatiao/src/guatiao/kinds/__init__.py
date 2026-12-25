@@ -70,6 +70,7 @@ from ._protocol import (
     kind_of,
     required,
     sensitive,
+    since,
 )
 from ._description import describe_kinds, generate, kinds_of
 from ._spec import Kind, Method, Object, Remote, live_objects
@@ -82,6 +83,7 @@ __all__ = [
     "required",
     "fallible",
     "sensitive",
+    "since",
     "SensitiveText",
     "kind_of",
     "MapAnswer",

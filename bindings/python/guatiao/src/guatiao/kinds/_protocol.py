@@ -70,6 +70,7 @@ SensitiveText = Union[str, Value]
 _REQUIRED = "__guatiao_required__"
 _FALLIBLE = "__guatiao_fallible__"
 _SENSITIVE = "__guatiao_sensitive__"
+_SINCE = "__guatiao_since__"
 
 
 def required(fn: F) -> F:
@@ -93,6 +94,23 @@ def sensitive(fn: F) -> F:
     hash."""
     setattr(fn, _SENSITIVE, True)
     return fn
+
+
+def since(generation: int) -> Callable[[F], F]:
+    """Marks a slot added after the kind was born with the generation it
+    came in, numbered from 1 in the order of the slots, none left out:
+    `@since(1)`. Such a slot is optional, so it is never `@required`; a
+    table built before it existed lacks it, and a caller finds it absent."""
+    if not isinstance(generation, int) or isinstance(generation, bool) or generation < 1:
+        raise TypeError(
+            f"since({generation!r}): a generation is numbered from 1; a slot the kind was born with says no `since`"
+        )
+
+    def mark(fn: F) -> F:
+        setattr(fn, _SINCE, generation)
+        return fn
+
+    return mark
 
 
 def kind_of(what: Any) -> Kind:
@@ -189,6 +207,11 @@ class KindProtocol(Protocol):
     and `@fallible` say the rest. `Greeter.kind` is the `Kind` built, and
     the class itself is accepted wherever a `Kind` is.
 
+    A kind that grew marks each later slot `@since(n)` and, with
+    `floor_hash` given, says `generations=(H1, ...)`, its header's
+    `<KIND>_GENERATION_<n>` in order; with neither, the library computes
+    both.
+
     Listing `Protocol` makes the class a protocol for a type checker, so a
     plain object with the right methods is a `Listener` as far as mypy is
     concerned; a provider class inherits its kinds.
@@ -201,6 +224,7 @@ class KindProtocol(Protocol):
         floor_hash: Optional[int] = None,
         is_object: bool = False,
         struct: Optional[type] = None,
+        generations: Optional[Sequence[int]] = None,
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -238,6 +262,7 @@ class KindProtocol(Protocol):
                         arg_names=params,
                         doc=inspect.cleandoc(fn.__doc__) if fn.__doc__ else None,
                         sensitive=bool(getattr(fn, _SENSITIVE, False)),
+                        since=int(getattr(fn, _SINCE, 0)),
                     )
                 )
             return methods
@@ -247,9 +272,12 @@ class KindProtocol(Protocol):
         if floor_hash is None:
             # A kind born here: hashed by the library as #[guatiao::kind]
             # hashes the same slots, so another language's declaration agrees.
-            from ._description import floor_hash_of, slot_description
+            from ._description import floor_hash_of, generation_hashes_of, slot_description
 
-            floor_hash = floor_hash_of(is_object, [slot_description(m) for m in build()])
+            slots = [slot_description(m) for m in build()]
+            floor_hash = floor_hash_of(is_object, slots)
+            if generations is None:
+                generations = generation_hashes_of(is_object, slots)
         # A kind naming itself, or one defined after it, is read at first
         # use, when its module has defined them; the kind is there at once.
         built = Kind.deferred(
@@ -259,6 +287,7 @@ class KindProtocol(Protocol):
             build=build,
             is_object=is_object,
             doc=inspect.cleandoc(doc) if doc else None,
+            generations=generations or (),
         )
         built.stubs = stubs
         setattr(cls, "kind", built)

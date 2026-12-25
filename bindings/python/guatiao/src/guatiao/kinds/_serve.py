@@ -183,7 +183,8 @@ def _destroy_shim(kind: Any) -> Any:
 def table_for(kind: Any, cls: type) -> Any:
     """The table serving `kind` through objects of `cls`, built on first
     use: a slot for each method `cls` defines, null for the rest, so a
-    Rust caller runs the kind's own default for an optional one."""
+    Rust caller runs the kind's own default for an optional one. Every
+    generation of a kind that grew is declared, its word holding its hash."""
     key = (id(kind), cls)
     with _lock:
         found = _tables.get(key)
@@ -198,6 +199,8 @@ def table_for(kind: Any, cls: type) -> Any:
     table.header = _abi.KindHeader(
         struct_size=ctypes.sizeof(kind.struct), floor_hash=kind.floor_hash
     )
+    for field, _at, hash_ in kind.words:
+        setattr(table, field, hash_)
     keep = []
     if kind.is_object:
         slot = _destroy_shim(kind)

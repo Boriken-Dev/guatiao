@@ -1,0 +1,22 @@
+[package]
+name = "shelf_caller"
+description = "A Rust caller of any shelf, at each generation of the kind: C functions a host in another language calls to have its shelf read by Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# Loaded by a host written in another language, which calls its
+# functions; it is not a guatiao library and declares nothing.
+crate-type = ["cdylib"]
+
+[dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider"] }
+shelf_kind = { path = "../shelf_kind" }
+shelf_kind_born = { path = "../shelf_kind/born" }
+
+[lints]
+workspace = true

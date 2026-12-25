@@ -192,6 +192,26 @@ def _answer(answer: "Mapping[str, Any] | None", kinds: Mapping[str, Kind], where
     raise TypeError(f"{where}: an answer cannot be {ty!r}")
 
 
+def _since(slot: Mapping[str, Any], where: str) -> int:
+    """A slot's `since`: absent for one the kind was born with."""
+    if "since" not in slot:
+        return 0
+    found = slot["since"]
+    if not isinstance(found, int) or isinstance(found, bool) or found < 0:
+        raise TypeError(f"{where}: since is not a generation")
+    if found == 0:
+        raise TypeError(f"{where}: since is 0: a slot the kind was born with says no `since`")
+    return found
+
+
+def _generations(kind: Mapping[str, Any]) -> "tuple[int, ...]":
+    """A kind's `generations`: absent for one that never grew."""
+    found = kind.get("generations", [])
+    if not isinstance(found, list) or not all(isinstance(h, int) and not isinstance(h, bool) for h in found):
+        raise TypeError(f"{kind.get('name')}: `generations` is a list of hashes")
+    return tuple(found)
+
+
 def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kind]":
     """Each kind of a description document, by name, as a `Kind` ready to
     `bind` a table or serve one: what a kind class would build, read from
@@ -230,6 +250,7 @@ def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kin
                         required=bool(slot.get("required")),
                         sensitive=bool(slot.get("sensitive")),
                         arg_names=[str(a.get("name", f"arg{j}")) for j, a in enumerate(args)],
+                        since=_since(slot, where),
                     )
                 )
             return methods
@@ -247,6 +268,7 @@ def kinds_of(document: Document, *, known: Iterable[Any] = ()) -> "dict[str, Kin
             floor_hash=int(description["floor_hash"]),
             build=build,
             is_object=bool(description.get("object")),
+            generations=_generations(description),
         )
         built[name] = kind
         out[name] = kind
@@ -307,8 +329,10 @@ def slot_description(method: Method) -> "dict[str, Any]":
         "name": method.name,
         "required": method.required,
         "fallible": method.fallible,
-        "args": [_arg_description(n, s) for n, s in zip(method.arg_names, method.args)],
     }
+    if method.since:
+        out["since"] = method.since
+    out["args"] = [_arg_description(n, s) for n, s in zip(method.arg_names, method.args)]
     answer = _answer_description(method.returns)
     if answer is not None:
         out["answer"] = answer
@@ -337,6 +361,29 @@ def floor_hash_of(is_object: bool, slots: "list[dict[str, Any]]") -> int:
     return out.value
 
 
+def generation_hashes_of(is_object: bool, slots: "list[dict[str, Any]]") -> "list[int]":
+    """The hash of each generation after the first of a kind born outside
+    Rust whose slots say `since`, in order: the library's
+    `guatiao_kind_generation_hash`, what each generation's word holds.
+    Empty for a kind that never grew."""
+    reached = max((int(slot.get("since", 0)) for slot in slots), default=0)
+    text = json.dumps({"object": is_object, "slots": slots}).encode("utf-8")
+    view, _buf = _make_str(text)
+    core = _lib.core()
+    hashes = []
+    for generation in range(1, reached + 1):
+        out, why = ctypes.c_uint32(), _abi.Value()
+        status = core.guatiao_kind_generation_hash(
+            view, generation, ctypes.byref(core.alloc), ctypes.byref(out), ctypes.byref(why)
+        )
+        if status != _abi.Status.OK:
+            message = _str_or(why, "the slots are not a kind's")
+            core.guatiao_value_free(ctypes.byref(why))
+            raise_for_status(status, message)
+        hashes.append(out.value)
+    return hashes
+
+
 def describe_kinds(*kinds: Any) -> "dict[str, Any]":
     """The kinds given (kind classes or `Kind`s), each followed by the object
     kinds its slots take or answer, each once, as the description document a
@@ -350,7 +397,10 @@ def describe_kinds(*kinds: Any) -> "dict[str, Any]":
         if kind.name in seen:
             return
         seen.add(kind.name)
-        entry: "dict[str, Any]" = {"name": kind.name, "floor_hash": kind.floor_hash, "object": kind.is_object}
+        entry: "dict[str, Any]" = {"name": kind.name, "floor_hash": kind.floor_hash}
+        if kind.generations:
+            entry["generations"] = list(kind.generations)
+        entry["object"] = kind.is_object
         if kind.doc:
             entry["doc"] = kind.doc
         entry["slots"] = [slot_description(m) for m in kind.methods]
@@ -488,6 +538,9 @@ def generate(document: Document, *, source: str = "", command: str = "") -> str:
             continue
         cls = classes[kind["name"]]
         opening = f'class {cls}(KindProtocol, Protocol, kind="{kind["name"]}", floor_hash={int(kind["floor_hash"])}'
+        if kind.get("generations"):
+            hashes = [str(int(h)) for h in kind["generations"]]
+            opening += ", generations=(" + ", ".join(hashes) + ("," if len(hashes) == 1 else "") + ")"
         opening += ", is_object=True):" if kind.get("object") else "):"
         body += ["", "", opening]
         doc = kind.get("doc") or f"The `{kind['name']}` kind."
@@ -499,6 +552,8 @@ def generate(document: Document, *, source: str = "", command: str = "") -> str:
             params = "".join(f", {a['name']}: {writer.arg(a)}" for a in slot.get("args", []))
             answer = writer.answer(slot.get("answer"), bool(slot.get("sensitive")))
             body.append("")
+            if slot.get("since"):
+                body.append(f"    @since({int(slot['since'])})")
             if slot.get("required"):
                 body.append("    @required")
             if slot.get("fallible"):
@@ -518,6 +573,8 @@ def generate(document: Document, *, source: str = "", command: str = "") -> str:
         writer.kinds.add("fallible")
     if any(s.get("sensitive") for k in kinds for s in k.get("slots", [])):
         writer.kinds.add("sensitive")
+    if any(s.get("since") for k in kinds for s in k.get("slots", [])):
+        writer.kinds.add("since")
     head: "list[str]" = []
     if source:
         head.append(f"# GENERATED by `python -m guatiao.kinds` from {source}. DO NOT EDIT.")

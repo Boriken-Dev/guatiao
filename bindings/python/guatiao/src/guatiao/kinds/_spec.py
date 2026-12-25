@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import re
 import threading
 from typing import Any, Callable, Sequence
 
@@ -27,7 +28,50 @@ _WORD = ctypes.sizeof(ctypes.c_void_p)
 #: method is free to differ from the header's. `close` is not here: an
 #: `Object` whose kind has a `close` slot calls that slot, and `destroy()`
 #: is its own.
-RESERVED = frozenset({"has", "kind", "ctx", "size"})
+RESERVED = frozenset({"has", "kind", "ctx", "size", "generations"})
+
+
+#: What completing a deferred kind sets.
+_COMPLETED = ("methods", "_by_name", "struct", "floor", "words", "ends", "whole")
+
+
+def _generations_in_order(kind: str, methods: Sequence["Method"], generations: Sequence[int]) -> None:
+    """The generations of `methods` follow one another, from 1 with none left
+    out, a later slot is optional, and `generations` holds one hash for each
+    after the first: what a kind that grew keeps, in the library's words."""
+    last = 0
+    for i, m in enumerate(methods):
+        where = f"`{kind}.{m.name}`"
+        if i == 0 and m.since > 0:
+            raise TypeError(
+                f"{where}: since is {m.since} on the first slot: a kind is born with at least one slot, "
+                f"of generation 0"
+            )
+        if m.since < last:
+            raise TypeError(
+                f"{where} is of generation {m.since}, after a slot of generation {last}: "
+                f"a generation's slots come after every earlier generation's"
+            )
+        if m.since > last + 1:
+            raise TypeError(
+                f"{where}: since is {m.since}, after generation {last}: "
+                f"generations are numbered from 1 with none left out"
+            )
+        if m.since > 0 and m.required:
+            raise TypeError(
+                f"{where} is required and of generation {m.since}: "
+                f"a slot added after a kind was born may be absent, so it is optional"
+            )
+        last = m.since
+    if len(generations) != last:
+        if last == 0:
+            why = "no slot says `since`: a kind that never grew has no `generations`"
+        else:
+            why = (
+                f"the slots reach generation {last}, and the kind holds {len(generations)} "
+                f"generation hashes: one for each generation after the first"
+            )
+        raise TypeError(f"`{kind}`: {why}")
 
 
 class Method:
@@ -46,6 +90,10 @@ class Method:
     `sensitive` marks a slot whose answer is a secret: a caller names the
     wiping allocator for it and gets a tree or a string back as a `Value`
     kept there, never as Python data. It is not part of the floor hash.
+
+    `since` is the generation the slot came in, for a kind that grew: 0
+    for a slot the kind was born with, else from 1. Such a slot is
+    optional, as a table built before it existed has no place for it.
     """
 
     def __init__(
@@ -59,7 +107,10 @@ class Method:
         arg_names: Sequence[str] = (),
         doc: "str | None" = None,
         sensitive: bool = False,
+        since: int = 0,
     ) -> None:
+        if not isinstance(since, int) or isinstance(since, bool) or since < 0:
+            raise TypeError(f"`{name}`: since is {since!r}, a generation from 1, or 0 for a slot the kind was born with")
         for shape in args:
             if getattr(shape, "is_object", False):
                 raise TypeError(
@@ -86,6 +137,7 @@ class Method:
                 )
         self.arg_names = tuple(names)
         self.doc = doc
+        self.since = since
 
     def slot_type(self) -> Any:
         """The slot's function-pointer type, for a struct written by hand."""
@@ -116,6 +168,11 @@ class Kind:
     per method), or given as `struct` when one is already written; each
     method is then checked against its field, so a description that
     disagrees with the struct fails here and not in a call.
+
+    A kind that grew has methods with a `since`, and `generations`, the
+    hash of each generation after the first (`<KIND>_GENERATION_<n>` in
+    its header): each such generation starts with a pointer-sized field
+    `<name>_generation_<n>` holding it, then its slots.
     """
 
     _pending: "tuple[Any, Callable[[], Sequence[Method]]]"
@@ -129,10 +186,12 @@ class Kind:
         methods: Sequence[Method],
         is_object: bool = False,
         doc: "str | None" = None,
+        generations: Sequence[int] = (),
     ) -> None:
         self.name = name
         self.doc = doc
         self.floor_hash = int(floor_hash)
+        self.generations = tuple(int(h) for h in generations)
         self.is_object = bool(is_object)
         # A kind class's own method bodies: placeholders, never slots.
         self.stubs: dict[str, Any] = {}
@@ -148,6 +207,7 @@ class Kind:
         build: "Callable[[], Sequence[Method]]",
         is_object: bool = False,
         doc: "str | None" = None,
+        generations: Sequence[int] = (),
     ) -> "Kind":
         """A kind whose methods are made by `build` the first time they are
         looked at: what a kind that names itself, or one named by a kind
@@ -158,6 +218,7 @@ class Kind:
         kind.name = name
         kind.doc = doc
         kind.floor_hash = int(floor_hash)
+        kind.generations = tuple(int(h) for h in generations)
         kind.is_object = bool(is_object)
         kind.stubs = {}
         kind._pending = (struct, build)
@@ -166,14 +227,14 @@ class Kind:
     def __getattr__(self, attr: str) -> Any:
         # Only a deferred kind lacks these, and only until it is complete.
         pending = self.__dict__.get("_pending")
-        if pending is None or attr not in ("methods", "_by_name", "struct", "floor"):
+        if pending is None or attr not in _COMPLETED:
             raise AttributeError(attr)
         struct, build = pending
         del self.__dict__["_pending"]
         try:
             self._complete(struct, build())
         except BaseException:
-            for half in ("methods", "_by_name", "struct", "floor"):
+            for half in _COMPLETED:
                 self.__dict__.pop(half, None)
             self.__dict__["_pending"] = pending
             raise
@@ -198,6 +259,11 @@ class Kind:
                 raise TypeError(f"`{name}.{m.name}`: an argument names `{twice[0]}` a second time")
             if m.name == "header":
                 raise TypeError(f"`{name}.header`: the table's first field is its `header`; name the method otherwise")
+            if re.fullmatch(rf"{re.escape(name)}_generation_[0-9]+", m.name):
+                raise TypeError(
+                    f"`{name}.{m.name}`: the table's field of that name holds a generation's hash; "
+                    f"name the method otherwise"
+                )
             if not self.is_object and any(shape is BYTES_MUT for shape in m.args):
                 raise TypeError(f"`{name}.{m.name}`: bytes written in place cross on an object kind only")
             # An object's table is checked where it arrives, which only a
@@ -210,18 +276,26 @@ class Kind:
                     )
                 if isinstance(m.returns, _ObjectShape):
                     raise TypeError(f"`{name}.{m.name}`: an object answer crosses on a fallible slot only")
+        _generations_in_order(name, self.methods, self.generations)
+        layout: "list[tuple[str, Any]]" = []
+        reached = 0
+        for m in self.methods:
+            if m.since > reached:
+                reached = m.since
+                layout.append((f"{name}_generation_{reached}", None))
+            layout.append((m.name, m))
         if struct is None:
             built: "list[tuple[str, Any]]" = [("header", _abi.KindHeader)]
             if self.is_object:
                 built.append(("destroy", ctypes.CFUNCTYPE(None, ctypes.c_void_p)))
-            built += [(m.name, m.slot_type()) for m in self.methods]
+            built += [(field, ctypes.c_size_t if m is None else m.slot_type()) for field, m in layout]
             struct = type(f"{name}_vtable", (ctypes.Structure,), {"_fields_": built})
         self.struct: Any = struct
         fields = dict(struct._fields_)
         names = [f[0] for f in struct._fields_]
         if not names or names[0] != "header" or fields["header"] is not _abi.KindHeader:
             raise TypeError(f"{struct.__name__}'s first field is not a guatiao_kind_header named `header`")
-        expected = ["header"] + (["destroy"] if self.is_object else []) + [m.name for m in self.methods]
+        expected = ["header"] + (["destroy"] if self.is_object else []) + [field for field, _ in layout]
         if names != expected:
             raise TypeError(f"{struct.__name__} declares {names}, the methods describe {expected}")
         if self.is_object:
@@ -234,8 +308,22 @@ class Kind:
                 raise TypeError(
                     f"{struct.__name__}.{method.name} is not the prototype the method describes"
                 )
-        # Every slot: a smaller table is refused.
-        self.floor = ctypes.sizeof(struct)
+        #: Each later generation's word: its field, where it sits, its hash.
+        self.words: "tuple[tuple[str, int, int], ...]" = tuple(
+            (field, getattr(struct, field).offset, self.generations[int(field.rsplit("_", 1)[1]) - 1])
+            for field, m in layout
+            if m is None
+        )
+        for field, _at, _hash in self.words:
+            word = fields[field]
+            if ctypes.sizeof(word) != _WORD or hasattr(word, "_argtypes_") or hasattr(word, "_fields_"):
+                raise TypeError(f"{struct.__name__}.{field} is not a pointer-sized integer, `uintptr_t`")
+        #: Where each slot ends: a table that ends before it lacks it.
+        self.ends = {m.name: getattr(struct, m.name).offset + _WORD for m in self.methods}
+        #: The whole table this side knows.
+        self.whole = ctypes.sizeof(struct)
+        # Generation 0: a smaller table is refused.
+        self.floor = self.words[0][1] if self.words else self.whole
 
     def slot_type(self, name: str) -> Any:
         return dict(self.struct._fields_)[name]
@@ -248,6 +336,57 @@ class Kind:
 
     def method(self, name: str) -> Method:
         return self._by_name[name]
+
+    def declared(self, table_ptr: Any, size: int) -> int:
+        """How many of this kind's generations the table at `table_ptr`
+        declares, counting no further than this side's own, reading no more
+        than `size` bytes (at least `floor`).
+
+        `FloorMismatch` for a size ending inside a generation, a word
+        holding another generation's hash (two authors appended different
+        slots), or a word of 0 beside a filled slot. A word of 0 with every
+        slot of its generation null is a generation not offered: what a
+        table written before the kind grew holds when built against a newer
+        header."""
+        words = self.words
+        if not words:
+            return 1
+
+        def read(at: int) -> int:
+            return int(ctypes.c_size_t.from_address(int(table_ptr) + at).value)
+
+        def end_of(generation: int) -> int:
+            return words[generation][1] if generation < len(words) else self.whole
+
+        if size < self.whole and size != self.floor and not any(
+            end_of(g) == size for g in range(1, len(words) + 1)
+        ):
+            ends = [self.floor] + [end_of(g) for g in range(1, len(words) + 1)]
+            listed = ", ".join(str(e) for e in ends[:-1]) + f" or {ends[-1]}"
+            raise FloorMismatch(
+                f"the table is {size} bytes, which is where no generation of the kind ends: "
+                f"{listed} bytes, or more than {ends[-1]}"
+            )
+        declared = 1
+        for i, (_field, at, expected) in enumerate(words):
+            generation = i + 1
+            end = end_of(generation)
+            if size < end:
+                break
+            found = read(at)
+            if found == expected:
+                declared = generation + 1
+            elif found != 0:
+                raise FloorMismatch(
+                    f"generation {generation} of `{self.name}` was built from another declaration "
+                    f"({found:#010x}, expected {expected:#010x})"
+                )
+            elif any(read(slot) != 0 for slot in range(at + _WORD, end, _WORD)):
+                raise FloorMismatch(
+                    f"generation {generation} of `{self.name}` fills a slot and its hash word is 0: "
+                    f"a table offering a generation writes its hash there"
+                )
+        return declared
 
     def bind(self, table_ptr: Any, size: int, ctx: Any) -> "Remote":
         """A caller's handle on a table of this kind, answered by a
@@ -263,9 +402,12 @@ class Remote:
     converting its arguments and its answer.
 
     Valid while the table's library is: until it is unloaded, or, once
-    retired, collected. A slot the provider left null raises
-    `guatiao.Unsupported`; `has(name)` asks first. A refusal raises the `GuatiaoError` its status names,
-    with the provider's own words in `.message`.
+    retired, collected. A slot the provider left null, or one of a
+    generation its table was built before, raises `guatiao.Unsupported`;
+    `has(name)` asks first, and `generations` is how many of the kind's
+    generations the table declares (1 for one built as the kind was born).
+    A refusal raises the `GuatiaoError` its status names, with the
+    provider's own words in `.message`.
     """
 
     def __init__(self, kind: Kind, table_ptr: Any, size: int, ctx: Any, *, scope: "Scope | None" = None) -> None:
@@ -282,6 +424,10 @@ class Remote:
             raise FloorMismatch(
                 f"the table's floor_hash {header.floor_hash} is not the {kind.name} kind's {kind.floor_hash}"
             )
+        # What both the descriptor and the table declare; nothing past it is read.
+        reach = min(int(size), int(header.struct_size))
+        self.generations = kind.declared(table_ptr, reach)
+        self._reach = reach
         self.kind = kind
         self.size = int(size)
         self.ctx = ctx
@@ -294,11 +440,14 @@ class Remote:
             self._scope._check_open()
 
     def _slot(self, name: str) -> Any:
+        if self.kind.ends[name] > self._reach:
+            return None
         fn = getattr(self._table, name)
         return fn if fn else None
 
     def has(self, name: str) -> bool:
-        """Whether the table fills the slot for `name`."""
+        """Whether the table fills the slot for `name`: no for one it leaves
+        null, and for one of a generation the table was built before."""
         self._check()
         return self._slot(name) is not None
 

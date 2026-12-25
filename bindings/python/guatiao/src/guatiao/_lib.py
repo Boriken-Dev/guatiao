@@ -388,6 +388,7 @@ _CORE_EXPORTS: dict[str, tuple[list[Any], Any, str | None]] = {
     "guatiao_value_make_local": ([_P(Value), _P(Alloc)], c_uint32, None),
     "guatiao_map_settle_lent": ([_P(Value), _P(Alloc)], c_uint32, None),
     "guatiao_kind_floor_hash": ([Str, _P(Alloc), _P(c_uint32), _P(Value)], c_uint32, None),
+    "guatiao_kind_generation_hash": ([Str, c_uint32, _P(Alloc), _P(c_uint32), _P(Value)], c_uint32, None),
     "guatiao_value_null": ([_P(Value)], c_uint32, None),
     "guatiao_value_absent": ([_P(Value)], c_uint32, None),
     "guatiao_value_bool": ([c_bool, _P(Value)], c_uint32, None),
