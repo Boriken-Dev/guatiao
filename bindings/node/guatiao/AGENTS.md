@@ -269,9 +269,10 @@ export class Hello extends Provider implements Greeter {
 class name in snake_case), `floorHash`, `object` (an object kind), `doc`,
 and `slots`, a `slot(...args)` per slot in table order, refined by
 `.returns(answer)`, `.required()`, `.fallible()`, `.sensitive()`,
-`.doc(text)` and `.named(...argNames)` (the arguments' names in the
+`.doc(text)`, `.named(...argNames)` (the arguments' names in the
 description, one per argument or a `TypeError` when the kind is described;
-default `arg0`, `arg1`). The class itself is
+default `arg0`, `arg1`) and `.since(n)`; `generations` names the hash of
+each generation after the first for a kind that grew (below). The class itself is
 the kind wherever one is asked for; it is described on first use, which
 must be at module level like `kind()`. `Implementation<typeof Echo>` and
 `Remote<typeof Echo>` read its statics.
@@ -312,7 +313,8 @@ is), else the nearest one above each file.
   anything else is refused. A doc comment is the kind's `doc`.
 - A method is a slot, in order: `name?(...)` an optional one, a plain one
   required, in any order. `@throws` marks it fallible; `@sensitive` (or
-  `SensitiveText` as its answer) marks it sensitive;
+  `SensitiveText` as its answer) marks it sensitive; `@since n` marks a
+  slot added in generation `n`, which must be optional (`name?`);
   its doc comment is the slot's. A name must come back from its snake_case
   (`methodName(slotName(m)) === m`). No type parameters, optional or rest
   arguments; an answer is always written (`: void` for none).
@@ -413,8 +415,30 @@ slot with one name (`argNames`), a slot named `header`, `t.bytesMut` on a
 kind that is not an object kind, and an object
 passed or answered on a slot that is not `fallible` (`TypeError`).
 
+**A kind that grew.** A slot added after the kind was born says the
+generation it came in (`since: n` in `kind()` and a description,
+`.since(n)` in a class, `@since n` on an interface method), from 1 in the
+order of the slots with none left out, and is optional; the kind says
+`generations`, the hash of each later generation in order (the header's
+`<KIND>_GENERATION_<n>`; `describeInterfaces` computes them with
+`generationHashesOf`, which `@generations` beside a pinned `@floorHash`
+overrides). A required later slot, a `since` of 0 or on the first slot, a
+generation left out or out of order, and `generations` of another length
+than the slots reach are a `TypeError`. Each later generation's slots
+follow a pointer-sized word holding its hash; a table served from
+JavaScript fills every word and leaves null the methods its object lacks.
+A remote reads a table at any generation: a slot of a generation the
+table was built before is absent, a word holding another hash, a word of
+0 beside a filled slot or a size ending inside a generation is
+`FloorMismatch`, and a word of 0 with its slots null is a generation not
+offered. `kind.generations` and `kind.floor` (generation 0's size) say
+the kind; `kindsOf`, `describeKinds` and `guatiao-kind` read and write
+`since` and `generations`.
+
 **A `Remote`**: a method per slot, plus `has(name)` (whether the table
-carries it), `kind`, `table`, `size`, `ctx`. A slot past the table's size
+carries it: no for a null slot and for one of a generation the table was
+built before), `generations` (how many of the kind's generations the
+table declares), `kind`, `table`, `size`, `ctx`. A slot past the table's size
 or null throws `Unsupported` (a Rust caller would run the kind's default
 body, which JavaScript cannot); a refusal throws the status's
 `GuatiaoError` with the provider's words; a slot that cannot fail and
@@ -425,7 +449,7 @@ dropped unclosed is destroyed when collected; handed to a slot that takes
 it, it is the callee's and `destroy()` does nothing. A kind with a slot
 named `close` or `closed` (a channel's) has it shadow the handle's own
 `close()` and `closed`; `destroy()` and `using` still end the object.
-A slot named `destroy`, `has`, `kind`, `ctx`, `size` or `table` is refused.
+A slot named `destroy`, `has`, `kind`, `ctx`, `size`, `table` or `generations` is refused.
 
 **A JavaScript object as an object of a kind**: any object with the
 required methods. Its table is built once per kind and set of methods it

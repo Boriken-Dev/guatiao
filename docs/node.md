@@ -190,7 +190,10 @@ the first step from code and answers the document.
   slot's name is the method's in snake_case, so a method that would not
   come back the same (`parseHTTP`) is refused. `@throws` marks a slot
   that can refuse; `@sensitive` (or `SensitiveText`) marks a slot whose
-  answer is a secret.
+  answer is a secret. `@since n` marks a slot added in generation `n`
+  of a kind that grew, which must be optional (`?`); the description
+  then carries `since` and the kind's `generations`, hashed as Rust
+  hashes them ([Kinds](kinds.md#growing-a-kind)).
 - **Doc comments** are the descriptions' `doc`.
 - **The floor hash** is the FNV-1a of the shape and every slot in table
   order, spelled as Rust spells them, so an interface repeating a trait's
@@ -280,7 +283,10 @@ instance.bind(Greeter).greet('cy').close();
 
 `bind` checks the table against the kind (its size and its floor hash)
 before anything in it runs. A slot the provider leaves out throws
-`Unsupported`, and `has(name)` asks first. A refusal throws the error its
+`Unsupported`, and `has(name)` asks first. A table built before a kind
+grew lacks the later slots: `has` is false for them, a call throws
+`Unsupported`, and `generations` says how many of the kind's generations
+the table declares (1 for one built as the kind was born). A refusal throws the error its
 status names (`BadValue`, `NotFound`, ...) with the provider's own words.
 A tree answered is a `Value` the caller closes; an object answered is an
 `ObjectHandle` whose `destroy()` (or `close()`, or `using`) ends it; a kind

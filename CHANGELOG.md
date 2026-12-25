@@ -49,6 +49,12 @@ write now.
   `has(name)` false for a slot the table does not reach, and say how many
   generations it declares (`generations`); `kinds_of`, `describe_kinds` and
   `python -m guatiao.kinds` read and write `since` and `generations`.
+  Node says `since` in `kind()` and descriptions, `slot().since(n)` in a
+  class and `@since n` on an optional interface method, `generations` on
+  the kind; its remotes and object handles read a table at any generation
+  the same way, with `has(name)` and `generations`; `describeInterfaces`
+  hashes the generations (`generationHashesOf`), and `guatiao-kind`
+  writes them.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
 - **`guatiao-source-julia`: Julia packages served to a host in any
