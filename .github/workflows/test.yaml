@@ -230,12 +230,13 @@ jobs:
     # The same suite on the three platforms, because this is where a
     # binding breaks: the library's filename, how it is found, and how
     # ctypes lays out a struct are each per platform. Every supported
-    # version on Linux, the edges on Windows and macOS.
+    # version on Linux, the edges on Windows and macOS. setup-python has
+    # no Python 3.9 for Ubuntu 26.04, so 3.9 names the release before it.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.10"
@@ -318,7 +319,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # The last Ubuntu setup-python has a Python 3.9 for.
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         python-version: ["3.9", "3.14"]
     defaults:
       run:
