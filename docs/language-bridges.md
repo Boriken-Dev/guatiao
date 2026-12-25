@@ -353,6 +353,23 @@ What a script library may reach through the host is a separate list,
 named by the application with `Registry::scope_source`, and never read from
 a manifest or the configuration.
 
+### A kind that grew
+
+A kind that grew ([encodings](encodings.md#a-kind-that-grew)) is served
+from the description the source was given. The table built from it fills
+every generation's word and leaves null each slot the library does not
+write, so a script written before a slot was added still offers its
+generation, with that slot absent; a slot the script writes that the given
+description lacks is not served. A script declares no `since`: its kinds
+come from the host's documents, and two documents that differ in a kind's
+generations fail the start (`two descriptions of the kind `shelf` differ in
+their generations`). An object a host hands a script is read under the
+same rules, and a call to a slot it lacks, as a basket a host built before
+the kind grew lacks `put_many`, is refused with `GUATIAO_ERR_UNSUPPORTED`
+("the table ends before `put_many`, of generation 1: it was built before
+the kind grew it"), which the script catches and goes on without. Python
+builds its own tables from classes marked with `@since` ([Python](python.md)).
+
 ## Kind tables
 
 A runtime with an FFI of its own builds its tables itself, as CPython

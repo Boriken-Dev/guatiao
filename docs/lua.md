@@ -150,6 +150,23 @@ registry.add_source_file("libguatiao_source_lua.so", {
 registry.refresh()
 ```
 
+### A kind that grew
+
+A module serving a kind that grew writes the slots it has; the source
+fills every generation's word from the host's description and leaves the
+rest null ([a kind that grew](language-bridges.md#a-kind-that-grew)). A
+handle a host passes in may be older than the description: a slot it lacks
+answers `nil` and an error whose `status` is `"unsupported"`.
+
+```lua
+local _, err = basket:put_many(item, 2)
+if err then
+    if err.status ~= "unsupported" then error(err) end
+    basket:put(item)
+    basket:put(item)
+end
+```
+
 ### Limits
 
 | limit | how Lua keeps it |

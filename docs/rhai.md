@@ -140,6 +140,24 @@ Any other host does the same through `add_source_file` of its binding, or
 `guatiao_registry_add_source_file` in C. A refresh after an edit serves the
 new code while an instance taken from the old build still answers.
 
+### A kind that grew
+
+A script serving a kind that grew writes the slots it has; the source
+fills every generation's word from the host's description and leaves the
+rest null ([a kind that grew](language-bridges.md#a-kind-that-grew)). A
+handle a host passes in may be older than the description: a slot it lacks
+throws a `Refusal` whose `status` is `"unsupported"`.
+
+```rhai
+try {
+    basket.put_many(item, 2);
+} catch (e) {
+    if e.status != "unsupported" { throw e; }
+    basket.put(item);
+    basket.put(item);
+}
+```
+
 ## Limits
 
 A script is trusted like any library the host chose to load. The

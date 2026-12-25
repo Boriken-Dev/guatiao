@@ -240,3 +240,8 @@ the caller's thread, each library behind a lock of its own: calls into
 different libraries run at once, and a call that would wait for a library
 while its thread is inside another call answers `GUATIAO_ERR_BUSY` rather
 than risk a deadlock.
+
+**A kind that grew** is served from the description the host gave the
+source ([a kind that grew](language-bridges.md#a-kind-that-grew)): every
+generation's word is filled, a slot the module does not name is null, and
+a slot the module names that the description lacks is passed over.

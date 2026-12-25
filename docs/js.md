@@ -149,6 +149,27 @@ lookup while the module loads sees only the libraries registered before
 this one, so look a peer up from a slot, on every call. The Node binding
 has the same module.
 
+## A kind that grew
+
+A module serving a kind that grew writes the methods it has; the source
+builds the table from the host's description, filling every generation's
+word and leaving the rest null
+([a kind that grew](language-bridges.md#a-kind-that-grew)). A handle a host
+passes in may be older than the description: a slot it lacks throws
+`Unsupported`.
+
+```js
+import { Unsupported } from 'guatiao';
+
+try {
+  basket.putMany(item, 2n);
+} catch (e) {
+  if (!(e instanceof Unsupported)) throw e;
+  basket.put(item);
+  basket.put(item);
+}
+```
+
 ## Limits
 
 The configuration's `limits` are kept per call, opening a library
