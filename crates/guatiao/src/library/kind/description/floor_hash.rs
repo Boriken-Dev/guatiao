@@ -24,26 +24,44 @@ use crate::value::alloc::Alloc;
 impl KindDescription {
     /// The floor hash of the kind whose description `text` holds as JSON:
     /// its `object` and `slots` are read as a document's are, every other
-    /// key (`name`, `floor_hash`, `doc`) is not.
+    /// key (`name`, `floor_hash`, `generations`, `doc`) is not. Of a kind
+    /// that grew, the hash of the slots it was born with.
     pub(crate) fn floor_hash_json(text: &str) -> Result<u32, DescriptionError> {
+        Ok(Self::generation_hashes_json(text)?[0])
+    }
+
+    /// The hash of each generation of the kind whose description `text`
+    /// holds, read as [`floor_hash_json`](Self::floor_hash_json) reads it:
+    /// the floor hash first, then what each later generation's word holds.
+    pub(crate) fn generation_hashes_json(text: &str) -> Result<Vec<u32>, DescriptionError> {
         let value = json::read(text, Alloc::rust()).map_err(|(at, why)| {
             DescriptionError::new(format!("byte {at}"), format!("is not {why}"))
         })?;
         let map = map_at(&value, "")?;
         let object = flag(map, "", "object", None)?;
-        Ok(floor_hash_of(object, &slots_of(map, "", object)?))
+        Ok(generation_hashes(object, &slots_of(map, "", object)?))
     }
 }
 
 /// FNV-1a (32-bit) over `provider` or `object`, then every slot in table
-/// order as `name(argument types)->answer`, joined by `;`.
-fn floor_hash_of(object: bool, slots: &[SlotDescription]) -> u32 {
+/// order as `name(argument types)->answer`, joined by `;`: one hash per
+/// generation, each over the input up to that generation's last slot, so
+/// the first is the floor hash and a later one stands for every slot
+/// before it too.
+fn generation_hashes(object: bool, slots: &[SlotDescription]) -> Vec<u32> {
     let mut input = String::from(if object { "object" } else { "provider" });
-    for slot in slots {
+    let mut hashes = Vec::new();
+    for (i, slot) in slots.iter().enumerate() {
         input.push(';');
         input.push_str(&signature(slot));
+        if slots
+            .get(i + 1)
+            .is_none_or(|next| next.since() != slot.since())
+        {
+            hashes.push(fnv1a(&input));
+        }
     }
-    fnv1a(&input)
+    hashes
 }
 
 fn signature(slot: &SlotDescription) -> String {
@@ -142,6 +160,31 @@ mod tests {
             Ok(fnv1a(
                 "provider;greet(&str)->Result<Map,ProviderError>;shout(&str)->String"
             ))
+        );
+    }
+
+    #[test]
+    fn a_kind_that_grew_hashes_each_generation_over_everything_before_it() {
+        let text = r#"{"object": false, "slots": [
+            {"name": "a", "required": true, "fallible": false, "args": [], "answer": {"type": "i64"}},
+            {"name": "b", "required": false, "fallible": false, "since": 1, "args": [],
+             "answer": {"type": "i64"}},
+            {"name": "c", "required": false, "fallible": false, "since": 1, "args": [],
+             "answer": {"type": "i64"}},
+            {"name": "d", "required": false, "fallible": false, "since": 2, "args": [],
+             "answer": {"type": "i64"}}]}"#;
+        assert_eq!(
+            KindDescription::generation_hashes_json(text),
+            Ok(vec![
+                fnv1a("provider;a()->i64"),
+                fnv1a("provider;a()->i64;b()->i64;c()->i64"),
+                fnv1a("provider;a()->i64;b()->i64;c()->i64;d()->i64"),
+            ])
+        );
+        assert_eq!(
+            KindDescription::floor_hash_json(text),
+            Ok(fnv1a("provider;a()->i64")),
+            "the floor hash is generation 0's alone"
         );
     }
 

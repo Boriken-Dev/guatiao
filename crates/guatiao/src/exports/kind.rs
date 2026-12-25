@@ -68,11 +68,13 @@ pub unsafe extern "C" fn guatiao_kind_document_read(
 /// The floor hash of a kind born outside Rust, from its description as
 /// JSON text: one kind as a kinds document holds it, whose `object` and
 /// `slots` are read and checked as `guatiao_kind_document_read` checks
-/// them, and whose other keys (`name`, `floor_hash`, `doc`) are not. The
-/// hash is FNV-1a (32-bit) over `provider` or `object` and every slot in
-/// table order, each spelled as `#[guatiao::kind]` spells a trait's method
-/// (`docs/encodings.md`, "A kind, described"), so a declaration in any
-/// language repeating a trait's slots gets the trait's hash. On
+/// them, and whose other keys (`name`, `floor_hash`, `generations`, `doc`)
+/// are not. The hash is FNV-1a (32-bit) over `provider` or `object` and
+/// every slot in table order, each spelled as `#[guatiao::kind]` spells a
+/// trait's method (`docs/encodings.md`, "A kind, described"), so a
+/// declaration in any language repeating a trait's slots gets the trait's
+/// hash; of a kind that grew, over the slots it was born with, those with
+/// no `since` (`guatiao_kind_generation_hash` hashes the later ones). On
 /// `GUATIAO_OK`, `*out` holds it.
 ///
 /// `GUATIAO_ERR_BAD_VALUE` for text that is not JSON or not a kind, `why`
@@ -113,6 +115,62 @@ pub unsafe extern "C" fn guatiao_kind_floor_hash(
                 Status::GUATIAO_OK
             }
             Err(e) => refused(e.to_string()),
+        }
+    })
+}
+
+/// The hash of one generation of a kind that grew, from its description as
+/// JSON text, read as `guatiao_kind_floor_hash` reads it: generation 0 is
+/// the floor hash, and generation `n` is what the word starting the `n`th
+/// generation holds, FNV-1a carried on over that generation's slots, each
+/// marked `"since": n` (`docs/encodings.md`, "A kind that grew"). On
+/// `GUATIAO_OK`, `*out` holds it.
+///
+/// `GUATIAO_ERR_NOT_FOUND` for a generation past the last one the slots
+/// reach, `why` then saying how many there are; otherwise the statuses and
+/// `why` of `guatiao_kind_floor_hash`.
+///
+/// # Safety
+///
+/// As `guatiao_kind_floor_hash`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_kind_generation_hash(
+    kind: Str,
+    generation: u32,
+    alloc: *const Allocator,
+    out: *mut u32,
+    why: *mut Value,
+) -> Status {
+    out!(why);
+    entry!(out => {
+        // SAFETY: null or valid by the caller's contract.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        // SAFETY: `why` is null or the caller's slot, holding ABSENT.
+        let refused = |message: String| unsafe { refuse(why, alloc, &message) };
+        let text = match core::str::from_utf8(kind.into()) {
+            Ok(text) => text,
+            Err(e) => return refused(format!("byte {}: is not UTF-8", e.valid_up_to())),
+        };
+        let hashes = match KindDescription::generation_hashes_json(text) {
+            Ok(hashes) => hashes,
+            Err(e) => return refused(e.to_string()),
+        };
+        match hashes.get(generation as usize) {
+            Some(&hash) => {
+                // SAFETY: `out` is non-null and writable by the caller's
+                // contract.
+                unsafe { out.write(hash) };
+                Status::GUATIAO_OK
+            }
+            None => {
+                refused(format!(
+                    "the kind has generations 0 to {}, and {generation} was asked for",
+                    hashes.len() - 1
+                ));
+                Status::GUATIAO_ERR_NOT_FOUND
+            }
         }
     })
 }

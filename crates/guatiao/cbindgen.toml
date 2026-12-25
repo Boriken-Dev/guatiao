@@ -623,6 +623,9 @@ exclude = [
 "ProviderError" = "guatiao_provider_error"
 "ObjectRaw" = "guatiao_object"
 "BytesMut" = "guatiao_bytes_mut"
+# A word starting a generation of a kind that grew: an alias of `usize`,
+# never declared here, which a kind's header spells as C does.
+"GenerationWord" = "uintptr_t"
 # The one opaque handle. A registry owns growable collections and changes
 # over time, which is what a handle is for and what a repr(C) struct is not.
 "HostRegistry" = "guatiao_registry"

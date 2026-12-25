@@ -28,3 +28,4 @@
 "Value" = "guatiao_value"
 "ObjectRaw" = "guatiao_object"
 "BytesMut" = "guatiao_bytes_mut"
+"GenerationWord" = "uintptr_t"

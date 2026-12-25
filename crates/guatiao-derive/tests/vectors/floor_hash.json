@@ -1,5 +1,5 @@
 {
-  "about": "Kinds as their description says them, the Rust trait declaring the same slots, the floor hash's input as #[guatiao::kind] spells it, and the floor hash: every language that computes the hash of a kind born in it checks it against these. `refused` are kinds no reader takes: `why` is in every refusal, and `by` says who refuses it, `every reader` (the kind attribute, the library's reader, and every binding through it) or the bindings whose own code has that name. `with` are kinds the document holds beside it, which every reader takes. `records` names the layout each record a kind lends has, as `records(..)` writes it in the trait's attribute; a kind lending records is one only Rust and C carry, so every other binding refuses it, and a kind opening an object of it, with a sentence.",
+  "about": "Kinds as their description says them, the Rust trait declaring the same slots, the floor hash's input as #[guatiao::kind] spells it, and the floor hash: every language that computes the hash of a kind born in it checks it against these. `refused` are kinds no reader takes: `why` is in every refusal, and `by` says who refuses it, `every reader` (the kind attribute, the library's reader, and every binding through it) or the bindings whose own code has that name. `with` are kinds the document holds beside it, which every reader takes. `records` names the layout each record a kind lends has, as `records(..)` writes it in the trait's attribute; a kind lending records is one only Rust and C carry, so every other binding refuses it, and a kind opening an object of it, with a sentence. `generations` are kinds that grew: each slot added after the kind was born says `since`, the generation it came in, and `spelled` holds the hash's input up to the end of each generation, the first one's hash being the floor hash and each later one's in the kind's `generations`. `generations_refused` are kinds that grew wrongly, refused by the kind attribute and the library's reader with `why`.",
   "vectors": [
     {
       "name": "names",
@@ -813,6 +813,219 @@
           ]
         }
       ]
+    }
+  ],
+  "generations": [
+    {
+      "name": "pages",
+      "object": false,
+      "trait": "pub trait Pages: Send + Sync { fn page(&self, at: u64) -> Result<Value, ProviderError>; fn name(&self) -> String { String::new() } #[guatiao(since = 1)] fn prefetch(&self, area: &Map) -> Result<(), ProviderError> { Ok(()) } #[guatiao(since = 1)] fn fresh_page(&self, at: u64) -> Result<Value, ProviderError> { self.page(at) } #[guatiao(since = 2)] fn forget(&self, at: u64) -> u32 { 0 } }",
+      "slots": [
+        {
+          "name": "page",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "at",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "text"
+          }
+        },
+        {
+          "name": "prefetch",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "area",
+              "type": "map",
+              "pass": "borrowed"
+            }
+          ]
+        },
+        {
+          "name": "fresh_page",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [
+            {
+              "name": "at",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "forget",
+          "required": false,
+          "fallible": false,
+          "since": 2,
+          "args": [
+            {
+              "name": "at",
+              "type": "u64"
+            }
+          ],
+          "answer": {
+            "type": "u32"
+          }
+        }
+      ],
+      "spelled": [
+        "provider;page(u64)->Result<Value,ProviderError>;name()->String",
+        "provider;page(u64)->Result<Value,ProviderError>;name()->String;prefetch(&Map)->Result<(),ProviderError>;fresh_page(u64)->Result<Value,ProviderError>",
+        "provider;page(u64)->Result<Value,ProviderError>;name()->String;prefetch(&Map)->Result<(),ProviderError>;fresh_page(u64)->Result<Value,ProviderError>;forget(u64)->u32"
+      ],
+      "floor_hash": 1904627065,
+      "generations": [
+        1279477751,
+        79527338
+      ]
+    },
+    {
+      "name": "sink",
+      "object": true,
+      "trait": "pub trait Sink: Send { fn put(&mut self, line: &str) -> Result<(), ProviderError>; #[guatiao(since = 1)] fn flush(&mut self) -> Result<u64, ProviderError> { Ok(0) } }",
+      "slots": [
+        {
+          "name": "put",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "line",
+              "type": "str"
+            }
+          ]
+        },
+        {
+          "name": "flush",
+          "required": false,
+          "fallible": true,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "u64"
+          }
+        }
+      ],
+      "spelled": [
+        "object;put(&str)->Result<(),ProviderError>",
+        "object;put(&str)->Result<(),ProviderError>;flush()->Result<u64,ProviderError>"
+      ],
+      "floor_hash": 2948259170,
+      "generations": [
+        641508740
+      ]
+    }
+  ],
+  "generations_refused": [
+    {
+      "name": "a_generation_left_out",
+      "object": false,
+      "trait": "pub trait Gap: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 2)] fn b(&self) -> i64 { 0 } }",
+      "slots": [
+        {
+          "name": "a",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "b",
+          "required": false,
+          "fallible": false,
+          "since": 2,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        }
+      ],
+      "why": "generations are numbered from 1 with none left out"
+    },
+    {
+      "name": "an_earlier_generation_after_a_later_one",
+      "object": false,
+      "trait": "pub trait Back: Send + Sync { fn a(&self) -> i64; #[guatiao(since = 1)] fn b(&self) -> i64 { 0 } fn c(&self) -> i64 { 0 } }",
+      "slots": [
+        {
+          "name": "a",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "b",
+          "required": false,
+          "fallible": false,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "c",
+          "required": false,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        }
+      ],
+      "why": "a generation's slots come after every earlier generation's"
+    },
+    {
+      "name": "a_later_slot_required",
+      "object": true,
+      "trait": "pub trait Late: Send { fn a(&mut self) -> i64; #[guatiao(since = 1)] fn b(&mut self) -> i64; }",
+      "slots": [
+        {
+          "name": "a",
+          "required": true,
+          "fallible": false,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        },
+        {
+          "name": "b",
+          "required": true,
+          "fallible": false,
+          "since": 1,
+          "args": [],
+          "answer": {
+            "type": "i64"
+          }
+        }
+      ],
+      "why": "a slot added after a kind was born may be absent"
     }
   ]
 }

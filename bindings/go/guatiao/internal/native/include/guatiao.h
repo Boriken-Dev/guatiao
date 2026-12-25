@@ -1820,6 +1820,19 @@ typedef struct guatiao_entries {
 /*
  The first eight bytes of every kind table.
 
+ **A kind that grew appends generations.** After the slots the kind was
+ born with, each later generation starts with one pointer-sized word
+ holding its hash, then its slots: `<kind>_generation_<n>` in a kind's
+ header, set to `<KIND>_GENERATION_<n>`. `struct_size` says how far the
+ table goes, which is where one of its generations ends. A table built
+ before a generation existed ends before it, and its slots are absent; a
+ generation whose word is 0 and whose slots are all null is not offered,
+ which is what a table written for an older header and built against a
+ newer one holds when its unnamed fields are zero; a word of 0 beside a
+ filled slot, or one holding another hash, is refused. Write such a
+ table with designated initialisers (`.greet = my_greet`), so a word a
+ header adds never shifts a slot.
+
  **A tree answer is built where the caller asks.** A slot whose out
  parameter is a `guatiao_value *`, `guatiao_map *` or `guatiao_list *`
  finds it holding a carrier, which owns nothing: an empty map or list,
@@ -1853,11 +1866,13 @@ typedef struct guatiao_entries {
 typedef struct guatiao_kind_header {
   /*
    `sizeof` the table as the library compiled it. Always first; a
-   table declaring less than its kind's whole table is refused.
+   table declaring less than its kind's generation 0, or ending inside
+   a generation, is refused.
    */
   uint32_t struct_size;
   /*
-   [`Kind::FLOOR_HASH`] of the declaration the table was built from.
+   [`Kind::FLOOR_HASH`] of the declaration the table was built from:
+   the hash of the kind's generation 0.
    */
   uint32_t floor_hash;
 } guatiao_kind_header;
@@ -2084,11 +2099,13 @@ guatiao_status guatiao_kind_document_read(struct guatiao_str text,
  The floor hash of a kind born outside Rust, from its description as
  JSON text: one kind as a kinds document holds it, whose `object` and
  `slots` are read and checked as `guatiao_kind_document_read` checks
- them, and whose other keys (`name`, `floor_hash`, `doc`) are not. The
- hash is FNV-1a (32-bit) over `provider` or `object` and every slot in
- table order, each spelled as `#[guatiao::kind]` spells a trait's method
- (`docs/encodings.md`, "A kind, described"), so a declaration in any
- language repeating a trait's slots gets the trait's hash. On
+ them, and whose other keys (`name`, `floor_hash`, `generations`, `doc`)
+ are not. The hash is FNV-1a (32-bit) over `provider` or `object` and
+ every slot in table order, each spelled as `#[guatiao::kind]` spells a
+ trait's method (`docs/encodings.md`, "A kind, described"), so a
+ declaration in any language repeating a trait's slots gets the trait's
+ hash; of a kind that grew, over the slots it was born with, those with
+ no `since` (`guatiao_kind_generation_hash` hashes the later ones). On
  `GUATIAO_OK`, `*out` holds it.
 
  `GUATIAO_ERR_BAD_VALUE` for text that is not JSON or not a kind, `why`
@@ -2107,6 +2124,28 @@ guatiao_status guatiao_kind_floor_hash(struct guatiao_str kind,
                                        const struct guatiao_alloc *alloc,
                                        uint32_t *out,
                                        struct guatiao_value *why);
+
+/*
+ The hash of one generation of a kind that grew, from its description as
+ JSON text, read as `guatiao_kind_floor_hash` reads it: generation 0 is
+ the floor hash, and generation `n` is what the word starting the `n`th
+ generation holds, FNV-1a carried on over that generation's slots, each
+ marked `"since": n` (`docs/encodings.md`, "A kind that grew"). On
+ `GUATIAO_OK`, `*out` holds it.
+
+ `GUATIAO_ERR_NOT_FOUND` for a generation past the last one the slots
+ reach, `why` then saying how many there are; otherwise the statuses and
+ `why` of `guatiao_kind_floor_hash`.
+
+ # Safety
+
+ As `guatiao_kind_floor_hash`.
+ */
+guatiao_status guatiao_kind_generation_hash(struct guatiao_str kind,
+                                            uint32_t generation,
+                                            const struct guatiao_alloc *alloc,
+                                            uint32_t *out,
+                                            struct guatiao_value *why);
 
 /*
  A new registry introducing its host as `id`/`version`.

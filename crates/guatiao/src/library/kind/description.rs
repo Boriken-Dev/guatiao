@@ -211,6 +211,7 @@ pub struct SlotDescription {
     args: Vec<ArgDescription>,
     answer: Option<AnswerType>,
     sensitive: bool,
+    since: u32,
     doc: Option<String>,
 }
 
@@ -247,6 +248,13 @@ impl SlotDescription {
         self.sensitive
     }
 
+    /// The generation it came in: 0 for a slot the kind was born with, `n`
+    /// for one appended when the kind grew the `n`th time, which a table
+    /// may leave out.
+    pub fn since(&self) -> u32 {
+        self.since
+    }
+
     /// Its documentation, or `None`.
     pub fn doc(&self) -> Option<&str> {
         self.doc.as_deref()
@@ -258,6 +266,7 @@ impl SlotDescription {
 pub struct KindDescription {
     name: String,
     floor_hash: u32,
+    generations: Vec<u32>,
     object: bool,
     doc: Option<String>,
     slots: Vec<SlotDescription>,
@@ -495,8 +504,83 @@ fn slot(value: &Value, at: &str) -> Result<SlotDescription, DescriptionError> {
         args,
         answer,
         sensitive: flag(map, at, "sensitive", Some(false))?,
+        since: since(map, at)?,
         doc: doc(map, at)?,
     })
+}
+
+/// A slot's `since`: absent for a slot the kind was born with, else the
+/// generation it came in, from 1.
+fn since(map: &Map, at: &str) -> Result<u32, DescriptionError> {
+    let Some(value) = map.get("since") else {
+        return Ok(0);
+    };
+    let at = under(at, "since");
+    match u32::from_value(value) {
+        Ok(0) => Err(DescriptionError::new(
+            at,
+            "is 0: a slot the kind was born with says no `since`",
+        )),
+        Ok(n) => Ok(n),
+        Err(_) => Err(DescriptionError::new(at, "is not a u32")),
+    }
+}
+
+/// The generations of `slots` follow one another, from 1 with none left
+/// out, and a slot of a later generation is optional: what a kind that
+/// grew keeps, checked where its `since` is read.
+fn generations_in_order(slots: &[SlotDescription], at: &str) -> Result<(), DescriptionError> {
+    let mut last = 0;
+    for (i, slot) in slots.iter().enumerate() {
+        let here = format!("{}[{i}]", under(at, "slots"));
+        if i == 0 && slot.since > 0 {
+            return Err(DescriptionError::new(
+                format!("{here}.since"),
+                format!(
+                    "is {} on the first slot: a kind is born with at least one slot, of \
+                     generation 0",
+                    slot.since
+                ),
+            ));
+        }
+        if slot.since < last {
+            let at = if slot.since == 0 {
+                here
+            } else {
+                format!("{here}.since")
+            };
+            return Err(DescriptionError::new(
+                at,
+                format!(
+                    "is of generation {}, after a slot of generation {last}: a generation's slots \
+                     come after every earlier generation's",
+                    slot.since
+                ),
+            ));
+        }
+        if slot.since > last + 1 {
+            return Err(DescriptionError::new(
+                format!("{here}.since"),
+                format!(
+                    "is {}, after generation {last}: generations are numbered from 1 with none \
+                     left out",
+                    slot.since
+                ),
+            ));
+        }
+        if slot.since > 0 && slot.required {
+            return Err(DescriptionError::new(
+                format!("{here}.required"),
+                format!(
+                    "is true on a slot of generation {}: a slot added after a kind was born may \
+                     be absent, so it is optional",
+                    slot.since
+                ),
+            ));
+        }
+        last = slot.since;
+    }
+    Ok(())
 }
 
 /// Why only Rust and C carry a kind whose slots these are: the first slot
@@ -515,9 +599,10 @@ fn takes_records(slots: &[SlotDescription]) -> Option<String> {
 
 /// A kind's `slots`: at least one, each name once and none `header`, an
 /// object kind's never `destroy`, each argument named once, `bytes_mut` on
-/// an object kind only and an object only on a fallible slot: what
-/// `#[guatiao::kind]` refuses to declare, checked here for a kind declared
-/// anywhere else. Required and optional slots come in any order.
+/// an object kind only, an object only on a fallible slot, and generations
+/// in order: what `#[guatiao::kind]` refuses to declare, checked here for
+/// a kind declared anywhere else. Required and optional slots of one
+/// generation come in any order.
 fn slots_of(map: &Map, at: &str, object: bool) -> Result<Vec<SlotDescription>, DescriptionError> {
     let listed = list_at(map, at, "slots")?;
     if listed.is_empty() {
@@ -614,7 +699,54 @@ fn slots_of(map: &Map, at: &str, object: bool) -> Result<Vec<SlotDescription>, D
         }
         slots.push(slot);
     }
+    generations_in_order(&slots, at)?;
     Ok(slots)
+}
+
+/// A kind's `generations`: absent for a kind that never grew, else one
+/// hash per generation its slots reach after the first.
+fn generations_of(
+    map: &Map,
+    at: &str,
+    slots: &[SlotDescription],
+) -> Result<Vec<u32>, DescriptionError> {
+    let reached = slots.last().map_or(0, |s| s.since) as usize;
+    let here = under(at, "generations");
+    let Some(value) = map.get("generations") else {
+        if reached == 0 {
+            return Ok(Vec::new());
+        }
+        return Err(DescriptionError::new(
+            here,
+            format!(
+                "is missing, and the slots reach generation {reached}: a kind that grew holds \
+                 each later generation's hash"
+            ),
+        ));
+    };
+    let list = TryAsRef::<List>::try_as_ref(value)
+        .ok_or_else(|| DescriptionError::new(&here, "is not a list"))?;
+    let mut hashes = Vec::with_capacity(list.len());
+    for (i, hash) in list.iter().enumerate() {
+        hashes.push(
+            u32::from_value(hash)
+                .map_err(|_| DescriptionError::new(format!("{here}[{i}]"), "is not a u32"))?,
+        );
+    }
+    if reached == 0 || hashes.len() != reached {
+        let why = if reached == 0 {
+            "is there, and no slot says `since`: a kind that never grew has no `generations`"
+                .to_string()
+        } else {
+            format!(
+                "holds {} hashes, and the slots reach generation {reached}: one for each \
+                 generation after the first",
+                hashes.len()
+            )
+        };
+        return Err(DescriptionError::new(here, why));
+    }
+    Ok(hashes)
 }
 
 impl KindDescription {
@@ -633,10 +765,12 @@ impl KindDescription {
         .map_err(|_| DescriptionError::new(under(at, "floor_hash"), "is not a u32"))?;
         let object = flag(map, at, "object", None)?;
         let slots = slots_of(map, at, object)?;
+        let generations = generations_of(map, at, &slots)?;
         let carried = Carried(takes_records(&slots));
         Ok(KindDescription {
             name,
             floor_hash,
+            generations,
             object,
             doc: doc(map, at)?,
             slots,
@@ -738,9 +872,17 @@ impl KindDescription {
         &self.name
     }
 
-    /// What the table's header carries.
+    /// What the table's header carries: the hash of the slots the kind was
+    /// born with, generation 0.
     pub fn floor_hash(&self) -> u32 {
         self.floor_hash
+    }
+
+    /// The hash of each generation after the first, in order: what the
+    /// word that starts generation `n` holds is `generations()[n - 1]`.
+    /// Empty for a kind that never grew.
+    pub fn generations(&self) -> &[u32] {
+        &self.generations
     }
 
     /// Whether it is an object kind: `destroy` first, never offered by a
@@ -765,21 +907,48 @@ impl KindDescription {
     }
 
     /// Where slot `index` sits in the table, in pointer-sized words after
-    /// the 8-byte header: an object kind's `destroy` is word 0.
+    /// the 8-byte header: an object kind's `destroy` is word 0, and each
+    /// generation after the first starts with a word holding its hash.
     pub fn word_of(&self, index: usize) -> usize {
-        index + usize::from(self.object)
+        let since = self.slots.get(index).map_or(0, |s| s.since as usize);
+        index + usize::from(self.object) + since
     }
 
-    /// `sizeof` the whole table on this target: the header and one
-    /// pointer per slot.
+    /// `sizeof` the whole table on this target: the header, one pointer
+    /// per slot, and one word per generation after the first.
     pub fn size(&self) -> usize {
         size_of::<super::KindHeader>()
-            + (self.slots.len() + usize::from(self.object)) * size_of::<usize>()
+            + (self.slots.len() + usize::from(self.object) + self.generations.len())
+                * size_of::<usize>()
     }
 
-    /// The smallest table a caller accepts: every slot, [`size`](Self::size).
+    /// The smallest table a caller accepts: the header and every slot the
+    /// kind was born with, generation 0. The whole table, [`size`](Self::size),
+    /// for a kind that never grew.
     pub fn floor(&self) -> usize {
-        self.size()
+        let born = self.slots.iter().filter(|s| s.since == 0).count();
+        size_of::<super::KindHeader>() + (born + usize::from(self.object)) * size_of::<usize>()
+    }
+
+    /// Each generation after the first as where its hash word sits, in
+    /// bytes from the table's start, and the hash it holds, in order.
+    pub(crate) fn generation_words(&self) -> Vec<(usize, u32)> {
+        self.generations
+            .iter()
+            .enumerate()
+            .map(|(i, &hash)| {
+                let before = self
+                    .slots
+                    .iter()
+                    .filter(|s| (s.since as usize) <= i)
+                    .count();
+                let word = before + usize::from(self.object) + i;
+                (
+                    size_of::<super::KindHeader>() + word * size_of::<usize>(),
+                    hash,
+                )
+            })
+            .collect()
     }
 }
 
@@ -792,6 +961,13 @@ impl ToValue for KindDescription {
         let mut kind = Map::new_in(alloc);
         put(&mut kind, "name", self.name.as_str(), alloc)?;
         put(&mut kind, "floor_hash", self.floor_hash, alloc)?;
+        if !self.generations.is_empty() {
+            let mut hashes = List::new_in(alloc);
+            for &hash in &self.generations {
+                hashes.push_in(hash.to_value_in(alloc)?, alloc)?;
+            }
+            kind.set_in("generations", hashes, alloc)?;
+        }
         put(&mut kind, "object", self.object, alloc)?;
         if let Some(doc) = &self.doc {
             put(&mut kind, "doc", doc.as_str(), alloc)?;
@@ -830,6 +1006,9 @@ fn slot_value(slot: &SlotDescription, alloc: Alloc) -> Result<Value, ValueError>
     put(&mut map, "name", slot.name.as_str(), alloc)?;
     put(&mut map, "required", slot.required, alloc)?;
     put(&mut map, "fallible", slot.fallible, alloc)?;
+    if slot.since > 0 {
+        put(&mut map, "since", slot.since, alloc)?;
+    }
     let mut args = List::new_in(alloc);
     for arg in &slot.args {
         args.push_in(arg_value(arg, alloc)?, alloc)?;
@@ -1329,5 +1508,156 @@ mod tests {
         ]);
         let read = KindDescription::from_value(&kind).expect("a kind");
         assert_eq!(read.to_value().expect("written"), kind);
+    }
+
+    /// A slot `a` of generation 0 and the slots `since` names after it, as
+    /// JSON text.
+    fn grown(object: bool, since: &[(&str, u32, bool)], generations: Option<&str>) -> String {
+        let mut slots = vec![
+            r#"{"name": "a", "required": true, "fallible": false, "args": [], "answer": {"type": "i64"}}"#
+                .to_string(),
+        ];
+        for (name, since, required) in since {
+            let since = if *since == 0 {
+                String::new()
+            } else {
+                format!(r#", "since": {since}"#)
+            };
+            slots.push(format!(
+                r#"{{"name": "{name}", "required": {required}, "fallible": false{since}, "args": []}}"#
+            ));
+        }
+        let generations = generations.map_or(String::new(), |g| format!(r#", "generations": {g}"#));
+        format!(
+            r#"{{"kinds": [{{"name": "k", "floor_hash": 1{generations}, "object": {object}, "slots": [{}]}}]}}"#,
+            slots.join(", ")
+        )
+    }
+
+    #[test]
+    fn a_kind_that_grew_lays_a_hash_word_before_each_later_generation() {
+        let text = grown(
+            true,
+            &[
+                ("b", 0, false),
+                ("c", 1, false),
+                ("d", 2, false),
+                ("e", 2, false),
+            ],
+            Some("[11, 22]"),
+        );
+        let kind = &KindDescription::document_json(&text).expect("a kind that grew")[0];
+        let word = size_of::<usize>();
+        assert_eq!(kind.generations(), &[11, 22]);
+        let since: Vec<u32> = kind.slots().iter().map(SlotDescription::since).collect();
+        assert_eq!(since, [0, 0, 1, 2, 2]);
+        // header | destroy a b | 11 c | 22 d e
+        assert_eq!(kind.floor(), 8 + 3 * word, "generation 0 alone");
+        assert_eq!(kind.size(), 8 + 8 * word, "every slot and both words");
+        let words: Vec<usize> = (0..5).map(|i| kind.word_of(i)).collect();
+        assert_eq!(words, [1, 2, 4, 6, 7]);
+        assert_eq!(
+            kind.generation_words(),
+            [(8 + 3 * word, 11), (8 + 5 * word, 22)]
+        );
+        // Written back with its `since` and `generations`, and read again.
+        let written = kind.to_value().expect("written");
+        assert_eq!(KindDescription::from_value(&written).as_ref(), Ok(kind));
+        let map: &Map = TryAsRef::try_as_ref(&written).unwrap();
+        let keys: Vec<&str> = map.keys().collect();
+        assert_eq!(
+            keys,
+            ["name", "floor_hash", "generations", "object", "slots"]
+        );
+    }
+
+    #[test]
+    fn a_kind_that_never_grew_lays_out_and_writes_as_it_did() {
+        let text = grown(false, &[("b", 0, false)], None);
+        let kind = &KindDescription::document_json(&text).expect("a kind")[0];
+        assert!(kind.generations().is_empty());
+        assert_eq!(kind.floor(), kind.size());
+        assert!(kind.generation_words().is_empty());
+        let written = kind.to_value().expect("written");
+        let map: &Map = TryAsRef::try_as_ref(&written).unwrap();
+        assert!(map.get("generations").is_none());
+        let slots: &List = TryAsRef::try_as_ref(map.get("slots").unwrap()).unwrap();
+        for slot in slots.iter() {
+            let slot: &Map = TryAsRef::try_as_ref(slot).unwrap();
+            assert!(slot.get("since").is_none());
+        }
+    }
+
+    #[test]
+    fn a_kind_that_grew_wrongly_is_refused_where_it_went_wrong() {
+        for (text, at, says) in [
+            (
+                grown(false, &[("b", 2, false)], Some("[1, 2]")),
+                "kinds[0].slots[1].since",
+                "generations are numbered from 1 with none left out",
+            ),
+            (
+                grown(false, &[("b", 0, false)], None).replace(
+                    r#""name": "a", "required": true, "fallible": false, "args""#,
+                    r#""name": "a", "required": false, "fallible": false, "since": 1, "args""#,
+                ),
+                "kinds[0].slots[0].since",
+                "a kind is born with at least one slot",
+            ),
+            (
+                grown(false, &[("b", 1, false), ("c", 0, false)], Some("[1]")),
+                "kinds[0].slots[2]",
+                "a generation's slots come after every earlier generation's",
+            ),
+            (
+                grown(
+                    false,
+                    &[("b", 1, false), ("c", 2, false), ("d", 1, false)],
+                    Some("[1, 2]"),
+                ),
+                "kinds[0].slots[3].since",
+                "after a slot of generation 2",
+            ),
+            (
+                grown(false, &[("b", 1, true)], Some("[1]")),
+                "kinds[0].slots[1].required",
+                "a slot added after a kind was born may be absent",
+            ),
+            (
+                grown(false, &[("b", 1, false)], None),
+                "kinds[0].generations",
+                "is missing, and the slots reach generation 1",
+            ),
+            (
+                grown(false, &[("b", 1, false)], Some("[1, 2]")),
+                "kinds[0].generations",
+                "holds 2 hashes, and the slots reach generation 1",
+            ),
+            (
+                grown(false, &[("b", 0, false)], Some("[]")),
+                "kinds[0].generations",
+                "a kind that never grew has no `generations`",
+            ),
+            (
+                grown(false, &[("b", 1, false)], Some("[-1]")),
+                "kinds[0].generations[0]",
+                "is not a u32",
+            ),
+            (
+                grown(false, &[("b", 1, false)], Some("7")),
+                "kinds[0].generations",
+                "is not a list",
+            ),
+            (
+                grown(false, &[("b", 0, false)], None)
+                    .replace(r#""args": []}]"#, r#""since": 0, "args": []}]"#),
+                "kinds[0].slots[1].since",
+                "a slot the kind was born with says no `since`",
+            ),
+        ] {
+            let e = KindDescription::document_json(&text).expect_err(says);
+            assert_eq!(e.at(), at, "{text}: {e}");
+            assert!(e.why().contains(says), "{text}: {e}");
+        }
     }
 }
