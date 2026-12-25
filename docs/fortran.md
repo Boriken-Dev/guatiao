@@ -105,6 +105,25 @@ the lent tree, or a removed key (its `stat`, worded by
 answered, after the remote frees what the slot answered. The binding's
 `AGENTS.md` lists every helper a remote uses.
 
+**A kind that grew** ([growing a kind](kinds.md#growing-a-kind)) is
+written from its document as any other: a slot of a later generation is
+optional (an ordinary procedure answering `GUATIAO_ERR_UNSUPPORTED`,
+served when `<kind>_serving` names it), the table type holds each later
+generation's word (`shelf_generation_1`) before its slots, and the module
+gives its hash as `SHELF_GENERATION_1`. What the library refuses in a
+description (a later slot marked required among it) is refused before
+anything is written, and so are a slot named `generations` and one named
+as a generation's word. A remote binds a table of any generation: one
+built before a slot existed lacks it (`has('capacity')` is false, a call
+answers `GUATIAO_ERR_UNSUPPORTED`), and nothing past this module's last
+generation is read; a size ending inside a generation, a word holding
+another hash and a word of 0 beside a filled slot are
+`GUATIAO_STAT_FLOOR_MISMATCH`, naming the kind and the generation.
+`generations()` on a remote, and on an object kind's type, says how many
+of the kind's generations the table declares. A table served from Fortran
+fills every generation's word. `examples/shelf_kind/fortran` is the shelf
+kinds at generation 1, `examples/shelf_kind/born/fortran` at generation 0.
+
 A `value` argument lent or handed over is the node itself where a map or
 a list is its arm: a method lent one writes it where it stands (a map
 gains a key, a list an element) and it goes back to the caller as the
@@ -338,6 +357,11 @@ provider's procedures that a slot reaches need the same (or ifx's
 - `examples/greeter_kind/fortran/` holds the greeter kinds as abstract
   types, with their remotes and glue, written by `guatiao-kind` from
   their description.
+- `examples/shelf_kind/fortran/` and `examples/shelf_kind/born/fortran/`
+  hold the shelf kinds after they grew and as they were born; their tests
+  call the Rust shelves at both generations from a Fortran host at both,
+  hand them baskets written in Fortran, and have Rust read Fortran shelves
+  of both through `shelf_caller`.
 
 ## Checking what is loaded
 

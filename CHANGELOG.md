@@ -69,6 +69,11 @@ write now.
   `generations` (hashed by `guatiao.KindGenerationHash`) and writes
   `KindSpec.Since` and `Generations`; a remote reads a table at any
   generation and answers `Has` and `Generations()`.
+  Fortran's `guatiao-kind` writes a kind that grew from its document
+  (`<KIND>_GENERATION_<n>`, the word `<kind>_generation_<n>` in the table
+  type, each later slot optional); `guatiao_bind_table` reads a table at
+  any generation, and remotes and object kinds' types answer
+  `generations()`.
   A handle in the Lua module and the Lua, Rhai and JavaScript sources
   answers `has(name)` and `generations`, and a Lua kind gives its
   `floor_hash` and `generations`; `RawObject`, `LentObject` and

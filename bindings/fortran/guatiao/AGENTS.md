@@ -411,7 +411,13 @@ Binding: `call guatiao_bind(reg, key, kind, remote%r)` (a kind module wraps
 it as `<kind>_bind`), `guatiao_bind_instance(instance, kind, remote%r)`,
 `guatiao_bind_table(table, size, ctx, kind, remote%r)` for any table:
 `GUATIAO_STAT_FLOOR_MISMATCH` when the table, or its header, is smaller
-than the kind's or carries another floor hash. A slot left null answers
+than the kind's (than its generation 0, for a kind that grew) or carries
+another floor hash. Of a kind that grew, the smaller of `size` and the
+header's `struct_size` must end where a generation ends (or past the
+last), and each generation it reaches holds its hash in its word, or 0
+with every slot of it null (that generation not offered); otherwise
+`GUATIAO_STAT_FLOOR_MISMATCH` naming the kind and the generation. Nothing
+past the kind's last generation is read, and a word is never a slot. A slot left null answers
 `GUATIAO_ERR_UNSUPPORTED` (a Rust caller would run
 the kind's default body instead); a closed remote `GUATIAO_ERR_GONE`. A
 tree answer is built in the registry's allocator—or
@@ -428,7 +434,10 @@ remote holding an object another side handed over destroys it once, when
 its last copy goes or on `close()`.
 
 `type(guatiao_remote)` (`table`, `size`, `ctx`, `alloc`): `slot(i)` (the
-`i`th slot after the header, from 1, or null), `has(i)`, `is_closed()`,
+`i`th slot after the header, from 1, or null: null past the table's end
+and at a generation's word), `has(i)`, `generations()` (how many of the
+kind's generations the table declares: 1 for one built as the kind was
+born), `is_closed()`,
 `close()`, `give(obj, stat)` (hands an owned object over as the
 `gt_object` that crosses).
 
@@ -575,12 +584,23 @@ every kind of the document, each named as the description names it
 `<kind>_kind()`, `<KIND>_FLOOR_HASH`, and for a provider kind
 `<kind>_serving(impl, <optional slot>=.true., ...)`, `<kind>_bind(reg,
 key, g, stat, errmsg)` and `<kind>_bind_instance(inst, g, stat,
-errmsg)`; each remote has `has(slot)`, an object kind's remote `destroy()`.
+errmsg)`; each remote has `has(slot)` and `generations()`, an object kind's
+remote `destroy()`. A kind that grew (its slots' `since`, its
+`generations`) has, besides, `<KIND>_GENERATION_<n>` (each later
+generation's hash as the uint32's bits; `guatiao_generation_word(h)` is
+the `uintptr_t` its word holds), the word `<kind>_generation_<n>` in its
+table type before that generation's slots, each later slot optional, and
+`generations()` on an object kind's type (every generation the module
+knows); the `guatiao_kind` also holds `generations` and `words` (where
+each word sits, numbered as `slot(i)` numbers slots). A kind that never
+grew is written as it was.
 A slot method's arguments are named as the description names them, plus
 `_in` where the module already uses the name (`listener_in`), then
 `answer`, then `error`. Not carried, and refused naming the slot: more
 than 12 optional slots on a provider kind, a slot named `r`, `has`,
-`destroy` or `impl`, and what the library refuses as it reads
+`destroy` or `impl`, of a kind that grew a slot named `generations` or as
+a generation's word (`<kind>_generation_<n>`), and what the library
+refuses as it reads
 the document (`bytes_mut` on a provider kind). Optional and required
 slots come in any order. The rest of this section is what the
 written module does.
@@ -590,7 +610,7 @@ A module per document: a
 `guatiao_impl` (a deferred procedure per required slot, an ordinary one
 answering `GUATIAO_ERR_UNSUPPORTED` per optional slot), a `guatiao_kind`
 description (`name`, `floor_hash` as the uint32's bits, the table's
-`size`, the smallest table a remote accepts, `object`, `object_table`, and an `accepts` function doing
+`size`, the whole table's, `object`, `object_table`, and an `accepts` function doing
 a `select type`), a remote type extending the kind with a `guatiao_remote`
 component and a method per slot calling the slot through
 `c_f_procpointer`, a `<kind>_serving` function filling a table per set of
