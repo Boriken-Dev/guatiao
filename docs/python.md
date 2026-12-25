@@ -57,6 +57,17 @@ class Counter(KindProtocol, Protocol, kind="counter", floor_hash=1227528937):
   `MapAnswer` a tree answered.
 - A mistake is a `TypeError` when the class is created, naming the
   method; mypy and pyright check the code that calls or implements it.
+- A slot added after the kind was born says the generation it came in
+  with `@since(n)`, and the class names the hash of each generation after
+  the first with `generations=(...)`, the header's `<KIND>_GENERATION_<n>`
+  in order (a kind born in Python leaves both hashes to the library). Such
+  a slot is optional: `@since` beside `@required` is refused. A table
+  built before the slot existed lacks it, so `has(name)` is false there
+  and calling it raises `guatiao.Unsupported`; `generations` on a remote
+  or an object says how many of the kind's generations its table
+  declares (1 for one built as the kind was born). A table built here
+  fills every generation's word, leaving null the slots the class does
+  not define. [Kinds](kinds.md#growing-a-kind) has the rules.
 
 The binding's
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/bindings/python/guatiao/src/guatiao/AGENTS.md)

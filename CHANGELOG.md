@@ -43,6 +43,14 @@ write now.
   `generations()` on `Remote`, `Offer`, `Object`, `Borrowed`, `BorrowedMut`
   and `DescribedRemote` says how many of the kind's generations the other
   side declares.
+- **Kinds that grew, in the bindings.** Python marks a later slot
+  `@since(n)` and names the kind's `generations=`; its remotes and objects
+  read a table at any generation under the same rules as Rust, answer
+  `has(name)` false for a slot the table does not reach, and say how many
+  generations it declares (`generations`); `kinds_of`, `describe_kinds` and
+  `python -m guatiao.kinds` read and write `since` and `generations`.
+  `examples/shelf_caller` has Rust call a shelf written in any language,
+  at both generations.
 - **`guatiao-source-julia`: Julia packages served to a host in any
   language.** A source file (`crates/guatiao-source-julia`, not published)
   that opens libjulia at run time and serves packages written with the Julia

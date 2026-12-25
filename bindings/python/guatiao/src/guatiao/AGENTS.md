@@ -245,6 +245,7 @@ class Greeter(KindProtocol, Protocol, kind="greeter", floor_hash=2032737757):
 greeter = reg.bind("acme_greeter", Greeter)    # the class stands for its Kind
 greeter.greet("ana").to_python()     # {"greeting": "hello, ana"}
 greeter.has("shout")                 # whether this table carries the slot
+greeter.generations                  # how many of the kind's generations its table declares
 ```
 
 `class K(KindProtocol, Protocol, kind="name", floor_hash=N, is_object=False,
@@ -268,6 +269,26 @@ every table fills, wherever it is declared; `@fallible` a slot with a
 `guatiao_provider_error *err`
 last (a Rust method answering `Result`).
 
+**A kind that grew.** `@since(n)` marks a slot added in generation `n`
+(from 1, in the order of the slots, none left out), and
+`generations=(H1, ...)` in the class line names each later generation's
+hash, the header's `<KIND>_GENERATION_<n>`; with `floor_hash` left out
+the library computes both (`guatiao_kind_generation_hash`). Such a slot
+is optional: `@since` with `@required`, a `since` on the first slot, a
+generation left out, an earlier generation after a later one, and
+`generations` of another length than the slots reach are a `TypeError`.
+The table carries a pointer-sized field `<kind>_generation_<n>` before
+each later generation's slots; a method may not take that name. A remote
+or an object reads a table at any generation: `has(name)` is false and a
+call raises `Unsupported` for a slot of a generation the table was built
+before, and `generations` is how many the table declares; a word holding
+another hash, a word of 0 beside a filled slot, or a size ending inside a
+generation is `FloorMismatch`. A table served from Python fills every
+word and leaves null the slots the class does not define. A document's
+`since` and `generations` are read by `kinds_of`, written by
+`describe_kinds`, and `python -m guatiao.kinds` writes `@since(n)` and
+`generations=`.
+
 **Annotations to shapes**, checked when the class is created (a
 `TypeError` names the method):
 
@@ -288,7 +309,7 @@ last (a Rust method answering `Result`).
 A kind class's annotations are read in its module: define it at module
 level. A class naming itself, or a class defined after it, in an annotation
 (`Taken[Directory]` inside `Directory`) has its methods read the first time
-they are used, when the module has defined both. A method may not be named `has`, `kind`, `ctx`, `size` (a
+they are used, when the module has defined both. A method may not be named `has`, `kind`, `ctx`, `size`, `generations` (a
 remote's own) or start with `_`; a slot is found by position, so name it
 otherwise. A slot may be named `close`: on a `kinds.Object` whose kind has
 one, `close()` calls it, and `destroy()` ends the object. A required method may follow an optional one. `Kind` refuses,
