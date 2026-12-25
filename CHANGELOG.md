@@ -59,6 +59,11 @@ write now.
   writes `KindSlot(since:)` and `Kind(generations:)` for a kind that grew,
   tables are read and served under the same rules on the VM and the web,
   and a `KindRemote` answers `generations` and `has`.
+  C++ lists each later generation's word in `GUATIAO_KIND` as its header
+  declares it and marks each slot added later `optional_since_<n>`; its
+  `remote`, `object` and `lent` read a table at any generation, answering
+  `has_<slot>()` and `generations()`, and `guatiao_check_kinds` checks
+  `since` and `generations` against the description.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
   The Python, Rhai, Lua, JavaScript and WebAssembly sources serve a kind

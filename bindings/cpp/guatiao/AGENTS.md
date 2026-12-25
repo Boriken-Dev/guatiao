@@ -357,6 +357,23 @@ Whether a slot can refuse with words is read from the table (a trailing
 pointer in C**: the kind's declaration says which, as the C header's slot
 comment does ("Lent for the call"); declare it as the header says.
 
+**A kind that grew** lists each later generation's word as its C header
+declares it, `(generation, shelf_generation_1, SHELF_GENERATION_1)`, then
+the slots that generation added, each marked `optional_since_<n>` (or
+`optional_sensitive_since_<n>`; up to generation 8). A compile error
+names a later slot marked `required_since_<n>`, a `since` of 0, a `since`
+that is not the generation of the slot's place, a slot of an earlier
+generation after a later one's word, and a word no slot follows. A table
+is read at any generation: one that ends before a generation lacks its
+slots (`has_<slot>()` false, a call UNSUPPORTED); a word of 0 with every
+slot of its generation null is that generation not offered; what lies
+past the declaration's last generation is never read. WRONG_KIND, naming
+the kind and the generation: a word holding another hash, a word of 0
+beside a filled slot, a size ending inside a generation.
+`generations()` on `remote`, `object` and `lent` is how many generations
+the table declares (1 for one built as the kind was born). A table served
+from C++ writes every generation's hash in its word.
+
 **Checked against the description**: a kind with a `<crate>.kinds.json`
 is checked, not compiled, by `guatiao_check_kinds(<test name> HEADER
 <file.hpp> DESCRIPTION <file.kinds.json> [EXPECT <regex>])`, a CMake
@@ -379,8 +396,9 @@ hand alone.
 `try_bind_table<K>(table, size, ctx, alloc)`), `object<K>` (an object
 this side owns) and `lent<K>` have a method per slot — `g.greet("ana")`,
 `g.try_greet("ana")` (a `result`), `g.has_shout()`. A table of another
-kind (another floor hash, or smaller than the kind's whole table) is
-WRONG_KIND; a slot the provider left empty answers UNSUPPORTED (C++
+kind (another floor hash, or smaller than generation 0) is WRONG_KIND; a
+slot the provider left empty, or past the table's end, answers
+UNSUPPORTED (C++
 cannot run the kind's default body, as Rust does). A refusal is the
 status's `error` with the provider's words. What a call hands over is
 moved in (`std::move`); when the call never happens (no slot) it is freed

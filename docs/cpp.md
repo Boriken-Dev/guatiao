@@ -145,6 +145,33 @@ does not carry answers UNSUPPORTED. What is handed over is moved in; an
 answer arrives in the host's allocator. A provider's table may be called
 from any thread; an object's slots, from one holder at a time.
 
+**A kind that grew** ([growing a kind](kinds.md#growing-a-kind)) lists
+each later generation's word where its C header declares it, and marks
+each slot added later with its generation beside `optional`
+(`examples/shelf_kind/cpp/shelf_kind.hpp`):
+
+```cpp
+GUATIAO_KIND(shelf, shelf_vtable,
+    (required, count, std::uint64_t()),
+    (required, pack, std::uint64_t(guatiao::object<basket>)),
+    (generation, shelf_generation_1, SHELF_GENERATION_1),
+    (optional_since_1, capacity, std::uint64_t()));
+```
+
+`optional_sensitive_since_<n>` marks a sensitive one, up to generation 8.
+A later slot marked `required_since_<n>`, a `since` that is not the
+generation of the slot's place in the table, and a word no slot follows
+are compile errors saying why. A table of the kind is read at any
+generation: an older one is taken and its missing slots answer no to
+`has_<slot>()` and UNSUPPORTED to a call; a newer one is taken and
+nothing past this declaration is read. A word holding another hash, a
+word of 0 beside a filled slot and a size ending inside a generation are
+WRONG_KIND, naming the kind and the generation. `generations()` on a
+`remote`, `object` or `lent` says how many generations the table
+declares. A table served from C++ fills every generation's word, and a
+slot its class does not write stays null. `guatiao_check_kinds` reads
+`since` and `generations` from the description and checks them too.
+
 ## A provider
 
 A provider is a class whose methods are the slots of the kinds it

@@ -147,6 +147,10 @@ generation's word:
 - **Dart**: `@optional @Since(n)` on the method; generated code carries
   `KindSlot(..., since: n)` and `Kind(..., generations: [...])`; a
   `KindRemote` answers `has(name)` and `generations`.
+- **C++**: `(generation, shelf_generation_1, SHELF_GENERATION_1)` where
+  the header puts the word, then `optional_since_n` on each slot it
+  added; `remote`, `object` and `lent` answer `has_<slot>()` and
+  `generations()`.
 - **Rhai, Lua, JavaScript (QuickJS) and WebAssembly** scripts declare no
   `since`: a source serves the kind as the host's `*.kinds.json` describes
   it, filling every generation's word and leaving null each slot a script
