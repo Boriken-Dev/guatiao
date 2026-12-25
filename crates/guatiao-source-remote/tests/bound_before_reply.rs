@@ -235,7 +235,7 @@ fn a_server_refusing_a_proof_never_reads_ahead() {
         &Frame::Hello {
             trust: Trust::Trusted,
             nonce: [7; 16],
-            options: guatiao::Value::from(guatiao::Map::new()),
+            options: common::hello_options(),
         },
     );
     let mut welcome = Vec::new();

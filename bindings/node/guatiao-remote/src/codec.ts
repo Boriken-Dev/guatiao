@@ -55,6 +55,12 @@ export const MAGIC = new Uint8Array([0x47, 0x54, 0x52, 0x4d]);
 /** This protocol's version. */
 export const VERSION = 1;
 
+/**
+ * The hash of this build's wire, which HELLO and WELCOME state as the
+ * option `wire`: FNV-1a over the shared vectors' bytes (docs/remote.md).
+ */
+export const WIRE_HASH = 0x779de51a;
+
 /** The largest body a peer reads before the handshake ends. */
 export const HANDSHAKE_MAX_FRAME = 64 << 10;
 

@@ -121,6 +121,7 @@ impl FrameRead for TamperRead {
                 let mut offer = Map::new();
                 offer.set("max_frame", max_frame);
                 offer.set("max_calls", 8u64);
+                offer.set("wire", guatiao_source_remote::protocol::WIRE_HASH);
                 let mut out = Vec::new();
                 Frame::Welcome {
                     nonce,

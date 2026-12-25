@@ -33,6 +33,7 @@ import {
   Release,
   Reply,
   Target,
+  WIRE_HASH,
   Welcome,
 } from './codec.js';
 import { RemoteKind, type RemoteSlot } from './described.js';
@@ -338,6 +339,11 @@ interface Pending {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
+/** A wire's hash as the refusals write it. */
+function hash(wire: number): string {
+  return `0x${wire.toString(16).padStart(8, '0')}`;
+}
+
 /** A call waiting for a place under the peer's `max_calls`, with the timer that gives it up. */
 interface Permit {
   resolve: () => void;
@@ -534,7 +540,7 @@ export class RemoteLink {
       (why) => inbox.close(why),
     );
     const mine = proof.nonce();
-    const offer: Record<string, unknown> = { max_frame: maxFrame, max_calls: maxCalls };
+    const offer: Record<string, unknown> = { max_frame: maxFrame, max_calls: maxCalls, wire: WIRE_HASH };
     if (options.token !== undefined) offer['token'] = options.token;
     const next = async (): Promise<Uint8Array> => {
       const body = await inbox.next(handshakeTimeout);
@@ -548,6 +554,15 @@ export class RemoteLink {
       const answer = Frame.decode(await next());
       if (answer instanceof Goodbye) throw errorFor(answer.status, answer.message);
       if (!(answer instanceof Welcome)) throw new MalformedFrame('field', 'the server sent no WELCOME');
+      const offered = answer.options;
+      const wire =
+        typeof offered === 'object' && offered !== null ? (offered as Record<string, unknown>)['wire'] : undefined;
+      if (wire !== WIRE_HASH) {
+        const stated = typeof wire === 'number' ? hash(wire) : 'not stated';
+        throw new Unsupported(
+          `the client's wire hash is ${hash(WIRE_HASH)}, the server's ${stated}: build both ends from one revision of guatiao`,
+        );
+      }
       // At server TLS a WELCOME with a proof asks for the key; one without asks none.
       const asked = trust === RemoteTrust.TRUSTED || (trust === RemoteTrust.SERVER_TLS && answer.proof.length > 0);
       if (asked) {
@@ -559,7 +574,6 @@ export class RemoteLink {
         }
         channel.send(new Proof(proof.proofOf(key, proof.CLIENT_LABEL, mine, answer.nonce)).encode());
       }
-      const offered = answer.options;
       const number = (name: string, fallback: number): number => {
         const v = typeof offered === 'object' && offered !== null ? (offered as Record<string, unknown>)[name] : undefined;
         return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : fallback;

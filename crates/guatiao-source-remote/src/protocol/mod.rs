@@ -50,6 +50,14 @@ pub const MAGIC: [u8; 4] = *b"GTRM";
 /// This protocol's version.
 pub const VERSION: u8 = 1;
 
+/// The hash of this build's wire, which HELLO and WELCOME state as the
+/// option `wire`: two builds whose frames or values are written otherwise
+/// refuse each other at the handshake, not in a call. It is FNV-1a over the
+/// `hex` of every entry of the shared vectors, each followed by a line feed:
+/// `remote.json`'s `frames`, `args` and `answers`, then `wire.json`'s
+/// `values`.
+pub const WIRE_HASH: u32 = 0x779d_e51a;
+
 /// The largest body a peer reads before the handshake ends.
 pub const HANDSHAKE_MAX_FRAME: usize = 64 << 10;
 
@@ -173,6 +181,14 @@ pub enum ProtocolError {
         /// The version it speaks.
         theirs: u8,
     },
+    /// The two ends state different wires ([`WIRE_HASH`]), or one states
+    /// none: they are not of one build of the protocol.
+    OtherWire {
+        /// What the client states.
+        client: Option<u32>,
+        /// What the server states.
+        server: Option<u32>,
+    },
     /// A field holding something it cannot.
     Field {
         /// Where it starts.
@@ -219,6 +235,18 @@ impl core::fmt::Display for ProtocolError {
             }
             ProtocolError::Version { theirs } => {
                 write!(f, "the peer speaks version {theirs}, this side {VERSION}")
+            }
+            ProtocolError::OtherWire { client, server } => {
+                let stated = |hash: &Option<u32>| match hash {
+                    Some(hash) => format!("{hash:#010x}"),
+                    None => "not stated".to_string(),
+                };
+                write!(
+                    f,
+                    "the client's wire hash is {}, the server's {}: build both ends from one revision of guatiao",
+                    stated(client),
+                    stated(server)
+                )
             }
             ProtocolError::Field { at, why } => write!(f, "the field at {at} is not {why}"),
             ProtocolError::Wire { at, why } => write!(f, "the value at {at}: {why}"),

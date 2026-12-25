@@ -60,8 +60,8 @@ use guatiao_libffi::Libffi;
 use crate::lock;
 use crate::protocol::args::ObjectRef;
 use crate::protocol::{
-    self, Decoded, Frame, HANDSHAKE_MAX_FRAME, ProtocolError, Target, Trust, decode_answer,
-    decode_args,
+    self, Decoded, Frame, HANDSHAKE_MAX_FRAME, ProtocolError, Target, Trust, WIRE_HASH,
+    decode_answer, decode_args,
 };
 use crate::transport::{Connection, Datagrams, FrameRead, FrameWrite};
 use gate::{Gate, Unsent};
@@ -662,11 +662,21 @@ impl Link {
                 nonce: server_nonce,
                 proof,
                 options: offered,
-            } => (
-                Offer::from_value(&offered, &ours),
-                server_nonce,
-                proof.to_vec(),
-            ),
+            } => {
+                let server = handshake::wire_of(&offered);
+                if server != Some(WIRE_HASH) {
+                    writer.shutdown();
+                    return Err(LinkError::Protocol(ProtocolError::OtherWire {
+                        client: Some(WIRE_HASH),
+                        server,
+                    }));
+                }
+                (
+                    Offer::from_value(&offered, &ours),
+                    server_nonce,
+                    proof.to_vec(),
+                )
+            }
             Frame::Goodbye { status, message } => {
                 return Err(LinkError::Refused {
                     status: Status::from(status),
@@ -751,6 +761,19 @@ impl Link {
                 nonce,
                 options: offered,
             }) => {
+                // First: whatever else the client asks may be written otherwise.
+                let client = handshake::wire_of(&offered);
+                if client != Some(WIRE_HASH) {
+                    return Err(refuse_link(
+                        &mut *writer,
+                        Status::GUATIAO_ERR_UNSUPPORTED,
+                        &ProtocolError::OtherWire {
+                            client,
+                            server: Some(WIRE_HASH),
+                        }
+                        .to_string(),
+                    ));
+                }
                 if trust != options.trust {
                     return Err(refuse_link(
                         &mut *writer,

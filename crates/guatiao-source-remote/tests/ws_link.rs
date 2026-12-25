@@ -731,7 +731,7 @@ fn taken_behind_a_junk_proof(raise: Option<usize>) -> usize {
     let hello = Frame::Hello {
         trust: Trust::Trusted,
         nonce: [7; 16],
-        options: guatiao::Value::from(Map::new()),
+        options: common::hello_options(),
     };
     stream.write_all(&masked(&body(&hello))).unwrap();
     let welcome = unmasked(&mut stream);

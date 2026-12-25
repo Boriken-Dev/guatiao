@@ -627,6 +627,11 @@ bytes.
 - **A server serves a kind only with its description**: a hand-written
   C provider carries none, so pass the kind crate's `<crate>.kinds.json`
   (or serve a provider that describes the kind beside it).
+- **Both ends come from one revision of guatiao**: each states its wire's
+  hash at the handshake (`protocol::WIRE_HASH`, the option `wire`), and one
+  stating another, or none, is refused there (`ProtocolError::OtherWire`;
+  the refused end reads `LinkError::Refused` with both hashes in words). A
+  peer written by hand puts it in its HELLO or WELCOME.
 - **Object proxies fill every slot of the generations the far object's
   table declares** (the count it crosses with): a slot of a later
   generation is absent, so the kind's default runs; a slot the far object

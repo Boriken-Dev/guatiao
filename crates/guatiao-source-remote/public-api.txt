@@ -396,6 +396,9 @@ pub guatiao_source_remote::protocol::ProtocolError::Field::why: &'static str
 pub guatiao_source_remote::protocol::ProtocolError::NotThisProtocol
 pub guatiao_source_remote::protocol::ProtocolError::NotUtf8
 pub guatiao_source_remote::protocol::ProtocolError::NotUtf8::at: usize
+pub guatiao_source_remote::protocol::ProtocolError::OtherWire
+pub guatiao_source_remote::protocol::ProtocolError::OtherWire::client: core::option::Option<u32>
+pub guatiao_source_remote::protocol::ProtocolError::OtherWire::server: core::option::Option<u32>
 pub guatiao_source_remote::protocol::ProtocolError::Overlong
 pub guatiao_source_remote::protocol::ProtocolError::Overlong::at: usize
 pub guatiao_source_remote::protocol::ProtocolError::TooLarge
@@ -461,6 +464,7 @@ impl core::marker::StructuralPartialEq for guatiao_source_remote::protocol::Trus
 pub const guatiao_source_remote::protocol::HANDSHAKE_MAX_FRAME: usize
 pub const guatiao_source_remote::protocol::MAGIC: [u8; 4]
 pub const guatiao_source_remote::protocol::VERSION: u8
+pub const guatiao_source_remote::protocol::WIRE_HASH: u32
 pub fn guatiao_source_remote::protocol::catalog_of(&[u8], guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::decode_answer(&guatiao::library::kind::description::SlotDescription, &[u8], &mut [guatiao::library::kind::runtime::Arg<'_>], guatiao::value::alloc::Alloc, &mut dyn core::ops::function::FnMut(&str, guatiao_source_remote::protocol::args::ObjectRef) -> core::result::Result<guatiao::library::kind::runtime::RawObject, guatiao_source_remote::protocol::ProtocolError>) -> core::result::Result<guatiao::library::kind::runtime::Answer, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::decode_args<'a>(&guatiao::library::kind::description::SlotDescription, &'a [u8], guatiao::value::alloc::Alloc) -> core::result::Result<alloc::vec::Vec<guatiao_source_remote::protocol::args::Decoded<'a>>, guatiao_source_remote::protocol::ProtocolError>

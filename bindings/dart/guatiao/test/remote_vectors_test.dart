@@ -338,6 +338,23 @@ void main() {
     }
   });
 
+  test('the wire hash is that of these vectors', () {
+    var hash = 0x811c9dc5;
+    for (final entry in [
+      ..._list('frames'),
+      ..._list('args'),
+      ..._list('answers'),
+      ...(_wire['values'] as List).cast<Map<String, Object?>>(),
+    ]) {
+      for (final byte in utf8.encode('${entry['hex']}\n')) {
+        final x = hash ^ byte;
+        // Times 0x01000193, in pieces a JavaScript number holds exactly.
+        hash = (x * 0x193 + (x & 0xff) * 0x1000000) % 0x100000000;
+      }
+    }
+    expect(wireHash, hash);
+  });
+
   test('every malformed body is refused where the file says', () {
     final cases = _list('malformed');
     expect(cases, hasLength(10));

@@ -54,6 +54,10 @@ const List<int> magic = [0x47, 0x54, 0x52, 0x4d];
 /// This protocol's version.
 const int version = 1;
 
+/// The hash of this build's wire, which HELLO and WELCOME state as the
+/// option `wire`: FNV-1a over the shared vectors' bytes (docs/remote.md).
+const int wireHash = 0x779de51a;
+
 /// The largest body a peer reads before the handshake ends.
 const int handshakeMaxFrame = 64 << 10;
 

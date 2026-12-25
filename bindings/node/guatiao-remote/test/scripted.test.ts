@@ -14,6 +14,7 @@ import {
   Cancel,
   Frame,
   FrameWriter,
+  WIRE_HASH,
   Goodbye,
   Hello,
   ListCatalog,
@@ -150,7 +151,7 @@ async function scripted(
     maxCalls: options.maxCalls ?? 64,
   });
   expect(await pipe.next()).toBeInstanceOf(Hello);
-  pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), options.welcome ?? {}));
+  pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), { wire: WIRE_HASH, ...options.welcome }));
   const link = await linking;
   const listing = link.list();
   const ask = (await pipe.next()) as ListCatalog;
@@ -531,7 +532,7 @@ describe('against a scripted peer', () => {
     const pipe = new Pipe();
     const linking = RemoteLink.over(pipe, { trust: RemoteTrust.LOCAL, timeout: null, maxCalls: 1 });
     await pipe.next();
-    pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), {}));
+    pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), { wire: WIRE_HASH }));
     const link = await linking;
     // An object of this side's the peer holds, whose handler never returns.
     const listing = link.list();
@@ -560,6 +561,24 @@ describe('against a scripted peer', () => {
     const busy = (await pipe.next()) as Reply;
     expect([busy.call, busy.status]).toEqual([71, 14]);
     link.close();
+  });
+
+  test("a server of another wire, or one stating none, is refused before anything is asked of it", async () => {
+    for (const [options, stated] of [
+      [{ wire: 7 }, '0x00000007'],
+      [{}, 'not stated'],
+    ] as const) {
+      const pipe = new Pipe();
+      const linking = RemoteLink.over(pipe, { trust: RemoteTrust.LOCAL });
+      const hello = (await pipe.next()) as Hello;
+      expect((hello.options as Record<string, unknown>)['wire']).toBe(WIRE_HASH);
+      pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), options));
+      await expect(linking).rejects.toMatchObject({
+        name: 'Unsupported',
+        message: `the client's wire hash is 0x779de51a, the server's ${stated}: build both ends from one revision of guatiao`,
+      });
+      expect(pipe.ended).toBe(true);
+    }
   });
 
   test('a GOODBYE in the handshake rejects with its status', async () => {
@@ -600,7 +619,7 @@ describe('security', () => {
     const hello = (await pipe.next()) as Hello;
     expect(hello.trust).toBe(3);
     const server = new Uint8Array(16).fill(7);
-    pipe.reply(new Welcome(server, proofOf(key, SERVER_LABEL, hello.nonce, server), {}));
+    pipe.reply(new Welcome(server, proofOf(key, SERVER_LABEL, hello.nonce, server), { wire: WIRE_HASH }));
     const answered = (await pipe.next()) as Proof;
     expect(answered.proof).toEqual(proofOf(key, CLIENT_LABEL, hello.nonce, server));
     const link = await linking;
@@ -613,7 +632,7 @@ describe('security', () => {
     const linking = RemoteLink.over(pipe, { trust: RemoteTrust.SERVER_TLS, token: 't0k', timeout: null });
     const hello = (await pipe.next()) as Hello;
     expect((hello.options as Record<string, unknown>)['token']).toBe('t0k');
-    pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), {}));
+    pipe.reply(new Welcome(new Uint8Array(16), new Uint8Array(0), { wire: WIRE_HASH }));
     const link = await linking;
     expect(link.alive).toBe(true);
     link.close();
@@ -624,7 +643,7 @@ describe('security', () => {
     const linking = RemoteLink.over(pipe, { trust: RemoteTrust.SERVER_TLS, token: 't0k' });
     const hello = (await pipe.next()) as Hello;
     const server = new Uint8Array(16);
-    pipe.reply(new Welcome(server, proofOf(enc.encode('k'), SERVER_LABEL, hello.nonce, server), {}));
+    pipe.reply(new Welcome(server, proofOf(enc.encode('k'), SERVER_LABEL, hello.nonce, server), { wire: WIRE_HASH }));
     await expect(linking).rejects.toThrow(/has none/);
   });
 });

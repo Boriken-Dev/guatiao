@@ -207,6 +207,7 @@ fn a_provider_with_no_default_instance_answers_no_call_of_its_tables() {
     let mut options = Map::new();
     options.set("max_frame", 1_048_576i64);
     options.set("max_calls", 8i64);
+    options.set("wire", protocol::WIRE_HASH);
     send(
         &mut host,
         Frame::Hello {

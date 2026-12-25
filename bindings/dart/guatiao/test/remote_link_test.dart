@@ -186,7 +186,9 @@ Future<(RemoteLink, _Pipe, RemoteProvider)> _scripted({
     maxCalls: maxCalls,
   );
   expect(await pipe.next(), isA<Hello>());
-  pipe.reply(Welcome(Uint8List(16), Uint8List(0), welcome));
+  pipe.reply(
+    Welcome(Uint8List(16), Uint8List(0), {'wire': wireHash, ...welcome}),
+  );
   final link = await linking;
   final listing = link.list();
   final ask = await pipe.next() as ListCatalog;
@@ -567,7 +569,7 @@ void main() {
         Welcome(
           server,
           proof.proofOf(key, proof.serverLabel, hello.nonce, server),
-          const {},
+          const {'wire': wireHash},
         ),
       );
       final answered = await pipe.next() as Proof;
@@ -590,7 +592,9 @@ void main() {
       );
       final hello = await pipe.next() as Hello;
       expect((hello.options as Map)['token'], 't0k');
-      pipe.reply(Welcome(Uint8List(16), Uint8List(0), const {}));
+      pipe.reply(
+        Welcome(Uint8List(16), Uint8List(0), const {'wire': wireHash}),
+      );
       final link = await linking;
       expect(link.alive, isTrue);
       await link.close();
@@ -614,7 +618,7 @@ void main() {
             hello.nonce,
             server,
           ),
-          const {},
+          const {'wire': wireHash},
         ),
       );
       await expectLater(
@@ -631,6 +635,30 @@ void main() {
   });
 
   group('against a scripted peer', () {
+    test('a server of another wire, or one stating none, is refused', () async {
+      for (final (options, stated) in [
+        ({'wire': 7}, '0x00000007'),
+        (<String, Object?>{}, 'not stated'),
+      ]) {
+        final pipe = _Pipe();
+        final linking = RemoteLink.over(pipe, trust: RemoteTrust.local);
+        final hello = await pipe.next() as Hello;
+        expect((hello.options as Map)['wire'], wireHash);
+        pipe.reply(Welcome(Uint8List(16), Uint8List(0), options));
+        await expectLater(
+          linking,
+          throwsA(
+            isA<Unsupported>().having(
+              (e) => e.message,
+              'message',
+              "the client's wire hash is 0x779de51a, the server's $stated: "
+                  'build both ends from one revision of guatiao',
+            ),
+          ),
+        );
+      }
+    });
+
     test(
       'a slot the far table leaves out is Unsupported, and nothing is sent',
       () async {

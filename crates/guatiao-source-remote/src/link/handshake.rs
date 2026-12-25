@@ -9,6 +9,8 @@
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{Map, Value};
 
+use crate::protocol::WIRE_HASH;
+
 /// A link's pre-shared key: held as coqui-peer-psk holds one, zeroed when
 /// dropped and never shown, and never empty.
 #[cfg(feature = "tcp")]
@@ -124,6 +126,13 @@ pub(crate) fn blank(token: &str) -> bool {
     token.trim().is_empty()
 }
 
+/// The wire a HELLO's or WELCOME's options state ([`WIRE_HASH`]), when they
+/// do.
+pub(crate) fn wire_of(options: &Value) -> Option<u32> {
+    let map = TryAsRef::<Map>::try_as_ref(options)?;
+    u32::from_value(map.get("wire")?).ok()
+}
+
 /// What one side offers in its HELLO or WELCOME.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Offer {
@@ -137,6 +146,7 @@ impl Offer {
         let mut map = Map::new();
         map.set("max_frame", self.max_frame as u64);
         map.set("max_calls", self.max_calls as u64);
+        map.set("wire", WIRE_HASH);
         if let Some(token) = &self.token {
             map.set("token", token.as_str());
         }

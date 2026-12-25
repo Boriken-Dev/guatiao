@@ -983,8 +983,18 @@ proves no peer, or for server TLS over one that does not encrypt, is
 refused. A peer that knows no trust 3 refuses it as a malformed HELLO
 (GOODBYE `GUATIAO_ERR_BAD_VALUE`). Options are a map: `max_frame` (the
 largest body the sender reads), `max_calls` (how many of the peer's
-calls it runs at once), and `token` from a client whose server requires
-one. Each
+calls it runs at once), `wire` (a hash of the wire the sender was built
+with, a number), and `token` from a client whose server requires one.
+Before 1.0 the bytes may change between two revisions of guatiao while
+the version stays 1, and `wire` is what tells them apart: a server
+refuses a HELLO stating another, or none, with a GOODBYE
+(`GUATIAO_ERR_UNSUPPORTED`) before it judges anything else, and a client
+closes on such a WELCOME before it proves its key, each naming both
+hashes. It is FNV-1a, 32 bits wide, over the `hex` text of every entry
+of the shared vectors, each followed by a line feed: `frames`, `args`
+and `answers` of `crates/guatiao-source-remote/tests/vectors/remote.json`,
+then `values` of `crates/guatiao/tests/vectors/wire.json`. A change of
+bytes the vectors do not show brings its own vector. Each
 side sends no frame larger than the other's `max_frame`, and keeps no
 more of its own calls open than the other's `max_calls`. Before the
 handshake ends a body is at most 64 KiB. Where a key PROOF follows the

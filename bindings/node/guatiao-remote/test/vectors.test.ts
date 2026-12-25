@@ -28,6 +28,7 @@ import {
   Release,
   Reply,
   Target,
+  WIRE_HASH,
   Welcome,
   bigOf,
 } from '../src/codec.js';
@@ -361,4 +362,16 @@ test('the source names nothing of Node', async () => {
   for (const [file, text] of Object.entries(sources)) {
     expect(text as string, file).not.toMatch(/from 'node:|\bprocess\.|\bBuffer\b|require\(/);
   }
+});
+
+test('the wire hash is that of these vectors', () => {
+  let hash = 0x811c9dc5;
+  for (const entries of [list('frames'), list('args'), list('answers'), wireVectors['values'] as Case[]]) {
+    for (const entry of entries) {
+      for (const byte of new TextEncoder().encode(`${entry['hex'] as string}\n`)) {
+        hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+      }
+    }
+  }
+  expect(WIRE_HASH).toBe(hash);
 });

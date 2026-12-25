@@ -29,6 +29,14 @@ use guatiao::{Map, Status};
 use guatiao_source_remote::transport::{Connect, Connection, memory};
 use guatiao_source_remote::{Kinds, LinkOptions, RemoteSource, Server, Trust};
 
+/// The options of a HELLO written by hand: this build's wire, the rest left
+/// to the server's defaults.
+pub fn hello_options() -> guatiao::Value {
+    let mut options = Map::new();
+    options.set("wire", guatiao_source_remote::protocol::WIRE_HASH);
+    guatiao::Value::from(options)
+}
+
 /// The source a configuration map describes: its keys read as
 /// `RemoteSettings`, which refuses a key it does not know.
 pub fn from_config(config: &Map) -> Result<RemoteSource, ProviderError> {

@@ -11,16 +11,16 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 
-use guatiao::Status;
 use guatiao::Value;
 use guatiao::library::ProviderError;
 use guatiao::library::kind::{Answer, Arg, KindDescription, RawObject, Serve, ServedTable};
+use guatiao::{Alloc, Status};
 use guatiao_libffi::Libffi;
 
 use super::pool::Point;
-use super::{Handler, Inner, Link, LinkOptions, Nothing, Proxies, Setup, Table};
+use super::{Handler, Inner, Link, LinkError, LinkOptions, Nothing, Proxies, Setup, Table};
 use crate::lock;
-use crate::protocol::{Target, Trust};
+use crate::protocol::{Frame, ProtocolError, Target, Trust, WIRE_HASH};
 use crate::transport::memory;
 
 /// A side whose catalog and libraries panic when asked for.
@@ -351,4 +351,85 @@ fn a_peers_count_of_generations_makes_no_more_tables_than_the_kind_has() {
         drop(object);
     }
     assert_eq!(proxies.tables(), 2, "one a generation");
+}
+
+/// Options stating `wire`, or none.
+fn stating(wire: Option<u32>) -> Value {
+    let mut options = guatiao::Map::new();
+    if let Some(wire) = wire {
+        options.set("wire", wire);
+    }
+    Value::from(options)
+}
+
+fn stated(wire: Option<u32>) -> String {
+    wire.map_or("not stated".to_string(), |w| format!("{w:#010x}"))
+}
+
+#[test]
+fn a_client_of_another_wire_is_refused_before_anything_else_is_judged() {
+    for wire in [Some(7), None] {
+        let (mut host, device) = memory::pair();
+        let served = std::thread::spawn(move || {
+            let options = LinkOptions::new(Trust::Local);
+            Link::server(device, &options, setup(Arc::new(Nothing))).map(|_| ())
+        });
+        // Another trust level too: the wire is what it is told.
+        super::write_frame(
+            &mut *host.writer,
+            &Frame::Hello {
+                trust: Trust::Secure,
+                nonce: [0; 16],
+                options: stating(wire),
+            },
+        )
+        .expect("sent");
+        let mut buf = Vec::new();
+        assert!(host.reader.read_frame(&mut buf, 1 << 16).expect("read"));
+        let Ok(Frame::Goodbye { status, message }) = Frame::decode(&buf, Alloc::rust()) else {
+            panic!("not refused");
+        };
+        assert_eq!(Status::from(status), Status::GUATIAO_ERR_UNSUPPORTED);
+        let words = format!(
+            "the client's wire hash is {}, the server's {}: build both ends from one revision of guatiao",
+            stated(wire),
+            stated(Some(WIRE_HASH))
+        );
+        assert_eq!(message, words);
+        let why = served.join().unwrap().expect_err("refused").to_string();
+        assert!(why.contains(&words), "{why}");
+    }
+}
+
+#[test]
+fn a_server_of_another_wire_is_refused_by_the_client() {
+    for wire in [Some(7), None] {
+        let (host, mut device) = memory::pair();
+        let answered = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            assert!(device.reader.read_frame(&mut buf, 1 << 16).expect("read"));
+            assert!(matches!(
+                Frame::decode(&buf, Alloc::rust()),
+                Ok(Frame::Hello { .. })
+            ));
+            super::write_frame(
+                &mut *device.writer,
+                &Frame::Welcome {
+                    nonce: [0; 16],
+                    proof: &[],
+                    options: stating(wire),
+                },
+            )
+            .expect("sent");
+        });
+        let options = LinkOptions::new(Trust::Local);
+        let e = Link::client(host, &options, setup(Arc::new(Nothing))).expect_err("refused");
+        answered.join().unwrap();
+        assert!(
+            matches!(&e, LinkError::Protocol(ProtocolError::OtherWire { client: Some(WIRE_HASH), server })
+                if *server == wire),
+            "{e:?}"
+        );
+        assert!(e.to_string().contains(&stated(wire)), "{e}");
+    }
 }

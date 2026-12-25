@@ -66,6 +66,12 @@ write now.
   word filled, a slot the script does not write left null, a slot the
   description lacks passed over; a script calling a slot an older object
   it was handed lacks is refused `unsupported` and may go on without it.
+- **The two ends of a link compare their wire at the handshake.** HELLO
+  and WELCOME state a hash of the shared vectors as the option `wire`
+  (`protocol::WIRE_HASH`; the TypeScript and Dart clients state it too),
+  and an end stating another, or none, is refused there with both hashes
+  named (`ProtocolError::OtherWire`), not by a call that cannot be read.
+  A client or server of your own states it as well.
 - **Kinds that grew, across a link.** An object of the sender's crosses
   with how many of its kind's generations its table declares (one uint
   after its id; `ObjectRef::Senders { id, generations }`), and a catalog's

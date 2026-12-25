@@ -104,10 +104,38 @@ static void nonce(uint8_t out[16]) {
   }
 }
 
-/* An empty map, as an options value: its wire bytes behind their length. */
-static void empty_options(gr_buf *b) {
-  static const uint8_t empty_map[2] = {GUATIAO_MAP, 0};
-  gr_bytes(b, empty_map, 2);
+/* This wire's hash, as both sides state it in their options: the server
+   prints it in the refusal of a client that states another. */
+#define WIRE_HASH "2006836506"
+
+/* The options: a map of one key, `wire`, holding the hash as a number. */
+static void put_options(gr_buf *b) {
+  gr_buf map = {NULL, 0, 0};
+  gr_byte(&map, GUATIAO_MAP);
+  gr_uint(&map, 1);
+  gr_text(&map, "wire");
+  gr_byte(&map, GUATIAO_NUMBER);
+  gr_text(&map, WIRE_HASH);
+  gr_bytes(b, map.p, map.len);
+  gr_free(&map);
+}
+
+/* Whether the options at `r` state this wire. */
+static int same_wire(gr_reader *r) {
+  gr_buf stated = {NULL, 0, 0};
+  const uint8_t *p;
+  size_t n, i;
+  int found = 0;
+  gr_text(&stated, "wire");
+  gr_byte(&stated, GUATIAO_NUMBER);
+  gr_text(&stated, WIRE_HASH);
+  if (gr_get_bytes(r, &p, &n) == GR_OK) {
+    for (i = 0; i + stated.len <= n; i++) {
+      found |= !memcmp(p + i, stated.p, stated.len);
+    }
+  }
+  gr_free(&stated);
+  return found;
 }
 
 /* ---- values ---------------------------------------------------------- */
@@ -215,7 +243,7 @@ static int client(const char *port, const char *key) {
   gr_byte(&out, 1);
   gr_byte(&out, 1);
   gr_raw(&out, mine, 16);
-  empty_options(&out);
+  put_options(&out);
   gr_finish(&out, at);
   write_frame(s, &out);
 
@@ -230,6 +258,9 @@ static int client(const char *port, const char *key) {
   if (gr_get_fixed(&r, head, 6) || memcmp(head, "\x02GTRM\x01", 6) ||
       gr_get_fixed(&r, theirs, 16) || gr_get_bytes(&r, &p, &n) || n != 32) {
     die("not a WELCOME");
+  }
+  if (!same_wire(&r)) {
+    die("the server is of another build of the protocol");
   }
   gr_proof((const uint8_t *)key, strlen(key), "guatiao-remote server", mine, theirs, proof);
   if (memcmp(proof, p, 32)) {
@@ -463,13 +494,16 @@ static int server(const char *key, const char *description_path) {
       gr_get_fixed(&r, theirs, 16)) {
     die("not a trusted HELLO");
   }
+  if (!same_wire(&r)) {
+    die("the client is of another build of the protocol");
+  }
   gr_proof((const uint8_t *)key, strlen(key), "guatiao-remote server", theirs, mine, proof);
   size_t at = gr_start(&out, 0x02);
   gr_raw(&out, "GTRM", 4);
   gr_byte(&out, 1);
   gr_raw(&out, mine, 16);
   gr_bytes(&out, proof, 32);
-  empty_options(&out);
+  put_options(&out);
   gr_finish(&out, at);
   write_frame(s, &out);
   if (!read_frame(s, &in)) {

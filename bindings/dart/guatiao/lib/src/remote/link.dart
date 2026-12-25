@@ -508,6 +508,7 @@ final class RemoteLink {
       Hello(trust.code, mine, {
         'max_frame': maxFrame,
         'max_calls': maxCalls,
+        'wire': wireHash,
         'token': ?token,
       }).encode(),
     );
@@ -539,6 +540,16 @@ final class RemoteLink {
       }
       if (answer is! Welcome) {
         throw MalformedFrame(FrameFault.field, 'the server sent no WELCOME');
+      }
+      final options = answer.options;
+      final wire = options is Map ? options['wire'] : null;
+      if (wire != wireHash) {
+        throw Unsupported(
+          Status.unsupported.code,
+          "the client's wire hash is ${_hash(wireHash)}, the server's "
+          "${wire is int ? _hash(wire) : 'not stated'}: build both ends from "
+          'one revision of guatiao',
+        );
       }
       // At server TLS a WELCOME with a proof asks for the key; one
       // without asks none.
@@ -1350,3 +1361,6 @@ final class RemoteLink {
     }
   }
 }
+
+/// A wire's hash as the refusals write it.
+String _hash(int wire) => '0x${wire.toRadixString(16).padLeft(8, '0')}';

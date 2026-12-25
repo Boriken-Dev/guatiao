@@ -405,3 +405,29 @@ fn the_instances_a_vector_answers_read_as_tables_and_objects() {
         Ok(vec![(3, 2), (5, 7)])
     );
 }
+
+/// The hash both ends state at the handshake is of these vectors, so bytes
+/// written otherwise change it.
+#[test]
+fn the_wire_hash_is_that_of_these_vectors() {
+    let wire = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guatiao/tests/vectors/wire.json");
+    let wire: Json =
+        serde_json::from_str(&std::fs::read_to_string(wire).expect("the vectors")).expect("JSON");
+    let remote = doc();
+    let entries = ["frames", "args", "answers"]
+        .iter()
+        .flat_map(|key| remote[*key].as_array().unwrap())
+        .chain(wire["values"].as_array().unwrap());
+    let mut hash = 0x811c_9dc5u32;
+    for entry in entries {
+        for byte in entry["hex"].as_str().unwrap().bytes().chain(*b"\n") {
+            hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        }
+    }
+    assert_eq!(
+        guatiao_source_remote::protocol::WIRE_HASH,
+        hash,
+        "the wire changed: write {hash:#010x} here, in the TypeScript and Dart clients and in \
+         tests/c/remote_peer.c ({hash})"
+    );
+}
