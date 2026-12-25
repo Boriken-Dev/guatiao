@@ -34,11 +34,22 @@ struct Library {
     provider: &'static str,
 }
 
+/// The library file of the crate `stem`: a dev-dependency, built beside this
+/// test, or, on a musl host, one in the directory `GUATIAO_LIBRARY_DIR`
+/// names.
+fn rust_library(stem: &str) -> PathBuf {
+    if cfg!(target_env = "musl") {
+        let dir = std::env::var_os("GUATIAO_LIBRARY_DIR")
+            .expect("GUATIAO_LIBRARY_DIR names a directory of libraries built for glibc");
+        return PathBuf::from(dir).join(format!("lib{stem}.so"));
+    }
+    artifacts::library(stem).expect("a dev-dependency, built beside this test")
+}
+
 /// The shelf in Rust, built after the kind grew.
 fn rust_grown() -> Library {
     Library {
-        file: artifacts::library("shelf_library")
-            .expect("shelf_library is a dev-dependency, built beside this test"),
+        file: rust_library("shelf_library"),
         provider: "shelf_library_pantry",
     }
 }
@@ -46,8 +57,7 @@ fn rust_grown() -> Library {
 /// The shelf in Rust, built before the kind grew.
 fn rust_born() -> Library {
     Library {
-        file: artifacts::library("shelf_library_born")
-            .expect("shelf_library_born is a dev-dependency, built beside this test"),
+        file: rust_library("shelf_library_born"),
         provider: "shelf_library_born_pantry",
     }
 }
