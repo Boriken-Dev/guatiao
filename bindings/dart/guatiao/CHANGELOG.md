@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and `has` answering for one built before a later generation; on the VM
   and the web, the hashes from `guatiao_kind_generation_hash`.
 
+- **`dart run guatiao:kind types` types any value**: a schema that accepts
+  any value is `Object?`, a map of them `Map<String, Object?>`, a list
+  `List<Object?>`, read and written as they are and compared by contents,
+  where it refused the document. `toString` prints `[any value]` for such
+  a field.
+
 - `code_assets` 2.x is accepted beside 1.x, so an app whose other packages
   need it resolves without an override.
 - **`validate(schema, value)`**: `null` when the JSON Schema accepts the

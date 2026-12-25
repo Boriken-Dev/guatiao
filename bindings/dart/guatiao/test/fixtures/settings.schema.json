@@ -46,7 +46,14 @@
       "required": ["cert"],
       "additionalProperties": false
     },
-    "class": {"type": "string"}
+    "class": {"type": "string"},
+    "options": {
+      "type": "object",
+      "description": "A plugin's own settings, by name.",
+      "additionalProperties": {}
+    },
+    "steps": {"type": "array", "items": {}},
+    "extra": {"description": "Whatever the caller keeps here."}
   },
   "required": ["host", "level", "auth", "limits", "fallback"],
   "additionalProperties": false,

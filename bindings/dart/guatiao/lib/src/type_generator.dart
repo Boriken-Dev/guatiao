@@ -66,11 +66,49 @@ const _takenTypes = {
 final _i64Max = BigInt.parse('9223372036854775807');
 final _i64Min = BigInt.parse('-9223372036854775808');
 
+/// What a schema may say and still accept any value: words about it, and
+/// the `x-` keys.
+const _annotations = {
+  'title',
+  'description',
+  'default',
+  'examples',
+  'deprecated',
+  'readOnly',
+  'writeOnly',
+  r'$comment',
+};
+
+/// Whether the schema [node] accepts any value: `true`, or a map that
+/// constrains nothing.
+bool _acceptsAny(Object? node) =>
+    node == true ||
+    (node is Map &&
+        node.keys.every(
+          (k) =>
+              _annotations.contains(k) || (k is String && k.startsWith('x-')),
+        ));
+
 Never _refuse(String path, String why) => throw FormatException('$path: $why');
 
 /// One type of the generated code: how it is spelled, read and written.
 final class _Type {
-  const _Type(this.dart, this.read, this.write, {this.inner});
+  const _Type(
+    this.dart,
+    this.read,
+    this.write, {
+    this.inner,
+    this.open = false,
+  });
+
+  /// Any value: plain Dart, as `Ref.toDart()` answers it.
+  static final any = _Type(
+    'Object?',
+    'g.readAny',
+    (v) => v,
+    inner: _Type('Object', 'g.readAny', (v) => v, open: true),
+    open: true,
+  );
 
   /// The spelling, with its `?` when the type is nullable.
   final String dart;
@@ -83,6 +121,10 @@ final class _Type {
 
   /// The type without `null`, for a nullable one.
   final _Type? inner;
+
+  /// Whether it holds a value no schema describes, which may be a secret:
+  /// `toString` does not show it.
+  final bool open;
 
   bool get nullable => inner != null;
 }
@@ -310,6 +352,7 @@ final class _Generator {
       'g.nullable(${t.read})',
       (v) => 'g.writeNullable($v, ($x) => ${t.write(x)})',
       inner: t,
+      open: t.open,
     );
   }
 
@@ -318,9 +361,7 @@ final class _Generator {
   /// The type [node] describes; [hint] names a class made for it, and
   /// [defName] is set when it is the definition of `$defs` entry.
   _Type typeOf(Object? node, String path, String hint, {String? defName}) {
-    if (node == true) {
-      _refuse(path, 'a schema that accepts any value has no type');
-    }
+    if (_acceptsAny(node)) return _Type.any;
     if (node is! Map) _refuse(path, 'expected a schema');
     final s = node.cast<String, Object?>();
 
@@ -480,30 +521,22 @@ final class _Generator {
     if (s.containsKey('prefixItems')) {
       _refuse('$path/prefixItems', 'a tuple has no Dart class');
     }
-    if (!s.containsKey('items')) {
-      _refuse(path, 'a list with no `items` has no element type');
-    }
-    final item = typeOf(s['items'], '$path/items', '${hint}Item');
+    final items = s.containsKey('items') ? s['items'] : true;
+    final item = typeOf(items, '$path/items', '${hint}Item');
     final x = 'x${_fresh++}';
     final w = item.write(x);
     return _Type(
       'List<${item.dart}>',
       'g.listOf(${item.read})',
       (v) => w == x ? v : '[for (final $x in $v) $w]',
+      open: item.open,
     );
   }
 
   _Type _map(Map<String, Object?> s, String path, String hint) {
-    final values = s['additionalProperties'];
-    if (values is! Map || values.isEmpty) {
-      _refuse(
-        path,
-        values == null || values == true || values is Map
-            ? 'an object that holds any value has no type: describe its '
-                  'values with `additionalProperties` or its fields with '
-                  '`properties`'
-            : 'an object with neither fields nor values has no type',
-      );
+    final values = s['additionalProperties'] ?? true;
+    if (values == false) {
+      _refuse(path, 'an object with neither fields nor values has no type');
     }
     final item = typeOf(values, '$path/additionalProperties', '${hint}Value');
     final e = 'e${_fresh++}';
@@ -512,6 +545,7 @@ final class _Generator {
       'Map<String, ${item.dart}>',
       'g.mapOf(${item.read})',
       (v) => w == '$e.value' ? v : '{for (final $e in $v.entries) $e.key: $w}',
+      open: item.open,
     );
   }
 
@@ -816,7 +850,11 @@ final class _Generator {
       ..write("      '$className(");
     for (var i = 0; i < fields.length; i++) {
       final f = fields[i];
-      final shown = f.secret ? '[sensitive]' : '\$${f.name}';
+      final shown = f.secret
+          ? '[sensitive]'
+          : f.type.open
+          ? '[any value]'
+          : '\$${f.name}';
       b.write(
         "${i == 0 ? '' : "'\n      '"}${f.name}: $shown${i == fields.length - 1 ? '' : ', '}",
       );

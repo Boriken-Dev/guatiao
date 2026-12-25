@@ -608,7 +608,8 @@ rendering of it); `--name` is the root's class when the schema has no
 code, `generateTypes(schema, {name, source, command})` answers the text
 (`schema` a `Map` or a `Ref`). The file starts with `// dart format off`;
 commit it. A construct the generator does not read is a `FormatException`
-naming its place (`#/properties/policy`), never a field typed `Object?`.
+naming its place (`#/properties/policy`), never a field typed `Object?`:
+that is what a schema accepting any value has.
 
 A class per object (the root and each `$defs` entry, an inline nested
 object named by its parents: `SettingsTls`), a Dart `enum` per `enum` of
@@ -645,8 +646,12 @@ An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
 | `oneOf` with `x-variant-tag` | a sealed class and one subclass per arm |
 | `type: [T, "null"]`, `anyOf: [T, null]`, `enum` with `null` | `T?` (a required one is written as `null`, an optional one left out) |
 | `$ref: "#/$defs/Name"`, a lone `allOf` | that definition's type |
+| any value: `true`, `{}`, or only words about it (`description`, `default`, an `x-` key) | `Object?`: plain Dart as `Ref.toDart()` answers it, read and written as it is; so `Map<String, Object?>` for an `object` with `additionalProperties: {}` or neither fields nor values named, `List<Object?>` for an `array` with `items: {}` or none |
 
-Refused: any value (`{}`, `additionalProperties: {}`), a tuple
+A field holding any value compares by its contents and prints `[any
+value]`: no schema says whether a secret is in it.
+
+Refused: a tuple
 (`prefixItems`), an `anyOf` of several alternatives, a `oneOf` without
 `x-variant-tag`, an `enum` or `const` that is not text, a remote `$ref`, a
 `$ref` cycle through no class, an arm that pins no `const` tag, two names

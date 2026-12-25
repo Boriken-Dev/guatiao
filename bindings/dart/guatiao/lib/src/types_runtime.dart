@@ -80,6 +80,9 @@ Object? writeNullable<T extends Object>(
   Object? Function(T value) write,
 ) => value == null ? null : write(value);
 
+/// Any value, as it is.
+Object? readAny(Object? value, String path) => value;
+
 /// Text.
 String readString(Object? value, String path) =>
     value is String ? value : refuse(path, 'text', value);

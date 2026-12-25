@@ -203,6 +203,89 @@ void main() {
       expect(const AuthAmbient() == const AuthUserPass(username: 'u'), isFalse);
     });
 
+    test('any value is read and written as it is', () {
+      final Map<String, Object?> given = {
+        ..._minimal(),
+        'options': {
+          'theme': 'dark',
+          'size': 3,
+          'nested': {
+            'on': [true, null, 1.5],
+          },
+        },
+        'steps': [
+          1,
+          'two',
+          {'three': 3},
+        ],
+        'extra': ['whatever', 4],
+      };
+      final settings = _read(given);
+      final Map<String, Object?>? options = settings.options;
+      final List<Object?>? steps = settings.steps;
+      expect(options!['size'], 3);
+      expect(steps![1], 'two');
+      expect(settings.toDart(), given);
+
+      final value = settings.toValue();
+      addTearDown(value.close);
+      expect(Settings.fromValue(value), settings);
+      expect(Settings.fromValue(value).hashCode, settings.hashCode);
+      final other = _read({
+        ...given,
+        'options': {'theme': 'dark', 'size': 4},
+      });
+      expect(other == settings, isFalse);
+
+      expect(
+        _refused(() => _read({..._minimal(), 'options': 3})),
+        r'$.options: expected a map, found a number',
+      );
+    });
+
+    test('a value no schema describes is not shown by toString', () {
+      final settings = _read({
+        ..._minimal(),
+        'options': {'password': 'hunter2'},
+        'extra': 'hunter2',
+      });
+      expect('$settings', isNot(contains('hunter2')));
+      expect('$settings', contains('options: [any value]'));
+    });
+
+    test('any value where it is required, optional, or a definition', () {
+      final written = generateTypes({
+        'title': 'Root',
+        'type': 'object',
+        'properties': {
+          'a': true,
+          'b': {'description': 'Anything.', 'default': 3, 'x-order': 1},
+          'c': {
+            'anyOf': [
+              <String, Object?>{},
+              {'type': 'null'},
+            ],
+          },
+          'd': {r'$ref': r'#/$defs/Json'},
+          'e': {'type': 'object'},
+          'f': {'type': 'array'},
+        },
+        'required': ['a', 'e'],
+        r'$defs': {'Json': <String, Object?>{}},
+      });
+      for (final field in [
+        'final Object? a;',
+        'final Object? b;',
+        'final Object? c;',
+        'final Object? d;',
+        'final Map<String, Object?> e;',
+        'final List<Object?>? f;',
+      ]) {
+        expect(written, contains(field));
+      }
+      expect(written, isNot(contains('Object??')));
+    });
+
     test('a class compares by contents, lists and maps included', () {
       expect(_full(), _full());
       expect(_full().hashCode, _full().hashCode);
@@ -357,22 +440,29 @@ void main() {
   });
 
   group('a schema the generator cannot type', () {
-    test('any value, a tuple, an anyOf of several, a oneOf with no tag', () {
+    test('a bound with no type, an object of nothing', () {
       expect(
-        _refusedSchema(_root({'x': <String, Object?>{}})),
-        contains('#/properties/x'),
+        _refusedSchema(
+          _root({
+            'x': {'minimum': 3},
+          }),
+        ),
+        allOf(contains('#/properties/x'), contains('no `type`')),
       );
       expect(
         _refusedSchema(
           _root({
             'x': {
-              'type': 'object',
-              'additionalProperties': <String, Object?>{},
+              'type': 'array',
+              'items': {'not': <String, Object?>{}},
             },
           }),
         ),
-        contains('#/properties/x'),
+        contains('#/properties/x/items'),
       );
+    });
+
+    test('a tuple, an anyOf of several, a oneOf with no tag', () {
       expect(
         _refusedSchema(
           _root({

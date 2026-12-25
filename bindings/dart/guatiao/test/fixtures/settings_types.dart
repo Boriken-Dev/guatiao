@@ -34,6 +34,9 @@ final class Settings {
     this.root,
     this.tls,
     this.class_,
+    this.options,
+    this.steps,
+    this.extra,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -96,6 +99,9 @@ final class Settings {
       root: g.optional(map, 'root', path, Node.fromDart),
       tls: g.optional(map, 'tls', path, SettingsTls.fromDart),
       class_: g.optional(map, 'class', path, g.readString),
+      options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
+      steps: g.optional(map, 'steps', path, g.listOf(g.readAny)),
+      extra: g.optional<Object?>(map, 'extra', path, g.readAny),
     );
   }
 
@@ -143,6 +149,14 @@ final class Settings {
 
   final String? class_;
 
+  /// A plugin's own settings, by name.
+  final Map<String, Object?>? options;
+
+  final List<Object?>? steps;
+
+  /// Whatever the caller keeps here.
+  final Object? extra;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'host': host,
@@ -166,6 +180,9 @@ final class Settings {
     if (root case final v?) 'root': v.toDart(),
     if (tls case final v?) 'tls': v.toDart(),
     'class': ?class_,
+    'options': ?options,
+    'steps': ?steps,
+    'extra': ?extra,
   };
 
   /// This as a value.
@@ -195,7 +212,10 @@ final class Settings {
           g.equal(token, other.token) &&
           g.equal(root, other.root) &&
           g.equal(tls, other.tls) &&
-          g.equal(class_, other.class_);
+          g.equal(class_, other.class_) &&
+          g.equal(options, other.options) &&
+          g.equal(steps, other.steps) &&
+          g.equal(extra, other.extra);
 
   @override
   int get hashCode => g.hashAll([
@@ -221,6 +241,9 @@ final class Settings {
     root,
     tls,
     class_,
+    options,
+    steps,
+    extra,
   ]);
 
   @override
@@ -245,7 +268,10 @@ final class Settings {
       'token: [sensitive], '
       'root: $root, '
       'tls: $tls, '
-      'class_: $class_)';
+      'class_: $class_, '
+      'options: [any value], '
+      'steps: [any value], '
+      'extra: [any value])';
 }
 
 /// How much is logged.
