@@ -156,15 +156,15 @@ builds the table from the host's description, filling every generation's
 word and leaving the rest null
 ([a kind that grew](language-bridges.md#a-kind-that-grew)). A handle a host
 passes in may be older than the description: a slot it lacks throws
-`Unsupported`.
+`Unsupported`. A handle answers `has(name)` (the slot's name or its
+method's), whether its table fills the slot, false for a name the kind does
+not have, and `generations`, how many of the kind's generations it
+declares; a kind's own slot of either name is called instead.
 
 ```js
-import { Unsupported } from 'guatiao';
-
-try {
+if (basket.has('put_many')) {
   basket.putMany(item, 2n);
-} catch (e) {
-  if (!(e instanceof Unsupported)) throw e;
+} else {
   basket.put(item);
   basket.put(item);
 }

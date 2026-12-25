@@ -69,6 +69,11 @@ write now.
   `generations` (hashed by `guatiao.KindGenerationHash`) and writes
   `KindSpec.Since` and `Generations`; a remote reads a table at any
   generation and answers `Has` and `Generations()`.
+  A handle in the Lua module and the Lua, Rhai and JavaScript sources
+  answers `has(name)` and `generations`, and a Lua kind gives its
+  `floor_hash` and `generations`; `RawObject`, `LentObject` and
+  `LentHandle` gain `implements`, and guatiao-bridge's `Held` gains
+  `generations` and `implements`.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
   The Python, Rhai, Lua, JavaScript and WebAssembly sources serve a kind

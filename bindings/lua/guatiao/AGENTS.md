@@ -93,6 +93,13 @@ kind's slots, `h:greet("ana")`.
   cannot fail raises. A slot the provider left out answers
   `nil, error("unsupported")`. An object answered is a handle, destroyed
   when collected.
+- `h:has(name)`: whether the table fills the slot `name`, no for one it
+  leaves null or ends before (a table built before the kind grew), raising
+  for a name the kind does not have; `h.generations`: how many of the
+  kind's generations the table declares, 1 for one built as the kind was
+  born. A kind's own slot named `has` or `generations` is called instead.
+  A table of any generation is read: one ending before a generation lacks
+  its slots, and nothing past the description's last generation is read.
 - A handle handed over to a slot is spent: calling it raises `gone`.
 
 ## Values

@@ -2460,6 +2460,9 @@ DescribedRemote::instantiate(provider.view(), Arc::new(caller), &config)
                                                  // (checked as Offer::instantiate checks it);
                                                  // drop calls the provider's destroy, once
 raw_object.call(&caller, slot, args)  lent.call(..)  handle.call(..)
+raw_object.generations(&caller) -> Result<usize, ProviderError>   // how many the table declares
+raw_object.implements(&caller, slot) -> bool    // the table reaches the slot, not null
+                                                // (lent and handle the same; GONE / no after a lend)
 
 enum Arg<'a> { Bool, Int(i64), Uint(u64), Float(f64), Str(&str), Bytes(&[u8]), Buffer(&mut [u8]),
                Value(Option<&Value>), Map(&Map), List(&List), TakenValue(Value), TakenMap(Map),

@@ -160,7 +160,9 @@ generation's word:
   does not write. An object a script is handed may be older than that
   description, and a call of a slot it lacks is refused `unsupported` (a
   Rhai `Refusal` with that status, a Lua error whose `status` is
-  `"unsupported"`, a JavaScript `Unsupported`). Python served through
+  `"unsupported"`, a JavaScript `Unsupported`); a handle in Lua (the
+  source and the module), Rhai and JavaScript answers `has(name)` and
+  `generations`. Python served through
   guatiao-source-py marks a later slot `@since(n)`, as above. A Julia
   provider serves no kind that grew: the Julia binding marks no slot as
   added later.

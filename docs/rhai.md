@@ -146,13 +146,15 @@ A script serving a kind that grew writes the slots it has; the source
 fills every generation's word from the host's description and leaves the
 rest null ([a kind that grew](language-bridges.md#a-kind-that-grew)). A
 handle a host passes in may be older than the description: a slot it lacks
-throws a `Refusal` whose `status` is `"unsupported"`.
+throws a `Refusal` whose `status` is `"unsupported"`. A handle answers
+`handle.has("put_many")`, whether its table fills the slot, and
+`handle.generations`, how many of the kind's generations it declares; a
+slot name the kind does not have throws.
 
 ```rhai
-try {
+if basket.has("put_many") {
     basket.put_many(item, 2);
-} catch (e) {
-    if e.status != "unsupported" { throw e; }
+} else {
     basket.put(item);
     basket.put(item);
 }

@@ -367,7 +367,11 @@ their generations`). An object a host hands a script is read under the
 same rules, and a call to a slot it lacks, as a basket a host built before
 the kind grew lacks `put_many`, is refused with `GUATIAO_ERR_UNSUPPORTED`
 ("the table ends before `put_many`, of generation 1: it was built before
-the kind grew it"), which the script catches and goes on without. Python
+the kind grew it"), which the script catches and goes on without, or asks
+first: a handle in Lua, Rhai or JavaScript answers `has(name)`, whether its
+table fills the slot, and `generations`, how many of the kind's
+generations the table declares (`Held::implements` and
+`Held::generations` for an engine of your own). Python
 builds its own tables from classes marked with `@since` ([Python](python.md)).
 
 ## Kind tables

@@ -156,16 +156,26 @@ A module serving a kind that grew writes the slots it has; the source
 fills every generation's word from the host's description and leaves the
 rest null ([a kind that grew](language-bridges.md#a-kind-that-grew)). A
 handle a host passes in may be older than the description: a slot it lacks
-answers `nil` and an error whose `status` is `"unsupported"`.
+answers `nil` and an error whose `status` is `"unsupported"`. A handle
+answers `handle:has("put_many")`, whether its table fills the slot, and
+`handle.generations`, how many of the kind's generations it declares (a
+kind's own slot of either name is called instead); a slot name the kind
+does not have raises. A kind (`guatiao.kinds(...)`) gives its
+`floor_hash` and `generations`, the hash of each generation after the
+first.
 
 ```lua
-local _, err = basket:put_many(item, 2)
-if err then
-    if err.status ~= "unsupported" then error(err) end
+if basket:has("put_many") then
+    assert(basket:put_many(item, 2))
+else
     basket:put(item)
     basket:put(item)
 end
 ```
+
+A host in Lua reads a table of any generation the same way: one built
+before a slot existed lacks it, one built after the host's description is
+read no further.
 
 ### Limits
 

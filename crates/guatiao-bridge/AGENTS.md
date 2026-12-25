@@ -269,6 +269,8 @@ held.call(&caller, slot, args) -> Result<Answer, ProviderError>
 held.hand_back(&caller, kind) -> Result<RawObject, ProviderError>   // a script answering it
 held.argument::<T, B, O>(&caller, kind, pass, home: O, what) -> Result<PreparedArg<T, B, O>, String>
 held.put_back(object)                                               // after a lend
+held.generations(&caller) -> Result<usize, ProviderError>   // how many the table declares; GONE when spent
+held.implements(&caller, slot) -> bool                      // fills the slot: no past its end, null or spent
 pub enum PreparedArg<T = (), B = (), O = ()> { Bool, Int, Uint, Float, Str, Bytes,
     Buffer(Vec<u8>, Option<B>), Value(Option<Value>), Map, List, TakenValue, TakenMap,
     TakenList, LentValue(Value, Option<T>), LentMap(..), LentList(..),

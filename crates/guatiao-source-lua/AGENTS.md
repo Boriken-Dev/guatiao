@@ -156,6 +156,10 @@ when the call fails, at a later argument or writing a lent table back
 after it ran, and after it if it was only lent. A slot that can fail answers `nil, guatiao.error` for a refusal, and `true`
 for success when it answers nothing; one that cannot fail raises.
 Calling a slot the provider left out answers `unsupported`.
+`h:has(name)` says whether the table fills a slot (no for one past a
+table built before the kind grew; a name the kind does not have raises)
+and `h.generations` how many of the kind's generations it declares; a
+kind's own slot of either name is called instead.
 
 ## Values (`LuaValues`)
 
