@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A typed number past its `minimum` or `maximum` is worded by
+  `FormWords.invalid`, with the field and the limit, as every other refusal
+  is. `FormWords.atLeast` and `atMost` are gone: word the keywords `minimum`
+  and `maximum` there.
 - `FormWords.invalid(field, refusal)` takes a `FormRefusal` in place of
   `expected` and `message`: the keyword that refused (`minLength`,
   `maximum`, `pattern`...) and its limit, copied from the schema, beside

@@ -131,7 +131,8 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   bytes (`empty`), a read-only secret holding nothing, and the hint of an
   empty box with a default, in place of the default's text (`Default: 5`).
   `null` keeps the form's words.
-- `invalid(field, refusal)` words what the library refused, given the
+- `invalid(field, refusal)` words what is refused, by the library or by the
+  form's own check of a typed number against `minimum` and `maximum`, given the
   field's schema and a `FormRefusal({keyword, limit, expected,
   message})`: the JSON Schema keyword that refused as the schema spells it
   and its limit copied from the schema (the missing member's name for
@@ -148,7 +149,7 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
   `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
-  `notBase64`, `atLeast`, `atMost`, `keyTaken`, `partPending`.
+  `notBase64`, `keyTaken`, `partPending`.
 
 ### `FormModel` (a `ChangeNotifier`)
 

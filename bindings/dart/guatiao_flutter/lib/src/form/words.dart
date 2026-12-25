@@ -185,19 +185,14 @@ class FormWords {
   /// Text that is not the base64 its field holds bytes in.
   String get notBase64 => 'Not base64.';
 
-  /// A number below the field's `minimum`, [bound].
-  String atLeast(Object bound) => 'At least $bound.';
-
-  /// A number above the field's `maximum`, [bound].
-  String atMost(Object bound) => 'At most $bound.';
-
   /// A `required` field, whose schema is [field], holding nothing.
   String needed(FieldSchema field) => 'This is needed.';
 
   /// A key the map holds already.
   String keyTaken(String key) => '$key is there already.';
 
-  /// What the library refuses in a field whose schema is [field], as
+  /// What is refused in a field whose schema is [field], by the library or
+  /// by the form's own check of a number against its bounds, as
   /// [refusal] says: the keyword that refused and its limit, to be worded
   /// in another language, and the library's own English.
   String invalid(FieldSchema field, FormRefusal refusal) {
@@ -217,6 +212,18 @@ class FormRefusal {
     this.expected,
     required this.message,
   });
+
+  /// A typed number below [limit], the field's `minimum`.
+  const FormRefusal.atLeast(Object this.limit)
+    : keyword = 'minimum',
+      expected = null,
+      message = 'At least $limit.';
+
+  /// A typed number above [limit], the field's `maximum`.
+  const FormRefusal.atMost(Object this.limit)
+    : keyword = 'maximum',
+      expected = null,
+      message = 'At most $limit.';
 
   /// The JSON Schema keyword that refused, as the schema spells it
   /// (`minLength`, `maximum`, `pattern`, `enum`, `required`,

@@ -103,16 +103,14 @@ class Palabras extends FormWords {
   @override
   String get notBase64 => 'Esto no se lee como datos.';
   @override
-  String atLeast(Object bound) => 'Como mínimo $bound.';
-  @override
-  String atMost(Object bound) => 'Como máximo $bound.';
-  @override
   String needed(FieldSchema field) => 'Hace falta.';
   @override
   String keyTaken(String key) => '$key ya está.';
   @override
   String invalid(FieldSchema field, FormRefusal refusal) =>
       switch (refusal.keyword) {
+        'minimum' => 'Como mínimo ${refusal.limit}.',
+        'maximum' => 'Como máximo ${refusal.limit}.',
         'minLength' => 'Al menos ${refusal.limit} letras.',
         'maxLength' => 'Como mucho ${refusal.limit} letras.',
         'multipleOf' => 'Un múltiplo de ${refusal.limit}.',
@@ -434,6 +432,32 @@ void main() {
     expect(spanish, contains('Al menos 8 letras.'));
   });
 
+  test('a typed number past a bound is worded with its field and unit', () {
+    final m = FormModel(
+      schema: obj({
+        'wait': {
+          'type': 'integer',
+          'format': 'seconds',
+          'minimum': 1,
+          'maximum': 100,
+        },
+        'share': {'type': 'number', 'minimum': 0.5, 'maximum': 1},
+      }),
+      words: const _InUnits(),
+    );
+    addTearDown(m.dispose);
+    m.setText('wait', '0');
+    expect(m.issues['wait'], 'minimum 1 seconds');
+    m.setText('wait', '101');
+    expect(m.issues['wait'], 'maximum 100 seconds');
+    m.setText('share', '0.25');
+    expect(m.issues['share'], 'minimum 0.5 null');
+    m.setText('share', '2');
+    expect(m.issues['share'], 'maximum 1 null');
+    m.setText('wait', '5');
+    expect(m.issues, isNot(contains('wait')));
+  });
+
   test('a refusal is worded by the keyword that refused and its limit', () {
     final model = FormModel(
       schema: obj({
@@ -484,4 +508,13 @@ class _Seeing extends FormWords {
     seen.add(refusal);
     return super.invalid(field, refusal);
   }
+}
+
+/// Words a refusal by its keyword, its limit and the field's `format`.
+class _InUnits extends FormWords {
+  const _InUnits();
+
+  @override
+  String invalid(FieldSchema field, FormRefusal refusal) =>
+      '${refusal.keyword} ${refusal.limit} ${field.format}';
 }
