@@ -99,6 +99,12 @@ fn registry(dir: &Path, kinds: [String; 2], capacity: bool, many: bool) -> Regis
         "type = \"rhai\"\nmodule = \"rhai_shelf\"\nkinds = [\"shelf\"]\n",
     )
     .expect("written");
+    registry_of(dir, &document)
+}
+
+/// A registry over the Rhai libraries in `dir`, the source given the kinds
+/// `document` describes.
+fn registry_of(dir: &Path, document: &Path) -> Registry {
     let texts = |items: &[&Path]| {
         let mut list = List::new();
         for item in items {
@@ -108,7 +114,7 @@ fn registry(dir: &Path, kinds: [String; 2], capacity: bool, many: bool) -> Regis
     };
     let mut config = Map::new();
     config.set("dirs", texts(&[dir]));
-    config.set("kinds", texts(&[&document]));
+    config.set("kinds", texts(&[document]));
     let mut registry = Registry::new("rhai-generations-host", "1.0");
     let source = Arc::new(
         BridgeSource::<RhaiEngine>::pinned(
@@ -274,4 +280,72 @@ fn a_source_given_the_kind_as_it_was_born_serves_that_generation() {
     assert_eq!(told, TWICE);
     drop(registry);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A kind with a slot of its own named `has`, taking text.
+mod chest {
+    use super::*;
+
+    #[guatiao::kind(object)]
+    pub trait Chest: Send {
+        fn has(&mut self, item: &str) -> bool;
+    }
+
+    #[guatiao::kind]
+    pub trait Looker: Send + Sync {
+        fn look(&self, chest: guatiao::library::Object<dyn Chest>) -> Result<bool, ProviderError>;
+    }
+
+    struct Coins;
+
+    impl Chest for Coins {
+        fn has(&mut self, item: &str) -> bool {
+            item == "coin"
+        }
+    }
+
+    #[test]
+    fn a_kinds_own_has_is_the_one_a_script_calls() {
+        let dir = scratch("chest");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let document = dir.join("chest.kinds.json");
+        std::fs::write(
+            &document,
+            format!(
+                "{{\"kinds\":[{},{}]}}",
+                LookerVtable::description(),
+                ChestVtable::description()
+            ),
+        )
+        .expect("written");
+        std::fs::write(
+            dir.join("looker.rhai"),
+            r#"
+const VERSION = "1.0.0";
+let eyes = #{
+    kinds: ["looker"],
+    look: |chest| chest.has("coin") && !chest.has("has") && chest.generations == 1
+};
+#{ providers: #{ eyes: eyes } }
+"#,
+        )
+        .expect("written");
+        std::fs::write(
+            dir.join("looker.guatiao"),
+            "type = \"rhai\"\nmodule = \"looker\"\nkinds = [\"looker\"]\n",
+        )
+        .expect("written");
+        let registry = registry_of(&dir, &document);
+        let looker = registry
+            .offer::<dyn Looker>("looker_eyes")
+            .expect("served")
+            .expect("as the trait")
+            .shared()
+            .expect("an instance");
+        assert!(looker.look(Coins.into_object()).expect("looked"));
+        drop(looker);
+        drop(registry);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

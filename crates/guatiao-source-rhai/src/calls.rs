@@ -270,7 +270,8 @@ impl Handle {
 /// Registers the methods of every slot of `known`'s kinds on [`Handle`]:
 /// `handle.slot(args..)` calls it, raising a [`Refusal`] when it fails.
 /// `handle.has(name)` says whether its table fills a slot and
-/// `handle.generations` how many of the kind's generations it declares.
+/// `handle.generations` how many of the kind's generations it declares; a
+/// kind's own slot `has` is called instead.
 pub(crate) fn register(engine: &mut Engine, known: &Rc<Known>) {
     engine.register_type_with_name::<Handle>("guatiao::handle");
     engine.register_get("generations", |handle: &mut Handle| {
@@ -283,8 +284,15 @@ pub(crate) fn register(engine: &mut Engine, known: &Rc<Known>) {
             .map(|n| n as rhai::INT)
             .map_err(|e| raised(Refusal::from(&e)))
     });
-    engine.register_fn("has", |handle: &mut Handle, name: &str| {
+    let own = Rc::clone(known);
+    engine.register_fn("has", move |handle: &mut Handle, name: &str| {
         let kind = handle.0.caller.kind();
+        // Rhai picks this over a slot's function, whose arguments are of any
+        // type: a kind's own `has` is reached from here.
+        if kind.slot("has").is_some() {
+            return call_slot(&own, handle, "has", vec![name.into()])
+                .map_err(|e| raised(Refusal::from(&e)));
+        }
         let Some((slot, _)) = kind.slot(name) else {
             let why = format!("the `{}` kind has no slot `{name}`", kind.name());
             return Err(raised(Refusal::from(&ProviderError::new(
@@ -297,7 +305,7 @@ pub(crate) fn register(engine: &mut Engine, known: &Rc<Known>) {
             .held
             .try_borrow()
             .map_err(|_| raised(Refusal::from(&busy())))?;
-        Ok(held.implements(&handle.0.caller, slot))
+        Ok(Dynamic::from(held.implements(&handle.0.caller, slot)))
     });
     for (name, arity) in known.slots() {
         let mut types = vec![TypeId::of::<Handle>()];
