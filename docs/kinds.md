@@ -148,6 +148,13 @@ without `since`; and adding one to a generation that is out already (the
 author has said a generation is out by building something others load;
 nothing checks that but the hash).
 
-**Fields are not slots.** A record or a map gaining a field leaves every
-hash as it is, and generations say nothing about it: a reader that refuses
-keys it does not know still refuses a newer caller's.
+**Fields are not slots.** A hash covers each slot's name and the types it
+takes and answers **as they are spelled**, never what is inside them. A type
+that crosses as a value (`TileInfo` in `Result<TileInfo, ProviderError>`) is
+hashed by its name: gaining a field leaves every hash as it is, and renaming
+the type changes it. Generations say nothing about such a field, so the two
+sides meet it as they would in any value: give it a default, so a reader
+knowing it takes a value without it, and a reader that refuses keys it does
+not know still refuses a newer caller's. The exception is a `repr(C)` record
+lent as `&mut [R]`, which Rust and C read in place: its layout is part of the
+hash, so a field added to it is a break.
