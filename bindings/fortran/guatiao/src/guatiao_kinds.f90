@@ -35,6 +35,7 @@ module guatiao_kinds
             guatiao_lend_tree, guatiao_settle_lent, guatiao_lent_refusal, guatiao_hand_over, guatiao_object_arg, &
             guatiao_list_out, guatiao_value_out, guatiao_borrow_tree
   public :: guatiao_wiped_text, guatiao_wiped_bytes, guatiao_wiped_back, guatiao_wiped_end, guatiao_wipe_text_out
+  public :: guatiao_generation_word
 
   !> What every kind's abstract type extends. `destroy` runs when the side
   !> holding the object last lets it go (an instance its host destroys,
@@ -53,9 +54,13 @@ module guatiao_kinds
   end interface
 
   !> A kind, as its module describes it: the name, the header's floor
-  !> hash (its uint32 bits), the whole table's size (the smallest table a
-  !> remote accepts), whether it is an object kind (its first slot
-  !> `destroy`), and the table every served object of it uses.
+  !> hash (its uint32 bits), the whole table's size, whether it is an
+  !> object kind (its first slot `destroy`), and the table every served
+  !> object of it uses. A kind that grew also holds each later
+  !> generation's hash (`generations`, uint32 bits) and where its word
+  !> sits (`words`, numbered as `slot(i)` numbers slots); the smallest
+  !> table a remote accepts ends before the first word, else it is the
+  !> whole table.
   type :: guatiao_kind
     character(:), allocatable :: name
     integer(c_int32_t) :: floor_hash = 0
@@ -63,6 +68,8 @@ module guatiao_kinds
     logical :: object = .false.
     type(c_ptr) :: object_table = c_null_ptr
     procedure(accepts_i), pointer, nopass :: accepts => null()
+    integer(c_int32_t), allocatable :: generations(:)
+    integer, allocatable :: words(:)
   end type
 
   !> An object serving a kind through a table built for it. `owned`:
@@ -88,19 +95,26 @@ module guatiao_kinds
   !> A table another side serves, called through: its address and size,
   !> the ctx its slots take, and a hold keeping what it came from alive
   !> (the registry, an instance) or owning the object (destroyed once,
-  !> when the last copy goes or on `close`).
+  !> when the last copy goes or on `close`). `reach` is how far a slot is
+  !> read (what the holder and the header both say, within the kind's
+  !> table), `declared` how many of the kind's generations it declares,
+  !> and `words` where a kind that grew keeps its hash words.
   type :: guatiao_remote
     type(c_ptr) :: table = c_null_ptr
     integer(c_size_t) :: size = 0
     type(c_ptr) :: ctx = c_null_ptr
     type(c_ptr) :: alloc = c_null_ptr   ! what answers are built in: the registry's
     type(gt_hold) :: hold
+    integer(c_size_t) :: reach = 0
+    integer :: declared = 1
+    integer, allocatable :: words(:)
   contains
     procedure, private :: remote_assign
     generic :: assignment(=) => remote_assign
     final :: remote_final
     procedure :: slot => remote_slot
     procedure :: has => remote_has
+    procedure :: generations => remote_generations
     procedure :: is_closed => remote_is_closed
     procedure :: close => remote_close
     procedure :: give => remote_give
@@ -178,6 +192,10 @@ contains
 
   !> Any table as `kind`: GUATIAO_STAT_FLOOR_MISMATCH when it, or its
   !> header, is smaller than the kind's table or carries another floor hash.
+  !> Of a kind that grew, the smaller of `size` and the header's
+  !> `struct_size` must end where a generation ends (or past the last),
+  !> and each generation it reaches holds its hash in its word, or 0 with
+  !> every slot of it null (a generation not offered).
   recursive subroutine guatiao_bind_table(table, size, ctx, kind, r, stat, errmsg)
     type(c_ptr), intent(in) :: table, ctx
     integer(c_size_t), intent(in) :: size
@@ -186,14 +204,34 @@ contains
     integer, intent(out), optional :: stat
     character(:), allocatable, intent(inout), optional :: errmsg
     type(table_head), pointer :: head
+    integer(c_intptr_t), pointer :: cells(:)
+    integer(c_size_t), allocatable :: ends(:)
+    integer(c_size_t) :: floor, reach, ptr, header
+    integer(c_intptr_t) :: word
+    integer :: g, ng, declared
     character(24) :: a, b
-    if (.not. c_associated(table) .or. size < kind%size) then
+    character(:), allocatable :: listed
+    ptr = c_sizeof(c_null_funptr)
+    ! The 8-byte header is one pointer on a 64-bit platform, two on a 32-bit one.
+    header = 8 / ptr
+    ng = 0
+    if (allocated(kind%generations)) ng = ubound(kind%generations, 1)
+    floor = kind%size
+    if (ng > 0) then
+      allocate(ends(0:ng))
+      do g = 0, ng - 1
+        ends(g) = 8 + int(kind%words(g + 1) - 1, c_size_t) * ptr
+      end do
+      ends(ng) = kind%size
+      floor = ends(0)
+    end if
+    if (.not. c_associated(table) .or. size < floor) then
       call gt_report(GUATIAO_STAT_FLOOR_MISMATCH, 'guatiao: the table is smaller than the ' // kind%name // &
                      ' kind''s', stat, errmsg)
       return
     end if
     call c_f_pointer(table, head)
-    if (int(head%header%struct_size, c_size_t) < kind%size) then
+    if (int(head%header%struct_size, c_size_t) < floor) then
       call gt_report(GUATIAO_STAT_FLOOR_MISMATCH, 'guatiao: the table declares a size smaller than the ' // &
                      kind%name // ' kind''s', stat, errmsg)
       return
@@ -205,11 +243,89 @@ contains
                      ' is not the ' // kind%name // ' kind''s ' // trim(b), stat, errmsg)
       return
     end if
+    ! What both the holder and the header say; nothing past it is read.
+    reach = min(size, int(head%header%struct_size, c_size_t))
+    declared = 1
+    if (ng > 0) then
+      if (reach < kind%size .and. .not. any(ends == reach)) then
+        listed = ''
+        do g = 0, ng
+          write (a, '(i0)') ends(g)
+          if (g == ng) then
+            listed = listed // ' or ' // trim(a)
+          else if (g > 0) then
+            listed = listed // ', ' // trim(a)
+          else
+            listed = trim(a)
+          end if
+        end do
+        write (b, '(i0)') reach
+        call gt_report(GUATIAO_STAT_FLOOR_MISMATCH, 'guatiao: the table is ' // trim(b) // ' bytes, which is ' // &
+                       'where no generation of the kind ends: ' // listed // ' bytes, or more than ' // trim(a), &
+                       stat, errmsg)
+        return
+      end if
+      call c_f_pointer(table, cells, [min(reach, kind%size) / ptr])
+      do g = 1, ng
+        if (reach < ends(g)) exit
+        word = cells(header + kind%words(g))
+        if (word == guatiao_generation_word(kind%generations(g))) then
+          declared = g + 1
+        else if (word /= 0) then
+          call gt_report(GUATIAO_STAT_FLOOR_MISMATCH, 'guatiao: generation ' // itoa(g) // ' of `' // kind%name // &
+                         '` was built from another declaration (' // hex(word) // ', expected ' // &
+                         hex(guatiao_generation_word(kind%generations(g))) // ')', stat, errmsg)
+          return
+        else if (any(cells(header + kind%words(g) + 1:ends(g) / ptr) /= 0)) then
+          call gt_report(GUATIAO_STAT_FLOOR_MISMATCH, 'guatiao: generation ' // itoa(g) // ' of `' // kind%name // &
+                         '` fills a slot and its hash word is 0: a table offering a generation writes its hash ' // &
+                         'there', stat, errmsg)
+          return
+        end if
+      end do
+    end if
     r%table = table
     r%size = size
     r%ctx = ctx
+    r%reach = min(reach, kind%size)
+    r%declared = declared
+    if (allocated(r%words)) deallocate(r%words)
+    if (ng > 0) r%words = kind%words
     call gt_report(GUATIAO_OK, '', stat, errmsg)
+  contains
+    recursive function itoa(i) result(t)
+      integer, intent(in) :: i
+      character(:), allocatable :: t
+      character(12) :: d
+      write (d, '(i0)') i
+      t = trim(d)
+    end function
+
+    ! As C's %#010x: 0x and at least eight lowercase hex digits.
+    recursive function hex(w) result(t)
+      integer(c_intptr_t), intent(in) :: w
+      character(:), allocatable :: t
+      character(24) :: d
+      integer :: k
+      write (d, '(z0.8)') w
+      do k = 1, len_trim(d)
+        if (d(k:k) >= 'A' .and. d(k:k) <= 'F') d(k:k) = achar(iachar(d(k:k)) + 32)
+      end do
+      t = '0x' // trim(d)
+    end function
   end subroutine
+
+  !> What the word starting a generation holds in a table offering it:
+  !> its hash (the uint32's bits) as a C `uintptr_t`.
+  recursive function guatiao_generation_word(hash) result(w)
+    integer(c_int32_t), intent(in) :: hash
+    integer(c_intptr_t) :: w
+    if (c_intptr_t == c_int32_t) then
+      w = int(hash, c_intptr_t)
+    else
+      w = int(iand(int(hash, int64), 4294967295_int64), c_intptr_t)
+    end if
+  end function
 
   !> The `i`th slot after the header (from 1), or null when the table
   !> leaves it empty or has no such slot.
@@ -218,14 +334,20 @@ contains
     integer, intent(in) :: i
     type(c_funptr) :: f
     type(c_funptr), pointer :: slots(:)
-    integer(c_size_t) :: n, header
+    integer(c_size_t) :: n, header, limit
     f = c_null_funptr
     if (self%hold%is_closed() .and. associated(self%hold%box)) return
     if (.not. c_associated(self%table)) return
     ! The 8-byte header is one pointer on a 64-bit platform, two on a 32-bit one.
     header = 8 / c_sizeof(c_null_funptr)
-    n = self%size / c_sizeof(c_null_funptr)
+    limit = self%size
+    if (self%reach > 0) limit = min(limit, self%reach)
+    n = limit / c_sizeof(c_null_funptr)
     if (int(i, c_size_t) + header > n) return
+    ! A generation's hash word is never a slot.
+    if (allocated(self%words)) then
+      if (any(self%words == i)) return
+    end if
     call c_f_pointer(self%table, slots, [n])
     f = slots(header + i)
   end function
@@ -234,6 +356,14 @@ contains
     class(guatiao_remote), intent(in) :: self
     integer, intent(in) :: i
     remote_has = c_associated(self%slot(i))
+  end function
+
+  !> How many of its kind's generations the table declares, counting no
+  !> further than the kind this side knows: 1 for one built as the kind
+  !> was born, `n + 1` when `n` is the last it offers.
+  recursive integer function remote_generations(self)
+    class(guatiao_remote), intent(in) :: self
+    remote_generations = self%declared
   end function
 
   recursive logical function remote_is_closed(self)
@@ -251,6 +381,10 @@ contains
     lhs%size = rhs%size
     lhs%ctx = rhs%ctx
     lhs%alloc = rhs%alloc
+    lhs%reach = rhs%reach
+    lhs%declared = rhs%declared
+    if (allocated(lhs%words)) deallocate(lhs%words)
+    if (allocated(rhs%words)) lhs%words = rhs%words
     call gt_hold_assign(lhs%hold, rhs%hold)
   end subroutine
 

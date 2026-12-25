@@ -321,7 +321,7 @@ module guatiao_c
     character(len=8) :: feature
   end type
 
-  type(gt_export), parameter :: gt_core_exports(94) = [ &
+  type(gt_export), parameter :: gt_core_exports(95) = [ &
     gt_export('guatiao_alloc_default              ', 1, ''), &
     gt_export('guatiao_alloc_wiping               ', 1, ''), &
     gt_export('guatiao_alloc_is_wiping            ', 1, ''), &
@@ -332,6 +332,7 @@ module guatiao_c
     gt_export('guatiao_value_make_local           ', 2, ''), &
     gt_export('guatiao_map_settle_lent            ', 2, ''), &
     gt_export('guatiao_kind_document_read         ', 4, ''), &
+    gt_export('guatiao_kind_generation_hash       ', 5, ''), &
     gt_export('guatiao_value_null                 ', 1, ''), &
     gt_export('guatiao_value_absent               ', 1, ''), &
     gt_export('guatiao_value_bool                 ', 2, ''), &
@@ -470,6 +471,15 @@ module guatiao_c
     function guatiao_kind_document_read_i(text, alloc, out, why) bind(c) result(r)
       import :: c_int32_t, c_ptr, gt_str
       type(gt_str), value :: text
+      type(c_ptr), value :: alloc
+      type(c_ptr), value :: out
+      type(c_ptr), value :: why
+      integer(c_int32_t) :: r
+    end function
+    function guatiao_kind_generation_hash_i(kind, generation, alloc, out, why) bind(c) result(r)
+      import :: c_int32_t, c_ptr, gt_str
+      type(gt_str), value :: kind
+      integer(c_int32_t), value :: generation
       type(c_ptr), value :: alloc
       type(c_ptr), value :: out
       type(c_ptr), value :: why
@@ -1097,6 +1107,7 @@ module guatiao_c
   procedure(guatiao_value_make_local_i), pointer :: gt_value_make_local => null()
   procedure(guatiao_map_settle_lent_i), pointer :: gt_map_settle_lent => null()
   procedure(guatiao_kind_document_read_i), pointer :: gt_kind_document_read => null()
+  procedure(guatiao_kind_generation_hash_i), pointer :: gt_kind_generation_hash => null()
   procedure(guatiao_value_null_i), pointer :: gt_value_null => null()
   procedure(guatiao_value_absent_i), pointer :: gt_value_absent => null()
   procedure(guatiao_value_bool_i), pointer :: gt_value_bool => null()
@@ -1200,6 +1211,7 @@ contains
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_make_local'), gt_value_make_local)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_map_settle_lent'), gt_map_settle_lent)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_kind_document_read'), gt_kind_document_read)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_kind_generation_hash'), gt_kind_generation_hash)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_null'), gt_value_null)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_absent'), gt_value_absent)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_value_bool'), gt_value_bool)

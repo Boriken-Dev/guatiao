@@ -14,14 +14,14 @@
 module guatiao_kind_writer
   use, intrinsic :: iso_c_binding
   use, intrinsic :: iso_fortran_env, only: int64
-  use guatiao_c, only: gt_kind_document_read, GUATIAO_TAG_STRING
+  use guatiao_c, only: gt_kind_document_read, gt_kind_generation_hash, GUATIAO_TAG_STRING
   use guatiao_native, only: GT_CORE, gt_need, gt_default_alloc, gt_view
   use guatiao_errors
   use guatiao_values, only: guatiao_value, gt_new_owned
   implicit none
   private
 
-  public :: guatiao_kinds_source, guatiao_write_kinds
+  public :: guatiao_kinds_source, guatiao_write_kinds, guatiao_generation_hash
 
   ! An argument or an answer.
   type :: gk_type
@@ -31,6 +31,7 @@ module guatiao_kind_writer
     character(:), allocatable :: kind      ! an object's kind, as its Fortran type
     character(:), allocatable :: record    ! the record records lend, Rust's and C's alone
     logical :: nullable = .false.
+    logical :: grown = .false.             ! an object's kind grew: its table is chosen per object
   end type
 
   type :: gk_slot
@@ -39,6 +40,7 @@ module guatiao_kind_writer
     type(gk_type), allocatable :: args(:)
     type(gk_type) :: answer
     integer :: index = 0       ! the remote's slot number: from 1, destroy first for an object
+    integer :: since = 0       ! the generation it came in; 0 for a slot the kind was born with
   end type
 
   type :: gk_kind
@@ -47,6 +49,7 @@ module guatiao_kind_writer
     logical :: object = .false.
     type(gk_slot), allocatable :: slots(:)
     character(:), allocatable :: only_rust_and_c  ! why only Rust and C carry it, or ''
+    integer(int64), allocatable :: generations(:) ! each later generation's hash; none for a kind that never grew
   end type
 
   ! Text written so far: `text(:n)`. It grows by doubling, never by
@@ -97,6 +100,39 @@ contains
         st = GUATIAO_ERR_BAD_VALUE
         msg = source // ': ' // msg
         text = ''
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> The hash of generation `generation` of `kind` (one kind of a kinds
+  !> document, as JSON text), as the library computes it
+  !> (`guatiao_kind_generation_hash`): generation 0 is the floor hash, and
+  !> `hash` holds the uint32's bits. GUATIAO_ERR_NOT_FOUND past the last
+  !> generation, GUATIAO_ERR_BAD_VALUE for text that is no kind, `errmsg`
+  !> holding the library's words.
+  recursive subroutine guatiao_generation_hash(kind, generation, hash, stat, errmsg)
+    character(*), intent(in) :: kind
+    integer, intent(in) :: generation
+    integer(c_int32_t), intent(out) :: hash
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(guatiao_value) :: why
+    type(c_ptr) :: why_root
+    integer(c_int32_t), target :: h
+    character(:), allocatable :: msg
+    integer :: st
+    hash = 0
+    msg = ''
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) then
+      call gt_new_owned(why, gt_default_alloc(), why_root)
+      h = 0
+      st = gt_kind_generation_hash(gt_view(kind), int(generation, c_int32_t), gt_default_alloc(), c_loc(h), why_root)
+      if (st == GUATIAO_OK) then
+        hash = h
+      else
+        msg = why%string_or('no hash of generation ' // itoa(generation))
       end if
     end if
     call gt_report(st, msg, stat, errmsg)
@@ -231,7 +267,7 @@ contains
     type(gk_kind), allocatable, intent(out) :: kinds(:)
     character(:), allocatable, intent(out) :: left
     character(:), allocatable, intent(inout) :: why
-    type(guatiao_value) :: list, k, slots, s, args, a, at
+    type(guatiao_value) :: list, k, slots, s, args, a, at, hashes
     integer :: i, j, m, n
     list = doc%key('kinds')
     allocate(kinds(list%length()))
@@ -243,6 +279,13 @@ contains
       at = k%key('floor_hash')
       kinds(i)%floor_hash = at%int_or(-1_int64)
       kinds(i)%object = bool_at(k, 'object')
+      ! The library has checked them against the slots' `since`.
+      hashes = k%key('generations')
+      allocate(kinds(i)%generations(max(hashes%length(), 0)))
+      do j = 1, size(kinds(i)%generations)
+        at = hashes%item(j)
+        kinds(i)%generations(j) = at%int_or(-1_int64)
+      end do
       slots = k%key('slots')
       allocate(kinds(i)%slots(slots%length()))
       do j = 1, size(kinds(i)%slots)
@@ -252,8 +295,11 @@ contains
         kinds(i)%slots(j)%required = bool_at(s, 'required')
         kinds(i)%slots(j)%fallible = bool_at(s, 'fallible')
         kinds(i)%slots(j)%sensitive = bool_at(s, 'sensitive')
-        kinds(i)%slots(j)%index = j
-        if (kinds(i)%object) kinds(i)%slots(j)%index = j + 1
+        at = s%key('since')
+        kinds(i)%slots(j)%since = int(at%int_or(0_int64))
+        ! Each later generation's word comes before its slots.
+        kinds(i)%slots(j)%index = j + kinds(i)%slots(j)%since
+        if (kinds(i)%object) kinds(i)%slots(j)%index = kinds(i)%slots(j)%index + 1
         args = s%key('args')
         allocate(kinds(i)%slots(j)%args(args%length()))
         do m = 1, size(kinds(i)%slots(j)%args)
@@ -296,6 +342,7 @@ contains
             return
           end if
           t%kind = kinds(n2)%id
+          t%grown = size(kinds(n2)%generations) > 0
           return
         end if
       end do
@@ -417,6 +464,20 @@ contains
               return
             end if
           end do
+          ! A kind that grew: its types answer `generations`, and its table
+          ! names each generation's word.
+          if (size(kinds(i)%generations) > 0) then
+            if (lower(s%name) == 'generations') then
+              why = where // ': ' // s%name // ' names no method a kind type that grew may have'
+              return
+            end if
+            do m = 1, size(kinds(i)%generations)
+              if (lower(s%name) == lower(kinds(i)%id) // '_generation_' // itoa(m)) then
+                why = where // ': ' // s%name // ' names the word that starts generation ' // itoa(m)
+                return
+              end if
+            end do
+          end if
           if (.not. s%required .and. any(lower(s%name) == [character(12) :: 'present', 'ior', 'iand', 'int', &
               'storage_size', 'c_loc', 'c_funloc', 'c_sizeof'])) then
             why = where // ': an optional slot is an argument of the kind''s serving function, which ' // &
@@ -492,7 +553,8 @@ contains
     character(:), allocatable, intent(inout) :: why
     character(len=80), allocatable :: names(:)
     integer :: i, j, n, m
-    allocate(names(4 + 13 * size(kinds) + 4 * sum([(size(kinds(i)%slots), i = 1, size(kinds))])))
+    allocate(names(4 + 17 * size(kinds) + 4 * sum([(size(kinds(i)%slots), i = 1, size(kinds))]) + &
+                   sum([(size(kinds(i)%generations), i = 1, size(kinds))])))
     n = 0
     call add(module)
     call add('gk_lacks')
@@ -518,6 +580,17 @@ contains
         call add(id // '_floor_hash')
         call add(id // '_remote_has')
         call add(id // '_remote_destroy')
+        if (size(kinds(i)%generations) > 0) then
+          call add(id // '_remote_generations')
+          do j = 1, size(kinds(i)%generations)
+            call add(id // '_generation_' // itoa(j))
+          end do
+          if (kinds(i)%object) then
+            call add(id // '_has')
+            call add(id // '_generations')
+            call add(id // '_kind_of')
+          end if
+        end if
         do j = 1, size(kinds(i)%slots)
           call add(id // '_' // kinds(i)%slots(j)%name)
           call add(id // '_' // kinds(i)%slots(j)%name // '_c')
@@ -699,6 +772,19 @@ contains
       rest = rest(at + 1:)
     end do
   end subroutine
+
+  ! The description an object of `t`'s kind is served by: of a kind that
+  ! grew, one whose table fills each later slot `impl` has.
+  recursive function kind_for(t, impl) result(r)
+    type(gk_type), intent(in) :: t
+    character(*), intent(in) :: impl
+    character(:), allocatable :: r
+    if (t%grown) then
+      r = t%kind // '_kind_of(' // impl // ')'
+    else
+      r = t%kind // '_kind()'
+    end if
+  end function
 
   recursive logical function is_scalar(t)
     character(*), intent(in) :: t
@@ -1020,6 +1106,10 @@ contains
         why = kinds(i)%name // ': more than 12 optional slots (a table per set of them is built)'
         return
       end if
+      if (count(kinds(i)%slots%since > 0) > 12 .and. kinds(i)%object) then
+        why = kinds(i)%name // ': more than 12 later slots on an object kind (a table per set of them is built)'
+        return
+      end if
     end do
     any_object = any(kinds%object)
     any_flags = .false.
@@ -1062,6 +1152,26 @@ contains
       names(i) = upper(kinds(i)%id) // '_FLOOR_HASH'
     end do
     call put_list(o, '  public :: ', names, '')
+    if (any([(size(kinds(i)%generations) > 0, i = 1, size(kinds))])) then
+      deallocate(names)
+      allocate(names(sum([(size(kinds(i)%generations), i = 1, size(kinds))])))
+      m = 0
+      do i = 1, size(kinds)
+        do j = 1, size(kinds(i)%generations)
+          m = m + 1
+          names(m) = upper(kinds(i)%id) // '_GENERATION_' // itoa(j)
+        end do
+      end do
+      call put_list(o, '  public :: ', names, '')
+      m = 0
+      do i = 1, size(kinds)
+        if (kinds(i)%object .and. size(kinds(i)%generations) > 0) then
+          m = m + 1
+          names(m) = kinds(i)%id // '_kind_of'
+        end if
+      end do
+      if (m > 0) call put_list(o, '  public :: ', names(:m), '')
+    end if
     call put(o, '')
     call put(o, '  ! The kinds'' floor hashes, as the uint32 bits an int32 holds.')
     do i = 1, size(kinds)
@@ -1076,6 +1186,17 @@ contains
                  utoa(kinds(i)%floor_hash) // '_c_int32_t')
       end if
     end do
+    if (any([(size(kinds(i)%generations) > 0, i = 1, size(kinds))])) then
+      call put(o, '')
+      call put(o, '  ! What the word starting each later generation holds in a table offering it,')
+      call put(o, '  ! as the uint32 bits an int32 holds (guatiao_generation_word makes the word).')
+      do i = 1, size(kinds)
+        do j = 1, size(kinds(i)%generations)
+          call put(o, '  integer(c_int32_t), parameter :: ' // upper(kinds(i)%id) // '_GENERATION_' // itoa(j) // &
+                   ' = ' // int32_bits(kinds(i)%generations(j)))
+        end do
+      end do
+    end if
 
     call put(o, '')
     call put(o, '  ! ---- the tables ------------------------------------------------------')
@@ -1085,6 +1206,14 @@ contains
       call put(o, '    type(gt_kind_header) :: header')
       if (kinds(i)%object) call put(o, '    type(c_funptr) :: destroy = c_null_funptr')
       do j = 1, size(kinds(i)%slots)
+        if (kinds(i)%slots(j)%since > 0) then
+          if (kinds(i)%slots(j - 1)%since /= kinds(i)%slots(j)%since) then
+            call put(o, '    ! Generation ' // itoa(kinds(i)%slots(j)%since) // ' starts here: its hash in a ' // &
+                     'table that offers it, else 0 with every slot of it null.')
+            call put(o, '    integer(c_intptr_t) :: ' // kinds(i)%id // '_generation_' // &
+                     itoa(kinds(i)%slots(j)%since) // ' = 0')
+          end if
+        end if
         call put(o, '    type(c_funptr) :: ' // kinds(i)%slots(j)%name // ' = c_null_funptr')
       end do
       call put(o, '  end type')
@@ -1106,6 +1235,10 @@ contains
           end if
         end associate
       end do
+      if (kinds(i)%object .and. size(kinds(i)%generations) > 0) then
+        call put(o, '    procedure :: has => ' // kinds(i)%id // '_has')
+        call put(o, '    procedure :: generations => ' // kinds(i)%id // '_generations')
+      end if
       call put(o, '  end type')
     end do
     call put(o, '')
@@ -1136,6 +1269,8 @@ contains
                  kinds(i)%slots(j)%name)
       end do
       call put(o, '    procedure :: has => ' // kinds(i)%id // '_remote_has')
+      if (size(kinds(i)%generations) > 0) &
+        call put(o, '    procedure :: generations => ' // kinds(i)%id // '_remote_generations')
       if (kinds(i)%object) call put(o, '    procedure :: destroy => ' // kinds(i)%id // '_remote_destroy')
       call put(o, '  end type')
     end do
@@ -1155,7 +1290,10 @@ contains
     call put(o, '  ! slots, one for every object of an object kind.')
     do i = 1, size(kinds)
       nopt = count(.not. kinds(i)%slots%required)
-      if (kinds(i)%object .or. nopt == 0) then
+      if (kinds(i)%object .and. size(kinds(i)%generations) > 0) then
+        call put(o, '  type(' // kinds(i)%id // '_vtable), target, save :: ' // kinds(i)%id // '_tables(0:' // &
+                 itoa(2**count(kinds(i)%slots%since > 0) - 1) // ')')
+      else if (kinds(i)%object .or. nopt == 0) then
         call put(o, '  type(' // kinds(i)%id // '_vtable), target, save :: ' // kinds(i)%id // '_table')
       else
         call put(o, '  type(' // kinds(i)%id // '_vtable), target, save :: ' // kinds(i)%id // '_tables(0:' // &
@@ -1203,6 +1341,7 @@ contains
       do j = 1, size(kinds(i)%slots)
         if (.not. kinds(i)%slots(j)%required) call method(o, kinds(i), kinds(i)%slots(j), 'default')
       end do
+      if (kinds(i)%object .and. size(kinds(i)%generations) > 0) call offers(o, kinds(i))
     end do
 
     call put(o, '')
@@ -1257,6 +1396,15 @@ contains
       call put(o, '    ' // kinds(i)%id // '_remote_has = .false.')
       call put(o, '    if (i > 0) ' // kinds(i)%id // '_remote_has = self%r%has(i)')
       call put(o, '  end function')
+      if (size(kinds(i)%generations) > 0) then
+        call put(o, '')
+        call put(o, '  !> How many of the kind''s generations the table declares (1 for one built')
+        call put(o, '  !> as the kind was born), counting no further than this module''s.')
+        call put(o, '  recursive integer function ' // kinds(i)%id // '_remote_generations(self)')
+        call put(o, '    class(' // kinds(i)%id // '_remote), intent(in) :: self')
+        call put(o, '    ' // kinds(i)%id // '_remote_generations = self%r%generations()')
+        call put(o, '  end function')
+      end if
       if (kinds(i)%object) then
         call put(o, '')
         call put(o, '  !> Destroys the object, once, when this side owns it.')
@@ -1295,12 +1443,17 @@ contains
     integer :: j
     character(:), allocatable :: id
     id = k%id
+    if (k%object .and. size(k%generations) > 0) then
+      call describe_grown_object(o, k)
+      return
+    end if
     call put(o, '')
     call put(o, '  recursive function ' // id // '_kind() result(gk_k)')
     call put(o, '    type(guatiao_kind) :: gk_k')
     if (.not. k%object) call put(o, '    type(' // id // '_vtable) :: probe')
     call put(o, '    gk_k%name = ' // quoted(k%name))
     call put(o, '    gk_k%floor_hash = ' // upper(id) // '_FLOOR_HASH')
+    if (size(k%generations) > 0) call put_generations(o, k)
     if (k%object) then
       call put(o, '    gk_k%size = c_sizeof(' // id // '_table)')
       call put(o, '    gk_k%object = .true.')
@@ -1318,6 +1471,151 @@ contains
     call put(o, '    gk_k%accepts => is_' // id)
     call put(o, '  end function')
   end subroutine
+
+  ! An object kind that grew: its description, and the table an object of
+  ! it is served through, filling each later slot the object says it has.
+  recursive subroutine describe_grown_object(o, k)
+    type(gk_out), intent(inout) :: o
+    type(gk_kind), intent(in) :: k
+    integer :: j, bit
+    character(:), allocatable :: id
+    id = k%id
+    call put(o, '')
+    call put(o, '  recursive function ' // id // '_kind() result(gk_k)')
+    call put(o, '    type(guatiao_kind) :: gk_k')
+    call put(o, '    gk_k = ' // id // '_kind_of()')
+    call put(o, '  end function')
+    call put(o, '')
+    call put(o, '  !> The ' // k%name // ' kind, its object table filling each later slot `impl`')
+    call put(o, '  !> says it has (`has`); with no `impl`, none.')
+    call put(o, '  recursive function ' // id // '_kind_of(impl) result(gk_k)')
+    call put(o, '    class(guatiao_impl), intent(in), optional :: impl')
+    call put(o, '    type(guatiao_kind) :: gk_k')
+    call put(o, '    integer :: gk_bits')
+    call put(o, '    type(' // id // '_vtable), pointer :: gk_t')
+    call put(o, '    gk_bits = 0')
+    call put(o, '    if (present(impl)) then')
+    call put(o, '      select type (impl)')
+    call put(o, '      class is (' // id // ')')
+    bit = 0
+    do j = 1, size(k%slots)
+      if (k%slots(j)%since > 0) then
+        bit = bit + 1
+        call put(o, '        if (impl%has(' // quoted(k%slots(j)%name) // ')) gk_bits = ior(gk_bits, ' // &
+                 itoa(2**(bit - 1)) // ')')
+      end if
+    end do
+    call put(o, '      end select')
+    call put(o, '    end if')
+    call put(o, '    gk_t => ' // id // '_tables(gk_bits)')
+    call put(o, '    gk_k%name = ' // quoted(k%name))
+    call put(o, '    gk_k%floor_hash = ' // upper(id) // '_FLOOR_HASH')
+    call put_generations(o, k)
+    call put(o, '    gk_k%size = int(storage_size(gk_t) / 8, c_size_t)')
+    call put(o, '    gk_k%object = .true.')
+    call put(o, '    gk_t%header%struct_size = int(gk_k%size, c_int32_t)')
+    call put(o, '    gk_t%header%floor_hash = ' // upper(id) // '_FLOOR_HASH')
+    call put(o, '    gk_t%destroy = c_funloc(gk_destroy_slot)')
+    bit = 0
+    do j = 1, size(k%slots)
+      call put_word(o, k, j, '    gk_t%')
+      if (k%slots(j)%since > 0) then
+        bit = bit + 1
+        call put(o, '    if (iand(gk_bits, ' // itoa(2**(bit - 1)) // ') /= 0) gk_t%' // k%slots(j)%name // &
+                 ' = c_funloc(' // id // '_' // k%slots(j)%name // '_slot)')
+      else
+        call put(o, '    gk_t%' // k%slots(j)%name // ' = c_funloc(' // id // '_' // k%slots(j)%name // '_slot)')
+      end if
+    end do
+    call put(o, '    gk_k%object_table = c_loc(gk_t)')
+    call put(o, '    gk_k%accepts => is_' // id)
+    call put(o, '  end function')
+  end subroutine
+
+  ! A kind that grew: its generations' hashes and where each word sits.
+  recursive subroutine put_generations(o, k)
+    type(gk_out), intent(inout) :: o
+    type(gk_kind), intent(in) :: k
+    character(len=80), allocatable :: hashes(:), words(:)
+    integer :: j, g
+    allocate(hashes(size(k%generations)), words(size(k%generations)))
+    do g = 1, size(k%generations)
+      hashes(g) = upper(k%id) // '_GENERATION_' // itoa(g)
+      do j = 1, size(k%slots)
+        if (k%slots(j)%since == g) then
+          words(g) = itoa(k%slots(j)%index - 1)
+          exit
+        end if
+      end do
+    end do
+    call put_list(o, '    gk_k%generations = [', hashes, ']')
+    call put_list(o, '    gk_k%words = [', words, ']')
+  end subroutine
+
+  ! The word starting slot `j`'s generation, when slot `j` is its first.
+  recursive subroutine put_word(o, k, j, prefix)
+    type(gk_out), intent(inout) :: o
+    type(gk_kind), intent(in) :: k
+    integer, intent(in) :: j
+    character(*), intent(in) :: prefix
+    character(:), allocatable :: g
+    if (k%slots(j)%since == 0) return
+    if (k%slots(j - 1)%since == k%slots(j)%since) return
+    g = itoa(k%slots(j)%since)
+    call put(o, prefix // k%id // '_generation_' // g // ' = guatiao_generation_word(' // upper(k%id) // &
+             '_GENERATION_' // g // ')')
+  end subroutine
+
+  ! An object kind that grew: what an object of it says it has, and how
+  ! many generations it declares, which a remote answers from its table.
+  recursive subroutine offers(o, k)
+    type(gk_out), intent(inout) :: o
+    type(gk_kind), intent(in) :: k
+    character(len=200), allocatable :: born(:)
+    integer :: j, n
+    n = count(k%slots%since == 0)
+    allocate(born(n))
+    n = 0
+    do j = 1, size(k%slots)
+      if (k%slots(j)%since == 0) then
+        n = n + 1
+        born(n) = quoted(k%slots(j)%name)
+      end if
+    end do
+    call put(o, '')
+    call put(o, '  !> Whether this ' // k%name // ' has the slot named `slot`: each slot the kind was')
+    call put(o, '  !> born with, and a later one only where a type overriding this says so (its')
+    call put(o, '  !> table then fills that slot; one it does not name stays null).')
+    call put(o, '  recursive logical function ' // k%id // '_has(self, slot)')
+    call put(o, '    class(' // k%id // '), intent(in) :: self')
+    call put(o, '    character(*), intent(in) :: slot')
+    call put(o, '    select case (slot)')
+    call put_list(o, '    case (', born, '); ' // k%id // '_has = .true.')
+    call put(o, '    case default; ' // k%id // '_has = .false.')
+    call put(o, '    end select')
+    call put(o, '  end function')
+    call put(o, '')
+    call put(o, '  !> How many of the kind''s generations this ' // k%name // ' declares: each one this')
+    call put(o, '  !> module knows.')
+    call put(o, '  recursive integer function ' // k%id // '_generations(self)')
+    call put(o, '    class(' // k%id // '), intent(in) :: self')
+    call put(o, '    ' // k%id // '_generations = ' // itoa(size(k%generations) + 1))
+    call put(o, '  end function')
+  end subroutine
+
+  ! A uint32 as the int32 literal holding its bits, the value after a
+  ! comment when it reads negative.
+  recursive function int32_bits(h) result(r)
+    integer(int64), intent(in) :: h
+    character(:), allocatable :: r
+    if (h == 2147483648_int64) then
+      r = '-2147483647_c_int32_t - 1_c_int32_t  ! 2147483648'
+    else if (h > 2147483647_int64) then
+      r = utoa(h - 4294967296_int64) // '_c_int32_t  ! ' // utoa(h)
+    else
+      r = utoa(h) // '_c_int32_t'
+    end if
+  end function
 
   recursive subroutine serving(o, k)
     type(gk_out), intent(inout) :: o
@@ -1362,6 +1660,7 @@ contains
       call put(o, '    gk_t%header%floor_hash = ' // upper(id) // '_FLOOR_HASH')
       bit = 0
       do j = 1, size(k%slots)
+        call put_word(o, k, j, '    gk_t%')
         if (k%slots(j)%required) then
           call put(o, '    gk_t%' // k%slots(j)%name // ' = c_funloc(' // id // '_' // k%slots(j)%name // '_slot)')
         else
@@ -1795,7 +2094,7 @@ contains
           call put(o, '      return')
           call put(o, '    end select')
           call put(o, '    call move_alloc(ans, moved)')
-          call put(o, '    call guatiao_serve_object(moved, ' // t%kind // '_kind(), oslot)')
+          call put(o, '    call guatiao_serve_object(moved, ' // kind_for(t, 'moved') // ', oslot)')
         else
           call put(o, '    if (status == GUATIAO_OK .and. c_associated(out)) then')
           call put(o, '      call c_f_pointer(out, ap)')
@@ -1977,7 +2276,8 @@ contains
           call put(o, '      deallocate(' // x // ')')
           call put(o, '    else')
           call put(o, '      call move_alloc(' // x // ', gk_m' // j // ')')
-          call put(o, '      call guatiao_serve_object(gk_m' // j // ', ' // t%kind // '_kind(), gk_o' // j // ')')
+          call put(o, '      call guatiao_serve_object(gk_m' // j // ', ' // kind_for(t, 'gk_m' // j) // ', gk_o' // &
+                   j // ')')
           call put(o, '    end if')
           call put(o, '    if (gk_ist /= GUATIAO_OK) then')
           call put(o, "      call guatiao_fail(error, gk_ist, 'a " // t%kind // &
@@ -1992,7 +2292,7 @@ contains
           call put(o, '      gk_o' // j // '%size = ' // x // '%r%size')
           call put(o, '      gk_o' // j // '%ctx = ' // x // '%r%ctx')
           call put(o, '    class default')
-          call put(o, '      call guatiao_lend_impl(' // x // ', ' // t%kind // '_kind(), gk_o' // j // ')')
+          call put(o, '      call guatiao_lend_impl(' // x // ', ' // kind_for(t, x) // ', gk_o' // j // ')')
           call put(o, '      gk_w' // j // ' = .true.')
           call put(o, '    end select')
         end if

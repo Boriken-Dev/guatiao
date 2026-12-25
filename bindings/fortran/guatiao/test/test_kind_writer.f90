@@ -32,6 +32,14 @@ contains
     call check(st == GUATIAO_OK, 'the shape kinds are what their document writes: ' // msg)
     call guatiao_write_kinds('test/vault.kinds.json', 'test/vault_kinds.F90', check=.true., stat=st, errmsg=msg)
     call check(st == GUATIAO_OK, 'the vault kinds are what their document writes: ' // msg)
+    call guatiao_write_kinds(repo_path('examples/shelf_kind/include/shelf_kind.kinds.json'), &
+                             repo_path('examples/shelf_kind/fortran/src/shelf_kinds.F90'), check=.true., &
+                             stat=st, errmsg=msg)
+    call check(st == GUATIAO_OK, 'the shelf kinds after they grew are what their document writes: ' // msg)
+    call guatiao_write_kinds(repo_path('examples/shelf_kind/born/include/shelf_kind.kinds.json'), &
+                             repo_path('examples/shelf_kind/born/fortran/src/shelf_kinds.F90'), check=.true., &
+                             stat=st, errmsg=msg)
+    call check(st == GUATIAO_OK, 'the shelf kinds as they were born are what their document writes: ' // msg)
     call written('examples/tally_kind/include/tally_kind.kinds.json', 'tally_kinds')
   end subroutine
 

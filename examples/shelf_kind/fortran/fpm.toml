@@ -1,0 +1,16 @@
+name = "shelf_kind"
+version = "1.0.0"
+license = "MPL-2.0"
+description = "The shelf kinds in Fortran after they grew: what a host and a library both compile against"
+
+[build]
+auto-executables = false
+auto-tests = true
+auto-examples = false
+
+# shelf_kinds.F90 chooses per compiler with the preprocessor.
+[preprocess]
+[preprocess.cpp]
+
+[dependencies]
+guatiao = { path = "../../../bindings/fortran/guatiao" }

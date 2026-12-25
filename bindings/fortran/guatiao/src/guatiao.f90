@@ -27,7 +27,7 @@ module guatiao
   use guatiao_host, only: guatiao_registry, guatiao_instance, guatiao_open_registry, guatiao_checked_file, &
                           guatiao_check_fn, guatiao_verify_live
   use guatiao_kinds, only: guatiao_impl, guatiao_kind, guatiao_serving, guatiao_remote, guatiao_bind, &
-                           guatiao_bind_instance, guatiao_bind_table, guatiao_live_objects
+                           guatiao_bind_instance, guatiao_bind_table, guatiao_live_objects, guatiao_generation_word
   use guatiao_provide, only: guatiao_library, guatiao_new_library, guatiao_register_library, guatiao_build_i
   use guatiao_wire
   implicit none
