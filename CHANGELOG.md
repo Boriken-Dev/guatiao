@@ -55,8 +55,24 @@ write now.
   the same way, with `has(name)` and `generations`; `describeInterfaces`
   hashes the generations (`generationHashesOf`), and `guatiao-kind`
   writes them.
+  Dart declares a later slot `@optional @Since(n)`; `dart run guatiao:kind`
+  writes `KindSlot(since:)` and `Kind(generations:)` for a kind that grew,
+  tables are read and served under the same rules on the VM and the web,
+  and a `KindRemote` answers `generations` and `has`.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
+- **Kinds that grew, across a link.** An object of the sender's crosses
+  with how many of its kind's generations its table declares (one uint
+  after its id; `ObjectRef::Senders { id, generations }`), and a catalog's
+  table of a kind that grew says the same (`TableEntry::generations`): the
+  receiver's handle, or the host's table, is built as the kind was at that
+  generation, so a slot the far table lacks is absent and the kind's
+  default runs. A server takes a provider's description of the kind at
+  another generation when the shorter is where the longer begins. The
+  TypeScript and Dart clients read and write the count, with
+  `generations` and `has(slot)` on tables and objects.
+  `RawObject::generations` and `LentObject::generations` count the
+  generations an object's table declares.
 - **`guatiao-source-julia`: Julia packages served to a host in any
   language.** A source file (`crates/guatiao-source-julia`, not published)
   that opens libjulia at run time and serves packages written with the Julia

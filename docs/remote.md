@@ -313,9 +313,15 @@ serves does), and those `--kinds` names (a kind crate's
 `<crate>.kinds.json`), which a hand-written C provider needs. A kind
 `--kinds` describes is served through that description; otherwise the
 first provider describing a kind decides it. A provider whose own
-description calls a kind otherwise (its documentation, and slots past
-the shorter description, aside) is left out, as is a provider of a kind
-it has no description of. `--stdio` serves one link on stdin and
+description calls a kind otherwise (its documentation aside) is left
+out, as is a provider of a kind it has no description of. A description
+of the kind at another generation does not call it otherwise when the
+shorter is where the longer begins: the same slots, and generation
+hashes, up to where one of the longer's generations ends. Such a
+provider is served through the kind's description as the server knows
+it, so a table of a later generation than that is served as far as the
+description reaches: give `--kinds` the kind at its latest generation to
+serve every provider at its own. `--stdio` serves one link on stdin and
 stdout, for a host that starts it as its child. In Rust, `Server::new`
 over a `Registry` does the same.
 
@@ -1030,13 +1036,18 @@ LIST is answered by a REPLY whose body is a value:
                                "create": true, "config": {…schema…},
                                "only_instances": true,
                                "tables": [{"kind": "greeter", "table": 1,
-                                           "slots": ["greet", "start"]}]}]}]}
+                                           "slots": ["greet", "start"],
+                                           "generations": 2}]}]}]}
 ```
 
 `kinds` describes every kind a table or an object is of, in the format of
 [A kind, described](encodings.md). `table` is the number a CALL names;
 `slots` are the slots the table fills, and a caller runs its own default
-for the others. `stamp` changes whenever the library does. OPEN holds a
+for the others. `generations`, for a kind that grew alone, is how many of
+the kind's generations the table declares (see [Objects](#objects)); a
+client builds its table of the kind as it was then, so a slot of a later
+generation is absent there and each generation it counts is the far
+table's. `stamp` changes whenever the library does. OPEN holds a
 library's providers for the link until CLOSE or the link's end, and is
 answered by a REPLY with no body.
 
@@ -1091,7 +1102,7 @@ tree and each buffer, in the order of the arguments:
 | `bytes` | bytes |
 | `bytes_mut` | uint: its length; written back as bytes |
 | `value`, `map`, `list` | value; a nullable value that is null: ABSENT |
-| `object` | uint: `id << 1`, or `id << 1 \| 1` for an object of the receiver's own |
+| `object` | uint: `id << 1`, then uint: how many of its kind's generations its table declares, from 1; or `id << 1 \| 1` alone for an object of the receiver's own |
 
 Numbers meant for computation (samples, a tensor) cross best as one
 `bytes` value of packed elements rather than a list of numbers: 100 000
@@ -1134,6 +1145,17 @@ an object of the receiver's own sets the low bit, and the receiver uses
 the object itself; one the receiver lent for a call cannot come back
 handed over or answered: that call or answer is refused
 `GUATIAO_ERR_WRONG_KIND`.
+
+An object of the sender's says how many of its kind's generations its
+table declares: 1 for a kind that never grew, or for a table built as
+the kind was born. The receiver's handle on it is a table of the kind as
+it was at that generation, so a slot the object's table lacks is absent
+there, as it is in the object's own library: a caller's `has` answers no
+and a slot with a body of its own runs it, and the handle declares the
+same generations the object's table does. A count past the receiver's
+own description of the kind is read as all of it. A count of 0 is a
+malformed frame. A receiver's object passed back, and an instance's
+objects, carry no count: the receiver reads its own table.
 
 An object handed over in a call is the receiver's on every path. A call
 it refuses before running (too busy, made during a call that has

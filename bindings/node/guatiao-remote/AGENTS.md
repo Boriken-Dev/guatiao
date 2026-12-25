@@ -76,7 +76,7 @@ interface RemoteDatagrams {
 catalog.kinds: ReadonlyMap<string, RemoteKind>; catalog.libraries: readonly RemoteLibrary[]; catalog.providers
 library.id; library.version; library.stamp; library.providers
 provider.id; provider.name; provider.meta; provider.tables: ReadonlyMap<string, RemoteTable>; provider.table(kind)
-table.id; table.slots: ReadonlySet<string>; table.has(slot); table.kind: RemoteKind
+table.id; table.slots: ReadonlySet<string>; table.has(slot); table.generations; table.kind: RemoteKind
 callee.call(slot: string, args: readonly unknown[] = [], options?: { during?: InboundCall }): Promise<unknown>
 ```
 
@@ -112,7 +112,7 @@ callee.call(slot: string, args: readonly unknown[] = [], options?: { during?: In
 ```ts
 new Served(kind: string, slots: Record<string, Handler>)
 type Handler = (args: unknown[], call: InboundCall) => unknown   // may return a Promise
-object: RemoteObject  // object.id; object.kind; object.alive; object.call(...); object.release()
+object: RemoteObject  // object.id; object.kind; object.generations; object.alive; object.has(slot); object.call(...); object.release()
 call: InboundCall     // call.running
 ```
 
@@ -124,6 +124,13 @@ call: InboundCall     // call.running
   (a `FinalizationRegistry` releases one dropped unreleased). A lent
   handle answers `Gone` once its call returns. One of this side's own
   coming back arrives as the `Served` itself.
+- **A kind that grew.** `RemoteKind.generations` is the hash of each
+  generation after the first and `RemoteSlot.since` the generation a slot
+  was added in. A table or object counts the generations the far table
+  declares (`generations`: the catalog's for a table, the count an object
+  crosses with), and `has(slot)` is false for a slot of a later one; calling
+  it is `Unsupported`. A `Served` crosses as every generation the
+  catalog's description of its kind has.
 - A handler's answer is typed by the slot; throwing a `GuatiaoError`
   refuses with its status and message, a `TypeError`/`RangeError` (an
   answer the slot does not take) with `BAD_VALUE`, anything else with

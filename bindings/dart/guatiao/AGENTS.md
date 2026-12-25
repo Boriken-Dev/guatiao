@@ -829,9 +829,16 @@ await link.close();
   is refused `Unsupported`.
 - `RemoteProvider`: `id`, `name`, `meta`, `tables` by kind,
   `table(kind) -> RemoteTable?`. `RemoteTable`: `kind` (`RemoteKind`),
-  `id`, `slots` (what the far table fills), `has(slot)`, `call(slot,
-  [args]) -> Future<Object?>`. A slot the table does not fill is
-  `Unsupported`, sending nothing: a description carries no default body.
+  `id`, `slots` (what the far table fills), `has(slot)`, `generations`,
+  `call(slot, [args]) -> Future<Object?>`. A slot the table does not fill
+  is `Unsupported`, sending nothing: a description carries no default body.
+- **A kind that grew.** `RemoteKind.generations` is the hash of each
+  generation after the first and `RemoteSlot.since` the generation a slot
+  was added in. A table or object counts the generations the far table
+  declares (`generations`: the catalog's for a table, the count an object
+  crosses with), and `has(slot)` is false for a slot of a later one. A
+  `Served` crosses as every generation the catalog's description of its
+  kind has.
 - **Arguments and answers** follow the slot's description: `bool`;
   integers as `int`, or `BigInt` past what an `int` holds exactly (2^53
   under dart2js, 64 bits elsewhere), checked against the type's range
@@ -853,7 +860,8 @@ await link.close();
   `WrongKind`, and it stays lent. The peer's calls run on the event loop
   as they arrive; a call a handler makes names the call it runs in as its
   parent.
-- `RemoteObject`: `kind`, `id`, `alive`, `call`, `release()`
+- `RemoteObject`: `kind`, `id`, `generations`, `alive`, `has(slot)`,
+  `call`, `release()`
   (idempotent; a `Finalizer` is the backstop). A handle lent for one call
   answers `Gone` once it returns.
 - A call past its timeout sends CANCEL and answers `Gone`; an object its
@@ -879,9 +887,10 @@ await link.close();
   `Object?`, `map` `Map<String, Object?>` and `list` `List<Object?>`
   (lent ones written back in place), an object taken or lent `Object`: a
   `Served` of that kind or another client. `has('greet_into')` asks
-  whether the far side fills an optional slot; one unfilled throws
-  `Unsupported`. A slot named `callee`, `has`, `invoke`, `object`,
-  `alive` or `release` is refused when writing the clients. No sync
+  whether the far side fills an optional slot, and `generations` how many
+  of the kind's generations its table declares; one unfilled throws
+  `Unsupported`. A slot named `callee`, `has`, `generations`, `invoke`,
+  `object`, `alive` or `release` is refused when writing the clients. No sync
   interfaces here: a provider this side serves is a `Served`.
 - `RemoteKind` (`name`, `object`, `slots`, `slot(name)`), `RemoteSlot`
   (`name`, `index`, `required`, `fallible`, `args`, `answer`),

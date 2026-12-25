@@ -132,6 +132,28 @@ it". In C, a slot of generation `n` is offered when the table's
 `struct_size` reaches it, the generation's word holds its hash, and the
 slot is not null.
 
+**In the other languages** a later slot is marked where the language marks
+an optional one, a slot marked so and required is refused in words, and
+every binding reads and serves a table under the same rules, filling each
+generation's word:
+
+- **Python**: `@since(n)` on the method, the kind class naming
+  `generations=(hash, ...)` (what `python -m guatiao.kinds` writes);
+  remotes and objects answer `has(name)` and `generations`.
+- **Node**: `since: n` in a `kind()` slot, `slot().since(n)` in a class,
+  and `@since n` in the doc comment of an optional interface method
+  (`capacity?(): u64`); remotes and object handles answer `has(name)` and
+  `generations`.
+- **Dart**: `@optional @Since(n)` on the method; generated code carries
+  `KindSlot(..., since: n)` and `Kind(..., generations: [...])`; a
+  `KindRemote` answers `has(name)` and `generations`.
+- **Across a link** an object crosses with how many generations its table
+  declares, and the catalog says the same of a table, so a host reads the
+  far table's generations; see [remote](remote.md#objects).
+
+The generators write `since` and `generations` only for a kind that grew,
+and neither for one that never did.
+
 **C fills a table with designated initialisers** (`.count = count`), so a
 word or slot a newer header adds is zero rather than shifting every slot
 after it. A table written before the kind grew and built unedited against

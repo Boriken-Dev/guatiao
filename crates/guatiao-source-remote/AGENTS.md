@@ -83,7 +83,9 @@ TlsDifference { setting, value, modern }          // text each; Display: `S = V 
 - **open** sends OPEN (the server holds the library's providers for the
   link) and builds a provider per catalog entry, one `ServedTable` per
   kind, filling only the slots the catalog lists: a slot the far table
-  leaves out runs the kind's default here. Each provider carries its
+  leaves out runs the kind's default here. A table of a kind that grew is
+  built as the kind was at the generation the catalog's `generations`
+  names, so a host reads the far table's generations. Each provider carries its
   kinds' document, written from the catalog's descriptions (the kinds its
   tables serve and every object kind they reach), so
   `Provider::kind_descriptions()` answers on the host as it would for the
@@ -122,8 +124,11 @@ and bridged providers carry); a provider of a kind neither describes is
 left out of the catalog. A kind `kinds` names is served through that
 description; otherwise the first provider describing a kind decides it
 for the server's life. A provider whose own description of a kind is
-called otherwise (a slot's arguments, answer or flags, the floor hash;
-docs and slots past the shorter description do not count) is left out.
+called otherwise (a slot's arguments, answer, flags or generation, the
+floor hash, a generation's hash; docs do not count) is left out. One at
+another generation of the kind agrees when the shorter description is
+where the longer begins, ending where one of its generations ends, and
+is served through the known description, as far as it reaches.
 The catalog's `kinds` lists each description once, written from it: the
 given ones in name order, then each a provider adds as it is learned.
 
@@ -607,7 +612,10 @@ token, identity and CA bundle files: an edited one is a new peer.
 `finish`, `start_call`, `start_reply`, `refusal`, `start_instantiate`,
 `put_instances`, `instances_of` (INSTANTIATE and its answer); `args::{encode_args,
 decode_args, encode_answer, decode_answer, encode_writebacks, Decoded,
-ObjectRef}`; `catalog::Catalog`. No I/O. The frames, fields and argument
+ObjectRef}` (`Senders { id, generations }`: an object of the sender's
+with how many of its kind's generations its table declares;
+`Receivers(id)`); `catalog::Catalog` (`TableEntry::generations`, for a
+kind that grew). No I/O. The frames, fields and argument
 forms are in `docs/remote.md`; `tests/vectors/remote.json` has them as
 bytes.
 
@@ -619,5 +627,7 @@ bytes.
 - **A server serves a kind only with its description**: a hand-written
   C provider carries none, so pass the kind crate's `<crate>.kinds.json`
   (or serve a provider that describes the kind beside it).
-- **Object proxies fill every slot**: a slot the far object leaves out
-  answers `UNSUPPORTED`, not the kind's default.
+- **Object proxies fill every slot of the generations the far object's
+  table declares** (the count it crosses with): a slot of a later
+  generation is absent, so the kind's default runs; a slot the far object
+  leaves null within them answers `UNSUPPORTED`, not the kind's default.
