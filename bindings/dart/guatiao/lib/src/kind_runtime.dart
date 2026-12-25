@@ -983,9 +983,10 @@ final class CallScope extends SlotCall {
   }
 
   /// A value the callee borrows: a [Ref] as it is, plain data built for
-  /// the call, `null` as a null pointer where the slot allows one.
-  Pointer<guatiao_value> borrowValue(Object? value) =>
-      value == null ? nullptr : _borrowed(value, null);
+  /// the call. `null` is a null value, and where the slot is [nullable] no
+  /// value at all, a null pointer.
+  Pointer<guatiao_value> borrowValue(Object? value, {bool nullable = false}) =>
+      value == null && nullable ? nullptr : _borrowed(value, null);
 
   /// A map the callee borrows: a [Ref] onto one, or a `Map` built for the
   /// call.
@@ -997,7 +998,7 @@ final class CallScope extends SlotCall {
   Pointer<guatiao_list> borrowList(Object value) =>
       _armOf(_borrowed(value, Tag.list)).cast();
 
-  Pointer<guatiao_value> _borrowed(Object value, Tag? tag) {
+  Pointer<guatiao_value> _borrowed(Object? value, Tag? tag) {
     final Ref ref;
     if (value is Ref) {
       ref = value;

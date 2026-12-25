@@ -555,7 +555,9 @@ final class _Generator {
               dart: 'Pointer<$c>',
               caller: 'Object?',
               callee: nullable ? 'Ref?' : 'Ref',
-              toC: 'c.borrowValue($name)',
+              toC: nullable
+                  ? 'c.borrowValue($name, nullable: true)'
+                  : 'c.borrowValue($name)',
               fromC: nullable
                   ? 's.borrowedValue($name, nullable: true)'
                   : 's.borrowedValue($name)!',

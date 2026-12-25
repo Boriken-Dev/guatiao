@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`null` for a borrowed `value` argument is a null value**: a remote
+  passed a null pointer, which a slot that is not `nullable` refuses, so an
+  `Option<T>` argument of a Rust kind could not be left out. Files
+  `dart run guatiao:kind` wrote for a kind with a `nullable` argument are
+  written again.
+
 ### Added
 
 - **A kind that grew**: a description's `since` and `generations` are

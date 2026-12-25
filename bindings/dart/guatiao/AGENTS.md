@@ -439,7 +439,7 @@ What each side sees, per description type:
 | `bytes` | `Uint8List`, a copy | `List<int>` |
 | `bytes_mut` | `Uint8List`, copied back when the method returns | `Uint8List`, written in place |
 | `text` (answer) | `String` | `String` |
-| `value` borrowed (`nullable`) | `Ref` (`Ref?`), read-only, valid for the call | a `Ref` or plain data (`null`) |
+| `value` borrowed (`nullable`) | `Ref` (`Ref?`), read-only, valid for the call | a `Ref` or plain data; `null` is a null value, what an optional argument of a Rust kind left out reads (for a `nullable` one, no value at all: `Value.nullValue()` is the null value there) |
 | `map` borrowed | `MapRef`, read-only, valid for the call | a `Ref` or a `Map` |
 | `value`/`map`/`list` taken | a `Value` it owns and closes, moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; taken, and freed, even when another argument refuses the call | a `Value` (moved: left absent), a `Ref` (copied) or plain data |
 | `value`/`map`/`list` lent | `Ref`/`MapRef`/`ListRef`, writable, valid for the call | a `Ref` onto a tree this side owns, changed where it stands; what the callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent, and a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value) |
