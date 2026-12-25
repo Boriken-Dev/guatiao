@@ -631,7 +631,8 @@ bytes.
   hash at the handshake (`protocol::WIRE_HASH`, the option `wire`), and one
   stating another, or none, is refused there (`ProtocolError::OtherWire`;
   the refused end reads `LinkError::Refused` with both hashes in words). A
-  peer written by hand puts it in its HELLO or WELCOME.
+  peer written by hand puts it in its HELLO or WELCOME, and a
+  `guatiao-remote-server` built earlier is built again with guatiao.
 - **Object proxies fill every slot of the generations the far object's
   table declares** (the count it crosses with): a slot of a later
   generation is absent, so the kind's default runs; a slot the far object

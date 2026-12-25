@@ -444,9 +444,9 @@ What each side sees, per description type:
 | `value`/`map`/`list` taken | a `Value` it owns and closes, moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; taken, and freed, even when another argument refuses the call | a `Value` (moved: left absent), a `Ref` (copied) or plain data |
 | `value`/`map`/`list` lent | `Ref`/`MapRef`/`ListRef`, writable, valid for the call | a `Ref` onto a tree this side owns, changed where it stands; what the callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent, and a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value) |
 | `value`/`map`/`list` (answer) | an `Object?`: a `Value`, a `Ref` or plain data, built where the caller asked | a `Value` to close |
-| `object` taken (`K`) | a `KRemote` it owns: `close()` destroys it | a Dart object implementing `K`, or a `KRemote` handle (given up) |
+| `object` taken (`K`) | a `KRemote` it owns: `destroy()` ends it | a Dart object implementing `K`, or a `KRemote` handle (given up) |
 | `object` lent (`K`) | a `KRemote`, valid for the call | a Dart object implementing `K`, or a `KRemote` |
-| `object` (answer, `K`) | a Dart object implementing `K`, or a handle | a `KRemote` it owns: `close()` destroys it |
+| `object` (answer, `K`) | a Dart object implementing `K`, or a handle | a `KRemote` it owns: `destroy()` ends it |
 
 **A kind born in Dart** (`package:guatiao/describe.dart`, pure Dart, any
 platform): declared as abstract interface classes spelled with that

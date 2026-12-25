@@ -990,7 +990,9 @@ the version stays 1, and `wire` is what tells them apart: a server
 refuses a HELLO stating another, or none, with a GOODBYE
 (`GUATIAO_ERR_UNSUPPORTED`) before it judges anything else, and a client
 closes on such a WELCOME before it proves its key, each naming both
-hashes. It is FNV-1a, 32 bits wide, over the `hex` text of every entry
+hashes. So a `guatiao-remote-server` left in a target directory by an
+earlier revision is refused: build it again whenever guatiao moves. The
+hash is FNV-1a, 32 bits wide, over the `hex` text of every entry
 of the shared vectors, each followed by a line feed: `frames`, `args`
 and `answers` of `crates/guatiao-source-remote/tests/vectors/remote.json`,
 then `values` of `crates/guatiao/tests/vectors/wire.json`. A change of
