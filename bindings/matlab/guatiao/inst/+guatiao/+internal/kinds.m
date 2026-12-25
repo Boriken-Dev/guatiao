@@ -71,6 +71,10 @@ function e = build(cls)
     error('guatiao:WrongKind', '%s declares no kind: a kind class inherits guatiao.Kind and has a Constant %sKind', ...
           cls, regexprep(cls, '.*\.', ''));
   end
+  if isfield(d, 'generations') || any(cellfun(@(s) isfield(s, 'since'), d.slots))
+    error('guatiao:Unsupported', ['the kind %s grew: its description gives `since` or `generations`, ' ...
+          'which M does not read, so M declares no kind that grew'], d.name);
+  end
   n = numel(d.slots);
   names = cellfun(@(s) s.name, d.slots, 'UniformOutput', false);
   codes = cell(1, n);

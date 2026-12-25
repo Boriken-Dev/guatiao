@@ -130,6 +130,29 @@ case("a kind lending records, and one opening it, are refused by name and the re
   expect_true(grepl("records cross on an object kind only", conditionMessage(e), fixed = TRUE))
 })
 
+case("a kind that grew is refused by name", {
+  shelf <- list(name = "shelf", floor_hash = 1144830774, object = FALSE, generations = list(2999282920),
+    slots = list(list(name = "count", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "u64")),
+      list(name = "capacity", required = FALSE, fallible = FALSE, since = 1, args = list(), answer = list(type = "u64"))))
+  plain <- list(name = "plain", floor_hash = 3, object = FALSE,
+    slots = list(list(name = "count", required = TRUE, fallible = FALSE, args = list(), answer = list(type = "u32"))))
+  said <- "the kind shelf grew: its description gives `since` or `generations`, which R does not read, so R declares no kind that grew"
+  e <- expect_error(kinds_of(list(kinds = list(plain, shelf)), class = function(n) paste0("GtGrew", gt$.gt_camel(n))), "error")
+  expect_equal(conditionMessage(e), said)
+  expect_true(!methods::isClass("GtGrewPlain"), "nothing is made")
+  slots_only <- shelf
+  slots_only$generations <- NULL
+  e <- expect_error(kinds_of(list(kinds = list(slots_only))), "error")
+  expect_equal(conditionMessage(e), said)
+})
+
+case("the shelf kinds after they grew are refused as the library reads them", with_library(with_repo({
+  path <- repo_file("examples", "shelf_kind", "include", "shelf_kind.kinds.json")
+  e <- expect_error(kinds_of(readChar(path, file.size(path), useBytes = TRUE)), "error")
+  expect_equal(conditionMessage(e),
+    "the kind shelf grew: its description gives `since` or `generations`, which R does not read, so R declares no kind that grew")
+})))
+
 case("a host binds a kind from what the library carries", with_examples({
   reg <- scanned()
   document <- reg$kind_descriptions("derived_greeter_hello")

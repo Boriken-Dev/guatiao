@@ -281,6 +281,14 @@ kinds_of <- function(document, known = list(), class = .gt_camel, where = new.en
   if (!is.list(document) || is.null(document$kinds)) {
     stop("a kinds document is {\"kinds\": [...]}", call. = FALSE)
   }
+  # R lays a table out as the kind was born: a kind that grew is refused
+  # before anything is made.
+  for (k in document$kinds) {
+    if (!is.null(k$generations) || any(vapply(k$slots, function(s) !is.null(s$since), logical(1)))) {
+      stop(sprintf("the kind %s grew: its description gives `since` or `generations`, which R does not read, so R declares no kind that grew",
+        k$name), call. = FALSE)
+    }
+  }
   # A kind only Rust and C carry is left out, with a warning saying why;
   # the document's other kinds are made.
   refused <- .gt_only_rust_and_c(document$kinds)

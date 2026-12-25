@@ -23,7 +23,9 @@ function files = write_kinds(document, folder, varargin)
 % interpreter writes the same files. A kind only Rust and C carry (one
 % lending records, or one taking or answering an object of such a kind)
 % gets no class, and a guatiao:OnlyRustAndC warning says why. Answers the
-% files' paths.
+% files' paths. A kind that grew (a description giving `since` or
+% `generations`) raises guatiao:Unsupported naming it, and nothing is
+% written.
   o = guatiao.internal.options(varargin, struct('Check', false));
   if isa(document, 'string')
     document = char(document);
@@ -42,6 +44,15 @@ function files = write_kinds(document, folder, varargin)
   end
   pkg = package_of(folder);
   kinds = items(doc.kinds);
+  % M lays a table out as the kind was born: a kind that grew is refused
+  % before anything is written.
+  for i = 1:numel(kinds)
+    slots = items(field(kinds{i}, 'slots', []));
+    if isfield(kinds{i}, 'generations') || any(cellfun(@(s) isfield(s, 'since'), slots))
+      error('guatiao:Unsupported', ['the kind %s grew: its description gives `since` or `generations`, ' ...
+            'which M does not read, so M declares no kind that grew'], kinds{i}.name);
+    end
+  end
   % A kind only Rust and C carry gets no class, and a warning says why;
   % the document's other kinds are written.
   refused = only_rust_and_c(kinds, source);

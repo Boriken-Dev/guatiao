@@ -13,6 +13,7 @@ function cases = t_described()
     'a document no class can be written from is refused', @refusals
     'a stale class is found, and written again', @stale
     'a kind lending records, and one opening it, get no class, saying why', @records
+    'a kind that grew is refused by name, and nothing is written', @grew
   };
 end
 
@@ -179,4 +180,37 @@ function records()
   fclose(fid);
   e = expect_error(@() guatiao.write_kinds(path, fullfile(dir, '+recs')), 'guatiao:BadValue', 'a provider kind');
   expect_true(~isempty(strfind(e.message, 'records cross on an object kind only')), e.message);
+end
+
+function grew()
+  dir = gt_env('temp');
+  mkdir(dir);
+  cleanup = onCleanup(@() rmdir(dir, 's'));
+  said = ['the kind shelf grew: its description gives `since` or `generations`, ' ...
+          'which M does not read, so M declares no kind that grew'];
+  doc = fullfile(repo_root(), 'examples', 'shelf_kind', 'include', 'shelf_kind.kinds.json');
+  folder = fullfile(dir, '+shelves');
+  e = expect_error(@() guatiao.write_kinds(doc, folder), 'guatiao:Unsupported', 'the shelf kinds after they grew');
+  expect_equal(e.message, said);
+  expect_true(~exist(folder, 'dir'), 'nothing is written');
+  % `since` on a slot alone says the kind grew, as `generations` alone does.
+  text = fileread(doc);
+  path = fullfile(dir, 'since.kinds.json');
+  fid = fopen(path, 'w');
+  fprintf(fid, '%s', regexprep(text, '"generations": \[[^\]]*\],', ''));
+  fclose(fid);
+  e = expect_error(@() guatiao.write_kinds(path, folder), 'guatiao:Unsupported', 'since alone');
+  expect_equal(e.message, said);
+  % A kind class whose description says it grew is refused where it is read.
+  mkdir(fullfile(dir, '+grewpkg'));
+  fid = fopen(fullfile(dir, '+grewpkg', 'Shelf.m'), 'w');
+  fprintf(fid, ['classdef Shelf < guatiao.Kind\n  properties (Constant, Hidden)\n' ...
+                '    ShelfKind = setfield(guatiao.Kind.describe(''shelf'', 1144830774, ' ...
+                'guatiao.slot(''count'', {}, ''Returns'', ''uint64'', ''Required'', true)), ''generations'', 2999282920)\n' ...
+                '  end\nend\n']);
+  fclose(fid);
+  addpath(dir);
+  unpath = onCleanup(@() rmpath(dir));
+  e = expect_error(@() guatiao.internal.kinds('of', 'grewpkg.Shelf'), 'guatiao:Unsupported', 'a class that grew');
+  expect_equal(e.message, said);
 end
