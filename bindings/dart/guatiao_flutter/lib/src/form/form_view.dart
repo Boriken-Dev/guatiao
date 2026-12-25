@@ -690,7 +690,7 @@ class _Control extends StatelessWidget {
     if (_standsAside(form.model, path)) {
       return SizedBox.shrink(key: form.keyAt('form-field-', path));
     }
-    final Widget control;
+    Widget control;
     if (part != null) {
       control = _PartControl(form, path, schema, part.answer, part.schema);
     } else if (schema.isBytes) {
@@ -769,6 +769,17 @@ class _Control extends StatelessWidget {
       control = _SliderControl(form, path, schema, hints);
     } else {
       control = _TextControl(form, path, schema, hints, required);
+    }
+    // A box says by itself that it is held; every other control would stand
+    // there empty.
+    if (control is! _TextControl &&
+        control is! _BytesControl &&
+        control is! _PartControl) {
+      if (isHeldWhole(form.model, path)) {
+        control = _HeldWhole(form, path, schema);
+      } else if (isHeldCleared(form.model, path)) {
+        control = _HeldCleared(form, path, schema, control);
+      }
     }
     final Widget shown;
     if (form.frame case final frame?) {

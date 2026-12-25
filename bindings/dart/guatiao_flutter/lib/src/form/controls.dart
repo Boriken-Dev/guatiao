@@ -49,6 +49,68 @@ InputDecoration _decoration(
 FloatingLabelBehavior? _labelOver(bool held) =>
     held ? FloatingLabelBehavior.always : null;
 
+/// A field a host holds whole and gives no value for, whatever its kind:
+/// that it is set, and a button that clears it.
+class _HeldWhole extends StatelessWidget {
+  const _HeldWhole(this.form, this.path, this.schema);
+
+  final _FormContext form;
+  final String path;
+  final FieldSchema schema;
+
+  @override
+  Widget build(BuildContext context) => _Titled(
+    key: form.keyAt('form-field-', path),
+    form: form,
+    path: path,
+    schema: schema,
+    problem: form.problemAt(path),
+    children: [
+      Row(
+        children: [
+          Text(form.words.held, key: form.keyAt('form-held-', path)),
+          if (form.canEdit(path, schema))
+            IconButton(
+              key: form.keyAt('form-clear-', path),
+              tooltip: form.words.clearSecret,
+              icon: const Icon(Icons.backspace_outlined),
+              onPressed: () => form.model.clearSecret(path),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// [control] for a new value in place of one a host held whole, with a
+/// button that keeps the one held.
+class _HeldCleared extends StatelessWidget {
+  const _HeldCleared(this.form, this.path, this.schema, this.control);
+
+  final _FormContext form;
+  final String path;
+  final FieldSchema schema;
+  final Widget control;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      control,
+      if (form.canEdit(path, schema))
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: form.keyAt('form-keep-', path),
+            icon: const Icon(Icons.undo),
+            label: Text(form.words.keepSecret),
+            onPressed: () => form.model.keepSecret(path),
+          ),
+        ),
+    ],
+  );
+}
+
 /// A secret's box, telling a screen reader that it is held ([held], or
 /// `null`): a box with a label tells its hint only while it is focused.
 class _HeldHeard extends StatefulWidget {
@@ -1687,7 +1749,9 @@ class _ListOfValuesState extends State<_ListOfValues> {
                     form.choiceReason(path, entries[at]) ??
                     form.unavailable[entryPath(path, at)];
                 final lock = form.removeLock(path, at, entries.length);
-                final shown = secret ? _mask : label(entries[at]);
+                final hidden =
+                    secret || isHeldWhole(model, entryPath(path, at));
+                final shown = hidden ? _mask : label(entries[at]);
                 return withReason(
                   InputChip(
                     key: form.keyAt('form-entry-', path, '-$at'),
@@ -1700,7 +1764,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
                             schema: widget.schema,
                           )
                         : null,
-                    deleteButtonTooltipMessage: secret
+                    deleteButtonTooltipMessage: hidden
                         ? words.removeEntry(at + 1)
                         : words.remove(shown),
                   ),

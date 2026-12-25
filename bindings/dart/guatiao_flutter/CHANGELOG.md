@@ -99,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- What a host holds (`held`) is seen to be set in every kind of field. A
+  boolean, a choice, a list, a map, a group and a union looked empty; an
+  entry of a map or a list, and a group with nothing else in it, were not
+  drawn and `check()` asked for them.
+- A held entry in the middle of a list keeps its place: the entries after it
+  moved up, and `value(placeholder:)` wrote over one of them.
 - A held secret is seen to be held before its box is touched: the label
   stands over the box and `FormWords.secretHeld` in it, which a screen
   reader hears too. It looked empty until it was focused.

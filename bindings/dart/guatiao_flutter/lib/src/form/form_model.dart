@@ -188,10 +188,7 @@ class FormModel extends ChangeNotifier {
         tree.close();
         throw ArgumentError.value(value, 'value', 'not a map');
       }
-      for (final path in heldPaths) {
-        _remove(path);
-        _held.add(_spelled(path));
-      }
+      heldPaths.forEach(_takeHeld);
     } catch (_) {
       _scope.close();
       _closed = true;
@@ -553,6 +550,68 @@ class FormModel extends ChangeNotifier {
     }
     return at;
   }
+
+  /// Takes in that a host holds [given] and gives no value for it. What it
+  /// lies in exists then too: the groups, lists and entries on the way are
+  /// made where the value has none. An entry of a list stays as an empty
+  /// one, so those after it keep their places.
+  void _takeHeld(String given) {
+    final path = _spelled(given);
+    final steps = parsePath(path);
+    guatiao.Ref at = tree;
+    for (var i = 0; i < steps.length; i++) {
+      final step = steps[i];
+      final last = i == steps.length - 1;
+      Object? fresh() => last
+          ? null
+          : steps[i + 1] is PositionStep
+          ? <Object?>[]
+          : <String, Object?>{};
+      if (at.tag == guatiao.Tag.list && step is PositionStep) {
+        final list = at.asList();
+        while (list.length <= step.position) {
+          list.add(fresh());
+        }
+        if (last || list[step.position].tag == guatiao.Tag.nullValue) {
+          list[step.position] = fresh();
+        }
+      } else if (at.tag == guatiao.Tag.map) {
+        final map = at.asMap();
+        final key = _keyOf(step);
+        final there = map[key];
+        if (last) {
+          if (there != null) map.remove(key);
+        } else if (there == null || there.tag == guatiao.Tag.nullValue) {
+          map[key] = fresh();
+        }
+      }
+      if (last) break;
+      final next = _existing(at, step);
+      // A word or a text stands where the held one would lie: nothing is
+      // made in its place.
+      if (next == null) break;
+      at = next;
+    }
+    _held.add(path);
+  }
+
+  /// Empties [path], which a host holds: an entry of a list keeps its
+  /// place.
+  void _emptyHeld(String path) {
+    final owner = ownerPath(path);
+    final at = owner.isEmpty ? tree : _at(owner);
+    final last = parsePath(path).last;
+    if (at != null && at.tag == guatiao.Tag.list && last is PositionStep) {
+      final list = at.asList();
+      if (last.position < list.length) list[last.position] = null;
+    } else {
+      _remove(path);
+    }
+  }
+
+  /// Whether an entry of what is at [path] is itself held by a host now.
+  bool _holdsEntries(String path) =>
+      _held.any((held) => ownerPath(held) == path && _untouched(held));
 
   /// Whether [path] is held by a host and nothing at, above or under it
   /// was written since.
@@ -972,9 +1031,7 @@ class FormModel extends ChangeNotifier {
     compiled.heldGiven = true;
     final anchor = answer.beside ? ownerPath(place) : place;
     for (final relative in answer.held) {
-      final path = _spelled(_join(anchor, relative));
-      _remove(path);
-      _held.add(path);
+      _takeHeld(_join(anchor, relative));
     }
   }
 
@@ -1536,10 +1593,27 @@ class FormModel extends ChangeNotifier {
 
   // --- maps -----------------------------------------------------------------
 
-  /// The keys of the open map at [path], in the order the value holds them.
+  /// The keys of the open map at [path]: those of entries a host holds, in
+  /// the order it named them, then the others as the value holds them. A
+  /// held entry keeps its place while a new value is typed for it.
   List<String> mapKeys(String path) {
     final at = _at(path);
-    return at != null && at.tag == guatiao.Tag.map ? at.asMap().keys : const [];
+    final given = at != null && at.tag == guatiao.Tag.map
+        ? at.asMap().keys
+        : const <String>[];
+    final held = [
+      for (final entry in _held)
+        if (ownerPath(entry) == path)
+          if (parsePath(entry).last case final step
+              when _untouched(entry) || given.contains(_keyOf(step)))
+            _keyOf(step),
+    ];
+    if (held.isEmpty) return given;
+    return [
+      ...held,
+      for (final key in given)
+        if (!held.contains(key)) key,
+    ];
   }
 
   /// Adds an entry under [key] of the map at [path], holding [value]
@@ -1703,7 +1777,8 @@ class FormModel extends ChangeNotifier {
         }
         continue;
       }
-      final refused = placeholderBytes != null && visit.secret
+      final refused =
+          (placeholderBytes != null && visit.secret) || _holdsEntries(path)
           ? _refusalBesides(visit, held, placeholderBytes)
           : _refusal(visit.node, held, visit.descends, root: visit.root);
       if (refused != null) found[path] = refused;
@@ -1767,11 +1842,10 @@ class FormModel extends ChangeNotifier {
     if (_held.contains(path)) {
       // A host holds it: it is put back as held, what was written dropped.
       _cleared.remove(path);
-      _drafts.remove(path);
-      _issues.remove(path);
+      _forgetUnder(path);
       _touched.removeWhere((written) => isAtOrUnder(written, path));
       _original.remove(path)?.close();
-      _remove(path);
+      _emptyHeld(path);
       _changed();
       return true;
     }
@@ -2027,26 +2101,31 @@ class FormModel extends ChangeNotifier {
     Map<String, Object?>? root,
   }) => descends || _refusal(node, held, false, root: root) != null;
 
-  /// [_refusal] of a secret field, for all but what holds [placeholder]:
-  /// the field itself, or entries of a list or map of secrets.
+  /// [_refusal] of a field, for all but what a host holds: the field itself
+  /// or entries of a list or map holding [placeholder], and entries named
+  /// as held.
   String? _refusalBesides(
     _Visit visit,
     guatiao.Ref held,
-    List<int> placeholder,
+    List<int>? placeholder,
   ) {
-    if (_isText(held, placeholder)) return null;
+    bool kept(guatiao.Ref at) =>
+        placeholder != null && _isText(at, placeholder);
+    if (kept(held)) return null;
     final entries = switch (held.tag) {
       guatiao.Tag.list => [
-        for (var at = 0; at < held.asList().length; at++) held.asList()[at],
+        for (var at = 0; at < held.asList().length; at++)
+          (entryPath(visit.path, at), held.asList()[at]),
       ],
       guatiao.Tag.map => [
-        for (final key in held.asMap().keys) held.asMap()[key]!,
+        for (final key in held.asMap().keys)
+          (keyedPath(visit.path, key), held.asMap()[key]!),
       ],
-      _ => const <guatiao.Ref>[],
+      _ => const <(String, guatiao.Ref)>[],
     };
     final typed = [
-      for (final entry in entries)
-        if (!_isText(entry, placeholder)) entry,
+      for (final (path, entry) in entries)
+        if (!kept(entry) && !_heldNow(path)) entry,
     ];
     if (visit.descends || typed.length == entries.length) {
       return _refusal(visit.node, held, visit.descends, root: visit.root);
@@ -2492,6 +2571,14 @@ FormFieldSlot formFieldSlot({
 /// show (`held`); for the view, which draws such a field as a secret.
 bool isHeldPath(FormModel model, String path) =>
     model._held.any((held) => isAtOrUnder(held, path));
+
+/// Whether a host holds the whole field at [path]: now, and nothing was
+/// written over it.
+bool isHeldWhole(FormModel model, String path) => model._heldNow(path);
+
+/// Whether a host held the whole field at [path] and a person cleared it.
+bool isHeldCleared(FormModel model, String path) =>
+    model._held.contains(path) && model._cleared.contains(path);
 
 /// The list or map [path] is an entry of, or [path] itself when it ends in
 /// a member.

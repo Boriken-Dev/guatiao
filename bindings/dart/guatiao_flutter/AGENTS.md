@@ -173,7 +173,15 @@ configuration.
   `holds(path)` is true and `read(path)` absent; it is not checked, takes a
   new value, and is cleared with `clearSecret` and put back with
   `keepSecret` (the buttons a held secret has; emptying its box puts it
-  back too). What `value` holds at a held path is taken out.
+  back too). What `value` holds at a held path is taken out. Any kind of
+  field may be held: a text, number or bytes box says so itself; a boolean,
+  a choice, a list, a map, a group or a union held whole shows
+  `FormWords.held` (`form-held-<path>`) in place of its control, with
+  `form-clear-<path>`, and once cleared its control with `form-keep-<path>`.
+  What a held path lies in exists too: the group, the list and its entries
+  are made where `value` has none, so they are drawn and pass `check()`.
+  `mapKeys` names a map's held entries first, and `addToMap` refuses their
+  keys as taken; a held entry of a list keeps its place, masked.
   `value(placeholder:)` and `shownValue(placeholder:)` write the placeholder
   at every held path left untouched, hidden or not, which `unredact` puts
   back where the schema marks it secret; with no placeholder each throws a
