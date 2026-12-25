@@ -40,6 +40,9 @@ stacker = "=0.1.25"
 [dev-dependencies]
 # The kinds' traits, which a Rust host calls the Rhai greeters through.
 greeter_kind = { path = "../../examples/greeter_kind" }
+# A kind that grew, at each of its generations.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
