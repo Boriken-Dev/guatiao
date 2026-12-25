@@ -95,6 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A held secret is seen to be held before its box is touched: the label
+  stands over the box and `FormWords.secretHeld` in it, which a screen
+  reader hears too. It looked empty until it was focused.
 - `FormFieldSlot.holder` is the record for a member of the record, not
   `null`.
 - A part beside its field is drawn inside an entry of a map of groups too,

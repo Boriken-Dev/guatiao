@@ -12,6 +12,7 @@ InputDecoration _decoration(
   String? hint,
   String? suffix,
   Widget? suffixIcon,
+  bool held = false,
 }) {
   final title = form.titleOf(path, schema);
   final help = form.helpOf(path, schema);
@@ -29,6 +30,7 @@ InputDecoration _decoration(
   final drawn = form.drawsProse(help);
   return InputDecoration(
     labelText: required ? form.words.requiredTitle(title) : title,
+    floatingLabelBehavior: _labelOver(held),
     helperText: help.isEmpty || drawn ? null : help,
     helper: drawn ? _Helper(form, help) : null,
     helperMaxLines: 6,
@@ -38,6 +40,37 @@ InputDecoration _decoration(
     suffixText: suffix,
     suffixIcon: suffixIcon,
     border: const OutlineInputBorder(),
+  );
+}
+
+/// Where the label of a box stands: over it while a secret is [held], since
+/// a label in the box hides the hint that says so until the box is
+/// focused, and a held secret must not look empty.
+FloatingLabelBehavior? _labelOver(bool held) =>
+    held ? FloatingLabelBehavior.always : null;
+
+/// A secret's box, telling a screen reader that it is held ([held], or
+/// `null`): a box with a label tells its hint only while it is focused.
+class _HeldHeard extends StatefulWidget {
+  const _HeldHeard({required this.held, required this.child});
+
+  final String? held;
+  final Widget child;
+
+  @override
+  State<_HeldHeard> createState() => _HeldHeardState();
+}
+
+class _HeldHeardState extends State<_HeldHeard> {
+  var _focused = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    onFocusChange: (focused) => setState(() => _focused = focused),
+    child: Semantics(hint: _focused ? null : widget.held, child: widget.child),
   );
 }
 
@@ -284,7 +317,7 @@ class _TextControlState extends State<_TextControl> {
               _defaultHint(widget.form, path, schema);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync(model.text(widget.path) ?? '');
-    return TextField(
+    final box = TextField(
       key: widget.form.keyAt('form-field-', widget.path),
       controller: _controller,
       enabled:
@@ -311,6 +344,7 @@ class _TextControlState extends State<_TextControl> {
         schema,
         required: widget.required,
         hint: hint,
+        held: held,
         suffix: isNumber
             ? widget.form.unitOf(path, schema, widget.hints)
             : null,
@@ -358,6 +392,11 @@ class _TextControlState extends State<_TextControl> {
             }
           : null,
       onSubmitted: multiline ? null : widget.form.submitted(path),
+    );
+    if (!_sensitive) return box;
+    return _HeldHeard(
+      held: held && !widget.form.bare ? hint : null,
+      child: box,
     );
   }
 }
@@ -2195,7 +2234,9 @@ class _EntryTextState extends State<_EntryText> {
     final model = widget.form.model;
     if (!_secret) _sync.sync(model.text(widget.path) ?? '');
     final helped = widget.form.drawsProse(widget.reason ?? '');
-    return TextField(
+    final held =
+        _secret && _controller.text.isEmpty && model.holds(widget.path);
+    final box = TextField(
       key: widget.form.keyAt('form-field-', widget.path),
       controller: _controller,
       enabled: widget.editable,
@@ -2213,11 +2254,10 @@ class _EntryTextState extends State<_EntryText> {
               )
             : null,
         labelText: widget.form.words.valueOf(widget.name),
+        floatingLabelBehavior: _labelOver(held),
         helperText: helped ? null : widget.reason,
         helper: helped ? _Helper(widget.form, widget.reason!) : null,
-        hintText: _secret && model.holds(widget.path)
-            ? widget.form.words.secretHeld
-            : null,
+        hintText: held ? widget.form.words.secretHeld : null,
         errorText: widget.form.problemAt(widget.path),
       ),
       onSubmitted: widget.form.submitted(widget.path),
@@ -2232,6 +2272,11 @@ class _EntryTextState extends State<_EntryText> {
           model.setValue(widget.path, _blank(widget.schema));
         }
       },
+    );
+    if (!_secret) return box;
+    return _HeldHeard(
+      held: held ? widget.form.words.secretHeld : null,
+      child: box,
     );
   }
 }
