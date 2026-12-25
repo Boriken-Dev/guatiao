@@ -63,9 +63,9 @@ greeter_kind = { path = "../../examples/greeter_kind" }
 channel_echo_kind = { path = "../../examples/channel_echo/kind" }
 # A kind that grew, at each of its generations.
 shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 # The shared vectors, read as JSON.
 serde_json = "1"
-shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 guatiao-channel = { path = "../guatiao-channel" }
 
 [lints.rust]
