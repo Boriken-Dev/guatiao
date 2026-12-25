@@ -38,9 +38,10 @@ struct Record {
 
 #[derive(Default)]
 struct State {
-    /// By kind name, floor hash and how many generations the table
-    /// declares.
-    tables: BTreeMap<(String, u32, u64), Arc<ServedTable>>,
+    /// By kind name, floor hash and the hash of each later generation the
+    /// table declares: never the count a peer sent, so it cannot make more
+    /// tables than the kind has generations.
+    tables: BTreeMap<(String, u32, Vec<u32>), Arc<ServedTable>>,
     records: BTreeMap<usize, Record>,
     next: usize,
 }
@@ -196,7 +197,14 @@ impl Proxies {
         kind: &Arc<KindDescription>,
         generations: u64,
     ) -> Result<Arc<ServedTable>, ProviderError> {
-        let key = (kind.name().to_string(), kind.floor_hash(), generations);
+        let hashes = kind.generations();
+        let later = usize::try_from(generations.saturating_sub(1))
+            .map_or(hashes.len(), |n| n.min(hashes.len()));
+        let key = (
+            kind.name().to_string(),
+            kind.floor_hash(),
+            hashes[..later].to_vec(),
+        );
         let mut state = lock(&self.inner.state);
         if let Some(t) = state.tables.get(&key) {
             return Ok(Arc::clone(t));
@@ -250,6 +258,12 @@ impl Proxies {
                 &format!("`{}` is not an object kind", kind.name()),
             )
         })
+    }
+
+    /// How many tables it has built.
+    #[cfg(test)]
+    pub(crate) fn tables(&self) -> usize {
+        lock(&self.inner.state).tables.len()
     }
 
     /// The peer's id for `raw` when it is a handle of this set on an

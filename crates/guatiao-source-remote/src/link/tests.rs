@@ -14,7 +14,8 @@ use std::time::Instant;
 use guatiao::Status;
 use guatiao::Value;
 use guatiao::library::ProviderError;
-use guatiao::library::kind::{Arg, KindDescription};
+use guatiao::library::kind::{Answer, Arg, KindDescription, RawObject, Serve, ServedTable};
+use guatiao_libffi::Libffi;
 
 use super::pool::Point;
 use super::{Handler, Inner, Link, LinkOptions, Nothing, Proxies, Setup, Table};
@@ -249,4 +250,105 @@ fn a_reader_with_no_read_ahead_to_set_is_left_alone() {
         }
     }
     super::raise_read_ahead(&mut Plain);
+}
+
+/// Two object kinds and one handing over the first and lending the second.
+fn trays() -> Vec<Arc<KindDescription>> {
+    let tray = |name: &str, hash: u32| {
+        serde_json::json!({"name": name, "floor_hash": hash, "object": true,
+            "generations": [77], "slots": [
+                {"name": "base", "required": true, "fallible": false, "args": [],
+                 "answer": {"type": "i64"}},
+                {"name": "more", "required": false, "fallible": false, "since": 1,
+                 "args": [], "answer": {"type": "i64"}}]})
+    };
+    let object = |name: &str, pass: &str| serde_json::json!({"name": name, "type": "object", "kind": name, "pass": pass});
+    let document = serde_json::json!({"kinds": [
+        tray("handed", 6),
+        tray("lent", 7),
+        {"name": "stand", "floor_hash": 8, "object": false, "slots": [
+            {"name": "hold", "required": true, "fallible": true,
+             "args": [object("handed", "taken"), object("lent", "lent")]}]},
+    ]});
+    KindDescription::document_json(&document.to_string())
+        .expect("the kinds")
+        .into_iter()
+        .map(Arc::new)
+        .collect()
+}
+
+/// Counts the objects let go.
+#[derive(Default)]
+struct Counted(Mutex<u32>);
+
+impl Serve for Counted {
+    fn call(
+        &self,
+        _ctx: usize,
+        _kind: &KindDescription,
+        _slot: usize,
+        _args: Vec<Arg<'_>>,
+    ) -> Result<Answer, ProviderError> {
+        Ok(Answer::Int(0))
+    }
+
+    fn destroy(&self, _ctx: usize) {
+        *lock(&self.0) += 1;
+    }
+}
+
+fn object_of(kind: &Arc<KindDescription>, serve: &Arc<Counted>) -> (ServedTable, RawObject) {
+    let table = ServedTable::new(
+        Arc::clone(kind),
+        |_| true,
+        Arc::clone(serve) as Arc<dyn Serve>,
+        &Libffi,
+    )
+    .expect("a table");
+    let object = table.object(1).expect("an object kind");
+    (table, object)
+}
+
+#[test]
+fn an_object_handed_beside_a_lent_one_that_is_refused_is_let_go() {
+    let kinds = trays();
+    let handed = Arc::new(Counted::default());
+    let (_table, first) = object_of(&kinds[0], &handed);
+    // Lent as the kind `lent`, and of another kind's table.
+    let other = Arc::new(Counted::default());
+    let (_other, wrong) = object_of(&kinds[0], &other);
+    // Dropped before the tables: what it still held would be let go first.
+    let link = panicking(2);
+    let mut known = crate::Kinds::new();
+    for kind in &kinds {
+        known.add((**kind).clone()).expect("added");
+    }
+    link.inner().set_kinds(Arc::new(known));
+    let e = link
+        .inner()
+        .call(
+            Target::Table(1),
+            &kinds[2],
+            0,
+            vec![Arg::Object(first), Arg::LentObject(wrong.lend())],
+        )
+        .expect_err("another kind's table");
+    assert_eq!(e.status, Status::GUATIAO_ERR_WRONG_KIND, "{e:?}");
+    assert_eq!(*lock(&handed.0), 1, "the handed object is dropped");
+    assert_eq!(*lock(&other.0), 0, "the lent one stays its owner's");
+    assert!(link.alive(), "{}", link.why());
+}
+
+#[test]
+fn a_peers_count_of_generations_makes_no_more_tables_than_the_kind_has() {
+    let link = panicking(2);
+    let kinds = trays();
+    let proxies = Proxies::new();
+    for count in (1..40).chain([u64::MAX]) {
+        let object = proxies
+            .object(&kinds[0], link.inner(), count, count, true)
+            .expect("a handle");
+        drop(object);
+    }
+    assert_eq!(proxies.tables(), 2, "one a generation");
 }

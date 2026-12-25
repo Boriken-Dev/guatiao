@@ -725,10 +725,7 @@ final class RemoteLink {
             kind,
             id,
             Set.unmodifiable((t['slots'] as List? ?? const []).cast<String>()),
-            switch (t['generations']) {
-              final int n => n,
-              _ => kind.generations.length + 1,
-            },
+            generationsDeclared(kind, t['generations']),
           );
         }
         final meta = p['meta'];
@@ -1092,7 +1089,7 @@ final class RemoteLink {
       kind,
       id,
       lent: lent,
-      generations: generations,
+      generations: generationsDeclared(kind, generations),
     );
     if (!lent) _finalizer.attach(handle, id, detach: handle);
     return handle;

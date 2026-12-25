@@ -2402,7 +2402,8 @@ impl Inner {
                         }
                         None => {
                             let sent = self
-                                .export_owned(object, &self.kind(object_kind)?, None)
+                                .kind(object_kind)
+                                .and_then(|k| self.export_owned(object, &k, None))
                                 .inspect_err(|_| {
                                     for id in &handed {
                                         self.unexport(*id);
@@ -2422,7 +2423,9 @@ impl Inner {
                 _ => {}
             }
         }
-        self.lending(lent, &mut Vec::new(), &mut |shared| {
+        let mut begun = false;
+        let answer = self.lending(lent, &mut Vec::new(), &mut |shared| {
+            begun = true;
             let mut refs = refs.clone();
             for (i, object) in shared {
                 refs[*i] = Some(*object);
@@ -2430,7 +2433,14 @@ impl Inner {
             self.exchange(
                 target, desc, slot, parent, &mut args, &refs, deadline, &handed,
             )
-        })
+        });
+        if !begun {
+            // A lent object was refused first: what was handed is dropped here.
+            for id in &handed {
+                self.unexport(*id);
+            }
+        }
+        answer
     }
 
     /// Lends each object for the call `f` makes, as an object of this

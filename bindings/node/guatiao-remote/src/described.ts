@@ -155,6 +155,12 @@ export class RemoteKind {
     );
   }
 
+  /** @internal How many of this kind's generations a far table that says `count` declares: all of them past its own, or when it says none. */
+  declared(count: unknown): number {
+    const all = this.generations.length + 1;
+    return typeof count === 'number' && count >= 1 ? Math.min(Math.floor(count), all) : all;
+  }
+
   /** The slot called `name`; throws `NotFound` when the kind has none. */
   slot(name: string): RemoteSlot {
     const found = this.slots.find((s) => s.name === name);

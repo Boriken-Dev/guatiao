@@ -27,7 +27,7 @@ import {
 } from '../src/codec.js';
 import { RemoteKind } from '../src/described.js';
 import { Busy, Gone, GuatiaoError, NotFound, Unsupported, WrongKind } from '../src/errors.js';
-import { type RemoteChannel, type RemoteProvider, RemoteLink, RemoteTrust, Served } from '../src/link.js';
+import { type RemoteChannel, type RemoteObject, type RemoteProvider, RemoteLink, RemoteTrust, Served } from '../src/link.js';
 import { CLIENT_LABEL, SERVER_LABEL, proofOf } from '../src/proof.js';
 import { kindsDocument } from './support.js';
 
@@ -105,6 +105,7 @@ const OWN_KINDS = [
         args: [{ name: 'e', type: 'object', kind: 'echo', pass: 'lent' }],
         answer: { type: 'object', kind: 'echo' },
       },
+      { name: 'tray', answer: { type: 'object', kind: 'tray' } },
     ],
   },
   {
@@ -122,6 +123,12 @@ const OWN_KINDS = [
         ],
       },
     ],
+  },
+  {
+    name: 'tray',
+    object: true,
+    generations: [77],
+    slots: [{ name: 'base' }, { name: 'more', since: 1 }],
   },
 ];
 
@@ -160,7 +167,7 @@ async function scripted(
             name: 'P',
             tables: [
               { kind: 'greeter', table: 1, slots: ['greet', 'start', 'greet_into'] },
-              { kind: 'maker', table: 2, slots: ['make', 'pair', 'wrap'] },
+              { kind: 'maker', table: 2, slots: ['make', 'pair', 'wrap', 'tray'], generations: 9 },
             ],
           },
         ],
@@ -232,6 +239,28 @@ describe('against a scripted peer', () => {
     pipe.reply(new Pong(asked.n));
     await ping;
     expect(link.objectsHeld, 'the one answered back is dropped').toBe(1);
+    link.close();
+  });
+
+  test("an object says how many generations it declares, and a count past the kind's own is all of them", async () => {
+    const [link, pipe, provider] = await scripted();
+    const maker = provider.table('maker')!;
+    expect(maker.generations, 'the catalog said 9 of a kind that never grew').toBe(1);
+    for (const [count, generations] of [
+      [1, 1],
+      [2, 2],
+      [9, 2],
+    ] as const) {
+      const asking = maker.call('tray', []);
+      const call = (await pipe.next()) as Call;
+      pipe.reply(new Reply(call.call, 0, encodeAnswer(maker.kind.slot('tray'), new ObjectRef(5, false, count), [])));
+      const tray = (await asking) as RemoteObject;
+      expect(tray.generations).toBe(generations);
+      expect(tray.has('base')).toBe(true);
+      expect(tray.has('more')).toBe(generations === 2);
+      tray.release();
+      expect(await pipe.next()).toBeInstanceOf(Release);
+    }
     link.close();
   });
 

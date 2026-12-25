@@ -107,6 +107,10 @@ const List<Object?> _ownKinds = [
         ],
         'answer': {'type': 'object', 'kind': 'echo'},
       },
+      {
+        'name': 'tray',
+        'answer': {'type': 'object', 'kind': 'tray'},
+      },
     ],
   },
   {
@@ -137,6 +141,15 @@ const List<Object?> _ownKinds = [
           {'name': 'b', 'type': 'object', 'kind': 'listener', 'pass': 'taken'},
         ],
       },
+    ],
+  },
+  {
+    'name': 'tray',
+    'object': true,
+    'generations': [77],
+    'slots': [
+      {'name': 'base'},
+      {'name': 'more', 'since': 1},
     ],
   },
 ];
@@ -197,7 +210,8 @@ Future<(RemoteLink, _Pipe, RemoteProvider)> _scripted({
               {
                 'kind': 'maker',
                 'table': 2,
-                'slots': ['make', 'pair', 'wrap'],
+                'slots': ['make', 'pair', 'wrap', 'tray'],
+                'generations': 9,
               },
             ],
           },
@@ -681,6 +695,41 @@ void main() {
         pipe.reply(Pong(asked.n));
         await ping;
         expect(link.objectsHeld, 1, reason: 'the one answered back is dropped');
+        await link.close();
+      },
+    );
+
+    test(
+      "an object says how many generations it declares, and a count past the kind's own is all of them",
+      () async {
+        final (link, pipe, provider) = await _scripted();
+        final maker = provider.table('maker')!;
+        expect(
+          maker.generations,
+          1,
+          reason: 'the catalog said 9 of a kind that never grew',
+        );
+        for (final (count, generations) in [(1, 1), (2, 2), (9, 2)]) {
+          final asking = maker.call('tray', []);
+          final call = await pipe.next() as Call;
+          pipe.reply(
+            Reply(
+              call.call,
+              0,
+              encodeAnswer(
+                maker.kind.slot('tray'),
+                ObjectRef(5, generations: count),
+                [],
+              ),
+            ),
+          );
+          final tray = await asking as RemoteObject;
+          expect(tray.generations, generations);
+          expect(tray.has('base'), isTrue);
+          expect(tray.has('more'), generations == 2);
+          tray.release();
+          expect(await pipe.next(), isA<Release>());
+        }
         await link.close();
       },
     );

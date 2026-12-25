@@ -708,8 +708,7 @@ export class RemoteLink {
           const id = t['table'];
           if (kind === undefined || typeof id !== 'number') throw bad('a table names no kind the catalog describes');
           const slots = new Set(list(t['slots']).filter((s): s is string => typeof s === 'string'));
-          const generations = typeof t['generations'] === 'number' ? t['generations'] : kind.generations.length + 1;
-          tables.set(kind.name, new RemoteTable(this, kind, id, slots, generations));
+          tables.set(kind.name, new RemoteTable(this, kind, id, slots, kind.declared(t['generations'])));
         }
         const meta = p['meta'];
         providers.push(
@@ -990,7 +989,7 @@ export class RemoteLink {
   }
 
   private handle(kind: RemoteKind, id: number, lent: boolean, generations: number): RemoteObject {
-    const handle = new RemoteObject(this, kind, id, lent, generations);
+    const handle = new RemoteObject(this, kind, id, lent, kind.declared(generations));
     if (!lent) this.finalizer.register(handle, id, handle);
     return handle;
   }

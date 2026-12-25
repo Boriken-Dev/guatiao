@@ -4,6 +4,13 @@
 
 import '../status.dart';
 
+/// How many of [kind]'s generations a far table that says [count] declares:
+/// all of them past the kind's own, or when it says none.
+int generationsDeclared(RemoteKind kind, Object? count) {
+  final all = kind.generations.length + 1;
+  return count is int && count >= 1 && count < all ? count : all;
+}
+
 /// A kind as a peer's catalog describes it: each slot's arguments and
 /// answer, which type a call's bytes.
 final class RemoteKind {
