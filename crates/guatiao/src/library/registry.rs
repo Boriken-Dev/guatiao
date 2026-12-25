@@ -2359,6 +2359,7 @@ mod tests {
             version: version.map(str::to_string),
             available: None,
             tables: Vec::new(),
+            not_code: Vec::new(),
             create: None,
             destroy: None,
             kind_descriptions: None,

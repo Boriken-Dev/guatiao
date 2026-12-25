@@ -76,6 +76,8 @@ const UNSAFE_PATHS: &[&str] = &[
     // written once. File by file: `kind/mod.rs` holds the trait and the
     // errors, and no `unsafe`.
     "library/kind/object.rs",
+    // Tables of a kind that grew, written word by word and read.
+    "library/kind/generation_tests.rs",
     "library/kind/parts.rs",
     "library/kind/proxy.rs",
     // Records lent as a slice: the checked conversion to `&mut [R]`.

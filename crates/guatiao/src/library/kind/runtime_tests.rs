@@ -1035,6 +1035,7 @@ fn a_described_remote_over_an_instance_calls_it_and_destroys_it_once() {
         kind_descriptions: None,
         hold: Hold::None,
         tables: vec![("greeter".to_string(), table.as_ptr(), table.size())],
+        not_code: Vec::new(),
     };
     let caller = || Arc::new(Caller::new(Arc::clone(&greeter), &mechanism).expect("prepared"));
     let config = |key: &str, value: Value| {
@@ -1072,6 +1073,7 @@ fn a_described_remote_over_an_instance_calls_it_and_destroys_it_once() {
     // A view with no table of the kind builds nothing.
     let other = ProviderView {
         tables: Vec::new(),
+        not_code: Vec::new(),
         ..view.clone()
     };
     match DescribedRemote::instantiate(&other, caller(), &config("word", Value::from("hi"))) {
@@ -1269,4 +1271,203 @@ fn records_are_read_and_written_back_as_described() {
         .expect("hashed"),
         4_180_370_995
     );
+}
+
+/// Answers each slot of a kind with no arguments by its number plus one.
+struct Numbered;
+
+impl Serve for Numbered {
+    fn call(
+        &self,
+        _ctx: usize,
+        _kind: &KindDescription,
+        slot: usize,
+        _args: Vec<Arg<'_>>,
+    ) -> Result<Answer, ProviderError> {
+        Ok(Answer::Int(slot as i64 + 1))
+    }
+}
+
+/// The kind `counter` as each generation of it describes it: `base` it
+/// was born with, `more` added in generation 1.
+fn counter(generation: u32) -> Arc<KindDescription> {
+    let base = serde_json::json!({"name": "base", "required": true, "fallible": false,
+        "args": [], "answer": {"type": "i64"}});
+    let more = serde_json::json!({"name": "more", "required": false, "fallible": false,
+        "since": 1, "args": [], "answer": {"type": "i64"}});
+    let json = if generation == 0 {
+        serde_json::json!({"name": "counter", "floor_hash": 5, "object": false,
+            "slots": [base]})
+    } else {
+        serde_json::json!({"name": "counter", "floor_hash": 5, "generations": [77],
+            "object": false, "slots": [base, more]})
+    };
+    Arc::new(KindDescription::from_value(&value_of(&json)).expect("a description"))
+}
+
+/// A table's words, copied to be changed; the closures stay `served`'s.
+fn words_of(served: &ServedTable) -> Vec<*const c_void> {
+    let words = served.size() / size_of::<usize>();
+    // SAFETY: the served table's own `size` bytes, pointer-aligned.
+    unsafe { core::slice::from_raw_parts(served.as_ptr().cast::<*const c_void>(), words) }.to_vec()
+}
+
+fn call_words(
+    caller: &Caller,
+    words: &[*const c_void],
+    size: usize,
+    slot: usize,
+) -> Result<Answer, ProviderError> {
+    assert!(size <= size_of_val(words));
+    // SAFETY: `size` bytes of `words`, at most its length, alive for the call.
+    unsafe { caller.call_raw(words.as_ptr().cast(), size, ctx(1), slot, Vec::new()) }
+}
+
+fn int(answer: Result<Answer, ProviderError>) -> i64 {
+    match answer {
+        Ok(Answer::Int(n)) => n,
+        other => panic!("an int: {other:?}"),
+    }
+}
+
+fn refused(answer: Result<Answer, ProviderError>, status: Status) -> String {
+    match answer {
+        Err(e) => {
+            assert_eq!(e.status, status, "{}", e.message());
+            e.message().to_string()
+        }
+        Ok(other) => panic!("refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_table_of_a_kind_that_grew_holds_each_generations_hash_before_its_slots() {
+    let mechanism = Direct::default();
+    let grown = counter(1);
+    let table = ServedTable::new(Arc::clone(&grown), |_| true, Arc::new(Numbered), &mechanism)
+        .expect("built");
+    let w = size_of::<usize>();
+    assert_eq!(table.size(), 8 + 3 * w);
+    assert_eq!(grown.floor(), 8 + w);
+    let words = words_of(&table);
+    let header = HEADER_WORDS;
+    assert!(!words[header].is_null(), "base");
+    assert_eq!(words[header + 1] as usize, 77, "generation 1's word");
+    assert!(!words[header + 2].is_null(), "more");
+
+    let caller = Caller::new(Arc::clone(&grown), &mechanism).expect("prepared");
+    assert_eq!(int(call_on(&caller, &table, 1, 0, Vec::new())), 1);
+    assert_eq!(int(call_on(&caller, &table, 1, 1, Vec::new())), 2);
+
+    // A caller from before the kind grew reads what it knows of the table.
+    let older = Caller::new(counter(0), &mechanism).expect("prepared");
+    assert_eq!(int(call_on(&older, &table, 1, 0, Vec::new())), 1);
+}
+
+#[test]
+fn a_caller_finds_a_slot_of_a_generation_the_table_was_built_before_absent() {
+    let mechanism = Direct::default();
+    let born =
+        ServedTable::new(counter(0), |_| true, Arc::new(Numbered), &mechanism).expect("built");
+    let caller = Caller::new(counter(1), &mechanism).expect("prepared");
+    assert_eq!(int(call_on(&caller, &born, 1, 0, Vec::new())), 1);
+    assert_eq!(
+        refused(
+            call_on(&caller, &born, 1, 1, Vec::new()),
+            Status::GUATIAO_ERR_UNSUPPORTED
+        ),
+        "the table ends before `more`, of generation 1: it was built before the kind grew it"
+    );
+}
+
+#[test]
+fn a_generation_word_that_is_not_the_kinds_is_refused_and_zero_is_not_offered() {
+    let mechanism = Direct::default();
+    let grown = counter(1);
+    let table = ServedTable::new(Arc::clone(&grown), |_| true, Arc::new(Numbered), &mechanism)
+        .expect("built");
+    let caller = Caller::new(grown, &mechanism).expect("prepared");
+    let size = table.size();
+    let at = HEADER_WORDS + 1;
+
+    let mut other = words_of(&table);
+    other[at] = core::ptr::without_provenance(78);
+    let why = refused(
+        call_words(&caller, &other, size, 0),
+        Status::GUATIAO_ERR_WRONG_KIND,
+    );
+    assert!(why.contains("generation 1 of `counter`"), "{why}");
+
+    // Word 0 and its slot filled: the table says nothing of the generation.
+    let mut unstated = words_of(&table);
+    unstated[at] = core::ptr::null();
+    let why = refused(
+        call_words(&caller, &unstated, size, 0),
+        Status::GUATIAO_ERR_WRONG_KIND,
+    );
+    assert!(why.contains("its hash word is 0"), "{why}");
+
+    // Word 0 and every slot of it null: the generation is not offered.
+    unstated[at + 1] = core::ptr::null();
+    assert_eq!(int(call_words(&caller, &unstated, size, 0)), 1);
+    refused(
+        call_words(&caller, &unstated, size, 1),
+        Status::GUATIAO_ERR_UNSUPPORTED,
+    );
+
+    // A size where no generation ends.
+    let words = words_of(&table);
+    let w = size_of::<usize>();
+    let why = refused(
+        call_words(&caller, &words, 8 + 2 * w, 0),
+        Status::GUATIAO_ERR_WRONG_KIND,
+    );
+    assert!(
+        why.contains("where no generation of the kind ends"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_described_remote_counts_the_generations_its_table_declares() {
+    let mechanism = Direct::default();
+    let view = |table: &ServedTable| ProviderView {
+        kinds: vec!["counter".to_string()],
+        id: "counted".to_string(),
+        display_name: String::new(),
+        config: None,
+        vtable: core::ptr::null(),
+        vtable_size: 0,
+        ctx: core::ptr::null_mut(),
+        meta: None,
+        version: None,
+        available: None,
+        create: None,
+        destroy: None,
+        kind_descriptions: None,
+        hold: Hold::None,
+        tables: vec![("counter".to_string(), table.as_ptr(), table.size())],
+        not_code: Vec::new(),
+    };
+    let caller = || Arc::new(Caller::new(counter(1), &mechanism).expect("prepared"));
+    let grown =
+        ServedTable::new(counter(1), |_| true, Arc::new(Numbered), &mechanism).expect("built");
+    let born =
+        ServedTable::new(counter(0), |_| true, Arc::new(Numbered), &mechanism).expect("built");
+
+    let remote = DescribedRemote::new(&view(&grown), caller()).expect("taken");
+    assert_eq!(remote.generations(), 2);
+    assert!(remote.implements(1));
+    let remote = DescribedRemote::new(&view(&born), caller()).expect("taken");
+    assert_eq!(remote.generations(), 1);
+    assert!(remote.implements(0));
+    assert!(
+        !remote.implements(1),
+        "a generation the table was built before"
+    );
+
+    // An older reader of a newer table counts its own generations only.
+    let older = Arc::new(Caller::new(counter(0), &mechanism).expect("prepared"));
+    let remote = DescribedRemote::new(&view(&grown), older).expect("taken");
+    assert_eq!(remote.generations(), 1);
 }

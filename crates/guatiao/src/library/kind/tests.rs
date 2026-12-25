@@ -471,6 +471,7 @@ fn a_zero_hash_is_accepted_only_at_the_raw_door() {
             headerless as *const GreeterVtable as *const c_void,
             size_of::<GreeterVtable>(),
         )],
+        not_code: Vec::new(),
     };
     assert_eq!(
         Remote::<dyn Greeter>::from_view(&view).unwrap_err(),
@@ -484,6 +485,7 @@ fn a_zero_hash_is_accepted_only_at_the_raw_door() {
     // entry means no table, whatever `vtable` holds.
     let untyped = ProviderView {
         tables: Vec::new(),
+        not_code: Vec::new(),
         vtable: &HELLO_TABLE as *const GreeterVtable as *const c_void,
         vtable_size: size_of::<GreeterVtable>(),
         ..view.clone()
@@ -530,6 +532,7 @@ fn a_registry_offers_every_valid_provider_and_reports_the_rest() {
         kind_descriptions: None,
         hold: Hold::None,
         tables: vec![("greeter".to_string(), table, size)],
+        not_code: Vec::new(),
     };
 
     let mut registry = Registry::new("kind-tests", "1.0");

@@ -359,6 +359,12 @@ impl<K: ?Sized + Kind> Object<K> {
     pub fn size(&self) -> usize {
         self.remote.size
     }
+
+    /// How many of the kind's generations the object's table declares.
+    /// See [`Remote::generations`].
+    pub fn generations(&self) -> usize {
+        self.remote.generations()
+    }
 }
 
 impl<K: ?Sized + Kind> core::ops::Deref for Object<K> {
@@ -527,6 +533,22 @@ impl<'a, K: ?Sized + Kind> BorrowedMut<'a, K> {
             remote,
             _lent: PhantomData,
         })
+    }
+}
+
+impl<K: ?Sized + Kind> Borrowed<'_, K> {
+    /// How many of the kind's generations the lent object's table
+    /// declares. See [`Remote::generations`].
+    pub fn generations(&self) -> usize {
+        self.remote.generations()
+    }
+}
+
+impl<K: ?Sized + Kind> BorrowedMut<'_, K> {
+    /// How many of the kind's generations the lent object's table
+    /// declares. See [`Remote::generations`].
+    pub fn generations(&self) -> usize {
+        self.remote.generations()
     }
 }
 

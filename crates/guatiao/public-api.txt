@@ -34,6 +34,7 @@ pub const guatiao::exports::channel::GUATIAO_WIRE_NO_SCHEMA: u32
 pub mod guatiao::exports::kind
 #[no_mangle] pub unsafe c fn guatiao::exports::kind::guatiao_kind_document_read(guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::kind::guatiao_kind_floor_hash(guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut u32, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::kind::guatiao_kind_generation_hash(guatiao::value::types::text::Str<'_>, u32, *const guatiao::value::alloc::Allocator, *mut u32, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::library
 pub struct guatiao::exports::library::HostRegistry
 impl core::fmt::Debug for guatiao::exports::library::HostRegistry
@@ -939,11 +940,25 @@ pub fn guatiao::library::kind::InstantiateError::fmt(&self, &mut core::fmt::Form
 pub guatiao::library::kind::KindMismatch::BelowFloor
 pub guatiao::library::kind::KindMismatch::BelowFloor::floor: usize
 pub guatiao::library::kind::KindMismatch::BelowFloor::size: usize
+pub guatiao::library::kind::KindMismatch::GenerationHash
+pub guatiao::library::kind::KindMismatch::GenerationHash::expected: u32
+pub guatiao::library::kind::KindMismatch::GenerationHash::found: usize
+pub guatiao::library::kind::KindMismatch::GenerationHash::generation: usize
+pub guatiao::library::kind::KindMismatch::GenerationHash::kind: alloc::string::String
+pub guatiao::library::kind::KindMismatch::GenerationSize
+pub guatiao::library::kind::KindMismatch::GenerationSize::ends: alloc::vec::Vec<usize>
+pub guatiao::library::kind::KindMismatch::GenerationSize::size: usize
+pub guatiao::library::kind::KindMismatch::GenerationUnstated
+pub guatiao::library::kind::KindMismatch::GenerationUnstated::generation: usize
+pub guatiao::library::kind::KindMismatch::GenerationUnstated::kind: alloc::string::String
 pub guatiao::library::kind::KindMismatch::HashMismatch
 pub guatiao::library::kind::KindMismatch::HashMismatch::expected: u32
 pub guatiao::library::kind::KindMismatch::HashMismatch::found: u32
 pub guatiao::library::kind::KindMismatch::Misaligned
 pub guatiao::library::kind::KindMismatch::NoTable
+pub guatiao::library::kind::KindMismatch::NotCode
+pub guatiao::library::kind::KindMismatch::NotCode::at: usize
+pub guatiao::library::kind::KindMismatch::NotCode::kind: alloc::string::String
 pub guatiao::library::kind::KindMismatch::NullRequiredSlot(&'static str)
 pub guatiao::library::kind::KindMismatch::ObjectKind
 pub guatiao::library::kind::KindMismatch::TableCopies
@@ -1053,6 +1068,8 @@ impl core::marker::StructuralPartialEq for guatiao::library::kind::ArgDescriptio
 pub struct guatiao::library::kind::Borrowed<'a, K: ?core::marker::Sized>
 impl<'a, K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Borrowed<'a, K>
 pub unsafe fn guatiao::library::kind::Borrowed<'a, K>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::Borrowed<'a, K>, guatiao::library::kind::KindMismatch>
+impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Borrowed<'_, K>
+pub fn guatiao::library::kind::Borrowed<'_, K>::generations(&self) -> usize
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Borrowed<'_, K>
 pub fn guatiao::library::kind::Borrowed<'_, K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::Borrowed<'_, K>
@@ -1061,6 +1078,8 @@ pub fn guatiao::library::kind::Borrowed<'_, K>::deref(&self) -> &K
 pub struct guatiao::library::kind::BorrowedMut<'a, K: ?core::marker::Sized>
 impl<'a, K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::BorrowedMut<'a, K>
 pub unsafe fn guatiao::library::kind::BorrowedMut<'a, K>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::BorrowedMut<'a, K>, guatiao::library::kind::KindMismatch>
+impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::BorrowedMut<'_, K>
+pub fn guatiao::library::kind::BorrowedMut<'_, K>::generations(&self) -> usize
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::BorrowedMut<'_, K>
 pub fn guatiao::library::kind::BorrowedMut<'_, K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::BorrowedMut<'_, K>
@@ -1115,6 +1134,7 @@ pub struct guatiao::library::kind::DescribedRemote
 impl guatiao::library::kind::DescribedRemote
 pub fn guatiao::library::kind::DescribedRemote::call(&self, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::kind::DescribedRemote::call_named(&self, &str, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
+pub fn guatiao::library::kind::DescribedRemote::generations(&self) -> usize
 pub fn guatiao::library::kind::DescribedRemote::implements(&self, usize) -> bool
 pub fn guatiao::library::kind::DescribedRemote::instantiate(&guatiao::library::raw::ProviderView, alloc::sync::Arc<guatiao::library::kind::Caller>, &guatiao::value::value::Value) -> core::result::Result<guatiao::library::kind::DescribedRemote, guatiao::library::kind::InstantiateError>
 pub fn guatiao::library::kind::DescribedRemote::kind(&self) -> &alloc::sync::Arc<guatiao::library::kind::KindDescription>
@@ -1161,6 +1181,7 @@ pub fn guatiao::library::kind::KindDescription::document_json(&str) -> core::res
 pub fn guatiao::library::kind::KindDescription::floor(&self) -> usize
 pub fn guatiao::library::kind::KindDescription::floor_hash(&self) -> u32
 pub fn guatiao::library::kind::KindDescription::from_value(&guatiao::value::value::Value) -> core::result::Result<guatiao::library::kind::KindDescription, guatiao::library::kind::DescriptionError>
+pub fn guatiao::library::kind::KindDescription::generations(&self) -> &[u32]
 pub fn guatiao::library::kind::KindDescription::name(&self) -> &str
 pub fn guatiao::library::kind::KindDescription::object(&self) -> bool
 pub fn guatiao::library::kind::KindDescription::only_rust_and_c(&self) -> core::option::Option<&str>
@@ -1232,6 +1253,7 @@ impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::k
 pub fn guatiao::library::kind::Object<K>::ctx(&self) -> *mut core::ffi::c_void
 pub fn guatiao::library::kind::Object<K>::from_cell<T: core::marker::Send + 'static>(alloc::boxed::Box<ObjectCell<<K as guatiao::library::kind::Kind>::Vtable, T>>) -> core::result::Result<guatiao::library::kind::Object<K>, guatiao::library::kind::KindMismatch> where <K as guatiao::library::kind::Kind>::Vtable: TableFor<T, Kind = K>
 pub unsafe fn guatiao::library::kind::Object<K>::from_raw(guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::Object<K>, guatiao::library::kind::KindMismatch>
+pub fn guatiao::library::kind::Object<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Object<K>::into_raw(self) -> guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::Object<K>::size(&self) -> usize
 pub fn guatiao::library::kind::Object<K>::table(&self) -> *const core::ffi::c_void
@@ -1264,6 +1286,7 @@ pub fn guatiao::library::kind::Offer<K>::boxed(self) -> core::option::Option<all
 pub fn guatiao::library::kind::Offer<K>::config_schema(&self) -> core::option::Option<&guatiao::value::value::Value>
 pub fn guatiao::library::kind::Offer<K>::default_instance(&self) -> core::option::Option<&K>
 pub fn guatiao::library::kind::Offer<K>::display_name(&self) -> &str
+pub fn guatiao::library::kind::Offer<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Offer<K>::id(&self) -> &str
 pub fn guatiao::library::kind::Offer<K>::key(&self) -> core::option::Option<&str>
 pub fn guatiao::library::kind::Offer<K>::library(&self) -> core::option::Option<&str>
@@ -1368,6 +1391,7 @@ impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::k
 pub fn guatiao::library::kind::Remote<K>::as_dyn(&self) -> &K
 pub fn guatiao::library::kind::Remote<K>::ctx(&self) -> *mut core::ffi::c_void
 pub unsafe fn guatiao::library::kind::Remote<K>::from_raw(*const core::ffi::c_void, usize, *mut core::ffi::c_void) -> core::result::Result<guatiao::library::kind::Remote<K>, guatiao::library::kind::KindMismatch>
+pub fn guatiao::library::kind::Remote<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Remote<K>::size(&self) -> usize
 pub fn guatiao::library::kind::Remote<K>::table(&self) -> *const core::ffi::c_void
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Remote<K>
@@ -1406,6 +1430,7 @@ pub fn guatiao::library::kind::SlotDescription::fallible(&self) -> bool
 pub fn guatiao::library::kind::SlotDescription::name(&self) -> &str
 pub fn guatiao::library::kind::SlotDescription::required(&self) -> bool
 pub fn guatiao::library::kind::SlotDescription::sensitive(&self) -> bool
+pub fn guatiao::library::kind::SlotDescription::since(&self) -> u32
 impl core::clone::Clone for guatiao::library::kind::SlotDescription
 pub fn guatiao::library::kind::SlotDescription::clone(&self) -> Self
 impl core::cmp::Eq for guatiao::library::kind::SlotDescription
@@ -1423,9 +1448,11 @@ pub trait guatiao::library::kind::Kind: 'static
 pub type guatiao::library::kind::Kind::Vtable: 'static
 pub const guatiao::library::kind::Kind::FLOOR: usize
 pub const guatiao::library::kind::Kind::FLOOR_HASH: u32
+pub const guatiao::library::kind::Kind::GENERATIONS: &'static [(usize, u32)]
 pub const guatiao::library::kind::Kind::NAME: &'static str
 pub const guatiao::library::kind::Kind::OBJECT: bool
 pub const guatiao::library::kind::Kind::REQUIRED: &'static [(&'static str, usize)]
+pub const guatiao::library::kind::Kind::SIZE: usize
 pub fn guatiao::library::kind::Kind::as_dyn(&guatiao::library::kind::Remote<Self>) -> &Self
 pub fn guatiao::library::kind::Kind::as_dyn_mut(&mut guatiao::library::kind::Remote<Self>) -> &mut Self
 pub fn guatiao::library::kind::Kind::boxed(guatiao::library::kind::Remote<Self>) -> alloc::boxed::Box<Self>
@@ -1451,6 +1478,7 @@ pub fn guatiao::library::kind::Serve::destroy_instance(&self, usize, usize)
 pub fn guatiao::library::kind::kind_document(&[guatiao::library::kind::Describe]) -> alloc::string::String
 pub fn guatiao::library::kind::undescribed_kinds<S: core::convert::AsRef<str>>(&str, impl core::iter::traits::collect::IntoIterator<Item = S>) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, guatiao::library::kind::DescriptionError>
 pub type guatiao::library::kind::Describe = fn(&mut alloc::vec::Vec<&'static str>, &mut alloc::vec::Vec<alloc::string::String>)
+pub type guatiao::library::kind::GenerationWord = usize
 pub mod guatiao::library::notices
 pub struct guatiao::library::notices::Notice<'a>
 pub guatiao::library::notices::Notice::component: &'a str
@@ -2260,11 +2288,25 @@ impl core::marker::StructuralPartialEq for guatiao::library::key::KeyError
 pub guatiao::library::KindMismatch::BelowFloor
 pub guatiao::library::KindMismatch::BelowFloor::floor: usize
 pub guatiao::library::KindMismatch::BelowFloor::size: usize
+pub guatiao::library::KindMismatch::GenerationHash
+pub guatiao::library::KindMismatch::GenerationHash::expected: u32
+pub guatiao::library::KindMismatch::GenerationHash::found: usize
+pub guatiao::library::KindMismatch::GenerationHash::generation: usize
+pub guatiao::library::KindMismatch::GenerationHash::kind: alloc::string::String
+pub guatiao::library::KindMismatch::GenerationSize
+pub guatiao::library::KindMismatch::GenerationSize::ends: alloc::vec::Vec<usize>
+pub guatiao::library::KindMismatch::GenerationSize::size: usize
+pub guatiao::library::KindMismatch::GenerationUnstated
+pub guatiao::library::KindMismatch::GenerationUnstated::generation: usize
+pub guatiao::library::KindMismatch::GenerationUnstated::kind: alloc::string::String
 pub guatiao::library::KindMismatch::HashMismatch
 pub guatiao::library::KindMismatch::HashMismatch::expected: u32
 pub guatiao::library::KindMismatch::HashMismatch::found: u32
 pub guatiao::library::KindMismatch::Misaligned
 pub guatiao::library::KindMismatch::NoTable
+pub guatiao::library::KindMismatch::NotCode
+pub guatiao::library::KindMismatch::NotCode::at: usize
+pub guatiao::library::KindMismatch::NotCode::kind: alloc::string::String
 pub guatiao::library::KindMismatch::NullRequiredSlot(&'static str)
 pub guatiao::library::KindMismatch::ObjectKind
 pub guatiao::library::KindMismatch::TableCopies
@@ -2481,6 +2523,8 @@ pub fn guatiao::library::registry::WhyNot<'a>::fmt(&self, &mut core::fmt::Format
 pub struct guatiao::library::Borrowed<'a, K: ?core::marker::Sized>
 impl<'a, K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Borrowed<'a, K>
 pub unsafe fn guatiao::library::kind::Borrowed<'a, K>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::Borrowed<'a, K>, guatiao::library::kind::KindMismatch>
+impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Borrowed<'_, K>
+pub fn guatiao::library::kind::Borrowed<'_, K>::generations(&self) -> usize
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Borrowed<'_, K>
 pub fn guatiao::library::kind::Borrowed<'_, K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::Borrowed<'_, K>
@@ -2489,6 +2533,8 @@ pub fn guatiao::library::kind::Borrowed<'_, K>::deref(&self) -> &K
 pub struct guatiao::library::BorrowedMut<'a, K: ?core::marker::Sized>
 impl<'a, K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::BorrowedMut<'a, K>
 pub unsafe fn guatiao::library::kind::BorrowedMut<'a, K>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::BorrowedMut<'a, K>, guatiao::library::kind::KindMismatch>
+impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::BorrowedMut<'_, K>
+pub fn guatiao::library::kind::BorrowedMut<'_, K>::generations(&self) -> usize
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::BorrowedMut<'_, K>
 pub fn guatiao::library::kind::BorrowedMut<'_, K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::BorrowedMut<'_, K>
@@ -2799,6 +2845,7 @@ impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::k
 pub fn guatiao::library::kind::Object<K>::ctx(&self) -> *mut core::ffi::c_void
 pub fn guatiao::library::kind::Object<K>::from_cell<T: core::marker::Send + 'static>(alloc::boxed::Box<ObjectCell<<K as guatiao::library::kind::Kind>::Vtable, T>>) -> core::result::Result<guatiao::library::kind::Object<K>, guatiao::library::kind::KindMismatch> where <K as guatiao::library::kind::Kind>::Vtable: TableFor<T, Kind = K>
 pub unsafe fn guatiao::library::kind::Object<K>::from_raw(guatiao::library::kind::ObjectRaw) -> core::result::Result<guatiao::library::kind::Object<K>, guatiao::library::kind::KindMismatch>
+pub fn guatiao::library::kind::Object<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Object<K>::into_raw(self) -> guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::Object<K>::size(&self) -> usize
 pub fn guatiao::library::kind::Object<K>::table(&self) -> *const core::ffi::c_void
@@ -2831,6 +2878,7 @@ pub fn guatiao::library::kind::Offer<K>::boxed(self) -> core::option::Option<all
 pub fn guatiao::library::kind::Offer<K>::config_schema(&self) -> core::option::Option<&guatiao::value::value::Value>
 pub fn guatiao::library::kind::Offer<K>::default_instance(&self) -> core::option::Option<&K>
 pub fn guatiao::library::kind::Offer<K>::display_name(&self) -> &str
+pub fn guatiao::library::kind::Offer<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Offer<K>::id(&self) -> &str
 pub fn guatiao::library::kind::Offer<K>::key(&self) -> core::option::Option<&str>
 pub fn guatiao::library::kind::Offer<K>::library(&self) -> core::option::Option<&str>
@@ -3095,6 +3143,7 @@ impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::k
 pub fn guatiao::library::kind::Remote<K>::as_dyn(&self) -> &K
 pub fn guatiao::library::kind::Remote<K>::ctx(&self) -> *mut core::ffi::c_void
 pub unsafe fn guatiao::library::kind::Remote<K>::from_raw(*const core::ffi::c_void, usize, *mut core::ffi::c_void) -> core::result::Result<guatiao::library::kind::Remote<K>, guatiao::library::kind::KindMismatch>
+pub fn guatiao::library::kind::Remote<K>::generations(&self) -> usize
 pub fn guatiao::library::kind::Remote<K>::size(&self) -> usize
 pub fn guatiao::library::kind::Remote<K>::table(&self) -> *const core::ffi::c_void
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Remote<K>
@@ -3239,9 +3288,11 @@ pub trait guatiao::library::Kind: 'static
 pub type guatiao::library::Kind::Vtable: 'static
 pub const guatiao::library::Kind::FLOOR: usize
 pub const guatiao::library::Kind::FLOOR_HASH: u32
+pub const guatiao::library::Kind::GENERATIONS: &'static [(usize, u32)]
 pub const guatiao::library::Kind::NAME: &'static str
 pub const guatiao::library::Kind::OBJECT: bool
 pub const guatiao::library::Kind::REQUIRED: &'static [(&'static str, usize)]
+pub const guatiao::library::Kind::SIZE: usize
 pub fn guatiao::library::Kind::as_dyn(&guatiao::library::kind::Remote<Self>) -> &Self
 pub fn guatiao::library::Kind::as_dyn_mut(&mut guatiao::library::kind::Remote<Self>) -> &mut Self
 pub fn guatiao::library::Kind::boxed(guatiao::library::kind::Remote<Self>) -> alloc::boxed::Box<Self>

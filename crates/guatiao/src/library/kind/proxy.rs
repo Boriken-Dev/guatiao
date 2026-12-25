@@ -22,6 +22,9 @@ pub struct Remote<K: ?Sized> {
     pub(super) size: usize,
     pub(super) ctx: *mut c_void,
     pub(super) hold: Hold,
+    /// How many of the kind's generations the table declares, counting no
+    /// further than this side's.
+    generations: usize,
     kind: PhantomData<fn() -> K>,
 }
 
@@ -32,6 +35,7 @@ impl<K: ?Sized> Clone for Remote<K> {
             size: self.size,
             ctx: self.ctx,
             hold: self.hold.clone(),
+            generations: self.generations,
             kind: PhantomData,
         }
     }
@@ -108,7 +112,15 @@ impl<K: ?Sized + Kind> Remote<K> {
         // SAFETY: the view was read from a descriptor under its guards,
         // the library declared this table as K::NAME's, and the view's
         // lease, which the caller keeps or shares, keeps the copy.
-        unsafe { Remote::validate(table, size, view.ctx, false) }
+        let remote = unsafe { Remote::validate(table, size, view.ctx, false) }?;
+        no_slot_is_data(
+            K::NAME,
+            view.not_code(K::NAME),
+            remote.size,
+            K::SIZE,
+            K::GENERATIONS,
+        )?;
+        Ok(remote)
     }
 
     /// The one validation every door runs.
@@ -146,12 +158,25 @@ impl<K: ?Sized + Kind> Remote<K> {
             });
         }
         let found = header.floor_hash;
-        if found != K::FLOOR_HASH && !(found == 0 && allow_unchecked) {
+        let unchecked = found == 0 && allow_unchecked;
+        if found != K::FLOOR_HASH && !unchecked {
             return Err(KindMismatch::HashMismatch {
                 expected: K::FLOOR_HASH,
                 found,
             });
         }
+        // SAFETY: `size` readable bytes, at least the floor, checked above.
+        let generations = unsafe {
+            generations_declared(
+                table,
+                size,
+                K::NAME,
+                K::FLOOR,
+                K::SIZE,
+                K::GENERATIONS,
+                unchecked,
+            )
+        }?;
         for &(name, end) in K::REQUIRED {
             if end > size || end < size_of::<*const c_void>() {
                 return Err(KindMismatch::BelowFloor {
@@ -179,6 +204,7 @@ impl<K: ?Sized + Kind> Remote<K> {
             size,
             ctx,
             hold: Hold::None,
+            generations,
             kind: PhantomData,
         })
     }
@@ -195,9 +221,24 @@ impl<K: ?Sized + Kind> Remote<K> {
     }
 
     /// The table's size as validated: the smaller of what the library
-    /// declared on the table and on the descriptor, at least the kind's.
+    /// declared on the table and on the descriptor, at least the kind's
+    /// generation 0, and where one of its generations ends.
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    /// How many of the kind's generations the other side declares: 1 for a
+    /// table of the kind as it was born, `n + 1` for one whose generation
+    /// `n` is the last it offers. Counts no further than this side's own,
+    /// so a table newer than this side's kind answers as many as this side
+    /// knows. A generation whose word is 0 and whose slots are null is not
+    /// declared.
+    ///
+    /// Tells a table built before a slot's generation (fewer than that
+    /// generation) from one that declares the generation and leaves the
+    /// slot null: either way the kind's `has_slot` answers no.
+    pub fn generations(&self) -> usize {
+        self.generations
     }
 
     /// The kind's trait over this proxy.
@@ -205,7 +246,8 @@ impl<K: ?Sized + Kind> Remote<K> {
         K::as_dyn(self)
     }
 
-    /// One slot: `None` when the provider left it null.
+    /// One slot: `None` when the provider left it null, or when the table
+    /// ends before it, built when the kind had fewer generations.
     ///
     /// # Safety
     ///
@@ -213,8 +255,11 @@ impl<K: ?Sized + Kind> Remote<K> {
     /// [`K::Vtable`](Kind::Vtable).
     #[doc(hidden)]
     pub unsafe fn slot<F: Copy>(&self, offset: usize) -> Option<F> {
-        // SAFETY: the caller states `F` is the slot's type, and validation
-        // established the table covers every slot of `K::Vtable`.
+        if offset + size_of::<*const c_void>() > self.size {
+            return None;
+        }
+        // SAFETY: the caller states `F` is the slot's type, and the slot
+        // lies within the table's validated size, checked above.
         unsafe {
             self.table
                 .cast::<u8>()
@@ -223,6 +268,114 @@ impl<K: ?Sized + Kind> Remote<K> {
                 .read_unaligned()
         }
     }
+
+    /// Whether the slot at `offset` in [`K::Vtable`](Kind::Vtable) is
+    /// offered: inside the table, and not null. What the kind's `has_slot`
+    /// answers through a proxy.
+    #[doc(hidden)]
+    pub fn offers(&self, offset: usize) -> bool {
+        // SAFETY: any slot is a nullable function pointer, which is all
+        // that is asked of it here.
+        unsafe { self.slot::<unsafe extern "C" fn()>(offset) }.is_some()
+    }
+}
+
+/// Refuses a table one of whose words that are not the library's code
+/// (`not_code`, as the loader found them) lies where the kind has a slot:
+/// within the `size` read of it and the `whole` table this side knows,
+/// and not one of its generations' `words`. What lies past `whole` is
+/// never read.
+pub(crate) fn no_slot_is_data(
+    kind: &str,
+    not_code: &[usize],
+    size: usize,
+    whole: usize,
+    words: &[(usize, u32)],
+) -> Result<(), KindMismatch> {
+    let end = size.min(whole);
+    match not_code
+        .iter()
+        .find(|&&at| at + size_of::<usize>() <= end && !words.iter().any(|&(word, _)| word == at))
+    {
+        Some(&at) => Err(KindMismatch::NotCode {
+            kind: kind.into(),
+            at,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// What a table declares of the generations a kind grew, checked: how
+/// many generations it declares, counting no further than `words`, which
+/// are this side's (where each later generation's hash word sits, and the
+/// hash), `floor` being where generation 0 ends and `whole` the table this
+/// side knows.
+///
+/// A size ending inside a generation, a word holding another hash, or a
+/// word of 0 beside a filled slot is refused; a word of 0 with every slot
+/// of its generation null is a generation not offered. Nothing past
+/// `whole` is read. With `unchecked` (a header naming no hash, which only
+/// `Remote::from_raw` accepts) a word of 0 offers its generation.
+///
+/// # Safety
+///
+/// `table` addresses `size` readable bytes, and `size` is at least `floor`.
+pub(crate) unsafe fn generations_declared(
+    table: *const c_void,
+    size: usize,
+    kind: &str,
+    floor: usize,
+    whole: usize,
+    words: &[(usize, u32)],
+    unchecked: bool,
+) -> Result<usize, KindMismatch> {
+    let word = size_of::<usize>();
+    let read = |at: usize| {
+        // SAFETY: `at` is a word inside `size` bytes, checked by each
+        // caller below.
+        unsafe { table.cast::<u8>().add(at).cast::<usize>().read_unaligned() }
+    };
+    if words.is_empty() {
+        // A kind that never grew: nothing to read, and nothing allocated,
+        // which a table lent for one call relies on.
+        return Ok(1);
+    }
+    // Where each generation ends: 0 at the first word, the last at `whole`.
+    let end_of = |generation: usize| match words.get(generation) {
+        Some(&(at, _)) => at,
+        None => whole,
+    };
+    if size < whole && size != floor && !(1..=words.len()).any(|g| end_of(g) == size) {
+        let ends = core::iter::once(floor)
+            .chain((1..=words.len()).map(end_of))
+            .collect();
+        return Err(KindMismatch::GenerationSize { size, ends });
+    }
+    let mut declared = 1;
+    for (i, &(at, hash)) in words.iter().enumerate() {
+        let generation = i + 1;
+        let end = end_of(generation);
+        if size < end {
+            break;
+        }
+        let found = read(at);
+        if found == hash as usize || (unchecked && found == 0) {
+            declared = generation + 1;
+        } else if found != 0 {
+            return Err(KindMismatch::GenerationHash {
+                kind: kind.into(),
+                generation,
+                expected: hash,
+                found,
+            });
+        } else if (at + word..end).step_by(word).any(|slot| read(slot) != 0) {
+            return Err(KindMismatch::GenerationUnstated {
+                kind: kind.into(),
+                generation,
+            });
+        }
+    }
+    Ok(declared)
 }
 
 /// One provider that serves a kind, as the kind's trait plus what a
@@ -358,6 +511,12 @@ impl<K: ?Sized + Kind> Offer<K> {
     /// The descriptor as read.
     pub fn view(&self) -> &ProviderView {
         &self.view
+    }
+
+    /// How many of the kind's generations the provider's table declares.
+    /// See [`Remote::generations`].
+    pub fn generations(&self) -> usize {
+        self.remote.generations()
     }
 
     /// The default instance, boxed, to store like any implementation;

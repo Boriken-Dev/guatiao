@@ -34,6 +34,12 @@ pub struct ProviderView {
     pub(crate) version: Option<String>,
     pub(crate) available: Option<unsafe extern "C" fn(ctx: *mut c_void, reason: *mut Str) -> bool>,
     pub(crate) tables: Vec<(String, *const c_void, usize)>,
+    /// For each per-kind table holding any, where its words that are not
+    /// the library's code lie, in bytes from the table's start: each fits
+    /// in 32 bits, as the word starting a generation of a kind that grew
+    /// does. Which they may be is the kind's to say, when one asks for the
+    /// table ([`ProviderView::not_code`]).
+    pub(crate) not_code: Vec<(String, Vec<usize>)>,
     pub(crate) create: Option<CreateFn>,
     pub(crate) destroy: Option<DestroyFn>,
     pub(crate) kind_descriptions: Option<String>,
@@ -188,6 +194,16 @@ impl ProviderView {
             return Some((self.vtable, self.vtable_size));
         }
         None
+    }
+
+    /// Where the words of `kind`'s per-kind table that are not the
+    /// library's code lie, in bytes from the table's start: what a reader
+    /// of the kind takes only where its kind has a generation's word.
+    pub(crate) fn not_code(&self, kind: &str) -> &[usize] {
+        self.not_code
+            .iter()
+            .find(|(k, _)| k == kind)
+            .map_or(&[], |(_, at)| at.as_slice())
     }
 
     /// Whether it can actually run here, and why not when it cannot.
@@ -565,6 +581,8 @@ pub(super) unsafe fn read_provider(
                 .map_err(|why| Refusal::new("a provider's vtable", why))?;
         }
 
+        let (tables, not_code) =
+            read_kind_tables(core::ptr::addr_of!((*raw).tables).read(), bounds)?;
         Ok(ProviderView {
             kinds: names,
             id: text(
@@ -604,7 +622,8 @@ pub(super) unsafe fn read_provider(
                 "a provider's version",
             )?)
             .filter(|v| !v.is_empty()),
-            tables: read_kind_tables(core::ptr::addr_of!((*raw).tables).read(), bounds)?,
+            tables,
+            not_code,
             create: slot(
                 core::ptr::addr_of!((*raw).create).read(),
                 |f| f as usize,
@@ -628,6 +647,13 @@ pub(super) unsafe fn read_provider(
     }
 }
 
+/// A provider's per-kind tables, and where each one's words that are not
+/// code lie ([`ProviderView::not_code`]).
+type ReadTables = (
+    Vec<(String, *const c_void, usize)>,
+    Vec<(String, Vec<usize>)>,
+);
+
 /// Walks a provider's per-kind tables at the library's stride, refusing
 /// the array the way [`read_library`] refuses a provider array.
 ///
@@ -638,10 +664,10 @@ pub(super) unsafe fn read_provider(
 unsafe fn read_kind_tables(
     tables: crate::library::desc::KindTables,
     bounds: Bounds,
-) -> Result<Vec<(String, *const c_void, usize)>, Refusal> {
+) -> Result<ReadTables, Refusal> {
     const WHAT: &str = "a provider's table array";
     if tables.len == 0 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     if tables.stride < KindTable::floor() {
         return Err(Refusal::short(
@@ -660,6 +686,7 @@ unsafe fn read_kind_tables(
         )
         .map_err(|why| Refusal::new(WHAT, why))?;
     let mut out = Vec::new();
+    let mut not_code = Vec::new();
     for i in 0..tables.len {
         // SAFETY: the library declared `len` tables of `stride` bytes at
         // `ptr`, and the array passed the checks.
@@ -693,22 +720,34 @@ unsafe fn read_kind_tables(
         };
         if !vtable.is_null() {
             // SAFETY: forwarded.
-            unsafe { check_table(vtable, size, bounds) }?;
+            let words = unsafe { check_table(vtable, size, bounds) }?;
+            if !words.is_empty() {
+                not_code.push((kind.clone(), words));
+            }
         }
         out.push((kind, vtable, size));
     }
-    Ok(out)
+    Ok((out, not_code))
 }
 
-/// A per-kind table: where it lies, and every slot after its header null
-/// or code. A kind's table is its [`KindHeader`](crate::library::KindHeader)
-/// followed by function pointers.
+/// A per-kind table: where it lies, and every word after its header null,
+/// code, or a value that fits in 32 bits, answering where the last lie.
+/// A kind's table is its [`KindHeader`](crate::library::KindHeader)
+/// followed by function pointers, and, for a kind that grew, a word
+/// holding a 32-bit hash before each later generation: which words those
+/// are only the kind knows, so a word that is not code is let through
+/// here when it could be one, and the reader of the kind refuses it
+/// where its kind has a slot.
 ///
 /// # Safety
 ///
 /// A table passing the checks addresses `size` readable bytes, by the
 /// producer's contract.
-unsafe fn check_table(table: *const c_void, size: usize, bounds: Bounds) -> Result<(), Refusal> {
+unsafe fn check_table(
+    table: *const c_void,
+    size: usize,
+    bounds: Bounds,
+) -> Result<Vec<usize>, Refusal> {
     const WHAT: &str = "a per-kind table";
     if size > MAX_TABLE {
         return Err(Refusal::new(
@@ -720,9 +759,10 @@ unsafe fn check_table(table: *const c_void, size: usize, bounds: Bounds) -> Resu
         .data(table as usize, size, align_of::<*const c_void>())
         .map_err(|why| Refusal::new(WHAT, why))?;
     let header_size = size_of::<crate::library::KindHeader>();
+    let mut not_code = Vec::new();
     if size < header_size {
         // Too short to be a table at all, which validation names.
-        return Ok(());
+        return Ok(not_code);
     }
     // SAFETY: the header lies within `size` checked bytes.
     let header = unsafe { table.cast::<crate::library::KindHeader>().read_unaligned() };
@@ -743,14 +783,17 @@ unsafe fn check_table(table: *const c_void, size: usize, bounds: Bounds) -> Resu
                 .cast::<*const c_void>()
                 .read_unaligned()
         };
-        if !slot.is_null() {
-            bounds
-                .code(slot.addr())
-                .map_err(|why| Refusal::new("a per-kind table's slot", why))?;
+        if !slot.is_null()
+            && let Err(why) = bounds.code(slot.addr())
+        {
+            if u32::try_from(slot.addr()).is_err() {
+                return Err(Refusal::new("a per-kind table's slot", why));
+            }
+            not_code.push(at);
         }
         at += word;
     }
-    Ok(())
+    Ok(not_code)
 }
 
 /// Where a registered library's code lives: a mapping this registry
@@ -2098,8 +2141,61 @@ mod tests {
         };
         let (_buf, ptr) = short_of(&value, size_of::<ProviderInfo>());
         // SAFETY: `_buf` owns the descriptor and `table` the table.
-        let why = unsafe { read_provider(ptr, size_of::<ProviderInfo>(), bounds) }
-            .expect_err("a table slot into data is refused");
-        assert_eq!(why.what, "a per-kind table's slot");
+        let read = unsafe { read_provider(ptr, size_of::<ProviderInfo>(), bounds) };
+        if u32::try_from(data_at).is_err() {
+            let why = read.expect_err("a table slot into data is refused");
+            assert_eq!(why.what, "a per-kind table's slot");
+        } else {
+            // An address that fits in 32 bits could be a generation's
+            // word: let through, and named for the kind's reader.
+            let view = read.expect("a word that could be a generation's");
+            assert_eq!(
+                view.not_code("greeter"),
+                [size_of::<crate::library::kind::KindHeader>()]
+            );
+        }
+    }
+
+    /// A word that is no code and fits in 32 bits is let through and named
+    /// (the word starting a generation of a kind that grew holds a hash),
+    /// and one that does not fit is refused, image or none.
+    #[test]
+    fn a_table_word_that_is_not_code_is_named_when_it_could_be_a_hash() {
+        let header = size_of::<crate::library::kind::KindHeader>();
+        let w = size_of::<usize>();
+        // Reads a provider whose one table holds `second` after `0x1234`.
+        let read = |second: usize| {
+            let mut table = [0usize; 4];
+            table[header / w] = 0x1234;
+            table[header / w + 1] = second;
+            let tables = [KindTable::new(
+                "greeter",
+                table.as_ptr().cast(),
+                size_of_val(&table),
+            )];
+            let mut value = a_provider(size_of::<ProviderInfo>(), 0);
+            value.tables = crate::library::desc::KindTables {
+                ptr: tables.as_ptr(),
+                len: 1,
+                stride: size_of::<KindTable>(),
+            };
+            let (_buf, ptr) = short_of(&value, size_of::<ProviderInfo>());
+            // SAFETY: `_buf` owns the descriptor, `tables` the array and
+            // `table` the table, all alive for the read.
+            unsafe { read_provider(ptr, size_of::<ProviderInfo>(), Bounds::ANY) }
+        };
+        // In the low 64 KiB, which is no code anywhere.
+        let view = read(0x10).expect("words that could be hashes");
+        assert_eq!(view.not_code("greeter"), [header, header + w]);
+        assert!(view.not_code("counter").is_empty());
+        // Plausible code, with no image to say otherwise.
+        let view = read(0xdead_beef).expect("a word that could be code");
+        assert_eq!(view.not_code("greeter"), [header]);
+        // No address, and past 32 bits: no hash either.
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        {
+            let why = read(0x0123_4567_0000_0000).expect_err("a word that is neither");
+            assert_eq!(why.what, "a per-kind table's slot");
+        }
     }
 }

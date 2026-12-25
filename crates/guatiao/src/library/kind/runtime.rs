@@ -712,7 +712,8 @@ impl ServedTable {
     /// Builds `kind`'s table, its slots made by `mechanism`. A slot
     /// `implemented` answers `false` for is null, so a caller runs the
     /// kind's default for it; a required one is refused. An object kind's
-    /// `destroy` calls [`Serve::destroy`].
+    /// `destroy` calls [`Serve::destroy`]. Of a kind that grew, every
+    /// generation it describes is offered, its word holding its hash.
     pub fn new(
         kind: Arc<KindDescription>,
         implemented: impl Fn(&SlotDescription) -> bool,
@@ -734,8 +735,14 @@ impl ServedTable {
             }
             made.push((signature, Some(i)));
         }
-        let words_len = HEADER_WORDS + kind.slots().len() + usize::from(kind.object());
+        let words_len = HEADER_WORDS + (kind.size() - size_of::<KindHeader>()) / size_of::<usize>();
         let mut words = vec![core::ptr::null::<c_void>(); words_len];
+        // Each later generation's word, holding its hash: a table built
+        // from a description offers every generation it describes.
+        for (at, hash) in kind.generation_words() {
+            let word = (at - size_of::<KindHeader>()) / size_of::<usize>();
+            words[HEADER_WORDS + word] = core::ptr::without_provenance(hash as usize);
+        }
         let header = KindHeader::new(kind.size(), kind.floor_hash());
         let mut bytes = [0u8; size_of::<KindHeader>()];
         bytes[..4].copy_from_slice(&header.struct_size.to_ne_bytes());
@@ -1330,6 +1337,36 @@ unsafe fn write_answer(
     }
 }
 
+/// How many of `kind`'s generations a table of it declares, checked as
+/// every door into a table checks it ([`generations_declared`]); `words`
+/// is `kind`'s [`generation_words`](KindDescription::generation_words).
+///
+/// # Safety
+///
+/// `table` addresses `size` readable bytes, at least `kind`'s floor.
+unsafe fn generations_in(
+    kind: &KindDescription,
+    words: &[(usize, u32)],
+    table: *const c_void,
+    size: usize,
+) -> Result<usize, KindMismatch> {
+    if words.is_empty() {
+        return Ok(1);
+    }
+    // SAFETY: forwarded.
+    unsafe {
+        generations_declared(
+            table,
+            size,
+            kind.name(),
+            kind.floor(),
+            kind.size(),
+            words,
+            false,
+        )
+    }
+}
+
 // --- objects ------------------------------------------------------------------
 
 /// An object handed over through a slot: its table, size and `ctx`, owned.
@@ -1517,6 +1554,9 @@ impl LentHandle {
 pub struct Caller {
     kind: Arc<KindDescription>,
     interfaces: Vec<Arc<dyn Prepared>>,
+    /// The kind's generation words, where each sits and its hash, read
+    /// once: every call checks a table's against them.
+    words: Vec<(usize, u32)>,
 }
 
 impl core::fmt::Debug for Caller {
@@ -1623,7 +1663,12 @@ impl Caller {
         for i in 0..kind.slots().len() {
             interfaces.push(mechanism.prepare(&CSignature::of_slot(&kind, i)?)?);
         }
-        Ok(Caller { kind, interfaces })
+        let words = kind.generation_words();
+        Ok(Caller {
+            kind,
+            interfaces,
+            words,
+        })
     }
 
     /// The kind it calls.
@@ -1669,7 +1714,9 @@ impl Caller {
             ));
         }
         // The table's own size and the one given: the smaller covers every
-        // slot of the kind's, or the table is refused.
+        // slot the kind was born with, ends where a generation ends, and
+        // holds each generation's word as the kind says, or the table is
+        // refused.
         let declared = (header.struct_size as usize).min(size);
         if declared < kind.floor() {
             return Err(ProviderError::new(
@@ -1680,7 +1727,23 @@ impl Caller {
                 ),
             ));
         }
+        // SAFETY: `declared` readable bytes by the caller's contract, at
+        // least the floor.
+        unsafe { generations_in(kind, &self.words, table, declared) }
+            .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
         let word = kind.word_of(slot);
+        let end = size_of::<KindHeader>() + (word + 1) * size_of::<usize>();
+        if end > declared {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_UNSUPPORTED,
+                &format!(
+                    "the table ends before `{}`, of generation {}: it was built before the kind \
+                     grew it",
+                    s.name(),
+                    s.since()
+                ),
+            ));
+        }
         // SAFETY: within the declared size, a pointer-sized slot.
         let f = unsafe {
             table
@@ -2024,6 +2087,8 @@ pub struct DescribedRemote {
     table: *const c_void,
     size: usize,
     ctx: *mut c_void,
+    /// How many of the kind's generations the table declares.
+    generations: usize,
     /// For a remote over an instance it built, what releases it once the
     /// last remote over it is dropped.
     built: Option<Arc<Built>>,
@@ -2110,11 +2175,22 @@ impl DescribedRemote {
                 found: header.floor_hash,
             });
         }
+        // SAFETY: `size` readable bytes the registry read, at least the
+        // floor, checked above.
+        let generations = unsafe { generations_in(kind, &caller.words, table, size) }?;
+        no_slot_is_data(
+            kind.name(),
+            view.not_code(kind.name()),
+            size,
+            kind.size(),
+            &caller.words,
+        )?;
         Ok(DescribedRemote {
             caller,
             table,
             size,
             ctx: view.ctx,
+            generations,
             built: None,
             _hold: view.hold.clone(),
         })
@@ -2164,17 +2240,28 @@ impl DescribedRemote {
         self.caller.kind()
     }
 
-    /// Whether the table fills slot `slot`: not null. A slot it leaves
-    /// out answers `GUATIAO_ERR_UNSUPPORTED` when called, so a caller that
-    /// has a default for it runs that instead.
+    /// How many of the kind's generations the provider's table declares,
+    /// counting no further than the description's: as
+    /// [`Remote::generations`].
+    pub fn generations(&self) -> usize {
+        self.generations
+    }
+
+    /// Whether the table fills slot `slot`: it reaches it and it is not
+    /// null. A slot it leaves out, or one of a generation the table was
+    /// built before, answers `GUATIAO_ERR_UNSUPPORTED` when called, so a
+    /// caller that has a default for it runs that instead.
     pub fn implements(&self, slot: usize) -> bool {
         let kind = self.caller.kind();
         if slot >= kind.slots().len() {
             return false;
         }
         let word = kind.word_of(slot);
-        // SAFETY: `new` established the table covers every slot of the
-        // kind's; a pointer-sized slot.
+        if size_of::<KindHeader>() + (word + 1) * size_of::<usize>() > self.size {
+            return false;
+        }
+        // SAFETY: the slot lies within the table's size, checked above; a
+        // pointer-sized slot.
         let f = unsafe {
             self.table
                 .cast::<u8>()

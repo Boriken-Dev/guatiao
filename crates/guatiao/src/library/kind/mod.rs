@@ -61,11 +61,23 @@ pub trait Kind: 'static {
     const NAME: &'static str;
     /// The `repr(C)` table, which starts with a [`KindHeader`].
     type Vtable: 'static;
-    /// The size of [`Kind::Vtable`]: every slot. A table declaring less is
-    /// refused; a larger one has slots appended after these.
+    /// The size of the table's generation 0: the header and every slot the
+    /// kind was born with. A table declaring less is refused. For a kind
+    /// that never grew, the whole of [`Kind::Vtable`].
     const FLOOR: usize;
+    /// The size of [`Kind::Vtable`]: every generation this side knows. A
+    /// table declaring less, built when the kind had fewer generations,
+    /// ends where one of them ends; one declaring more has generations
+    /// appended after these, which this side never reads.
+    const SIZE: usize = size_of::<Self::Vtable>();
+    /// Each generation after the first, in order: where the word that
+    /// starts it sits, in bytes from the table's start, and the hash that
+    /// word holds, which stands for every slot up to that generation's
+    /// last. Empty for a kind that never grew.
+    const GENERATIONS: &'static [(usize, u32)] = &[];
     /// FNV-1a over the shape and every method's name and normalised
-    /// signature, in table order.
+    /// signature, in table order: of a kind that grew, of the slots it was
+    /// born with.
     /// A table carrying another number was built from a different
     /// declaration of this kind.
     ///
@@ -141,6 +153,19 @@ pub trait Kind: 'static {
 
 /// The first eight bytes of every kind table.
 ///
+/// **A kind that grew appends generations.** After the slots the kind was
+/// born with, each later generation starts with one pointer-sized word
+/// holding its hash, then its slots: `<kind>_generation_<n>` in a kind's
+/// header, set to `<KIND>_GENERATION_<n>`. `struct_size` says how far the
+/// table goes, which is where one of its generations ends. A table built
+/// before a generation existed ends before it, and its slots are absent; a
+/// generation whose word is 0 and whose slots are all null is not offered,
+/// which is what a table written for an older header and built against a
+/// newer one holds when its unnamed fields are zero; a word of 0 beside a
+/// filled slot, or one holding another hash, is refused. Write such a
+/// table with designated initialisers (`.greet = my_greet`), so a word a
+/// header adds never shifts a slot.
+///
 /// **A tree answer is built where the caller asks.** A slot whose out
 /// parameter is a `guatiao_value *`, `guatiao_map *` or `guatiao_list *`
 /// finds it holding a carrier, which owns nothing: an empty map or list,
@@ -174,9 +199,11 @@ pub trait Kind: 'static {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KindHeader {
     /// `sizeof` the table as the library compiled it. Always first; a
-    /// table declaring less than its kind's whole table is refused.
+    /// table declaring less than its kind's generation 0, or ending inside
+    /// a generation, is refused.
     pub struct_size: u32,
-    /// [`Kind::FLOOR_HASH`] of the declaration the table was built from.
+    /// [`Kind::FLOOR_HASH`] of the declaration the table was built from:
+    /// the hash of the kind's generation 0.
     pub floor_hash: u32,
 }
 
@@ -190,6 +217,11 @@ impl KindHeader {
         }
     }
 }
+
+/// The word that starts each generation after the first in a table of a
+/// kind that grew: the generation's hash, or 0 when the table does not
+/// offer the generation. `uintptr_t` in C.
+pub type GenerationWord = usize;
 
 /// Why a call across a kind failed, as a provider states it.
 ///
@@ -361,7 +393,7 @@ impl core::error::Error for ProviderError {}
 pub enum KindMismatch {
     /// The provider declares no table for this kind.
     NoTable,
-    /// The table is smaller than the kind's whole table.
+    /// The table is smaller than the kind's generation 0.
     BelowFloor {
         /// What the library declared.
         size: usize,
@@ -394,6 +426,44 @@ pub enum KindMismatch {
         /// The bound.
         limit: usize,
     },
+    /// The table ends inside one of the kind's generations: it is no size
+    /// a table of the kind can have.
+    GenerationSize {
+        /// What the table declares.
+        size: usize,
+        /// Where each generation this side knows ends: a table is one of
+        /// these, or larger than the last.
+        ends: Vec<usize>,
+    },
+    /// The word starting a generation holds another hash: the table's
+    /// author appended other slots there than this side knows.
+    GenerationHash {
+        /// The kind.
+        kind: String,
+        /// Which generation, from 1.
+        generation: usize,
+        /// That generation's hash.
+        expected: u32,
+        /// The word the table holds.
+        found: usize,
+    },
+    /// A word of the table that is not the library's code, which the
+    /// loader let through as a generation's word could be, lies where
+    /// this side's kind has a slot.
+    NotCode {
+        /// The kind.
+        kind: String,
+        /// Where the word lies, in bytes from the table's start.
+        at: usize,
+    },
+    /// The word starting a generation is 0 and one of its slots is filled:
+    /// a table offering a generation writes its hash there.
+    GenerationUnstated {
+        /// The kind.
+        kind: String,
+        /// Which generation, from 1.
+        generation: usize,
+    },
 }
 
 impl core::fmt::Display for KindMismatch {
@@ -420,6 +490,44 @@ impl core::fmt::Display for KindMismatch {
             KindMismatch::TableCopies { limit } => write!(
                 f,
                 "the foreign loader has made {limit} table copies, as many as its settings allow"
+            ),
+            KindMismatch::GenerationSize { size, ends } => {
+                write!(
+                    f,
+                    "the table is {size} bytes, which is where no generation of the kind ends: "
+                )?;
+                for (i, end) in ends.iter().enumerate() {
+                    match i {
+                        0 => write!(f, "{end}")?,
+                        _ if i + 1 == ends.len() => write!(f, " or {end}")?,
+                        _ => write!(f, ", {end}")?,
+                    }
+                }
+                write!(
+                    f,
+                    " bytes, or more than {}",
+                    ends.last().copied().unwrap_or(0)
+                )
+            }
+            KindMismatch::GenerationHash {
+                kind,
+                generation,
+                expected,
+                found,
+            } => write!(
+                f,
+                "generation {generation} of `{kind}` was built from another declaration \
+                 ({found:#010x}, expected {expected:#010x})"
+            ),
+            KindMismatch::NotCode { kind, at } => write!(
+                f,
+                "the table of `{kind}` holds a word at byte {at} that is not the library's code, \
+                 where the kind has a slot"
+            ),
+            KindMismatch::GenerationUnstated { kind, generation } => write!(
+                f,
+                "generation {generation} of `{kind}` fills a slot and its hash word is 0: a table \
+                 offering a generation writes its hash there"
             ),
         }
     }
@@ -498,5 +606,7 @@ pub use self::records::*;
 pub use self::runtime::*;
 pub use self::shim::*;
 
+#[cfg(test)]
+mod generation_tests;
 #[cfg(test)]
 mod tests;
