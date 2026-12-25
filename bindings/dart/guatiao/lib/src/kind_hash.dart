@@ -35,3 +35,31 @@ int kindFloorHash(String kind) {
     calloc.free(out);
   }
 }
+
+/// The hash of generation [generation] (from 1) of the kind whose
+/// description [kind] holds as JSON, computed by the library
+/// (`guatiao_kind_generation_hash`): what that generation's word in a
+/// table holds. [NotFound] for one past the kind's last; [BadValue] names
+/// what in it is not a description.
+int kindGenerationHash(String kind, int generation) {
+  final lib = native.core();
+  final out = calloc<Uint32>();
+  final why = calloc<guatiao_value>();
+  try {
+    final status = using(
+      (arena) => lib.bindings.guatiao_kind_generation_hash(
+        strOf(arena, kind).ref,
+        generation,
+        lib.alloc,
+        out,
+        why,
+      ),
+    );
+    checkStatus(status, Ref.borrowed(why).stringOr(''));
+    return out.value;
+  } finally {
+    lib.bindings.guatiao_value_free(why);
+    calloc.free(why);
+    calloc.free(out);
+  }
+}

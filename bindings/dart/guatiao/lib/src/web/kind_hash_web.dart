@@ -25,3 +25,25 @@ int kindFloorHash(String kind) => withScratch((s) {
     m.call('guatiao_value_free', [why]);
   }
 });
+
+/// The hash of generation [generation] of the kind whose description
+/// [kind] holds as JSON; see the VM's `kindGenerationHash`, which this
+/// matches.
+int kindGenerationHash(String kind, int generation) => withScratch((s) {
+  final m = s.module;
+  final out = s.alloc(4, 4);
+  final why = s.value();
+  try {
+    final status = m.call('guatiao_kind_generation_hash', [
+      s.str(kind),
+      generation,
+      m.defaultAlloc,
+      out,
+      why,
+    ]);
+    checkStatus(status, Ref.borrowed(why).stringOr(''));
+    return m.u32(out);
+  } finally {
+    m.call('guatiao_value_free', [why]);
+  }
+});

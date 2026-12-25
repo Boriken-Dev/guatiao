@@ -38,6 +38,7 @@ final class KindSlot {
     this.required = false,
     this.fallible = false,
     this.sensitive = false,
+    this.since = 0,
   });
 
   /// The slot's field in the C table (`greet_into`).
@@ -53,6 +54,11 @@ final class KindSlot {
   /// and gets it back as a [Value] kept there, a text answer included.
   /// Not part of the floor hash.
   final bool sensitive;
+
+  /// The generation the slot came in: 0 for one the kind was born with,
+  /// else from 1. Such a slot is optional, as a table built before it
+  /// existed has no place for it.
+  final int since;
 }
 
 /// What an object whose holder destroys it, or a provider instance its
@@ -73,7 +79,10 @@ abstract class Kind<R extends KindRemote> {
     required this.floorHash,
     required this.isObject,
     required this.slots,
-  });
+    this.generations = const [],
+  }) {
+    _generationsInOrder(name, slots, generations);
+  }
 
   /// What a descriptor and a registry call it.
   final String name;
@@ -87,13 +96,26 @@ abstract class Kind<R extends KindRemote> {
   /// The slots in table order, `destroy` aside.
   final List<KindSlot> slots;
 
-  /// The table's size in bytes: the header, `destroy`, a word per slot.
-  int get tableSize => _first + _word * slots.length;
+  /// The hash of each generation after the first, for a kind that grew
+  /// (the header's `<KIND>_GENERATION_<n>`, in order); empty for one that
+  /// never grew.
+  final List<int> generations;
+
+  /// The table's size in bytes: the header, `destroy`, a word per slot
+  /// and one before each later generation's slots.
+  int get tableSize => _first + _word * (slots.length + generations.length);
 
   int get _first => _header + (isObject ? _word : 0);
 
-  /// The offset of slot [index] in the table.
-  int offsetOf(int index) => _first + _word * index;
+  /// The offset of slot [index] in the table: past the word of each later
+  /// generation up to its own.
+  int offsetOf(int index) => _first + _word * (index + slots[index].since);
+
+  /// Where each later generation's word sits, in order.
+  late final List<int> _words = [
+    for (var g = 1; g <= generations.length; g++)
+      offsetOf(slots.indexWhere((s) => s.since == g)) - _word,
+  ];
 
   /// A table of this kind whose every slot is null, made once: what a
   /// stand-in remote is over, for a call refused before its method runs.
@@ -104,8 +126,60 @@ abstract class Kind<R extends KindRemote> {
     return table.cast<Void>();
   }();
 
-  /// The smallest table this kind accepts: every slot, [tableSize].
-  int get floor => tableSize;
+  /// The smallest table this kind accepts: generation 0's slots,
+  /// [tableSize] for a kind that never grew.
+  int get floor => _words.isEmpty ? tableSize : _words.first;
+
+  /// How many of this kind's generations the table at [table] declares,
+  /// counting no further than this side's own, reading no more than [size]
+  /// bytes (at least [floor]).
+  ///
+  /// [FloorMismatch] for a size ending inside a generation, a word holding
+  /// another generation's hash (two authors appended different slots), or
+  /// a word of 0 beside a filled slot. A word of 0 with every slot of its
+  /// generation null is a generation not offered: what a table written
+  /// before the kind grew holds when built against a newer header.
+  int _declared(Pointer<Void> table, int size) {
+    if (_words.isEmpty) return 1;
+    int read(int at) => (table.cast<Uint8>() + at).cast<UintPtr>().value;
+    int endOf(int generation) =>
+        generation < _words.length ? _words[generation] : tableSize;
+    final ends = [floor, for (var g = 1; g <= _words.length; g++) endOf(g)];
+    if (size < tableSize && !ends.contains(size)) {
+      throw FloorMismatch(
+        'the $name table is $size bytes, which is where no generation of '
+        'the kind ends: ${ends.sublist(0, ends.length - 1).join(', ')} or '
+        '${ends.last} bytes, or more than ${ends.last}',
+      );
+    }
+    var declared = 1;
+    for (var i = 0; i < _words.length; i++) {
+      final generation = i + 1;
+      final at = _words[i];
+      final end = endOf(generation);
+      if (size < end) break;
+      final found = read(at);
+      if (found == generations[i]) {
+        declared = generation + 1;
+      } else if (found != 0) {
+        throw FloorMismatch(
+          'generation $generation of `$name` was built from another '
+          'declaration (0x${found.toRadixString(16).padLeft(8, '0')}, '
+          'expected 0x${generations[i].toRadixString(16).padLeft(8, '0')})',
+        );
+      } else {
+        for (var slot = at + _word; slot < end; slot += _word) {
+          if (read(slot) != 0) {
+            throw FloorMismatch(
+              'generation $generation of `$name` fills a slot and its hash '
+              'word is 0: a table offering a generation writes its hash there',
+            );
+          }
+        }
+      }
+    }
+    return declared;
+  }
 
   /// A caller's remote over a table of this kind; with [scope], valid for
   /// that call only; [owned], an object the caller destroys. Generated.
@@ -179,6 +253,9 @@ abstract class Kind<R extends KindRemote> {
     table.cast<guatiao_kind_header>().ref
       ..struct_size = tableSize
       ..floor_hash = floorHash;
+    for (final (i, at) in _words.indexed) {
+      (table + at).cast<UintPtr>().value = generations[i];
+    }
     if (isObject) {
       (table + _header).cast<Pointer<Void>>().value = gated(
         _destroyShim.cast(),
@@ -210,6 +287,60 @@ abstract class Kind<R extends KindRemote> {
 
   @override
   String toString() => 'Kind($name)';
+}
+
+/// The slots' generations follow one another, from 1 with none left out,
+/// a later slot is optional, and [generations] holds one hash for each
+/// after the first: what a kind that grew keeps, in the library's words.
+/// [ArgumentError] otherwise.
+void _generationsInOrder(
+  String kind,
+  List<KindSlot> slots,
+  List<int> generations,
+) {
+  var last = 0;
+  for (final (i, slot) in slots.indexed) {
+    final where = '$kind.${slot.name}';
+    final since = slot.since;
+    if (since < 0) {
+      throw ArgumentError('$where: since is $since, not a generation');
+    }
+    if (i == 0 && since > 0) {
+      throw ArgumentError(
+        '$where: since is $since on the first slot: a kind is born with at '
+        'least one slot, of generation 0',
+      );
+    }
+    if (since < last) {
+      throw ArgumentError(
+        '$where is of generation $since, after a slot of generation $last: '
+        "a generation's slots come after every earlier generation's",
+      );
+    }
+    if (since > last + 1) {
+      throw ArgumentError(
+        '$where: since is $since, after generation $last: generations are '
+        'numbered from 1 with none left out',
+      );
+    }
+    if (since > 0 && slot.required) {
+      throw ArgumentError(
+        '$where is required and of generation $since: a slot added after a '
+        'kind was born may be absent, so it is optional',
+      );
+    }
+    last = since;
+  }
+  if (generations.length != last) {
+    throw ArgumentError(
+      last == 0
+          ? '$kind: no slot says `since`: a kind that never grew has no '
+                '`generations`'
+          : '$kind: the slots reach generation $last, and the kind holds '
+                '${generations.length} generation hashes: one for each '
+                'generation after the first',
+    );
+  }
 }
 
 // ---- a caller's remote ----------------------------------------------------
@@ -281,6 +412,8 @@ abstract class KindRemote {
         '${kind.floorHash}',
       );
     }
+    generations = kind._declared(table, smaller);
+    _reach = smaller;
     if (owned) {
       final held = _Owned(table, size, ctx);
       _held = held;
@@ -299,7 +432,16 @@ abstract class KindRemote {
   _Owned? _held;
   bool _closed = false;
 
-  /// Whether the table fills the slot named [slotName] (its C name).
+  /// What both the descriptor and the table declare: nothing past it is read.
+  late final int _reach;
+
+  /// How many of the kind's generations the table declares: 1 for one
+  /// built as the kind was born.
+  late final int generations;
+
+  /// Whether the table fills the slot named [slotName] (its C name): no
+  /// for one it leaves null, and for one of a generation the table was
+  /// built before.
   bool has(String slotName) {
     _checkOpen();
     final index = kind.slots.indexWhere((s) => s.name == slotName);
@@ -315,11 +457,12 @@ abstract class KindRemote {
 
   Pointer<Void> _slotAt(int index) {
     final at = kind.offsetOf(index);
+    if (at + _word > _reach) return nullptr;
     return (table.cast<Uint8>() + at).cast<Pointer<Void>>().value;
   }
 
   /// Slot [index]'s function, for the generated method: [Unsupported]
-  /// when the provider left it null.
+  /// when the provider left it null or its table ends before it.
   Pointer<Void> slot(int index) {
     _checkOpen();
     final fn = _slotAt(index);

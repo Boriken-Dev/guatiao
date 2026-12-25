@@ -7,8 +7,12 @@
 /// an optional slot hashed with the rest, and a refusal naming where.
 library;
 
+import 'dart:convert';
+
 import 'package:guatiao/guatiao.dart' show BadValue;
-import 'package:guatiao/src/kind_describer.dart' show floorHashOf;
+import 'package:guatiao/src/kind_describer.dart'
+    show floorHashOf, generationHashesOf;
+import 'package:guatiao/src/kind_generator.dart' show generateKinds;
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -68,4 +72,83 @@ void main() {
       ),
     );
   });
+
+  test(
+    'each generation of a kind that grew hashes as Rust hashes the '
+    'shared vectors, and what they refuse is refused in their words',
+    () async {
+      final vectors =
+          jsonDecode(
+                await readRepoText([
+                  'crates',
+                  'guatiao-derive',
+                  'tests',
+                  'vectors',
+                  'floor_hash.json',
+                ]),
+              )
+              as Map<String, Object?>;
+      final grown = (vectors['generations']! as List).cast<Map>();
+      expect(grown.length, greaterThanOrEqualTo(2));
+      expect(grown.any((v) => v['object'] == true), isTrue);
+      for (final v in grown) {
+        final slots = [
+          for (final s in v['slots'] as List)
+            (s as Map).cast<String, Object?>(),
+        ];
+        final object = v['object'] as bool;
+        expect(
+          floorHashOf(object, slots),
+          v['floor_hash'],
+          reason: '${v['name']}',
+        );
+        expect(
+          generationHashesOf(object, slots),
+          v['generations'],
+          reason: '${v['name']}',
+        );
+      }
+      final refused = (vectors['generations_refused']! as List).cast<Map>();
+      expect(refused.length, greaterThanOrEqualTo(3));
+      for (final v in refused) {
+        final why = v['why'] as String;
+        final slots = [
+          for (final s in v['slots'] as List)
+            (s as Map).cast<String, Object?>(),
+        ];
+        expect(
+          () => generationHashesOf(v['object'] as bool, slots),
+          throwsA(
+            isA<BadValue>().having(
+              (e) => e.toString(),
+              'message',
+              contains(why),
+            ),
+          ),
+          reason: '${v['name']}',
+        );
+        final document = <String, Object?>{
+          'kinds': [
+            {
+              'name': v['name'],
+              'floor_hash': 1,
+              'object': v['object'],
+              'slots': slots,
+            },
+          ],
+        };
+        expect(
+          () => generateKinds(document),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(why),
+            ),
+          ),
+          reason: '${v['name']}',
+        );
+      }
+    },
+  );
 }

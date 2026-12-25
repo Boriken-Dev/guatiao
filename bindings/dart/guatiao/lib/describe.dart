@@ -44,7 +44,9 @@
 /// snake_case unless [KindName] says; one implementing [ObjectKind] is an
 /// object kind. Its methods are the slots in table order; [optional]
 /// marks one a provider may leave null, wherever it is, and [fallible] one
-/// that can refuse. `///` comments are the docs. The floor hash is the one
+/// that can refuse. A kind that grew marks each slot added after it was
+/// born with [Since] beside [optional] (`@optional @Since(1)`), and the
+/// library hashes each later generation as it hashes the floor. `///` comments are the docs. The floor hash is the one
 /// `#[guatiao::kind]` gives the same slots, computed by the library, unless
 /// [FloorHash] pins one.
 ///
@@ -148,6 +150,16 @@ const Object sensitive = _Mark('sensitive');
 
 /// Marks an optional slot: a provider may leave it null.
 const Object optional = _Mark('optional');
+
+/// Marks a slot added after the kind was born with the generation it came
+/// in, numbered from 1 in the order of the slots, none left out: `@Since(1)`.
+/// Such a slot is [optional] too, as a table built before it existed has
+/// no place for it; one not marked so is refused.
+final class Since {
+  const Since(this.generation);
+
+  final int generation;
+}
 
 final class _Mark {
   const _Mark(this.name);

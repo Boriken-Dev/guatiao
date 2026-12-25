@@ -152,6 +152,73 @@ const Set<String> _keywords = {
   'yield',
 };
 
+/// A kind's `generations`, the hash of each generation after the first,
+/// checked against its slots' `since`: the generations follow one another,
+/// from 1 with none left out, a later slot is optional, and there is one
+/// hash for each generation after the first. Empty for a kind that never
+/// grew. [FormatException] in the library's words otherwise.
+List<int> generationsOf(Map<String, Object?> kind) {
+  final name = kind['name'];
+  final given = kind['generations'];
+  if (given != null &&
+      (given is! List ||
+          given.any((h) => h is! int || h < 0 || h > 0xffffffff))) {
+    throw FormatException('$name: generations is a list of 32-bit hashes');
+  }
+  final generations = [...?(given as List?)?.cast<int>()];
+  var last = 0;
+  for (final (i, s) in (kind['slots'] as List? ?? const []).indexed) {
+    final slot = (s! as Map).cast<String, Object?>();
+    final where = '$name.${slot['name']}';
+    final given = slot['since'];
+    if (given != null && (given is! int || given < 0)) {
+      throw FormatException('$where: since is $given, not a generation');
+    }
+    final since = given as int? ?? 0;
+    if (given == 0) {
+      throw FormatException(
+        '$where: since is 0: a slot the kind was born with says no `since`',
+      );
+    }
+    if (i == 0 && since > 0) {
+      throw FormatException(
+        '$where: since is $since on the first slot: a kind is born with at '
+        'least one slot, of generation 0',
+      );
+    }
+    if (since < last) {
+      throw FormatException(
+        '$where is of generation $since, after a slot of generation $last: '
+        "a generation's slots come after every earlier generation's",
+      );
+    }
+    if (since > last + 1) {
+      throw FormatException(
+        '$where: since is $since, after generation $last: generations are '
+        'numbered from 1 with none left out',
+      );
+    }
+    if (since > 0 && slot['required'] == true) {
+      throw FormatException(
+        '$where is required and of generation $since: a slot added after a '
+        'kind was born may be absent, so it is optional',
+      );
+    }
+    last = since;
+  }
+  if (generations.length != last) {
+    throw FormatException(
+      last == 0
+          ? '$name: no slot says `since`: a kind that never grew has no '
+                '`generations`'
+          : '$name: the slots reach generation $last, and the kind holds '
+                '${generations.length} generation hashes: one for each '
+                'generation after the first',
+    );
+  }
+  return generations;
+}
+
 /// What a remote answers itself: a slot of one of these names is written
 /// with a `_` after it.
 const Set<String> reservedMemberNames = _reserved;
@@ -162,6 +229,7 @@ const Set<String> _reserved = {
   'size',
   'ctx',
   'has',
+  'generations',
   'slot',
   'destroy',
   'isDestroyed',
@@ -702,6 +770,7 @@ final class _Generator {
       for (final s in kind['slots']! as List)
         (s! as Map).cast<String, Object?>(),
     ];
+    final generations = generationsOf(kind);
     claim(n, kindName);
     claim('${n}Remote', kindName);
     claim('${n}Kind', kindName);
@@ -761,10 +830,12 @@ final class _Generator {
       typedefs
         ..add('typedef ${c}C = Uint32 Function(${nativeTypes.join(', ')});')
         ..add('typedef ${c}D = int Function(${dartTypes.join(', ')});');
+      final since = slot['since'] as int? ?? 0;
       slotSpecs.add(
         "KindSlot('$slotName'${isRequired ? ', required: true' : ''}"
         "${fallible ? ', fallible: true' : ''}"
-        "${sensitive ? ', sensitive: true' : ''})",
+        "${sensitive ? ', sensitive: true' : ''}"
+        "${since > 0 ? ', since: $since' : ''})",
       );
 
       // The method a provider implements.
@@ -796,7 +867,9 @@ final class _Generator {
       remote
         ..addAll(
           doc(slot['doc'], '  ', [
-            if (!isRequired)
+            if (!isRequired && (slot['since'] as int? ?? 0) > 0)
+              'Throws `Unsupported` when the provider left it null or its table was built before generation ${slot['since']}: `has(\'$slotName\')` asks first.'
+            else if (!isRequired)
               'Throws `Unsupported` when the provider left it null: `has(\'$slotName\')` asks first.',
           ]),
         )
@@ -917,6 +990,8 @@ final class _Generator {
       '        slots: const [',
       ...[for (final s in slotSpecs) '          $s,'],
       '        ],',
+      if (generations.isNotEmpty)
+        '        generations: const [${generations.join(', ')}],',
       '      );',
       '',
       '  @override',
@@ -982,6 +1057,7 @@ String generateKinds(
 const Set<String> _clientReserved = {
   'callee',
   'has',
+  'generations',
   'invoke',
   'object',
   'alive',
@@ -1160,6 +1236,7 @@ final class _RemoteGenerator {
       for (final s in kind['slots']! as List)
         (s! as Map).cast<String, Object?>(),
     ];
+    generationsOf(kind);
     final methods = _slotNames(slots, kindName, _clientReserved);
     final out = <String>[];
     for (final (i, slot) in slots.indexed) {

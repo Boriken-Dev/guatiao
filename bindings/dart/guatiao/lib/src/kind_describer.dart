@@ -10,10 +10,15 @@ library;
 import 'dart:convert';
 
 import 'kind_generator.dart'
-    show generateKinds, memberNameOf, reservedMemberNames, typeNameOf;
+    show
+        generateKinds,
+        generationsOf,
+        memberNameOf,
+        reservedMemberNames,
+        typeNameOf;
 import 'kind_hash.dart'
     if (dart.library.js_interop) 'web/kind_hash_web.dart'
-    show kindFloorHash;
+    show kindFloorHash, kindGenerationHash;
 import 'status.dart' show BadValue;
 
 /// The document of the kinds [source] declares: every `abstract interface
@@ -54,10 +59,29 @@ String describedText(Map<String, Object?> document) =>
 int floorHashOf(bool object, List<Map<String, Object?>> slots) =>
     kindFloorHash(jsonEncode({'object': object, 'slots': slots}));
 
+/// The hash of each generation after the first of a kind whose slots say
+/// `since`, in order, computed by the library
+/// (`guatiao_kind_generation_hash`): the floor hash's input carried on over
+/// every slot up to that generation's last, what each generation's word in
+/// a table holds. Empty for a kind that never grew; [BadValue] in the
+/// library's words for slots whose generations are out of order. Loads the
+/// library (the module, on the web).
+List<int> generationHashesOf(bool object, List<Map<String, Object?>> slots) {
+  var reached = 0;
+  for (final slot in slots) {
+    final since = slot['since'];
+    if (since is int && since > reached) reached = since;
+  }
+  final text = jsonEncode({'object': object, 'slots': slots});
+  return [for (var g = 1; g <= reached; g++) kindGenerationHash(text, g)];
+}
+
 /// Has the library read each kind of [document] (`guatiao_kind_floor_hash`
 /// reads one as its document reader does), so what no kind may declare, such
 /// as `bytes_mut` on a kind that is not an object kind, is refused before
-/// anything is written from it. Loads the library.
+/// anything is written from it; a kind that grew has its `generations`
+/// checked against its slots and the hashes the library gives them. Loads
+/// the library.
 ///
 /// A [FormatException] names the kind and the place.
 void checkKinds(Map<String, Object?> document) {
@@ -70,6 +94,21 @@ void checkKinds(Map<String, Object?> document) {
       kindFloorHash(jsonEncode(kind));
     } on BadValue catch (e) {
       throw FormatException('kinds[$i]: ${e.message}');
+    }
+    final described = (kind! as Map).cast<String, Object?>();
+    final generations = generationsOf(described);
+    final slots = [
+      for (final s in described['slots']! as List)
+        (s! as Map).cast<String, Object?>(),
+    ];
+    final hashes = generationHashesOf(described['object'] == true, slots);
+    for (final (g, hash) in generations.indexed) {
+      if (hash != hashes[g]) {
+        throw FormatException(
+          'kinds[$i]: generation ${g + 1} of `${described['name']}` hashes to '
+          '${hashes[g]}, and the document says $hash',
+        );
+      }
     }
   }
 }
@@ -617,7 +656,23 @@ final class _Describer {
         refuse(m.at, '$where: two slots of ${d.className} are $slotName');
       }
       var fallibleMark = false, optionalMark = false, sensitiveMark = false;
+      var since = 0;
       for (final a in m.marks) {
+        if (a.name == 'Since') {
+          final arg = a.argument;
+          final n = arg == null || arg.kind != _T.number
+              ? null
+              : int.tryParse(arg.text);
+          if (n == null || n < 1) {
+            refuse(
+              a.at,
+              '@Since takes the generation the slot came in, from 1',
+            );
+          }
+          if (since > 0) refuse(a.at, '@Since is written twice');
+          since = n;
+          continue;
+        }
         if (a.argument != null) refuse(a.at, '@${a.name} takes no argument');
         switch (a.name) {
           case 'fallible':
@@ -630,14 +685,22 @@ final class _Describer {
             refuse(
               a.at,
               '@${a.name} is not a mark of a slot '
-              '(@fallible, @optional, @sensitive)',
+              '(@fallible, @optional, @sensitive, @Since)',
             );
         }
+      }
+      if (since > 0 && !optionalMark) {
+        refuse(
+          m.at,
+          '$where is of generation $since: a slot added after a kind was '
+          'born may be absent, so it is optional; mark it @optional',
+        );
       }
       final slot = <String, Object?>{
         'name': slotName,
         'required': !optionalMark,
         'fallible': fallibleMark,
+        if (since > 0) 'since': since,
         'args': [
           for (final (name, t) in m.params) arg(name, t, '$where($name)'),
         ],
@@ -651,8 +714,10 @@ final class _Describer {
     // The library reads the kind whether or not its hash is pinned: what no
     // kind may declare is refused there.
     int floor;
+    List<int> generations;
     try {
       floor = floorHashOf(d.object, slots);
+      generations = generationHashesOf(d.object, slots);
     } on BadValue catch (e) {
       refuse(d.at, '${d.className}: ${e.message}');
     }
@@ -670,6 +735,7 @@ final class _Describer {
     return {
       'name': kindName(d),
       'floor_hash': floor,
+      if (generations.isNotEmpty) 'generations': generations,
       'object': d.object,
       if (d.doc != null) 'doc': d.doc,
       'slots': slots,

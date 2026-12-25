@@ -403,6 +403,39 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_kind_generation_hash(
+    guatiao_str kind,
+    int generation,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<ffi.Uint32> out,
+    ffi.Pointer<guatiao_value> why,
+  ) {
+    return _guatiao_kind_generation_hash(kind, generation, alloc, out, why);
+  }
+
+  late final _guatiao_kind_generation_hashPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            guatiao_str,
+            ffi.Uint32,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<ffi.Uint32>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_kind_generation_hash');
+  late final _guatiao_kind_generation_hash = _guatiao_kind_generation_hashPtr
+      .asFunction<
+        int Function(
+          guatiao_str,
+          int,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<ffi.Uint32>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
   int guatiao_list_clear(ffi.Pointer<guatiao_value> node) {
     return _guatiao_list_clear(node);
   }
