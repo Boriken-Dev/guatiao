@@ -205,7 +205,7 @@ function declareKind(kind: KindDescription, names: ReadonlyMap<string, string>):
     const named = argNames(slot.args ?? [], where);
     const args = (slot.args ?? []).map((arg, i) => ({ name: named[i]!, ...spellArg(arg, names, `${where} argument ${i}`) }));
     const answer = spellAnswer(slot.answer, names, `${where} answer`, slot.sensitive === true);
-    impl.push(...docComment(slot.doc, '  '));
+    impl.push(...docComment(slot.doc, '  ', slot.since ? [`@since ${slot.since}`] : []));
     impl.push(`  ${method}${slot.required ? '' : '?'}(${args.map((a) => `${a.name}: ${a.method}`).join(', ')}): ${answer.method};`);
     const lacking = slot.required ? [] : ['Throws `Unsupported` when the table lacks it: `has()` asks first.'];
     remote.push(...docComment(slot.doc, '  ', lacking));

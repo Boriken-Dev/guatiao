@@ -353,12 +353,21 @@ class Reader {
     });
     const answer = this.#type(m.type, 'answer', `${where} answer`);
     const optional = m.postfixToken?.kind === SyntaxKind.QuestionToken;
+    const sinceTag = this.tag(m, 'since');
+    const since = sinceTag === undefined ? 0 : Number(sinceTag);
+    if (sinceTag !== undefined && (!/^\d+$/.test(sinceTag) || since < 1)) {
+      this.refuse(m, `${where}: @since is the generation the slot came in, from 1, not ${sinceTag || 'nothing'}`);
+    }
+    if (since > 0 && !optional) {
+      this.refuse(m, `${where} is of generation ${since}: a slot added after a kind was born may be absent, so it is optional; write ${method}?(...)`);
+    }
     const sensitive = this.tag(m, 'sensitive') !== undefined || answer.sensitive === true;
     const docText = this.doc(m);
     return {
       name: slot,
       required: !optional,
       fallible: this.tag(m, 'throws') !== undefined,
+      ...(since > 0 ? { since } : {}),
       args,
       ...(answer.desc === 'void' ? {} : { answer: answer.desc }),
       ...(sensitive ? { sensitive: true } : {}),
@@ -381,8 +390,10 @@ class Reader {
     // The library reads the kind whether or not its hash is pinned: what no
     // kind may declare is refused there.
     let floorHash: number;
+    let generations: number[];
     try {
       floorHash = floorHashOf(object, slots);
+      generations = generationHashesOf(object, slots);
     } catch (error) {
       if (!(error instanceof BadValue)) throw error;
       return this.refuse(decl, `${label}: ${error.message}`);
@@ -392,8 +403,24 @@ class Reader {
       floorHash = Number(pinned);
       if (!/^\d+$/.test(pinned) || floorHash > 0xffffffff) this.refuse(decl, `${label}: @floorHash is a 32-bit unsigned integer, not ${pinned}`);
     }
+    // A kind whose floor hash is pinned pins its generations' too, as its header writes them.
+    const pinnedGenerations = this.tag(decl, 'generations');
+    if (pinnedGenerations !== undefined) {
+      const words = pinnedGenerations.split(/[\s,]+/).filter(Boolean);
+      if (words.length !== generations.length || words.some((w) => !/^\d+$/.test(w) || Number(w) > 0xffffffff)) {
+        this.refuse(decl, `${label}: @generations is a 32-bit unsigned hash for each of its ${generations.length} later generations, not ${pinnedGenerations || 'nothing'}`);
+      }
+      generations = words.map(Number);
+    }
     const docText = this.doc(decl);
-    return { name, floor_hash: floorHash, object, ...(docText === undefined ? {} : { doc: docText }), slots };
+    return {
+      name,
+      floor_hash: floorHash,
+      ...(generations.length ? { generations } : {}),
+      object,
+      ...(docText === undefined ? {} : { doc: docText }),
+      slots,
+    };
   }
 
   /** The kinds queued so far, each described once, then those their slots reach. */
@@ -428,6 +455,39 @@ export function floorHashOf(object: boolean, slots: readonly KindDescription['sl
       raiseForStatus(status, n.u32(why, VALUE.tag) === Tag.STRING ? n.stringText(why + BigInt(VALUE.payload)) : '');
     }
     return n.u32(out);
+  } finally {
+    n.freeNode(why);
+    n.release(why);
+    n.release(out);
+  }
+}
+
+/**
+ * The hash of each generation after the first of a kind whose slots say
+ * `since`, in order, computed by the library
+ * (`guatiao_kind_generation_hash`): the floor hash's input carried on over
+ * every slot up to that generation's last, what each generation's word in
+ * a table holds. Empty for a kind that never grew; a `BadValue` in the
+ * library's words for slots whose generations are out of order. Loads the
+ * library.
+ */
+export function generationHashesOf(object: boolean, slots: readonly KindDescription['slots'][number][]): number[] {
+  const reached = Math.max(0, ...slots.map((s) => s.since ?? 0));
+  if (reached === 0) return [];
+  const lib = n.core();
+  const out = n.alloc(4);
+  const why = n.alloc(SIZE.value);
+  const text = n.str(JSON.stringify({ object, slots }));
+  try {
+    const hashes: number[] = [];
+    for (let generation = 1; generation <= reached; generation += 1) {
+      const status = lib.fn.guatiao_kind_generation_hash!(text, generation, lib.alloc, out, why);
+      if (status !== Status.OK) {
+        raiseForStatus(status, n.u32(why, VALUE.tag) === Tag.STRING ? n.stringText(why + BigInt(VALUE.payload)) : '');
+      }
+      hashes.push(n.u32(out));
+    }
+    return hashes;
   } finally {
     n.freeNode(why);
     n.release(why);

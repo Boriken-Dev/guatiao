@@ -112,6 +112,12 @@ export interface MethodSpec {
   readonly doc?: string;
   /** The arguments' names, for the description (default `arg0`, `arg1`, ...). */
   readonly argNames?: readonly string[];
+  /**
+   * The generation the slot came in, for a slot added after the kind was
+   * born: from 1, in the order of the slots, none left out. Such a slot is
+   * optional: a table built before it existed has no place for it.
+   */
+  readonly since?: number;
 }
 
 export type Methods = { readonly [name: string]: MethodSpec };
@@ -129,9 +135,14 @@ export interface Kind<M extends Methods = Methods, O extends boolean = boolean> 
   /** What the kind is, for the description. */
   readonly doc?: string;
   readonly methods: M;
-  /** The table's size in bytes: the header, `destroy`, a word per slot. */
+  /**
+   * The hash of each generation after the first, for a kind that grew (the
+   * header's `<KIND>_GENERATION_<n>`, in order); empty for one that never grew.
+   */
+  readonly generations: readonly number[];
+  /** The table's size in bytes: the header, `destroy`, a word per slot and per later generation. */
   readonly tableSize: number;
-  /** The smallest table this kind accepts: every slot, `tableSize`. */
+  /** The smallest table this kind accepts: generation 0's slots, `tableSize` for a kind that never grew. */
   readonly floor: number;
   /** A caller's handle on a table of this kind, over `ctx`. */
   bind(table: bigint, size: number, ctx: bigint | null): Remote<Kind<M, O>>;
@@ -190,6 +201,8 @@ export interface Slot<S extends MethodSpec = MethodSpec> {
   doc(text: string): Slot<S>;
   /** The arguments' names, in order, for the description. */
   named(...names: string[]): Slot<S>;
+  /** A slot added in generation `generation`, from 1: optional, as an older table lacks it. */
+  since(generation: number): Slot<Omit<S, 'since'> & { readonly since: number }>;
 }
 
 /** A class extending `Kind`, as a type: its static fields. */
@@ -200,6 +213,8 @@ export interface KindClass {
   readonly kind?: string;
   readonly object?: boolean;
   readonly doc?: string;
+  /** The hash of each generation after the first, for a kind that grew. */
+  readonly generations?: readonly number[];
 }
 
 /** Anything naming a kind: a value `kind()` or `kindsOf()` made, or a class extending `Kind`. */
@@ -265,8 +280,13 @@ export interface RemoteBase<K> {
   readonly table: bigint;
   readonly size: number;
   readonly ctx: bigint | null;
-  /** Whether the table carries the slot for `name`. */
+  /**
+   * Whether the table carries the slot for `name`: no for one it leaves
+   * null, and for one of a generation the table was built before.
+   */
   has(name: keyof MethodsOf<K> & string): boolean;
+  /** How many of the kind's generations the table declares: 1 for one built as the kind was born. */
+  readonly generations: number;
 }
 
 /** A caller's handle on a table of `K`. */
@@ -1256,6 +1276,8 @@ interface ResolvedSlot {
   readonly required: boolean;
   readonly fallible: boolean;
   readonly sensitive: boolean;
+  /** The generation the slot came in: 0 for one the kind was born with. */
+  readonly since: number;
   /** The slot's C argument types, `ctx` first, for its koffi prototype. */
   readonly cTypes: readonly string[];
 }
@@ -1273,9 +1295,61 @@ function protoOf(slot: ResolvedSlot): unknown {
 }
 
 /** Names a remote answers itself, so no method may be called them. `close` and `closed` are not: an object kind may have slots of those names, which then shadow the handle's own, and `destroy()` is always its end. */
-const RESERVED = new Set(['has', 'destroy', 'kind', 'ctx', 'size', 'table', 'then', 'constructor']);
+const RESERVED = new Set(['has', 'destroy', 'kind', 'ctx', 'size', 'table', 'generations', 'then', 'constructor']);
 
 let kindIds = 0;
+
+/** A later generation's word in a table: where it sits, and the hash it holds. */
+interface GenerationWord {
+  readonly offset: number;
+  readonly hash: number;
+}
+
+function sinceOf(given: unknown, where: string): number {
+  if (given === undefined) return 0;
+  if (!Number.isInteger(given) || (given as number) < 0) throw new TypeError(`${where}: since is ${String(given)}, not a generation`);
+  if (given === 0) throw new TypeError(`${where}: since is 0: a slot the kind was born with says no \`since\``);
+  return given as number;
+}
+
+/**
+ * The slots' generations follow one another, from 1 with none left out, a
+ * later slot is optional, and `generations` holds one hash for each after
+ * the first: what a kind that grew keeps, in the library's words.
+ */
+function generationsInOrder(kind: string, slots: readonly ResolvedSlot[], generations: readonly number[]): void {
+  let last = 0;
+  slots.forEach((slot, i) => {
+    const where = `${kind}.${slot.name}`;
+    if (i === 0 && slot.since > 0) {
+      throw new TypeError(`${where}: since is ${slot.since} on the first slot: a kind is born with at least one slot, of generation 0`);
+    }
+    if (slot.since < last) {
+      throw new TypeError(
+        `${where} is of generation ${slot.since}, after a slot of generation ${last}: a generation's slots come after every earlier generation's`,
+      );
+    }
+    if (slot.since > last + 1) {
+      throw new TypeError(`${where}: since is ${slot.since}, after generation ${last}: generations are numbered from 1 with none left out`);
+    }
+    if (slot.since > 0 && slot.required) {
+      throw new TypeError(
+        `${where} is required and of generation ${slot.since}: a slot added after a kind was born may be absent, so it is optional`,
+      );
+    }
+    last = slot.since;
+  });
+  if (generations.length !== last) {
+    throw new TypeError(
+      last === 0
+        ? `${kind}: no slot says \`since\`: a kind that never grew has no \`generations\``
+        : `${kind}: the slots reach generation ${last}, and the kind holds ${generations.length} generation hashes: one for each generation after the first`,
+    );
+  }
+  for (const hash of generations) {
+    if (!Number.isInteger(hash) || hash < 0 || hash > 0xffffffff) throw new TypeError(`${kind}: a generation's hash is a 32-bit unsigned integer, not ${hash}`);
+  }
+}
 
 /** @internal */
 export class KindImpl implements Kind<Methods, boolean> {
@@ -1286,6 +1360,9 @@ export class KindImpl implements Kind<Methods, boolean> {
   readonly doc: string | undefined;
   readonly methods: Methods;
   readonly slots: readonly ResolvedSlot[];
+  readonly generations: readonly number[];
+  /** Each later generation's word, in order. */
+  readonly words: readonly GenerationWord[];
   readonly tableSize: number;
   readonly floor: number;
   readonly destroyOffset: number | undefined;
@@ -1295,7 +1372,10 @@ export class KindImpl implements Kind<Methods, boolean> {
   readonly #remoteClass: new (raw: RawObject, scope?: Scope) => RemoteImpl;
   readonly #handleClass: new (raw: RawObject) => RemoteImpl;
 
-  constructor(name: string, spec: { floorHash: number; object?: boolean; doc?: string; methods: Methods }) {
+  constructor(
+    name: string,
+    spec: { floorHash: number; object?: boolean; doc?: string; methods: Methods; generations?: readonly number[] },
+  ) {
     if (typeof name !== 'string' || !name) throw new TypeError('a kind has a name');
     if (!Number.isInteger(spec.floorHash) || spec.floorHash < 0 || spec.floorHash > 0xffffffff) {
       throw new TypeError(`${name}: floorHash is the header's <table>_FLOOR_HASH, a 32-bit unsigned integer`);
@@ -1311,6 +1391,8 @@ export class KindImpl implements Kind<Methods, boolean> {
       offset += WORD;
     }
     const slots: ResolvedSlot[] = [];
+    const generations = [...(spec.generations ?? [])];
+    const words: GenerationWord[] = [];
     for (const [methodName, method] of Object.entries(spec.methods)) {
       if (RESERVED.has(methodName) || methodName in Object.prototype) {
         throw new TypeError(`${name}.${methodName}: the name is a remote's own; name it otherwise, a slot is found by position`);
@@ -1358,6 +1440,12 @@ export class KindImpl implements Kind<Methods, boolean> {
       const sensitive = method.sensitive === true;
       if (sensitive && answer !== undefined) answer = sensitiveAnswer(answer);
       const cTypes = ['void *', ...args.map((a) => a.cArg!), ...(answer ? ['void *'] : []), ...(method.fallible ? ['void *'] : [])];
+      const since = sinceOf(method.since, `${name}.${methodName}`);
+      // A later generation starts with the word holding its hash.
+      if (since > words.length && since <= generations.length) {
+        words.push({ offset, hash: generations[since - 1]! });
+        offset += WORD;
+      }
       const slot: ResolvedSlot = {
         name: methodName,
         index: slots.length,
@@ -1367,15 +1455,19 @@ export class KindImpl implements Kind<Methods, boolean> {
         required: method.required === true,
         fallible: method.fallible === true,
         sensitive,
+        since,
         cTypes,
       };
       slots.push(slot);
       offset += WORD;
     }
     if (slots.length === 0) throw new TypeError(`${name}: a kind needs at least one slot; an empty table serves nothing`);
+    generationsInOrder(name, slots, generations);
     this.slots = slots;
+    this.generations = Object.freeze(generations);
+    this.words = Object.freeze(words);
     this.tableSize = offset;
-    this.floor = offset;
+    this.floor = words[0]?.offset ?? offset;
     // Registered now, once per slot: koffi cannot register a callback from
     // inside one, and a table is often first served from inside a call.
     refuseInsideACall(`the ${name} kind`);
@@ -1462,6 +1554,7 @@ function slotOf(spec: MethodSpec): Slot {
     sensitive: () => slotOf({ ...spec, sensitive: true }),
     doc: (text: string) => slotOf({ ...spec, doc: text }),
     named: (...names: string[]) => slotOf({ ...spec, argNames: names }),
+    since: (generation: number) => slotOf({ ...spec, since: generation }),
   };
   return Object.freeze(made) as unknown as Slot;
 }
@@ -1508,6 +1601,7 @@ function describeClass(cls: KindClass & { readonly name: string }): KindImpl {
     floorHash: cls.floorHash,
     object: cls.object === true,
     ...(cls.doc === undefined ? {} : { doc: cls.doc }),
+    ...(cls.generations === undefined ? {} : { generations: cls.generations }),
     methods,
   });
   fromClasses.set(cls, found);
@@ -1520,12 +1614,16 @@ function describeClass(cls: KindClass & { readonly name: string }): KindImpl {
 export interface KindDescription {
   readonly name: string;
   readonly floor_hash: number;
+  /** The hash of each generation after the first, for a kind that grew. */
+  readonly generations?: readonly number[];
   readonly object?: boolean;
   readonly doc?: string;
   readonly slots: readonly {
     readonly name: string;
     readonly required?: boolean;
     readonly fallible?: boolean;
+    /** The generation the slot came in, for one added after the kind was born. */
+    readonly since?: number;
     readonly sensitive?: boolean;
     readonly args?: readonly TypeDescription[];
     readonly answer?: TypeDescription;
@@ -1643,16 +1741,20 @@ function fromDescription(description: KindDescription, kindNamed: (name: string)
       ...(slot.sensitive === true ? { sensitive: true } : {}),
       ...(slot.answer === undefined ? {} : { answer: shapeOf(slot.answer, `${where} answer`, true, kindNamed) }),
       ...(slot.doc === undefined ? {} : { doc: slot.doc }),
+      ...(slot.since === undefined ? {} : { since: sinceOf(slot.since, where) }),
       argNames: (slot.args ?? []).map((a: TypeDescription, i: number) => a.name ?? `arg${i}`),
     };
     const method = methodName(slot.name);
     if (method in methods) throw new TypeError(`${where}: two slots are ${method} in JavaScript`);
     methods[method] = spec;
   }
+  const generations = description.generations;
+  if (generations !== undefined && !Array.isArray(generations)) throw new TypeError(`${name}: generations is a list of hashes`);
   return new KindImpl(name, {
     floorHash: description.floor_hash,
     object: description.object === true,
     ...(description.doc === undefined ? {} : { doc: description.doc }),
+    ...(generations === undefined ? {} : { generations }),
     methods,
   });
 }
@@ -1816,6 +1918,7 @@ export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
         name,
         required: slot.required,
         fallible: slot.fallible,
+        ...(slot.since > 0 ? { since: slot.since } : {}),
         args: slot.args.map((shape, j) => ({ name: spec.argNames?.[j] ?? `arg${j}`, ...shape.describe() })),
         ...(slot.answer === undefined ? {} : { answer: slot.answer.describe() }),
         ...(slot.sensitive ? { sensitive: true } : {}),
@@ -1825,6 +1928,7 @@ export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
     described.push({
       name: impl.name,
       floor_hash: impl.floorHash,
+      ...(impl.generations.length ? { generations: [...impl.generations] } : {}),
       object: impl.isObject,
       ...(impl.doc === undefined ? {} : { doc: impl.doc }),
       slots,
@@ -1837,6 +1941,51 @@ export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
 
 const handles = new FinalizationRegistry<RawObject>((raw) => destroyRaw(raw));
 
+/**
+ * How many of `kind`'s generations the table at `table` declares, counting
+ * no further than the kind's own, reading no more than `size` bytes (at
+ * least the floor). `FloorMismatch` for a size ending inside a generation,
+ * a word holding another generation's hash (two authors appended different
+ * slots), or a word of 0 beside a filled slot. A word of 0 with every slot
+ * of its generation null is a generation not offered: what a table written
+ * before the kind grew holds when built against a newer header.
+ */
+function declaredGenerations(kind: KindImpl, table: bigint, size: number): number {
+  const words = kind.words;
+  if (words.length === 0) return 1;
+  const endOf = (generation: number): number => words[generation]?.offset ?? kind.tableSize;
+  const ends = [kind.floor, ...words.map((_w, i) => endOf(i + 1))];
+  if (size < kind.tableSize && !ends.includes(size)) {
+    const last = ends.at(-1)!;
+    throw new FloorMismatch(
+      `the ${kind.name} table is ${size} bytes, which is where no generation of the kind ends: ${ends.slice(0, -1).join(', ')} or ${last} bytes, or more than ${last}`,
+    );
+  }
+  let declared = 1;
+  for (const [i, word] of words.entries()) {
+    const generation = i + 1;
+    const end = endOf(generation);
+    if (size < end) break;
+    const found = n.ptrAt(table, word.offset);
+    if (found === BigInt(word.hash)) {
+      declared = generation + 1;
+    } else if (found !== 0n) {
+      throw new FloorMismatch(
+        `generation ${generation} of \`${kind.name}\` was built from another declaration (0x${found.toString(16).padStart(8, '0')}, expected 0x${word.hash.toString(16).padStart(8, '0')})`,
+      );
+    } else {
+      for (let at = word.offset + WORD; at < end; at += WORD) {
+        if (n.ptrAt(table, at) !== 0n) {
+          throw new FloorMismatch(
+            `generation ${generation} of \`${kind.name}\` fills a slot and its hash word is 0: a table offering a generation writes its hash there`,
+          );
+        }
+      }
+    }
+  }
+  return declared;
+}
+
 /** @internal */
 export class RemoteImpl {
   readonly kind: KindImpl;
@@ -1844,6 +1993,10 @@ export class RemoteImpl {
   readonly size: number;
   readonly ctx: bigint | null;
   readonly isHandle: boolean;
+  /** How many of the kind's generations the table declares. */
+  readonly generations: number;
+  /** What both the descriptor and the table declare: nothing past it is read. */
+  readonly #reach: number;
   readonly #scope: Scope | undefined;
   readonly #fns = new Map<number, (...args: unknown[]) => number>();
   #open = true;
@@ -1858,6 +2011,8 @@ export class RemoteImpl {
     if (hash !== kind.floorHash) {
       throw new FloorMismatch(`the table's floor hash ${hash} is not the ${kind.name} kind's ${kind.floorHash}`);
     }
+    this.generations = declaredGenerations(kind, raw.table, declared);
+    this.#reach = declared;
     this.kind = kind;
     this.table = raw.table;
     this.size = raw.size;
@@ -1873,6 +2028,7 @@ export class RemoteImpl {
   }
 
   #slotFn(slot: ResolvedSlot): ((...args: unknown[]) => number) | undefined {
+    if (slot.offset + WORD > this.#reach) return undefined;
     const ptr = n.ptrAt(this.table, slot.offset);
     if (!ptr) return undefined;
     let fn = this.#fns.get(slot.index);
@@ -2183,6 +2339,7 @@ export function tableFor(kind: KindImpl, target: object, what = 'the object'): b
   n.setU32(table, KIND_HEADER.structSize, kind.tableSize);
   n.setU32(table, KIND_HEADER.floorHash, kind.floorHash);
   if (kind.destroyOffset !== undefined) n.setPtr(table, kind.destroyOffset, kind.destroyShim!);
+  for (const word of kind.words) n.setPtr(table, word.offset, BigInt(word.hash));
   kind.slots.forEach((slot, i) => {
     if (has[i]) n.setPtr(table, slot.offset, kind.shims[i]!);
   });
