@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A kind that grew**: a description's `since` and `generations` are
+  read and written (`KindSlot(since:)`, `Kind(generations:)`), a slot
+  declared `@optional @Since(n)` in Dart is of generation `n`, a table
+  served from Dart carries every generation's hash word, and a table read
+  from another language is checked word by word, `KindRemote.generations`
+  and `has` answering for one built before a later generation; on the VM
+  and the web, the hashes from `guatiao_kind_generation_hash`.
+
 - `code_assets` 2.x is accepted beside 1.x, so an app whose other packages
   need it resolves without an override.
 - **`validate(schema, value)`**: `null` when the JSON Schema accepts the

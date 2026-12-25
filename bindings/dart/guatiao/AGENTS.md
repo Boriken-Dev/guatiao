@@ -396,8 +396,8 @@ either).
 
 Native platforms only. **A kind is never declared by hand.** A kind
 crate commits its kinds' description beside their C header
-(`<crate>.kinds.json`: `{kinds: [{name, floor_hash, object,
-slots: [{name, required, fallible, args, answer}]}]}`, the format on the
+(`<crate>.kinds.json`: `{kinds: [{name, floor_hash, object, generations,
+slots: [{name, required, fallible, since, args, answer}]}]}`, the format on the
 docs site's encodings page), and
 
 ```text
@@ -463,7 +463,10 @@ interface class` of the file is a kind, in the order written, named in
 snake_case (`SoundLevel` is `sound_level`; `@KindName('x')` says
 otherwise); `implements ObjectKind` makes an object kind. Its methods are
 the slots in table order: `@optional` marks one a provider may leave
-null, wherever it is, `@fallible` one that can refuse; a method's name in snake_case is the
+null, wherever it is, `@fallible` one that can refuse, `@optional
+@Since(n)` one added in generation `n` of a kind that grew (after every
+slot of an earlier generation; `@Since` without `@optional` is refused, a
+slot added after a kind was born may be absent); a method's name in snake_case is the
 slot's (capitals in a row refused). `///` comments are the docs. The floor
 hash is the one `#[guatiao::kind]` gives the same slots, computed by the
 library (`guatiao_kind_floor_hash`, so describing loads it; `@FloorHash(n)`
@@ -487,11 +490,30 @@ would refuse.
 | `void` | no answer |
 
 **A remote** (`KindRemote`): a method per slot, `has(slotName)` (the C
-name: `has('greet_into')`), `kind`, `table`, `size`, `ctx`, `destroy()`
+name: `has('greet_into')`; false for a slot past the table's reach),
+`generations` (how many of its kind's generations the table declares),
+`kind`, `table`, `size`, `ctx`, `destroy()`
 (destroys an object this side owns, once; does nothing otherwise),
 `isDestroyed`; a kind's slots may be named `close` or `isClosed`. A slot the provider left null throws `Unsupported`; a refusal
 throws its status's `GuatiaoException` with the provider's words.
 A handle dropped unclosed is destroyed when it is collected.
+
+**A kind that grew.** Generated code declares a later slot as
+`KindSlot(..., since: n)` and the kind's hashes as `generations: [..]`,
+one per generation after the first; a kind that never grew writes
+neither, and its code is what it was. A table built from Dart writes every
+generation's hash word before its slots, the slots a provider does not
+serve null. A table read from elsewhere is checked as the Rust runtime
+checks it: a word equal to its generation's hash declares it, a word of 0
+with every slot after it null declares nothing from there, and a size
+ending inside a generation, a word of another hash, or a word of 0 beside
+a filled slot is refused (`FloorMismatch`, naming the kind, the
+generation and the sizes); a table built before generation `n` answers
+`has` false and `Unsupported` for its slots. `generateKinds` and
+`describeDeclarations` refuse a document whose generations are out of
+order or whose `generations` do not hold one hash per later generation,
+and `checkKinds` compares each with the library's
+(`guatiao_kind_generation_hash`).
 
 **A Dart object as an object of a kind**: any object implementing the
 kind's interface (and the optional ones it serves). Its table is built
