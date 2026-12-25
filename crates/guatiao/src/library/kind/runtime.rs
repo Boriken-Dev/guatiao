@@ -1429,6 +1429,15 @@ impl RawObject {
         // SAFETY: an owned object's table, by `from_raw`'s contract.
         unsafe { caller.declared(self.raw.table, self.raw.size) }.map(|(_, g)| g)
     }
+
+    /// Whether the object's table fills slot `slot` of `caller`'s kind: the
+    /// table is of the kind, as a call checks it, reaches the slot and
+    /// does not leave it null. No for a slot of a generation the table was
+    /// built before, as calling it answers `GUATIAO_ERR_UNSUPPORTED`.
+    pub fn implements(&self, caller: &Caller, slot: usize) -> bool {
+        // SAFETY: an owned object's table, by `from_raw`'s contract.
+        unsafe { caller.implements_raw(self.raw.table, self.raw.size, slot) }
+    }
 }
 
 impl Drop for RawObject {
@@ -1492,6 +1501,13 @@ impl<'a> LentObject<'a> {
         unsafe { caller.declared(self.raw.table, self.raw.size) }.map(|(_, g)| g)
     }
 
+    /// Whether the lent object's table fills slot `slot` of `caller`'s
+    /// kind: as [`RawObject::implements`].
+    pub fn implements(&self, caller: &Caller, slot: usize) -> bool {
+        // SAFETY: a lent object's table, by `from_raw`'s contract.
+        unsafe { caller.implements_raw(self.raw.table, self.raw.size, slot) }
+    }
+
     /// Runs `f` with a handle on the lent object that another thread may
     /// call while `f` runs (an engine's own thread, while this one waits),
     /// and that refuses every call once `f` returns.
@@ -1549,6 +1565,25 @@ impl LentHandle {
         // SAFETY: the lent object's table and `ctx`, alive while the lend
         // lasts, which the read side held across the call guarantees.
         unsafe { caller.call_raw(raw.table, raw.size, raw.ctx, slot, args) }
+    }
+
+    /// How many of `caller`'s kind's generations the lent object's table
+    /// declares, as [`RawObject::generations`]; `GUATIAO_ERR_GONE` after
+    /// the lend.
+    pub fn generations(&self, caller: &Caller) -> Result<usize, ProviderError> {
+        self.lend(|lent| match lent {
+            Some(lent) => lent.generations(caller),
+            None => Err(ProviderError::new(
+                Status::GUATIAO_ERR_GONE,
+                "the object was lent for a call that has returned",
+            )),
+        })
+    }
+
+    /// Whether the lent object's table fills slot `slot` of `caller`'s
+    /// kind, as [`RawObject::implements`]; no after the lend.
+    pub fn implements(&self, caller: &Caller, slot: usize) -> bool {
+        self.lend(|lent| lent.is_some_and(|lent| lent.implements(caller, slot)))
     }
 
     /// The lent object, passed on to a slot that takes a lent object, for
@@ -1733,6 +1768,35 @@ impl Caller {
         let generations = unsafe { generations_in(kind, &self.words, table, declared) }
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
         Ok((declared, generations))
+    }
+
+    /// Whether a table of this kind fills slot `slot`: the table checked as
+    /// a call checks it, reaching the slot, which is not null.
+    ///
+    /// # Safety
+    ///
+    /// As [`call_raw`](Self::call_raw).
+    unsafe fn implements_raw(&self, table: *const c_void, size: usize, slot: usize) -> bool {
+        if slot >= self.kind.slots().len() {
+            return false;
+        }
+        // SAFETY: forwarded.
+        let Ok((declared, _)) = (unsafe { self.declared(table, size) }) else {
+            return false;
+        };
+        let word = self.kind.word_of(slot);
+        if size_of::<KindHeader>() + (word + 1) * size_of::<usize>() > declared {
+            return false;
+        }
+        // SAFETY: within the declared size, a pointer-sized slot.
+        let f = unsafe {
+            table
+                .cast::<u8>()
+                .add(size_of::<KindHeader>() + word * size_of::<usize>())
+                .cast::<Option<unsafe extern "C" fn()>>()
+                .read_unaligned()
+        };
+        f.is_some()
     }
 
     /// Calls slot `slot` of a table of this kind.

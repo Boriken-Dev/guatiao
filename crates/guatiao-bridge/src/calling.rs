@@ -44,6 +44,33 @@ impl Held {
         }
     }
 
+    /// How many of `caller`'s kind's generations the held table declares:
+    /// 1 for one built as the kind was born. `GUATIAO_ERR_GONE` for an
+    /// object handed on or closed, or lent for a call that has returned.
+    pub fn generations(&self, caller: &Caller) -> Result<usize, ProviderError> {
+        match self {
+            Held::Provider(remote) => Ok(remote.generations()),
+            Held::Object(Some(object)) => object.generations(caller),
+            Held::Object(None) => Err(ProviderError::new(
+                Status::GUATIAO_ERR_GONE,
+                "the object was handed over or closed",
+            )),
+            Held::Lent(handle) => handle.generations(caller),
+        }
+    }
+
+    /// Whether the held table fills slot `slot`: no for one it leaves
+    /// null, one of a generation it was built before, and anything held no
+    /// longer.
+    pub fn implements(&self, caller: &Caller, slot: usize) -> bool {
+        match self {
+            Held::Provider(remote) => remote.implements(slot),
+            Held::Object(Some(object)) => object.implements(caller, slot),
+            Held::Object(None) => false,
+            Held::Lent(handle) => handle.implements(caller, slot),
+        }
+    }
+
     /// The object, taken out to answer a slot that answers one of `kind`.
     pub fn hand_back(&mut self, caller: &Caller, kind: &str) -> Result<RawObject, ProviderError> {
         let held = caller.kind().name();

@@ -231,8 +231,10 @@ fn throw_conversion<'js>(
     }
 }
 
-/// A script's object for a handle: a method per slot of its kind, and
-/// `close()`.
+/// A script's object for a handle: a method per slot of its kind,
+/// `close()`, `has(name)` (whether its table fills a slot, by its method or
+/// slot name) and `generations` (how many of the kind's generations it
+/// declares), unless the kind has a slot of that name.
 pub(crate) fn handle_object<'js>(
     ctx: &Ctx<'js>,
     shared: &Rc<Shared>,
@@ -240,6 +242,7 @@ pub(crate) fn handle_object<'js>(
     held: Held,
 ) -> rquickjs::Result<(Object<'js>, Rc<RefCell<Handle>>)> {
     let kind = Arc::clone(caller.kind());
+    let generations = held.generations(&caller).ok();
     let state = Rc::new(RefCell::new(Handle {
         held,
         caller,
@@ -259,6 +262,28 @@ pub(crate) fn handle_object<'js>(
             call_slot(&ctx, &shared, &state, index, args.0)
         })?;
         object.set(method_name(slot.name()), method)?;
+    }
+    let named = |name: &str| kind.slots().iter().any(|s| method_name(s.name()) == name);
+    if !named("has") {
+        let asked = Rc::clone(&state);
+        let has = Function::new(ctx.clone(), move |name: String| -> bool {
+            let Ok(handle) = asked.try_borrow() else {
+                return false;
+            };
+            handle
+                .caller
+                .kind()
+                .slots()
+                .iter()
+                .position(|s| s.name() == name || method_name(s.name()) == name)
+                .is_some_and(|slot| handle.held.implements(&handle.caller, slot))
+        })?;
+        object.set("has", has)?;
+    }
+    if let Some(n) = generations
+        && !named("generations")
+    {
+        object.set("generations", n as f64)?;
     }
     let owned = Rc::clone(&state);
     let close = Function::new(ctx.clone(), move || {

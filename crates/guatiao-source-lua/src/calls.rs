@@ -251,6 +251,11 @@ impl UserData for KindView {
         fields.add_meta_field("__name", "guatiao.kind");
         fields.add_field_method_get("name", |_, this| Ok(this.0.name().to_string()));
         fields.add_field_method_get("object", |_, this| Ok(this.0.object()));
+        fields.add_field_method_get("floor_hash", |_, this| Ok(this.0.floor_hash()));
+        // The hash of each generation after the first: empty for a kind that never grew.
+        fields.add_field_method_get("generations", |lua, this| {
+            lua.create_sequence_from(this.0.generations().iter().copied())
+        });
         fields.add_field_method_get("slots", |lua, this| {
             let t =
                 lua.create_sequence_from(this.0.slots().iter().map(|s| s.name().to_string()))?;
@@ -281,7 +286,10 @@ pub(crate) fn kind_named(lua: &Lua, v: &LuaValue) -> LuaResult<Arc<KindDescripti
 // --- handles ---------------------------------------------------------------------
 
 /// A provider, an object or a lent object of a described kind: its slots
-/// are its methods (`greeter:greet("ana")`).
+/// are its methods (`greeter:greet("ana")`). `handle:has("name")` says
+/// whether its table fills a slot, and `handle.generations` how many of
+/// the kind's generations it declares; a kind's own slot of either name
+/// is called instead.
 pub struct Handle {
     pub(crate) held: Held,
     pub(crate) caller: Arc<Caller>,
@@ -305,11 +313,14 @@ impl UserData for Handle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_function(
             MetaMethod::Index,
-            |lua, (_, name): (LuaAnyUserData, LuaValue)| -> LuaResult<LuaValue> {
+            |lua, (me, name): (LuaAnyUserData, LuaValue)| -> LuaResult<LuaValue> {
                 let LuaValue::String(name) = name else {
                     return Ok(LuaValue::Nil);
                 };
                 let name = name.to_str()?.to_string();
+                if let Some(own) = handle_own(lua, &me, &name)? {
+                    return Ok(own);
+                }
                 Ok(LuaValue::Function(lua.create_function(
                     move |lua, args: LuaMultiValue| call_slot(lua, &name, args),
                 )?))
@@ -326,6 +337,37 @@ impl UserData for Handle {
                 this.kind().name()
             ))
         });
+    }
+}
+
+/// `handle.generations` and `handle:has(name)`, unless the kind has a slot
+/// of that name.
+fn handle_own(lua: &Lua, me: &LuaAnyUserData, name: &str) -> LuaResult<Option<LuaValue>> {
+    let handle = me.borrow::<Handle>()?;
+    if handle.kind().slot(name).is_some() {
+        return Ok(None);
+    }
+    match name {
+        "generations" => match handle.held.generations(&handle.caller) {
+            Ok(n) => Ok(Some(LuaValue::Integer(n as mlua::Integer))),
+            Err(e) => Err(LuaError::external(Refusal::seen(&e, false))),
+        },
+        "has" => Ok(Some(LuaValue::Function(lua.create_function(
+            |_, (me, slot): (LuaAnyUserData, mlua::LuaString)| {
+                let handle = me.borrow::<Handle>()?;
+                let slot = slot.to_str()?;
+                let kind = handle.kind();
+                let (index, _) = kind.slot(&slot).ok_or_else(|| {
+                    LuaError::runtime(format!(
+                        "the `{}` kind has no slot `{}`",
+                        kind.name(),
+                        &*slot
+                    ))
+                })?;
+                Ok(handle.held.implements(&handle.caller, index))
+            },
+        )?))),
+        _ => Ok(None),
     }
 }
 

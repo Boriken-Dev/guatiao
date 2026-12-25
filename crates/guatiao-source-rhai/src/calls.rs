@@ -269,8 +269,36 @@ impl Handle {
 
 /// Registers the methods of every slot of `known`'s kinds on [`Handle`]:
 /// `handle.slot(args..)` calls it, raising a [`Refusal`] when it fails.
+/// `handle.has(name)` says whether its table fills a slot and
+/// `handle.generations` how many of the kind's generations it declares.
 pub(crate) fn register(engine: &mut Engine, known: &Rc<Known>) {
     engine.register_type_with_name::<Handle>("guatiao::handle");
+    engine.register_get("generations", |handle: &mut Handle| {
+        let held = handle
+            .0
+            .held
+            .try_borrow()
+            .map_err(|_| raised(Refusal::from(&busy())))?;
+        held.generations(&handle.0.caller)
+            .map(|n| n as rhai::INT)
+            .map_err(|e| raised(Refusal::from(&e)))
+    });
+    engine.register_fn("has", |handle: &mut Handle, name: &str| {
+        let kind = handle.0.caller.kind();
+        let Some((slot, _)) = kind.slot(name) else {
+            let why = format!("the `{}` kind has no slot `{name}`", kind.name());
+            return Err(raised(Refusal::from(&ProviderError::new(
+                Status::GUATIAO_ERR_BAD_VALUE,
+                &why,
+            ))));
+        };
+        let held = handle
+            .0
+            .held
+            .try_borrow()
+            .map_err(|_| raised(Refusal::from(&busy())))?;
+        Ok(held.implements(&handle.0.caller, slot))
+    });
     for (name, arity) in known.slots() {
         let mut types = vec![TypeId::of::<Handle>()];
         types.extend(core::iter::repeat_n(TypeId::of::<Dynamic>(), arity));

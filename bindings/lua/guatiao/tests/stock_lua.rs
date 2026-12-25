@@ -221,3 +221,55 @@ fn a_stock_lua_hosts_greeters_written_in_rust_c_python_and_lua() {
         assert!(printed.contains(line), "{line} missing:\n{printed}");
     }
 }
+
+#[test]
+fn a_stock_lua_hosts_shelves_of_a_kind_that_grew_at_both_generations() {
+    let name = "generations";
+    let Some(lua) = interpreter() else {
+        println!("skipped: no Lua interpreter (GUATIAO_LUA, or lua on PATH)");
+        return;
+    };
+    let Some(cpath) = module_dir(name) else {
+        println!("skipped: the module is not built beside the tests; `cargo build` first");
+        return;
+    };
+    let libraries = std::env::var_os("GUATIAO_LIBRARY").map(PathBuf::from);
+    let library = |base: &str| {
+        libraries
+            .as_ref()
+            .map(|dir| dir.join(library_name(base)))
+            .filter(|file| file.is_file())
+    };
+    let (Some(grown), Some(born)) = (library("shelf_library"), library("shelf_library_born"))
+    else {
+        println!(
+            "skipped: GUATIAO_LIBRARY names no directory holding shelf_library and \
+             shelf_library_born (build the workspace)"
+        );
+        return;
+    };
+    let kinds = |dir: &str| {
+        repo()
+            .join(dir)
+            .join("include/shelf_kind.kinds.json")
+            .display()
+            .to_string()
+    };
+    for (host, dir) in [
+        ("grown", "examples/shelf_kind"),
+        ("born", "examples/shelf_kind/born"),
+    ] {
+        let printed = run(
+            &lua,
+            &cpath,
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/generations.lua"),
+            &[
+                host.to_string(),
+                kinds(dir),
+                grown.display().to_string(),
+                born.display().to_string(),
+            ],
+        );
+        assert!(printed.contains("kind grew: checked"), "{host}: {printed}");
+    }
+}

@@ -120,7 +120,9 @@ pub guatiao_bridge::Held::Provider(guatiao::library::kind::runtime::DescribedRem
 impl guatiao_bridge::Held
 pub fn guatiao_bridge::Held::argument<T, B, O>(&mut self, &guatiao::library::kind::runtime::Caller, &str, guatiao::library::kind::description::Pass, O, &str) -> core::result::Result<guatiao_bridge::PreparedArg<T, B, O>, alloc::string::String>
 pub fn guatiao_bridge::Held::call(&self, &guatiao::library::kind::runtime::Caller, usize, alloc::vec::Vec<guatiao::library::kind::runtime::Arg<'_>>) -> core::result::Result<guatiao::library::kind::runtime::Answer, guatiao::library::kind::ProviderError>
+pub fn guatiao_bridge::Held::generations(&self, &guatiao::library::kind::runtime::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
 pub fn guatiao_bridge::Held::hand_back(&mut self, &guatiao::library::kind::runtime::Caller, &str) -> core::result::Result<guatiao::library::kind::runtime::RawObject, guatiao::library::kind::ProviderError>
+pub fn guatiao_bridge::Held::implements(&self, &guatiao::library::kind::runtime::Caller, usize) -> bool
 pub fn guatiao_bridge::Held::put_back(&mut self, guatiao::library::kind::runtime::RawObject)
 impl core::fmt::Debug for guatiao_bridge::Held
 pub fn guatiao_bridge::Held::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

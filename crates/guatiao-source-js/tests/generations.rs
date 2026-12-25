@@ -38,19 +38,24 @@ impl Source for Held {
 }
 
 /// A shelf packing through `putMany` where the basket offers it, else
-/// one item at a time (with `many` off, written for the kind as it was
-/// born: `put` alone); `capacity` written only when `capacity` is.
+/// one item at a time, first putting `seen <generations> <has putMany>`
+/// (with `many` off, written for the kind as it was born: `put` alone);
+/// `capacity` written only when `capacity` is.
 fn script(kinds: &str, capacity: bool, many: bool) -> String {
     let capacity = if capacity {
         "capacity() { return 12n; }"
     } else {
         ""
     };
-    let put = if many {
-        "try { basket.putMany(item, 2n); } catch (e) { \
-         if (!(e instanceof Unsupported)) throw e; basket.put(item); basket.put(item); }"
+    let (seen, put) = if many {
+        (
+            "basket.put(`seen ${basket.generations} ${basket.has('putMany')}`);",
+            "if (basket.has('put_many')) { basket.putMany(item, 2n); } else { \
+             try { basket.putMany(item, 2n); throw new Error('a slot the basket lacks is refused'); } \
+             catch (e) { if (!(e instanceof Unsupported)) throw e; } basket.put(item); basket.put(item); }",
+        )
     } else {
-        "basket.put(item); basket.put(item);"
+        ("", "basket.put(item); basket.put(item);")
     };
     format!(
         r#"
@@ -65,6 +70,7 @@ export class Pantry extends Provider {{
   count() {{ return 3n; }}
   pack(basket) {{
     try {{
+      {seen}
       for (const item of ['apple', 'pear', 'fig']) {{ {put} }}
     }} finally {{
       basket.destroy();
@@ -227,12 +233,14 @@ fn a_script_serving_a_kind_that_grew_is_read_by_hosts_at_both_generations() {
     assert_eq!((generations, capacity), (2, Some(12)));
     assert_eq!(
         told,
-        ["apple*2", "pear*2", "fig*2"],
+        ["seen 2 true", "apple*2", "pear*2", "fig*2"],
         "the basket offers put_many"
     );
     // The host built before the kind grew hands over a basket without
-    // `put_many`: the script is refused it and puts one at a time.
-    assert_eq!(born::read(&registry), (1, TWICE.map(String::from).to_vec()));
+    // `put_many`: the script is told so and puts one at a time.
+    let mut twice = vec![String::from("seen 1 false")];
+    twice.extend(TWICE.map(String::from));
+    assert_eq!(born::read(&registry), (1, twice));
     drop(registry);
     let _ = std::fs::remove_dir_all(&dir);
 }
