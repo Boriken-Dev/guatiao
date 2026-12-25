@@ -1,5 +1,5 @@
 {
- "about": "Shared vectors for the remote protocol (docs/remote.md). Every implementation reads this file. The bytes were written from the grammar by an encoder of their own, not by the code under test. 'frames' are whole frames, the u32 little-endian length first, with their fields; a tree is written as wire.json writes it ([tag] or [tag, x]); a frame's 'args' and 'body' are hex. 'args' and 'answers' are a CALL's arguments and a REPLY's answer then write-backs, typed by the named slot of greeter_kind's kinds: ['str', text], ['int', n], ['uint', n], ['buffer', length], ['map', tree], ['object', 'senders' | 'receivers', id], ['text', text], ['bool', b], ['nothing']. 'malformed' are bodies (no length) refused with the error named and, where given, the offset into the body. A HELLO's 'trust' is 'local', 'trusted', 'secure' or 'server-tls' (bytes 0 to 3). 'proofs' are the trusted level's (and server TLS's) HMAC-SHA256 over the label, the client's nonce and the server's.",
+ "about": "Shared vectors for the remote protocol (docs/remote.md). Every implementation reads this file. The bytes were written from the grammar by an encoder of their own, not by the code under test. 'frames' are whole frames, the u32 little-endian length first, with their fields; a tree is written as wire.json writes it ([tag] or [tag, x]); a frame's 'args' and 'body' are hex. 'args' and 'answers' are a CALL's arguments and a REPLY's answer then write-backs, typed by the named slot of greeter_kind's kinds: ['str', text], ['int', n], ['uint', n], ['buffer', length], ['map', tree], ['object', 'senders', id, generations] (how many of its kind's generations the sender's table declares), ['object', 'receivers', id], ['text', text], ['bool', b], ['nothing']. 'malformed' are bodies (no length) refused with the error named and, where given, the offset into the body. A HELLO's 'trust' is 'local', 'trusted', 'secure' or 'server-tls' (bytes 0 to 3). 'proofs' are the trusted level's (and server TLS's) HMAC-SHA256 over the label, the client's nonce and the server's.",
  "frames": [
   {
    "name": "hello, trusted",
@@ -359,10 +359,11 @@
     [
      "object",
      "senders",
+     1,
      1
     ]
    ],
-   "hex": "02637902"
+   "hex": "0263790201"
   },
   {
    "name": "a handed object of the sender's",
@@ -372,10 +373,25 @@
     [
      "object",
      "senders",
-     3
+     3,
+     1
     ]
    ],
-   "hex": "06"
+   "hex": "0601"
+  },
+  {
+   "name": "a handed object of the sender's, its table two generations in",
+   "kind": "greeter",
+   "slot": "start",
+   "args": [
+    [
+     "object",
+     "senders",
+     3,
+     2
+    ]
+   ],
+   "hex": "0602"
   },
   {
    "name": "an object of the receiver's, handed back",
@@ -583,10 +599,11 @@
    "answer": [
     "object",
     "senders",
-    4
+    4,
+    1
    ],
    "writebacks": [],
-   "hex": "08"
+   "hex": "0801"
   },
   {
    "name": "nothing",

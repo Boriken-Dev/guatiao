@@ -11,7 +11,9 @@
 //   str, text       text                   bytes  bytes
 //   bytes_mut       uint: its length; the reply writes back bytes
 //   value/map/list  value (a nullable value that is absent: ABSENT)
-//   object          uint: id << 1, | 1 when the receiver's own
+//   object          uint: id << 1, | 1 when the receiver's own; one of the
+//                   sender's is followed by uint: how many of its kind's
+//                   generations its table declares
 //
 //   reply body := answer? writeback*   one per lent tree and per bytes_mut
 
@@ -21,23 +23,47 @@ import 'codec.dart';
 import 'described.dart';
 
 /// An object as it crosses: [id] in the numbering of the side that holds
-/// it, [receivers] when that side is the receiver.
+/// it, [receivers] when that side is the receiver. One of the sender's
+/// says how many of its kind's [generations] its table declares: 1 for
+/// one built as the kind was born.
 final class ObjectRef {
-  const ObjectRef(this.id, {this.receivers = false});
+  const ObjectRef(this.id, {this.receivers = false, this.generations = 1});
 
   final int id;
   final bool receivers;
+  final int generations;
 
   int get code => receivers ? id * 2 + 1 : id * 2;
 
-  static ObjectRef of(int code) => ObjectRef(code ~/ 2, receivers: code.isOdd);
+  void _put(FrameWriter out) {
+    out.uint(code);
+    if (!receivers) out.uint(generations);
+  }
+
+  static ObjectRef _read(FrameReader r) {
+    final code = r.small('an object');
+    if (code.isOdd) return ObjectRef(code ~/ 2, receivers: true);
+    final at = r.at;
+    final generations = r.small('a count of generations');
+    if (generations == 0) {
+      throw MalformedFrame(
+        FrameFault.field,
+        'the field at $at is not a count of generations from 1',
+        at: at,
+      );
+    }
+    return ObjectRef(code ~/ 2, generations: generations);
+  }
 
   @override
   bool operator ==(Object other) =>
-      other is ObjectRef && other.id == id && other.receivers == receivers;
+      other is ObjectRef &&
+      other.id == id &&
+      other.receivers == receivers &&
+      other.generations == generations;
 
   @override
-  int get hashCode => Object.hash(id, receivers);
+  int get hashCode => Object.hash(id, receivers, generations);
 
   @override
   String toString() => receivers ? "the receiver's object $id" : 'object $id';
@@ -184,7 +210,7 @@ Uint8List encodeArgs(RemoteSlot slot, List<Object?> args) {
         out.value(v);
       case 'object':
         if (v is! ObjectRef) throw wrong('an object');
-        out.uint(v.code);
+        v._put(out);
       default:
         _putScalar(out, type, v, wrong);
     }
@@ -221,7 +247,7 @@ List<Object?> decodeArgs(RemoteSlot slot, Uint8List bytes) {
       case 'value' || 'map' || 'list':
         out.add(_tree(r, arg.type));
       case 'object':
-        out.add(ObjectRef.of(r.small('an object')));
+        out.add(ObjectRef._read(r));
       default:
         out.add(_getScalar(r, arg.type));
     }
@@ -249,7 +275,7 @@ Uint8List encodeAnswer(RemoteSlot slot, Object? answer, List<Object?> args) {
       out.value(answer);
     case 'object':
       if (answer is! ObjectRef) throw wrong('an object');
-      out.uint(answer.code);
+      answer._put(out);
     default:
       _putScalar(out, type, answer, wrong);
   }
@@ -282,7 +308,7 @@ Uint8List encodeAnswer(RemoteSlot slot, Object? answer, List<Object?> args) {
     case 'value' || 'map' || 'list':
       answer = _tree(r, type);
     case 'object':
-      answer = ObjectRef.of(r.small('an object'));
+      answer = ObjectRef._read(r);
     default:
       answer = _getScalar(r, type);
   }

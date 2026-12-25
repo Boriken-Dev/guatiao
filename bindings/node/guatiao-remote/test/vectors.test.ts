@@ -138,7 +138,7 @@ function valueOf(a: unknown[]): unknown {
     case 'map':
       return tree(a[1] as unknown[]);
     case 'object':
-      return new ObjectRef(a[2] as number, a[1] === 'receivers');
+      return new ObjectRef(a[2] as number, a[1] === 'receivers', a[1] === 'senders' ? (a[3] as number) : 1);
     case 'nothing':
       return undefined;
   }
@@ -213,7 +213,7 @@ describe('the shared vectors', () => {
 
   test('every argument list encodes to its bytes and decodes to its values', () => {
     const cases = list('args');
-    expect(cases).toHaveLength(11);
+    expect(cases).toHaveLength(12);
     for (const c of cases) {
       const name = c['name'] as string;
       const slot = slotOf(c);
@@ -226,6 +226,13 @@ describe('the shared vectors', () => {
         else same(back[i], want, name);
       });
     }
+  });
+
+  test("an object of the sender's carries a count of generations from 1", () => {
+    const slot = slotOf({ kind: 'greeter', slot: 'start' });
+    expect(decodeArgs(slot, hex('0602'))).toEqual([new ObjectRef(3, false, 2)]);
+    expect(() => decodeArgs(slot, hex('0600'))).toThrow(MalformedFrame);
+    expect(() => decodeArgs(slot, hex('06'))).toThrow(MalformedFrame);
   });
 
   test('every answer encodes to its bytes and decodes with its write-backs', () => {

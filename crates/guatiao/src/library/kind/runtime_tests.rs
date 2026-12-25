@@ -1471,3 +1471,53 @@ fn a_described_remote_counts_the_generations_its_table_declares() {
     let remote = DescribedRemote::new(&view(&grown), older).expect("taken");
     assert_eq!(remote.generations(), 1);
 }
+
+/// The kind `tray`, an object kind, as each generation of it describes
+/// it: `base` it was born with, `more` added in generation 1.
+fn tray(generation: u32) -> Arc<KindDescription> {
+    let base = serde_json::json!({"name": "base", "required": true, "fallible": false,
+        "args": [], "answer": {"type": "i64"}});
+    let more = serde_json::json!({"name": "more", "required": false, "fallible": false,
+        "since": 1, "args": [], "answer": {"type": "i64"}});
+    let json = if generation == 0 {
+        serde_json::json!({"name": "tray", "floor_hash": 6, "object": true,
+            "slots": [base]})
+    } else {
+        serde_json::json!({"name": "tray", "floor_hash": 6, "generations": [77],
+            "object": true, "slots": [base, more]})
+    };
+    Arc::new(KindDescription::from_value(&value_of(&json)).expect("a description"))
+}
+
+#[test]
+fn an_object_counts_the_generations_its_table_declares() {
+    let mechanism = Direct::default();
+    let caller = Caller::new(tray(1), &mechanism).expect("prepared");
+    let older = Caller::new(tray(0), &mechanism).expect("prepared");
+    for (generation, want) in [(0, 1), (1, 2)] {
+        let table = ServedTable::new(tray(generation), |_| true, Arc::new(Numbered), &mechanism)
+            .expect("built");
+        let object = table.object(1).expect("an object kind");
+        assert_eq!(object.generations(&caller).expect("counted"), want);
+        assert_eq!(object.lend().generations(&caller).expect("counted"), want);
+        assert_eq!(object.generations(&older).expect("counted"), 1);
+        // `destroy` is a marker here, never called as code.
+        let _ = object.into_raw();
+    }
+
+    // Another generation 1 is refused, as a call refuses it.
+    let table = ServedTable::new(tray(1), |_| true, Arc::new(Numbered), &mechanism).expect("built");
+    let mut words = words_of(&table);
+    words[HEADER_WORDS + 2] = core::ptr::without_provenance(78);
+    let raw = ObjectRaw {
+        table: words.as_ptr().cast(),
+        size: table.size(),
+        ctx: ctx(1),
+    };
+    // SAFETY: the table's words, alive for the test; never destroyed.
+    let object = unsafe { RawObject::from_raw(raw) };
+    let why = object.generations(&caller).expect_err("refused");
+    assert_eq!(why.status, Status::GUATIAO_ERR_WRONG_KIND);
+    assert!(why.message().contains("generation 1 of `tray`"), "{why:?}");
+    let _ = object.into_raw();
+}

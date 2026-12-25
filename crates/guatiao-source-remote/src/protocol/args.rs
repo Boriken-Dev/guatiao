@@ -13,7 +13,10 @@
 //! str, text       text           bytes  bytes
 //! bytes_mut       uint: its length; the reply writes back bytes
 //! value/map/list  value (a nullable value that is absent: ABSENT)
-//! object          uint: id << 1 | 1 when the receiver's own, else 0
+//! object          uint: id << 1 | 1 when the receiver's own, else 0; an
+//!                 object of the sender's is followed by uint: how many of
+//!                 its kind's generations its table declares (1 for a kind
+//!                 that never grew)
 //!
 //! reply body := answer? writeback*   one writeback per lent tree (value)
 //!                                     and per bytes_mut (bytes), in order
@@ -34,25 +37,51 @@ use super::codec::{
 /// in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectRef {
-    /// An object the sender holds: the receiver calls it through a proxy.
-    Senders(u64),
+    /// An object the sender holds: the receiver calls it through a proxy,
+    /// as far as the generations of its kind its table declares.
+    Senders {
+        /// Its id in the sender's numbering.
+        id: u64,
+        /// How many of its kind's generations its table declares: 1 for
+        /// one built as the kind was born.
+        generations: u64,
+    },
     /// An object of the receiver's own, passed back.
     Receivers(u64),
 }
 
 impl ObjectRef {
+    /// The first uint it crosses as.
     pub(crate) fn code(self) -> u64 {
         match self {
-            ObjectRef::Senders(id) => id << 1,
+            ObjectRef::Senders { id, .. } => id << 1,
             ObjectRef::Receivers(id) => (id << 1) | 1,
         }
     }
 
-    pub(crate) fn from_code(code: u64) -> ObjectRef {
-        if code & 1 == 0 {
-            ObjectRef::Senders(code >> 1)
-        } else {
-            ObjectRef::Receivers(code >> 1)
+    fn put(self, out: &mut Vec<u8>) {
+        put_uint(out, self.code());
+        if let ObjectRef::Senders { generations, .. } = self {
+            put_uint(out, generations);
+        }
+    }
+
+    /// Reads one, refusing a generation count of 0.
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<ObjectRef, ProtocolError> {
+        let code = r.uint()?;
+        if code & 1 == 1 {
+            return Ok(ObjectRef::Receivers(code >> 1));
+        }
+        let at = r.at();
+        match r.uint()? {
+            0 => Err(ProtocolError::Field {
+                at,
+                why: "a count of generations from 1",
+            }),
+            generations => Ok(ObjectRef::Senders {
+                id: code >> 1,
+                generations,
+            }),
         }
     }
 }
@@ -225,7 +254,7 @@ fn put_args(
             (ArgType::Tree { .. }, Arg::TakenList(l)) => put_walk(out, l)?,
             (ArgType::Tree { .. }, Arg::LentList(l)) => put_walk(out, &**l)?,
             (ArgType::Object { .. }, _) => match refs.get(i).copied().flatten() {
-                Some(r) => put_uint(out, r.code()),
+                Some(r) => r.put(out),
                 None => return Err(mismatch(i, slot, "an object")),
             },
             (ty, _) => return Err(mismatch(i, slot, type_name(ty))),
@@ -276,7 +305,7 @@ pub fn decode_args<'a>(
                 let v = r.value(alloc)?;
                 tree_of(*tree, *nullable, v, at)?
             }
-            ArgType::Object { .. } => Decoded::Object(ObjectRef::from_code(r.uint()?)),
+            ArgType::Object { .. } => Decoded::Object(ObjectRef::read(&mut r)?),
             _ => {
                 return Err(ProtocolError::Field {
                     at: r.at(),
@@ -367,7 +396,7 @@ pub fn encode_answer(
         (Some(AnswerType::Tree(_)), Answer::Value(v)) => put_value(out, &v)?,
         (Some(AnswerType::Tree(_)), Answer::Map(m)) => put_walk(out, &m)?,
         (Some(AnswerType::Tree(_)), Answer::List(l)) => put_walk(out, &l)?,
-        (Some(AnswerType::Object { .. }), Answer::Object(o)) => put_uint(out, export(o).code()),
+        (Some(AnswerType::Object { .. }), Answer::Object(o)) => export(o).put(out),
         (Some(_), _) => return Err(wrong("something its slot does not")),
     }
     Ok(())
@@ -436,7 +465,7 @@ pub fn decode_answer(
             }
         }
         Some(AnswerType::Object { kind }) => {
-            Answer::Object(object(kind, ObjectRef::from_code(r.uint()?))?)
+            Answer::Object(object(kind, ObjectRef::read(&mut r)?)?)
         }
         Some(_) => {
             return Err(ProtocolError::Field {
@@ -514,6 +543,34 @@ mod tests {
 
     fn none(_: RawObject) -> ObjectRef {
         unreachable!("no object here")
+    }
+
+    /// An object of the sender's says how many generations its table
+    /// declares, at least 1; one of the receiver's says nothing more.
+    #[test]
+    fn an_object_of_the_senders_carries_a_count_of_generations_from_1() {
+        let read = |bytes: &[u8]| ObjectRef::read(&mut Reader::new(bytes));
+        assert_eq!(
+            read(&[0x06, 0x02]).unwrap(),
+            ObjectRef::Senders {
+                id: 3,
+                generations: 2
+            }
+        );
+        assert_eq!(read(&[0x07]).unwrap(), ObjectRef::Receivers(3));
+        assert!(matches!(
+            read(&[0x06, 0x00]),
+            Err(ProtocolError::Field { at: 1, .. })
+        ));
+        assert!(read(&[0x06]).is_err());
+        let mut out = Vec::new();
+        ObjectRef::Senders {
+            id: 3,
+            generations: 1,
+        }
+        .put(&mut out);
+        ObjectRef::Receivers(3).put(&mut out);
+        assert_eq!(out, [0x06, 0x01, 0x07]);
     }
 
     /// A frame's head then its tail: the bytes `encode_args` writes.

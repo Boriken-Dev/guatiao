@@ -478,6 +478,11 @@ impl Peer {
                 if kind.object() {
                     continue;
                 }
+                // A table of a kind that grew is built as old as the far one.
+                let kind = match t.generations {
+                    Some(n) => crate::link::cut(&kind, n)?,
+                    None => kind,
+                };
                 let table = ServedTable::new(
                     kind,
                     |s| t.slots.iter().any(|n| n == s.name()),

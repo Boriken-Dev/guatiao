@@ -99,6 +99,7 @@ impl Handler for Undescribed {
             kind: "greeter".to_string(),
             table: 1,
             slots: vec!["greet".to_string()],
+            generations: None,
         };
         let provider = ProviderEntry {
             id: "hello".to_string(),

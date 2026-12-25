@@ -92,6 +92,8 @@ export class RemoteSlot {
     readonly args: readonly RemoteArg[],
     /** Its answer; `undefined` when it answers nothing. */
     readonly answer: RemoteAnswer | undefined,
+    /** The generation of the kind it was added in: 0 for one the kind was born with. */
+    readonly since: number,
   ) {}
 
   /** @internal */
@@ -110,6 +112,7 @@ export class RemoteSlot {
       d['fallible'] === true,
       Object.freeze(args),
       answer === undefined || answer === null ? undefined : RemoteAnswer.of(answer, `${at}, answer`),
+      typeof d['since'] === 'number' ? d['since'] : 0,
     );
   }
 }
@@ -124,6 +127,8 @@ export class RemoteKind {
     /** Every slot, in table order. */
     readonly slots: readonly RemoteSlot[],
     readonly doc: string | undefined,
+    /** The hash of each generation after the first, for a kind that grew. */
+    readonly generations: readonly number[],
   ) {}
 
   /**
@@ -137,7 +142,17 @@ export class RemoteKind {
     if (!Array.isArray(listed)) throw new BadValue(`kind \`${name}\`: \`slots\` is not a list`);
     const slots = listed.map((s: unknown, i) => RemoteSlot.of(s, i, name));
     const doc = d['doc'];
-    return new RemoteKind(name, d['object'] === true, Object.freeze(slots), typeof doc === 'string' ? doc : undefined);
+    const hashes = Array.isArray(d['generations']) ? d['generations'] : [];
+    if (!hashes.every((h): h is number => typeof h === 'number')) {
+      throw new BadValue(`kind \`${name}\`: \`generations\` is not a list of hashes`);
+    }
+    return new RemoteKind(
+      name,
+      d['object'] === true,
+      Object.freeze(slots),
+      typeof doc === 'string' ? doc : undefined,
+      Object.freeze([...hashes]),
+    );
   }
 
   /** The slot called `name`; throws `NotFound` when the kind has none. */

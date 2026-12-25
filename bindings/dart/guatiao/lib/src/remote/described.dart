@@ -7,7 +7,7 @@ import '../status.dart';
 /// A kind as a peer's catalog describes it: each slot's arguments and
 /// answer, which type a call's bytes.
 final class RemoteKind {
-  RemoteKind._(this.name, this.object, this.slots, this.doc);
+  RemoteKind._(this.name, this.object, this.slots, this.doc, this.generations);
 
   /// Reads one kind's description (the format of "A kind, described" in
   /// guatiao's encodings), as a catalog's `kinds` holds it. Throws
@@ -22,11 +22,16 @@ final class RemoteKind {
       slots.add(RemoteSlot._of(listed[i], i, name));
     }
     final doc = d['doc'];
+    final hashes = d['generations'] ?? const <Object?>[];
+    if (hashes is! List || hashes.any((h) => h is! int)) {
+      throw _bad('kind `$name`: `generations` is not a list of hashes');
+    }
     return RemoteKind._(
       name,
       d['object'] == true,
       List.unmodifiable(slots),
       doc is String ? doc : null,
+      List.unmodifiable(hashes.cast<int>()),
     );
   }
 
@@ -40,6 +45,9 @@ final class RemoteKind {
   final List<RemoteSlot> slots;
 
   final String? doc;
+
+  /// The hash of each generation after the first, for a kind that grew.
+  final List<int> generations;
 
   /// The slot called [name]; throws [NotFound] when the kind has none.
   RemoteSlot slot(String name) {
@@ -65,6 +73,7 @@ final class RemoteSlot {
     this.fallible,
     this.args,
     this.answer,
+    this.since,
   );
 
   factory RemoteSlot._of(Object? description, int index, String kind) {
@@ -85,6 +94,10 @@ final class RemoteSlot {
       d['fallible'] == true,
       List.unmodifiable(args),
       answer == null ? null : RemoteAnswer._of(answer, '$at, answer'),
+      switch (d['since']) {
+        final int n => n,
+        _ => 0,
+      },
     );
   }
 
@@ -105,6 +118,10 @@ final class RemoteSlot {
 
   /// Its answer; `null` when it answers nothing.
   final RemoteAnswer? answer;
+
+  /// The generation of the kind it was added in: 0 for one the kind was
+  /// born with.
+  final int since;
 
   @override
   String toString() => 'RemoteSlot($name)';

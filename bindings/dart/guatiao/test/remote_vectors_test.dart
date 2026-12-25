@@ -157,7 +157,9 @@ Object? _valueOf(List<Object?> a) {
     case 'map':
       return _tree(a[1] as List<Object?>);
     case 'object':
-      return ObjectRef(a[2] as int, receivers: a[1] == 'receivers');
+      return a[1] == 'receivers'
+          ? ObjectRef(a[2] as int, receivers: true)
+          : ObjectRef(a[2] as int, generations: a[3] as int);
     case 'nothing':
       return null;
   }
@@ -359,7 +361,7 @@ void main() {
     'every argument list encodes to its bytes and decodes to its values',
     () {
       final cases = _list('args');
-      expect(cases, hasLength(11));
+      expect(cases, hasLength(12));
       for (final c in cases) {
         final name = c['name'] as String;
         final slot = slotOf(c);
@@ -381,6 +383,18 @@ void main() {
       }
     },
   );
+
+  test("an object of the sender's carries a count of generations from 1", () {
+    final slot = _kinds['greeter']!.slot('start');
+    expect(decodeArgs(slot, _hex('0602')), [
+      const ObjectRef(3, generations: 2),
+    ]);
+    expect(
+      () => decodeArgs(slot, _hex('0600')),
+      throwsA(isA<MalformedFrame>()),
+    );
+    expect(() => decodeArgs(slot, _hex('06')), throwsA(isA<MalformedFrame>()));
+  });
 
   test(
     'every answer encodes to its bytes and decodes with its write-backs',

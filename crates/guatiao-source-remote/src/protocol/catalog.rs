@@ -9,11 +9,13 @@
 //!  "libraries": [{"id", "version", "stamp",
 //!                 "providers": [{"id", "name", "meta"?, "create"?, "config"?,
 //!                                "only_instances"?,
-//!                                "tables": [{"kind", "table", "slots": [..]}]}]}]}
+//!                                "tables": [{"kind", "table", "slots": [..],
+//!                                            "generations"?}]}]}]}
 //! ```
 //!
 //! `table` is the number a CALL names; `slots` the slots the table fills,
-//! by name (a caller runs its own default for the others). A provider that
+//! by name (a caller runs its own default for the others); `generations`,
+//! for a kind that grew, how many of its generations the table declares. A provider that
 //! builds instances from a configuration says `"create": true`, with the
 //! schema of that configuration as `"config"` when it has one, and
 //! `"only_instances": true` when it has no default instance of its own:
@@ -73,6 +75,9 @@ pub struct TableEntry {
     pub table: u64,
     /// The slots it fills.
     pub slots: Vec<String>,
+    /// For a kind that grew, how many of its generations the table
+    /// declares; `None` for one that never grew.
+    pub generations: Option<u64>,
 }
 
 fn text(map: &Map, key: &str, at: &str) -> Result<String, String> {
@@ -127,6 +132,9 @@ impl Catalog {
                     table.set("kind", t.kind.as_str());
                     table.set("table", t.table);
                     table.set("slots", slots);
+                    if let Some(n) = t.generations {
+                        table.set("generations", n);
+                    }
                     tables.push(table);
                 }
                 let mut provider = Map::new();
@@ -186,10 +194,19 @@ impl Catalog {
                                 .ok_or_else(|| format!("{pat}: a slot is not text"))
                         })
                         .collect::<Result<_, _>>()?;
+                    let generations = match t.get("generations") {
+                        None => None,
+                        Some(v) => {
+                            Some(u64::from_value(v).ok().filter(|&n| n > 0).ok_or_else(|| {
+                                format!("{pat}: a table's `generations` is not a count from 1")
+                            })?)
+                        }
+                    };
                     tables.push(TableEntry {
                         kind: text(t, "kind", &pat)?,
                         table,
                         slots,
+                        generations,
                     });
                 }
                 providers.push(ProviderEntry {
@@ -240,6 +257,7 @@ mod tests {
                         kind: "greeter".into(),
                         table: 3,
                         slots: vec!["greet".into()],
+                        generations: Some(2),
                     }],
                 }],
             }],

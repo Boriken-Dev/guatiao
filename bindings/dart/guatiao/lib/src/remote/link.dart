@@ -196,8 +196,13 @@ abstract base class RemoteCallee {
 
   Target get _target;
 
-  /// Whether it fills [slot].
+  /// Whether it fills [slot]: never one of a generation its table was
+  /// built before.
   bool has(String slot);
+
+  /// How many of the kind's generations the far table declares: 1 for one
+  /// built as the kind was born.
+  int get generations;
 
   /// Calls [slot] with [args], typed by the kind's description: a
   /// [Served] or a [RemoteObject] where it takes an object, a modifiable
@@ -219,7 +224,8 @@ abstract base class RemoteCallee {
 
 /// A provider's table of one kind.
 final class RemoteTable extends RemoteCallee {
-  RemoteTable._(super.link, super.kind, this.id, this.slots) : super._();
+  RemoteTable._(super.link, super.kind, this.id, this.slots, this.generations)
+    : super._();
 
   /// The number a CALL names it by.
   final int id;
@@ -227,6 +233,9 @@ final class RemoteTable extends RemoteCallee {
   /// The slots the far table fills; a caller has no default for the
   /// others.
   final Set<String> slots;
+
+  @override
+  final int generations;
 
   @override
   Target get _target => Target.table(id);
@@ -238,9 +247,14 @@ final class RemoteTable extends RemoteCallee {
 /// A handle on an object the peer holds. [release] lets it go; a handle
 /// lent for one call answers `Gone` once that call returns.
 final class RemoteObject extends RemoteCallee {
-  RemoteObject._(super.link, super.kind, this.id, {required bool lent})
-    : _lent = lent,
-      super._();
+  RemoteObject._(
+    super.link,
+    super.kind,
+    this.id, {
+    required bool lent,
+    required this.generations,
+  }) : _lent = lent,
+       super._();
 
   /// Its id, in the peer's numbering.
   final int id;
@@ -248,10 +262,14 @@ final class RemoteObject extends RemoteCallee {
   bool _gone = false;
 
   @override
+  final int generations;
+
+  @override
   Target get _target => Target.object(id);
 
   @override
-  bool has(String slot) => !_gone;
+  bool has(String slot) =>
+      !_gone && kind.slots.any((s) => s.name == slot && s.since < generations);
 
   /// Whether it can still be called.
   bool get alive => !_gone && _link.alive;
@@ -707,6 +725,10 @@ final class RemoteLink {
             kind,
             id,
             Set.unmodifiable((t['slots'] as List? ?? const []).cast<String>()),
+            switch (t['generations']) {
+              final int n => n,
+              _ => kind.generations.length + 1,
+            },
           );
         }
         final meta = p['meta'];
@@ -974,9 +996,10 @@ final class RemoteLink {
       if (a.type != 'object') continue;
       final v = wire[i];
       if (v is Served) {
-        final id = _export(v, _kind(a.kind), lent: a.pass == 'lent');
+        final kind = _kind(a.kind);
+        final id = _export(v, kind, lent: a.pass == 'lent');
         (a.pass == 'lent' ? lent : handed).add(id);
-        wire[i] = ObjectRef(id);
+        wire[i] = ObjectRef(id, generations: kind.generations.length + 1);
       } else if (v is RemoteObject && identical(v._link, this)) {
         if (v._gone) {
           throw Gone(Status.gone.code, 'the object has been let go');
@@ -1004,7 +1027,12 @@ final class RemoteLink {
     if (answer.receivers) {
       return _takeOwn(answer.id).served;
     }
-    return _handle(_kind(slot.answer?.kind), answer.id, lent: false);
+    return _handle(
+      _kind(slot.answer?.kind),
+      answer.id,
+      lent: false,
+      generations: answer.generations,
+    );
   }
 
   /// An object of this side's the peer hands back as itself. One lent
@@ -1053,8 +1081,19 @@ final class RemoteLink {
     }
   }
 
-  RemoteObject _handle(RemoteKind kind, int id, {required bool lent}) {
-    final handle = RemoteObject._(this, kind, id, lent: lent);
+  RemoteObject _handle(
+    RemoteKind kind,
+    int id, {
+    required bool lent,
+    required int generations,
+  }) {
+    final handle = RemoteObject._(
+      this,
+      kind,
+      id,
+      lent: lent,
+      generations: generations,
+    );
     if (!lent) _finalizer.attach(handle, id, detach: handle);
     return handle;
   }
@@ -1224,7 +1263,12 @@ final class RemoteLink {
           }
           args[i] = own.served;
         } else {
-          final handle = _handle(_kind(slot.args[i].kind), ref.id, lent: lent);
+          final handle = _handle(
+            _kind(slot.args[i].kind),
+            ref.id,
+            lent: lent,
+            generations: ref.generations,
+          );
           (lent ? lentHandles : takenHandles).add(handle);
           args[i] = handle;
         }
@@ -1276,8 +1320,9 @@ final class RemoteLink {
           ? answer
           : null;
       if (answer is Served) {
-        exported = _export(answer, _kind(slot.answer?.kind), lent: false);
-        wire = ObjectRef(exported);
+        final kind = _kind(slot.answer?.kind);
+        exported = _export(answer, kind, lent: false);
+        wire = ObjectRef(exported, generations: kind.generations.length + 1);
       } else if (givenBack != null) {
         wire = ObjectRef(givenBack.id, receivers: true);
       }

@@ -229,8 +229,11 @@ export abstract class RemoteCallee {
   /** @internal */
   abstract get target(): Target;
 
-  /** Whether it fills `slot`. */
+  /** Whether it fills `slot`: never one of a generation its table was built before. */
   abstract has(slot: string): boolean;
+
+  /** How many of the kind's generations the far table declares: 1 for one built as the kind was born. */
+  abstract get generations(): number;
 
   /**
    * Calls `slot` with `args`, typed by the kind's description: a `Served`
@@ -256,6 +259,7 @@ export class RemoteTable extends RemoteCallee {
     readonly id: number,
     /** The slots the far table fills; a caller has no default for the others. */
     readonly slots: ReadonlySet<string>,
+    readonly generations: number,
   ) {
     super(link, kind);
   }
@@ -282,6 +286,7 @@ export class RemoteObject extends RemoteCallee {
     /** Its id, in the peer's numbering. */
     readonly id: number,
     /** @internal */ readonly lent: boolean,
+    readonly generations: number,
   ) {
     super(link, kind);
   }
@@ -291,8 +296,9 @@ export class RemoteObject extends RemoteCallee {
     return Target.object(this.id);
   }
 
-  has(): boolean {
-    return !this.gone;
+  has(slot: string): boolean {
+    const s = this.kind.slots.find((x) => x.name === slot);
+    return !this.gone && s !== undefined && s.since < this.generations;
   }
 
   /** Whether it can still be called. */
@@ -702,7 +708,8 @@ export class RemoteLink {
           const id = t['table'];
           if (kind === undefined || typeof id !== 'number') throw bad('a table names no kind the catalog describes');
           const slots = new Set(list(t['slots']).filter((s): s is string => typeof s === 'string'));
-          tables.set(kind.name, new RemoteTable(this, kind, id, slots));
+          const generations = typeof t['generations'] === 'number' ? t['generations'] : kind.generations.length + 1;
+          tables.set(kind.name, new RemoteTable(this, kind, id, slots, generations));
         }
         const meta = p['meta'];
         providers.push(
@@ -928,9 +935,10 @@ export class RemoteLink {
       const a = slot.args[i]!;
       if (a.type !== 'object') return;
       if (v instanceof Served) {
-        const id = this.exportOf(v, this.kindNamed(a.kind), a.pass === 'lent');
+        const kind = this.kindNamed(a.kind);
+        const id = this.exportOf(v, kind, a.pass === 'lent');
         (a.pass === 'lent' ? lent : handed).push(id);
-        wire[i] = new ObjectRef(id);
+        wire[i] = new ObjectRef(id, false, kind.generations.length + 1);
       } else if (v instanceof RemoteObject && v.link === this) {
         if (v.gone) throw new Gone('the object has been let go');
         wire[i] = new ObjectRef(v.id, true);
@@ -942,7 +950,7 @@ export class RemoteLink {
   private answerOf(slot: RemoteSlot, answer: unknown): unknown {
     if (!(answer instanceof ObjectRef)) return answer;
     if (answer.receivers) return this.takeOwn(answer.id).served;
-    return this.handle(this.kindNamed(slot.answer?.kind), answer.id, false);
+    return this.handle(this.kindNamed(slot.answer?.kind), answer.id, false, answer.generations);
   }
 
   /** An object of this side's the peer hands back as itself. One lent for a call stays lent: it cannot be handed over. */
@@ -981,8 +989,8 @@ export class RemoteLink {
     });
   }
 
-  private handle(kind: RemoteKind, id: number, lent: boolean): RemoteObject {
-    const handle = new RemoteObject(this, kind, id, lent);
+  private handle(kind: RemoteKind, id: number, lent: boolean, generations: number): RemoteObject {
+    const handle = new RemoteObject(this, kind, id, lent, generations);
     if (!lent) this.finalizer.register(handle, id, handle);
     return handle;
   }
@@ -1132,7 +1140,7 @@ export class RemoteLink {
           if (own === undefined) throw new Gone('the object has been let go');
           args[i] = own.served;
         } else {
-          const handle = this.handle(this.kindNamed(a.kind), ref.id, lent);
+          const handle = this.handle(this.kindNamed(a.kind), ref.id, lent, ref.generations);
           (lent ? lentHandles : takenHandles).push(handle);
           args[i] = handle;
         }
@@ -1167,8 +1175,9 @@ export class RemoteLink {
       let wire = answer;
       const givenBack = answer instanceof RemoteObject && answer.link === this ? answer : undefined;
       if (answer instanceof Served) {
-        exportedId = this.exportOf(answer, this.kindNamed(slot.answer?.kind), false);
-        wire = new ObjectRef(exportedId);
+        const kind = this.kindNamed(slot.answer?.kind);
+        exportedId = this.exportOf(answer, kind, false);
+        wire = new ObjectRef(exportedId, false, kind.generations.length + 1);
       } else if (givenBack !== undefined) {
         wire = new ObjectRef(givenBack.id, true);
       }

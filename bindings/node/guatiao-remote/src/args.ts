@@ -13,7 +13,9 @@
  * str, text       text                   bytes  bytes
  * bytes_mut       uint: its length; the reply writes back bytes
  * value/map/list  value (a nullable value that is absent: ABSENT)
- * object          uint: id << 1, | 1 when the receiver's own
+ * object          uint: id << 1, | 1 when the receiver's own; one of the
+ *                 sender's is followed by uint: how many of its kind's
+ *                 generations its table declares
  *
  * reply body := answer? writeback*   one per lent tree and per bytes_mut
  * ```
@@ -25,19 +27,39 @@ import { FrameReader, FrameWriter, MalformedFrame, bigOf } from './codec.js';
 import type { RemoteSlot } from './described.js';
 import { isPlainObject } from '../../guatiao/src/tape.js';
 
-/** An object as it crosses: `id` in the numbering of the side that holds it, `receivers` when that side is the receiver. */
+/**
+ * An object as it crosses: `id` in the numbering of the side that holds it,
+ * `receivers` when that side is the receiver. One of the sender's says how
+ * many of its kind's generations its table declares: 1 for one built as
+ * the kind was born.
+ */
 export class ObjectRef {
   constructor(
     readonly id: number,
     readonly receivers = false,
+    readonly generations = 1,
   ) {}
 
   get code(): number {
     return this.receivers ? this.id * 2 + 1 : this.id * 2;
   }
 
-  static of(code: number): ObjectRef {
-    return code % 2 === 1 ? new ObjectRef((code - 1) / 2, true) : new ObjectRef(code / 2, false);
+  /** @internal */
+  put(out: FrameWriter): void {
+    out.uint(this.code);
+    if (!this.receivers) out.uint(this.generations);
+  }
+
+  /** @internal */
+  static read(r: FrameReader): ObjectRef {
+    const code = r.small('an object');
+    if (code % 2 === 1) return new ObjectRef((code - 1) / 2, true);
+    const at = r.at;
+    const generations = r.small('a count of generations');
+    if (generations === 0) {
+      throw new MalformedFrame('field', `the field at ${at} is not a count of generations from 1`, at);
+    }
+    return new ObjectRef(code / 2, false, generations);
   }
 
   toString(): string {
@@ -161,7 +183,7 @@ export function encodeArgs(slot: RemoteSlot, args: readonly unknown[]): Uint8Arr
         break;
       case 'object':
         if (!(v instanceof ObjectRef)) throw wrong('an object');
-        out.uint(v.code);
+        v.put(out);
         break;
       default:
         putScalar(out, type, v, wrong);
@@ -204,7 +226,7 @@ export function decodeArgs(slot: RemoteSlot, bytes: Uint8Array): unknown[] {
         out.push(tree(r, arg.type));
         break;
       case 'object':
-        out.push(ObjectRef.of(r.small('an object')));
+        out.push(ObjectRef.read(r));
         break;
       default:
         out.push(getScalar(r, arg.type));
@@ -238,7 +260,7 @@ export function encodeAnswer(slot: RemoteSlot, answer: unknown, args: readonly u
       break;
     case 'object':
       if (!(answer instanceof ObjectRef)) throw wrong('an object');
-      out.uint(answer.code);
+      answer.put(out);
       break;
     default:
       putScalar(out, type, answer, wrong);
@@ -277,7 +299,7 @@ export function decodeAnswer(slot: RemoteSlot, body: Uint8Array): { answer: unkn
       answer = tree(r, type);
       break;
     case 'object':
-      answer = ObjectRef.of(r.small('an object'));
+      answer = ObjectRef.read(r);
       break;
     default:
       answer = getScalar(r, type);

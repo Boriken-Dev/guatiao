@@ -1227,6 +1227,7 @@ impl<'a> guatiao::library::kind::LentObject<'a>
 pub fn guatiao::library::kind::LentObject<'a>::as_raw(&self) -> &'a guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::LentObject<'a>::call(&self, &guatiao::library::kind::Caller, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
 pub unsafe fn guatiao::library::kind::LentObject<'a>::from_raw(&'a guatiao::library::kind::ObjectRaw) -> guatiao::library::kind::LentObject<'a>
+pub fn guatiao::library::kind::LentObject<'a>::generations(&self, &guatiao::library::kind::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::kind::LentObject<'a>::share<R>(&self, impl core::ops::function::FnOnce(guatiao::library::kind::LentHandle) -> R) -> R
 impl<'a> core::clone::Clone for guatiao::library::kind::LentObject<'a>
 pub fn guatiao::library::kind::LentObject<'a>::clone(&self) -> Self
@@ -1365,6 +1366,7 @@ impl guatiao::library::kind::RawObject
 pub fn guatiao::library::kind::RawObject::as_raw(&self) -> &guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::RawObject::call(&mut self, &guatiao::library::kind::Caller, usize, alloc::vec::Vec<guatiao::library::kind::Arg<'_>>) -> core::result::Result<guatiao::library::kind::Answer, guatiao::library::kind::ProviderError>
 pub unsafe fn guatiao::library::kind::RawObject::from_raw(guatiao::library::kind::ObjectRaw) -> guatiao::library::kind::RawObject
+pub fn guatiao::library::kind::RawObject::generations(&self, &guatiao::library::kind::Caller) -> core::result::Result<usize, guatiao::library::kind::ProviderError>
 pub fn guatiao::library::kind::RawObject::into_raw(self) -> guatiao::library::kind::ObjectRaw
 pub fn guatiao::library::kind::RawObject::lend(&self) -> guatiao::library::kind::LentObject<'_>
 impl core::fmt::Debug for guatiao::library::kind::RawObject

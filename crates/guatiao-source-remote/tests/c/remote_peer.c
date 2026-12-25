@@ -353,6 +353,7 @@ static int client(const char *port, const char *key) {
   gr_uint(&out, (uint64_t)greet_into);
   gr_text(&out, "C");
   gr_uint(&out, 1u << 1);
+  gr_uint(&out, 1); /* its table declares the kind's one generation */
   gr_finish(&out, at);
   write_frame(s, &out);
   await_reply(s, &in, 5, &status, &body, &heard);

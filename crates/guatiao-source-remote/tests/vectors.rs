@@ -218,7 +218,10 @@ fn slot<'a>(
 fn object_ref(a: &[Json]) -> ObjectRef {
     let id = a[2].as_u64().unwrap();
     if a[1] == "senders" {
-        ObjectRef::Senders(id)
+        ObjectRef::Senders {
+            id,
+            generations: a[3].as_u64().unwrap(),
+        }
     } else {
         ObjectRef::Receivers(id)
     }

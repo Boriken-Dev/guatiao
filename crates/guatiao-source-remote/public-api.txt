@@ -212,7 +212,9 @@ impl<'a> core::fmt::Debug for guatiao_source_remote::protocol::args::Decoded<'a>
 pub fn guatiao_source_remote::protocol::args::Decoded<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum guatiao_source_remote::protocol::args::ObjectRef
 pub guatiao_source_remote::protocol::args::ObjectRef::Receivers(u64)
-pub guatiao_source_remote::protocol::args::ObjectRef::Senders(u64)
+pub guatiao_source_remote::protocol::args::ObjectRef::Senders
+pub guatiao_source_remote::protocol::args::ObjectRef::Senders::generations: u64
+pub guatiao_source_remote::protocol::args::ObjectRef::Senders::id: u64
 impl core::clone::Clone for guatiao_source_remote::protocol::args::ObjectRef
 pub fn guatiao_source_remote::protocol::args::ObjectRef::clone(&self) -> Self
 impl core::cmp::Eq for guatiao_source_remote::protocol::args::ObjectRef
@@ -275,6 +277,7 @@ impl core::fmt::Debug for guatiao_source_remote::protocol::catalog::ProviderEntr
 pub fn guatiao_source_remote::protocol::catalog::ProviderEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for guatiao_source_remote::protocol::catalog::ProviderEntry
 pub struct guatiao_source_remote::protocol::catalog::TableEntry
+pub guatiao_source_remote::protocol::catalog::TableEntry::generations: core::option::Option<u64>
 pub guatiao_source_remote::protocol::catalog::TableEntry::kind: alloc::string::String
 pub guatiao_source_remote::protocol::catalog::TableEntry::slots: alloc::vec::Vec<alloc::string::String>
 pub guatiao_source_remote::protocol::catalog::TableEntry::table: u64
@@ -374,7 +377,9 @@ pub fn guatiao_source_remote::protocol::Frame<'a>::fmt(&self, &mut core::fmt::Fo
 impl<'a> core::marker::StructuralPartialEq for guatiao_source_remote::protocol::Frame<'a>
 pub enum guatiao_source_remote::protocol::ObjectRef
 pub guatiao_source_remote::protocol::ObjectRef::Receivers(u64)
-pub guatiao_source_remote::protocol::ObjectRef::Senders(u64)
+pub guatiao_source_remote::protocol::ObjectRef::Senders
+pub guatiao_source_remote::protocol::ObjectRef::Senders::generations: u64
+pub guatiao_source_remote::protocol::ObjectRef::Senders::id: u64
 impl core::clone::Clone for guatiao_source_remote::protocol::args::ObjectRef
 pub fn guatiao_source_remote::protocol::args::ObjectRef::clone(&self) -> Self
 impl core::cmp::Eq for guatiao_source_remote::protocol::args::ObjectRef

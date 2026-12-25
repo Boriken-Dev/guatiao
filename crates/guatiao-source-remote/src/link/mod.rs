@@ -33,7 +33,7 @@ mod proxies;
 mod tests;
 mod waiting;
 
-pub(crate) use proxies::Proxies;
+pub(crate) use proxies::{Proxies, cut};
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
@@ -375,7 +375,7 @@ impl Export {
 
 /// What makes a call once its lent objects are shared: their positions
 /// and the ids they were lent under.
-type Exchange<'f> = &'f mut dyn FnMut(&[(usize, u64)]) -> Result<Answer, ProviderError>;
+type Exchange<'f> = &'f mut dyn FnMut(&[(usize, ObjectRef)]) -> Result<Answer, ProviderError>;
 
 /// What reaches a thread waiting for a call.
 enum Inbound {
@@ -1328,19 +1328,23 @@ impl Inner {
         Ok(id)
     }
 
+    /// Holds `object` for the peer: what it crosses as, with how many of
+    /// its kind's generations its table declares.
     fn export_owned(
         self: &Arc<Self>,
         object: RawObject,
         kind: &Arc<KindDescription>,
         keep: Option<Arc<dyn Table>>,
-    ) -> Result<u64, ProviderError> {
+    ) -> Result<ObjectRef, ProviderError> {
         let caller = self.caller(kind)?;
-        self.export(Export::Owned {
+        let generations = object.generations(&caller)? as u64;
+        let id = self.export(Export::Owned {
             object: Mutex::new(Some(object)),
             inside: Mutex::new(None),
             caller,
             _keep: keep,
-        })
+        })?;
+        Ok(ObjectRef::Senders { id, generations })
     }
 
     fn unexport(&self, id: u64) {
@@ -1414,7 +1418,7 @@ impl Inner {
     /// the reader never waits for that call.
     fn let_go(self: &Arc<Self>, object: ObjectRef) {
         match object {
-            ObjectRef::Senders(id) => self.release(id),
+            ObjectRef::Senders { id, .. } => self.release(id),
             ObjectRef::Receivers(id) => {
                 let export = {
                     let mut state = lock(&self.state);
@@ -1604,9 +1608,9 @@ impl Inner {
             return;
         }
         let mut r = protocol::codec::Reader::new(body);
-        if let Ok(code) = r.uint() {
-            match ObjectRef::from_code(code) {
-                ObjectRef::Senders(id) => self.release(id),
+        if let Ok(object) = ObjectRef::read(&mut r) {
+            match object {
+                ObjectRef::Senders { id, .. } => self.release(id),
                 ObjectRef::Receivers(id) => {
                     let _ = self.take_export(id);
                 }
@@ -2184,9 +2188,9 @@ impl Inner {
                 continue;
             }
             let got = match (*pass, *r) {
-                (Pass::Lent, ObjectRef::Senders(id)) => self
+                (Pass::Lent, ObjectRef::Senders { id, generations }) => self
                     .kind(object_kind)
-                    .and_then(|k| self.proxies.object(&k, self, id, true))
+                    .and_then(|k| self.proxies.object(&k, self, id, generations, true))
                     .map(|o| lent_handles[i] = Some(o)),
                 (Pass::Lent, ObjectRef::Receivers(id)) => lock(&self.state)
                     .exports
@@ -2194,9 +2198,9 @@ impl Inner {
                     .cloned()
                     .ok_or_else(|| gone("the object has been let go"))
                     .map(|e| own_lent[i] = Some(e)),
-                (_, ObjectRef::Senders(id)) => self
+                (_, ObjectRef::Senders { id, generations }) => self
                     .kind(object_kind)
-                    .and_then(|k| self.proxies.object(&k, self, id, false))
+                    .and_then(|k| self.proxies.object(&k, self, id, generations, false))
                     .map(|o| taken[i] = Some(o))
                     .inspect_err(|_| self.release(id)),
                 (_, ObjectRef::Receivers(id)) => self.take_export(id).map(|o| taken[i] = Some(o)),
@@ -2320,10 +2324,13 @@ impl Inner {
                 )),
             };
             match kind.and_then(|k| self.export_owned(object, &k, keep.clone())) {
-                Ok(id) => ObjectRef::Senders(id),
+                Ok(object) => object,
                 Err(e) => {
                     failed = Some(e);
-                    ObjectRef::Senders(0)
+                    ObjectRef::Senders {
+                        id: 0,
+                        generations: 1,
+                    }
                 }
             }
         })
@@ -2394,15 +2401,17 @@ impl Inner {
                             ObjectRef::Receivers(remote)
                         }
                         None => {
-                            let id = self
+                            let sent = self
                                 .export_owned(object, &self.kind(object_kind)?, None)
                                 .inspect_err(|_| {
                                     for id in &handed {
                                         self.unexport(*id);
                                     }
                                 })?;
-                            handed.push(id);
-                            ObjectRef::Senders(id)
+                            if let ObjectRef::Senders { id, .. } = sent {
+                                handed.push(id);
+                            }
+                            sent
                         }
                     });
                 }
@@ -2415,8 +2424,8 @@ impl Inner {
         }
         self.lending(lent, &mut Vec::new(), &mut |shared| {
             let mut refs = refs.clone();
-            for (i, id) in shared {
-                refs[*i] = Some(ObjectRef::Senders(*id));
+            for (i, object) in shared {
+                refs[*i] = Some(*object);
             }
             self.exchange(
                 target, desc, slot, parent, &mut args, &refs, deadline, &handed,
@@ -2429,16 +2438,17 @@ impl Inner {
     fn lending(
         self: &Arc<Self>,
         mut lent: Vec<(usize, LentObject<'_>, String)>,
-        shared: &mut Vec<(usize, u64)>,
+        shared: &mut Vec<(usize, ObjectRef)>,
         f: Exchange<'_>,
     ) -> Result<Answer, ProviderError> {
         let Some((i, object, kind)) = lent.pop() else {
             return f(shared);
         };
+        let caller = self.kind(&kind).and_then(|k| self.caller(&k))?;
+        let generations = object.generations(&caller)? as u64;
         object.share(|handle| {
-            let caller = self.kind(&kind).and_then(|k| self.caller(&k))?;
             let id = self.export(Export::Lent { handle, caller })?;
-            shared.push((i, id));
+            shared.push((i, ObjectRef::Senders { id, generations }));
             let outcome = self.lending(lent, shared, f);
             self.unexport(id);
             outcome
@@ -2536,12 +2546,15 @@ impl Inner {
             return Err(e);
         }
         let answer = decode_answer(desc, body, args, home, &mut |kind, r| match r {
-            ObjectRef::Senders(remote) => {
+            ObjectRef::Senders {
+                id: remote,
+                generations,
+            } => {
                 let kind = self
                     .kind(kind)
                     .map_err(|e| ProtocolError::Value(e.message().to_string()))?;
                 self.proxies
-                    .object(&kind, self, remote, false)
+                    .object(&kind, self, remote, generations, false)
                     .map_err(|e| ProtocolError::Value(e.message().to_string()))
             }
             ObjectRef::Receivers(own) => self

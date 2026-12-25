@@ -145,6 +145,9 @@ libc = { version = "0.2", optional = true }
 guatiao = { path = "../guatiao", features = ["provider", "load"] }
 # The example kinds the tests serve and call.
 greeter_kind = { path = "../../examples/greeter_kind" }
+# A kind that grew, at each of its generations.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 # Reads the shared vectors.
 serde_json = "1"
 # The secure level's tests: a client that presents a certificate it holds

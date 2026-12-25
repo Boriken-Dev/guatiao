@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Objects the peer holds, as handles this side calls: one table per
-//! object kind, every slot a call over the link that gave the object.
+//! object kind and generation count, every slot of the generations the
+//! far object's table declares a call over the link that gave the object.
 //!
 //! The tables outlive every handle built from them: a handle is plain
 //! memory that names its table, and may be held by code that knows
@@ -20,6 +21,7 @@ use guatiao::library::ProviderError;
 use guatiao::library::kind::{
     Answer, Arg, KindDescription, ObjectRaw, RawObject, Serve, ServedTable,
 };
+use guatiao::{List, Map, ToValue};
 use guatiao_libffi::Libffi;
 
 use super::Inner;
@@ -36,8 +38,9 @@ struct Record {
 
 #[derive(Default)]
 struct State {
-    /// By kind name and floor hash.
-    tables: BTreeMap<(String, u32), Arc<ServedTable>>,
+    /// By kind name, floor hash and how many generations the table
+    /// declares.
+    tables: BTreeMap<(String, u32, u64), Arc<ServedTable>>,
     records: BTreeMap<usize, Record>,
     next: usize,
 }
@@ -84,6 +87,55 @@ struct ProxyServe {
 
 fn gone(why: &str) -> ProviderError {
     ProviderError::new(Status::GUATIAO_ERR_GONE, why)
+}
+
+/// `kind` as a table declaring its first `generations` generations
+/// describes it: every later generation's slots and hash left out.
+pub(crate) fn cut(
+    kind: &Arc<KindDescription>,
+    generations: u64,
+) -> Result<Arc<KindDescription>, ProviderError> {
+    let later = generations.saturating_sub(1);
+    if later >= kind.generations().len() as u64 {
+        return Ok(Arc::clone(kind));
+    }
+    let failed = |why: &str| {
+        ProviderError::new(
+            Status::GUATIAO_ERR_INTERNAL,
+            &format!("`{}` cut at {generations} generations: {why}", kind.name()),
+        )
+    };
+    let mut map = kind
+        .to_value()
+        .ok()
+        .and_then(|v| Map::try_from(v).ok())
+        .ok_or_else(|| failed("not a map"))?;
+    let kept = kind
+        .slots()
+        .iter()
+        .take_while(|s| u64::from(s.since()) < generations)
+        .count();
+    let mut slots = map
+        .remove("slots")
+        .and_then(|v| List::try_from(v).ok())
+        .ok_or_else(|| failed("no slots"))?;
+    while slots.len() > kept {
+        slots.pop();
+    }
+    map.set("slots", slots);
+    let mut hashes = map
+        .remove("generations")
+        .and_then(|v| List::try_from(v).ok())
+        .ok_or_else(|| failed("no generations"))?;
+    while hashes.len() as u64 > later {
+        hashes.pop();
+    }
+    if !hashes.is_empty() {
+        map.set("generations", hashes);
+    }
+    KindDescription::from_value(&map.into())
+        .map(Arc::new)
+        .map_err(|e| failed(&e.to_string()))
 }
 
 impl Serve for ProxyServe {
@@ -139,12 +191,17 @@ impl Proxies {
         lock(&self.inner.state).records.len()
     }
 
-    fn table(&self, kind: &Arc<KindDescription>) -> Result<Arc<ServedTable>, ProviderError> {
-        let key = (kind.name().to_string(), kind.floor_hash());
+    fn table(
+        &self,
+        kind: &Arc<KindDescription>,
+        generations: u64,
+    ) -> Result<Arc<ServedTable>, ProviderError> {
+        let key = (kind.name().to_string(), kind.floor_hash(), generations);
         let mut state = lock(&self.inner.state);
         if let Some(t) = state.tables.get(&key) {
             return Ok(Arc::clone(t));
         }
+        let kind = &cut(kind, generations)?;
         let serve: Arc<dyn Serve> = Arc::new(ProxyServe {
             proxies: Arc::downgrade(&self.inner),
         });
@@ -161,15 +218,17 @@ impl Proxies {
     }
 
     /// A handle on object `remote` of kind `kind`, which `link`'s peer
-    /// holds. Dropping it releases the object, unless `lent`.
+    /// holds, its table declaring the first `generations` of the kind's.
+    /// Dropping it releases the object, unless `lent`.
     pub(crate) fn object(
         &self,
         kind: &Arc<KindDescription>,
         link: &Arc<Inner>,
         remote: u64,
+        generations: u64,
         lent: bool,
     ) -> Result<RawObject, ProviderError> {
-        let table = self.table(kind)?;
+        let table = self.table(kind, generations)?;
         let ctx = {
             let mut state = lock(&self.inner.state);
             state.next += 1;

@@ -1421,6 +1421,14 @@ impl RawObject {
         // contract; `call` checks the header against the kind.
         unsafe { caller.call_raw(self.raw.table, self.raw.size, self.raw.ctx, slot, args) }
     }
+
+    /// How many of `caller`'s kind's generations the object's table
+    /// declares, the table checked as a call checks it: 1 for one built as
+    /// the kind was born.
+    pub fn generations(&self, caller: &Caller) -> Result<usize, ProviderError> {
+        // SAFETY: an owned object's table, by `from_raw`'s contract.
+        unsafe { caller.declared(self.raw.table, self.raw.size) }.map(|(_, g)| g)
+    }
 }
 
 impl Drop for RawObject {
@@ -1475,6 +1483,13 @@ impl<'a> LentObject<'a> {
     ) -> Result<Answer, ProviderError> {
         // SAFETY: a lent object's table and `ctx`, by `from_raw`'s contract.
         unsafe { caller.call_raw(self.raw.table, self.raw.size, self.raw.ctx, slot, args) }
+    }
+
+    /// How many of `caller`'s kind's generations the lent object's table
+    /// declares: as [`RawObject::generations`].
+    pub fn generations(&self, caller: &Caller) -> Result<usize, ProviderError> {
+        // SAFETY: a lent object's table, by `from_raw`'s contract.
+        unsafe { caller.declared(self.raw.table, self.raw.size) }.map(|(_, g)| g)
     }
 
     /// Runs `f` with a handle on the lent object that another thread may
@@ -1676,32 +1691,18 @@ impl Caller {
         &self.kind
     }
 
-    /// Calls slot `slot` of a table of this kind.
-    ///
-    /// The table's header must carry the kind's floor hash and a size
-    /// reaching the slot; a slot the table leaves null answers
-    /// `GUATIAO_ERR_UNSUPPORTED`, the caller choosing a default. Arguments
-    /// must match the slot's description in number and shape.
+    /// The size a table of this kind declares and how many of the kind's
+    /// generations it declares, the table checked as every call checks it.
     ///
     /// # Safety
     ///
-    /// `table` is null or addresses `size` readable bytes of a table built
-    /// for this kind, valid for the call; `ctx` is what its slots take.
-    pub unsafe fn call_raw(
+    /// As [`call_raw`](Self::call_raw).
+    unsafe fn declared(
         &self,
         table: *const c_void,
         size: usize,
-        ctx: *mut c_void,
-        slot: usize,
-        mut args: Vec<Arg<'_>>,
-    ) -> Result<Answer, ProviderError> {
+    ) -> Result<(usize, usize), ProviderError> {
         let kind = &*self.kind;
-        let Some(s) = kind.slots().get(slot) else {
-            return Err(ProviderError::new(
-                Status::GUATIAO_ERR_NOT_FOUND,
-                "the kind has no such slot",
-            ));
-        };
         if table.is_null() || size < size_of::<KindHeader>() {
             return Err(ProviderError::new(Status::GUATIAO_ERR_NULL, "no table"));
         }
@@ -1729,8 +1730,39 @@ impl Caller {
         }
         // SAFETY: `declared` readable bytes by the caller's contract, at
         // least the floor.
-        unsafe { generations_in(kind, &self.words, table, declared) }
+        let generations = unsafe { generations_in(kind, &self.words, table, declared) }
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
+        Ok((declared, generations))
+    }
+
+    /// Calls slot `slot` of a table of this kind.
+    ///
+    /// The table's header must carry the kind's floor hash and a size
+    /// reaching the slot; a slot the table leaves null answers
+    /// `GUATIAO_ERR_UNSUPPORTED`, the caller choosing a default. Arguments
+    /// must match the slot's description in number and shape.
+    ///
+    /// # Safety
+    ///
+    /// `table` is null or addresses `size` readable bytes of a table built
+    /// for this kind, valid for the call; `ctx` is what its slots take.
+    pub unsafe fn call_raw(
+        &self,
+        table: *const c_void,
+        size: usize,
+        ctx: *mut c_void,
+        slot: usize,
+        mut args: Vec<Arg<'_>>,
+    ) -> Result<Answer, ProviderError> {
+        let kind = &*self.kind;
+        let Some(s) = kind.slots().get(slot) else {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_NOT_FOUND,
+                "the kind has no such slot",
+            ));
+        };
+        // SAFETY: forwarded.
+        let (declared, _) = unsafe { self.declared(table, size) }?;
         let word = kind.word_of(slot);
         let end = size_of::<KindHeader>() + (word + 1) * size_of::<usize>();
         if end > declared {

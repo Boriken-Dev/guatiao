@@ -36,9 +36,11 @@ use crate::transport::Connection;
 /// A library's tables held for a link, by id and where each is served from.
 type HeldTables = Vec<(u64, TableKey, Arc<dyn Table>)>;
 
-/// Whether two slots are called alike: their docs aside.
+/// Whether two slots are called alike, in the same generation: their docs
+/// aside.
 fn same_call(a: &SlotDescription, b: &SlotDescription) -> bool {
     a.name() == b.name()
+        && a.since() == b.since()
         && a.required() == b.required()
         && a.fallible() == b.fallible()
         && a.args() == b.args()
@@ -46,22 +48,38 @@ fn same_call(a: &SlotDescription, b: &SlotDescription) -> bool {
 }
 
 /// Whether a table built for one description is called rightly through
-/// the other: the same name, floor hash and slots, every one. Docs do not
-/// count.
+/// the other: the same name and floor hash, and the shorter the longer as
+/// it was up to one of its generations, every slot and generation hash.
+/// Docs do not count.
 fn agree(a: &KindDescription, b: &KindDescription) -> bool {
+    let (short, long) = if a.slots().len() <= b.slots().len() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    // The longer's next slot, if any, opens the generation after the
+    // shorter's last.
+    let ends_together = match long.slots().get(short.slots().len()) {
+        None => short.generations() == long.generations(),
+        Some(next) => next.since() as usize == short.generations().len() + 1,
+    };
     a.name() == b.name()
         && a.object() == b.object()
         && a.floor_hash() == b.floor_hash()
-        && a.slots().len() == b.slots().len()
-        && a.slots()
+        && long.generations().starts_with(short.generations())
+        && ends_together
+        && short
+            .slots()
             .iter()
-            .zip(b.slots())
+            .zip(long.slots())
             .all(|(x, y)| same_call(x, y))
 }
 
 /// The kinds a server serves: those it was given, then those providers'
 /// own documents add as each is first served. A name keeps the
-/// description it became known by for the server's life.
+/// description it became known by for the server's life; a provider's
+/// at another generation of it agrees, and is served through the known
+/// one.
 struct Known {
     kinds: Arc<Kinds>,
     /// Each kind as the catalog lists it, in the order it became known.
@@ -337,6 +355,8 @@ impl ServerInner {
                             kind: kind_name.clone(),
                         }),
                         slots,
+                        generations: (!kind.generations().is_empty())
+                            .then(|| remote.generations() as u64),
                     });
                 }
                 if tables.is_empty() {
@@ -806,6 +826,56 @@ mod tests {
         assert_eq!(last["required"], false, "an optional slot");
         assert!(!known.learn(&read(&shorter)), "a slot fewer");
         assert_eq!(greeter(&known).as_deref(), Some("Greets by name."));
+    }
+
+    fn shelf(dir: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/shelf_kind")
+                .join(dir)
+                .join("include/shelf_kind.kinds.json"),
+        )
+        .unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// A kind that grew: the description as it was born and as it is now
+    /// are one kind, either known first, and the first is kept.
+    #[test]
+    fn a_description_at_another_generation_agrees_where_one_ends() {
+        let born = read(&shelf("born"));
+        let grown = read(&shelf(""));
+        for (first, then) in [(&born, &grown), (&grown, &born)] {
+            let mut known = Known::new(Kinds::new());
+            assert!(known.learn(first));
+            assert!(known.learn(then));
+            let shelf = known.kinds.get("shelf").unwrap();
+            assert_eq!(shelf.slots().len(), first[0].slots().len());
+        }
+
+        // Cut inside a generation: the longer's next slot is of the same
+        // generation as the shorter's last.
+        let mut longer = shelf("");
+        let mut extra = longer["kinds"][0]["slots"][2].clone();
+        extra["name"] = "label".into();
+        longer["kinds"][0]["slots"]
+            .as_array_mut()
+            .unwrap()
+            .push(extra);
+        let mut known = Known::new(Kinds::new());
+        assert!(known.learn(&grown));
+        assert!(!known.learn(&read(&longer)), "cut inside generation 1");
+
+        // Another generation 1: its hash differs.
+        let mut other = shelf("");
+        other["kinds"][0]["generations"][0] = 7.into();
+        assert!(!known.learn(&read(&other)), "another generation 1");
+        let mut known = Known::new(Kinds::new());
+        assert!(known.learn(&born));
+        assert!(
+            known.learn(&read(&other)),
+            "the kind as born says nothing of generation 1"
+        );
     }
 
     #[test]

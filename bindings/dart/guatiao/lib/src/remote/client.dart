@@ -27,6 +27,10 @@ abstract base class KindClient {
   /// `greet_into`).
   bool has(String slot) => callee.has(slot);
 
+  /// How many of the kind's generations the far table declares: 1 for one
+  /// built as the kind was born.
+  int get generations => callee.generations;
+
   /// Calls [slot]; a [KindClient] among [args] is handed as the object it
   /// holds. What generated methods call.
   Future<Object?> invoke(String slot, List<Object?> args) =>

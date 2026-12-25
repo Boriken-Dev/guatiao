@@ -146,6 +146,7 @@ impl FrameRead for AddConverter {
                 kind: "converter".to_string(),
                 table: 999,
                 slots: vec!["open".to_string()],
+                generations: None,
             });
         }
         let mut reply = Vec::new();

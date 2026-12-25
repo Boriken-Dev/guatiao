@@ -628,7 +628,7 @@ pub fn put_instances(out: &mut Vec<u8>, made: &[(u64, u64)]) {
     put_uint(out, made.len() as u64);
     for (table, object) in made {
         put_uint(out, *table);
-        put_uint(out, ObjectRef::Senders(*object).code());
+        put_uint(out, *object << 1);
     }
 }
 
@@ -643,15 +643,14 @@ pub fn instances_of(body: &[u8]) -> Result<Vec<(u64, u64)>, ProtocolError> {
     for _ in 0..n {
         let table = r.uint()?;
         let at = r.at();
-        match ObjectRef::from_code(r.uint()?) {
-            ObjectRef::Senders(object) => made.push((table, object)),
-            ObjectRef::Receivers(_) => {
-                return Err(ProtocolError::Field {
-                    at,
-                    why: "an object of the sender's",
-                });
-            }
+        let code = r.uint()?;
+        if code & 1 == 1 {
+            return Err(ProtocolError::Field {
+                at,
+                why: "an object of the sender's",
+            });
         }
+        made.push((table, code >> 1));
     }
     r.end()?;
     Ok(made)
