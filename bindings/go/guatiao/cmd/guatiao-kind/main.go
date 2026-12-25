@@ -28,8 +28,11 @@
 // methods, in table order) and //guatiao:floorhash; on a method
 // //guatiao:optional (those that come before it), //guatiao:infallible,
 // //guatiao:lent, //guatiao:taken, //guatiao:nullable and //guatiao:mut
-// (naming arguments), and //guatiao:sensitive (optionally naming the
-// answer shape value, map, list or text):
+// (naming arguments), //guatiao:sensitive (optionally naming the answer
+// shape value, map, list or text), and //guatiao:since <n> on the method
+// of an optional slot a kind that grew appended in generation n (the
+// document then carries the slot's since and the kind's generations,
+// hashed by the library):
 //
 //	//go:generate go run github.com/Boriken-Dev/guatiao/bindings/go/guatiao/cmd/guatiao-kind -document ../include/tally_kind.kinds.json
 //
@@ -41,11 +44,18 @@
 // A kind's interface holds its required slots, an object kind's its
 // Destroy (the destroy slot) too; each optional slot is a method of an
 // interface of its own in the package. No slot's method is named as one of
-// guatiao.Remote's (Begin, Destroy, Destroyed, Has, Kind, Table). A slot's Go method is its C name
+// guatiao.Remote's (Begin, Destroy, Destroyed, Generations, Has, Kind, Table). A slot's Go method is its C name
 // in CamelCase (greet_into is GreetInto) and returns an error last. It
 // writes guatiao_kinds.go, guatiao_kinds.h and guatiao_kinds.c beside the
 // package's sources; -check writes nothing and fails when they are not
 // what it would write.
+//
+// A kind that grew (a description whose later slots say since, a header
+// whose later generations start with a <kind>_generation_<n> word) has
+// each later slot in an optional interface, never in the kind's own: a
+// table built before the slot existed has no place for it. The descriptor
+// carries each generation's hash, so a table served from Go fills every
+// generation's word, and a remote reads a table at any generation.
 package main
 
 import (

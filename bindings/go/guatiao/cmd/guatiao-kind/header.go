@@ -15,13 +15,17 @@ import (
 type cTable struct {
 	name      string
 	floorHash uint32
-	object    bool
-	slots     []cSlot
+	// The hash of each generation after the first, for a kind that grew.
+	generations []uint32
+	object      bool
+	slots       []cSlot
 }
 
 // cSlot is one function pointer field of a table.
 type cSlot struct {
-	name   string
+	name string
+	// The generation the slot came in: 0 for one the kind was born with.
+	since  int
 	ret    string
 	params []cParam
 	// lent are the arguments the field's comment calls lent.
@@ -35,11 +39,14 @@ type cParam struct {
 
 var lentRe = regexp.MustCompile("Lent for the call, not handed over: ([^.]*)\\.")
 var tickRe = regexp.MustCompile("`([A-Za-z_][A-Za-z0-9_]*)`")
+var wordRe = regexp.MustCompile(`^uintptr_t ([a-z][a-z0-9_]*)_generation_([1-9][0-9]*)$`)
 
 // readTable reads the table named name, and its floor hash, from a header
 // rendered the way the guatiao kinds' headers are: a typedef'd struct of a
 // guatiao_kind_header and function pointer fields, each optionally after a
-// comment, then `#define <name>_FLOOR_HASH <n>`.
+// comment, then `#define <name>_FLOOR_HASH <n>`. A kind that grew starts
+// each later generation with a field `uintptr_t <kind>_generation_<n>`,
+// whose hash the header defines as <KIND>_GENERATION_<n>.
 func readTable(header, name string) (*cTable, error) {
 	start := strings.Index(header, "typedef struct "+name+" {")
 	if start < 0 {
@@ -67,11 +74,32 @@ func readTable(header, name string) (*cTable, error) {
 	if len(fields) == 0 || squash(fields[0].text) != "guatiao_kind_header header" {
 		return nil, fmt.Errorf("%s does not start with a guatiao_kind_header", name)
 	}
+	since := 0
 	for _, f := range fields[1:] {
+		if w := wordRe.FindStringSubmatch(squash(f.text)); w != nil {
+			n, _ := strconv.Atoi(w[2])
+			if n != since+1 {
+				return nil, fmt.Errorf("%s: %s_generation_%d after generation %d: generations are numbered from 1 with none left out",
+					name, w[1], n, since)
+			}
+			define := fmt.Sprintf("%s_GENERATION_%d", strings.ToUpper(w[1]), n)
+			hash := regexp.MustCompile(`#define ` + define + ` (\d+)`).FindStringSubmatch(header)
+			if hash == nil {
+				return nil, fmt.Errorf("the header defines no %s", define)
+			}
+			h, err := strconv.ParseUint(hash[1], 10, 32)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", define, err)
+			}
+			since = n
+			t.generations = append(t.generations, uint32(h))
+			continue
+		}
 		slot, err := readSlot(f.text)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+		slot.since = since
 		slot.lent = map[string]bool{}
 		if m := lentRe.FindStringSubmatch(f.comment); m != nil {
 			for _, arg := range tickRe.FindAllStringSubmatch(m[1], -1) {

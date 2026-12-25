@@ -29,6 +29,8 @@ import (
 //	                                      after the kind's methods (on the interface) or
 //	                                      before a method (on that method)
 //	//guatiao:floorhash 2688319391        the floor hash, when it is not to be computed
+//	//guatiao:since 1                     the generation an optional slot came in, for a kind
+//	                                      that grew (on its method)
 //	//guatiao:infallible                  the slot cannot fail (on a method)
 //	//guatiao:lent watcher                these arguments are lent for the call
 //	//guatiao:taken counts                these trees are handed over
@@ -40,17 +42,19 @@ type outDocument struct {
 }
 
 type outKind struct {
-	Name      string    `json:"name"`
-	FloorHash uint32    `json:"floor_hash"`
-	Object    bool      `json:"object"`
-	Doc       string    `json:"doc,omitempty"`
-	Slots     []outSlot `json:"slots"`
+	Name        string    `json:"name"`
+	FloorHash   uint32    `json:"floor_hash"`
+	Generations []uint32  `json:"generations,omitempty"`
+	Object      bool      `json:"object"`
+	Doc         string    `json:"doc,omitempty"`
+	Slots       []outSlot `json:"slots"`
 }
 
 type outSlot struct {
 	Name      string    `json:"name"`
 	Required  bool      `json:"required"`
 	Fallible  bool      `json:"fallible"`
+	Since     int       `json:"since,omitempty"`
 	Args      []outType `json:"args"`
 	Answer    *outType  `json:"answer,omitempty"`
 	Sensitive bool      `json:"sensitive,omitempty"`
@@ -252,7 +256,7 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 			}
 			continue
 		}
-		before, err := directives(m.doc, at, "optional", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
+		before, err := directives(m.doc, at, "optional", "since", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
 		if err != nil {
 			return d, err
 		}
@@ -266,9 +270,21 @@ func (p *pkgInfo) describeKind(k *kindDecl) (outKind, error) {
 	if err := optional(dirs["optional"], where); err != nil {
 		return d, err
 	}
+	slots := make([]slotGeneration, len(d.Slots))
+	last := 0
+	for i, s := range d.Slots {
+		slots[i] = slotGeneration{name: s.Name, since: s.Since, required: s.Required}
+		last = max(last, s.Since)
+	}
+	if err := generationsInOrder(k.kind, slots, last); err != nil {
+		return d, fmt.Errorf("%s: %w", where, err)
+	}
 	// The library reads the kind whether or not its hash is pinned: what no
 	// kind may declare is refused there.
 	if d.FloorHash, err = floorHashOf(object, d.Slots); err != nil {
+		return d, fmt.Errorf("%s: %w", where, err)
+	}
+	if d.Generations, err = generationHashesOf(object, d.Slots, last); err != nil {
 		return d, fmt.Errorf("%s: %w", where, err)
 	}
 	if pinned, ok := dirs["floorhash"]; ok {
@@ -287,9 +303,20 @@ func (p *pkgInfo) describeSlot(m *goMethod, required bool, fallback *ast.Comment
 	if err != nil {
 		return outSlot{}, err
 	}
-	dirs, err := directives(m.doc, where, append([]string{"infallible", "lent", "taken", "nullable", "mut", "sensitive"}, also...)...)
+	dirs, err := directives(m.doc, where, append([]string{"since", "infallible", "lent", "taken", "nullable", "mut", "sensitive"}, also...)...)
 	if err != nil {
 		return outSlot{}, err
+	}
+	since := 0
+	if words, marked := dirs["since"]; marked {
+		if since, err = sinceOf(words, where); err != nil {
+			return outSlot{}, err
+		}
+		if required {
+			return outSlot{}, fmt.Errorf("%s is marked //guatiao:since %d and is a method of the kind's interface, so required: "+
+				"a slot added after a kind was born may be absent, so it is optional: declare it in an interface of its own "+
+				"that //guatiao:optional names", where, since)
+		}
 	}
 	if words, ok := dirs["infallible"]; ok && len(words) > 0 {
 		return outSlot{}, fmt.Errorf("%s: //guatiao:infallible takes no argument", where)
@@ -307,7 +334,7 @@ func (p *pkgInfo) describeSlot(m *goMethod, required bool, fallback *ast.Comment
 	if docText(doc) == "" {
 		doc = fallback
 	}
-	s := outSlot{Name: name, Required: required, Args: []outType{}, Doc: docText(doc)}
+	s := outSlot{Name: name, Required: required, Since: since, Args: []outType{}, Doc: docText(doc)}
 	words, marked := dirs["sensitive"]
 	s.Sensitive = marked
 	shape, err := sensitiveShape(words)
@@ -495,6 +522,38 @@ func (p *pkgInfo) decoded(expr ast.Expr, gt string) (string, error) {
 		return "", fmt.Errorf("%s crosses as no description type", text)
 	}
 	return of(expr, p.exprText(expr))
+}
+
+// sinceOf is the generation a //guatiao:since directive names.
+func sinceOf(words []string, where string) (int, error) {
+	n, err := strconv.Atoi(strings.Join(words, " "))
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s: //guatiao:since %s: a generation is numbered from 1", where, strings.Join(words, " "))
+	}
+	return n, nil
+}
+
+// generationHashesOf is the hash of each generation after the first of a
+// kind whose slots reach generation last, computed by the library
+// (guatiao.KindGenerationHash): none for a kind that never grew.
+func generationHashesOf(object bool, slots []outSlot, last int) ([]uint32, error) {
+	if last == 0 {
+		return nil, nil
+	}
+	kind, err := json.Marshal(struct {
+		Object bool      `json:"object"`
+		Slots  []outSlot `json:"slots"`
+	}{object, slots})
+	if err != nil {
+		return nil, err
+	}
+	hashes := make([]uint32, last)
+	for n := range hashes {
+		if hashes[n], err = guatiao.KindGenerationHash(kind, uint32(n+1)); err != nil {
+			return nil, err
+		}
+	}
+	return hashes, nil
 }
 
 // floorHashOf is the floor hash of a kind born outside Rust, computed by

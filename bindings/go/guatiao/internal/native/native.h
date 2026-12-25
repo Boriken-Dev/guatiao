@@ -50,6 +50,10 @@
   X(guatiao_status, guatiao_kind_floor_hash,                                                   \
     (guatiao_str kind, const guatiao_alloc *alloc, uint32_t *out, guatiao_value *why),          \
     (kind, alloc, out, why), "")                                                                \
+  X(guatiao_status, guatiao_kind_generation_hash,                                              \
+    (guatiao_str kind, uint32_t generation, const guatiao_alloc *alloc, uint32_t *out,          \
+     guatiao_value *why),                                                                       \
+    (kind, generation, alloc, out, why), "")                                                    \
   X(guatiao_status, guatiao_value_null, (guatiao_value *out), (out), "")                       \
   X(guatiao_status, guatiao_value_absent, (guatiao_value *out), (out), "")                     \
   X(guatiao_status, guatiao_value_bool, (bool b, guatiao_value *out), (b, out), "")            \

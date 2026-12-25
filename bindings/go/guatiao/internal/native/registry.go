@@ -342,15 +342,21 @@ func SlotAt(table unsafe.Pointer, offset uintptr) unsafe.Pointer {
 }
 
 // NewTable builds a kind table in C memory kept for the process: the
-// header, then each slot pointer (nil for a slot not served).
-func NewTable(floorHash uint32, slots []unsafe.Pointer) unsafe.Pointer {
+// header, then each slot pointer (nil for a slot not served), the word at
+// each index words names holding that number instead (a generation's hash).
+func NewTable(floorHash uint32, slots []unsafe.Pointer, words map[int]uintptr) unsafe.Pointer {
 	size := SizeKindHeader + uintptr(len(slots))*Word
 	t := Calloc(size)
 	h := (*C.guatiao_kind_header)(t)
 	h.struct_size = C.uint32_t(size)
 	h.floor_hash = C.uint32_t(floorHash)
 	for i, s := range slots {
-		*(*unsafe.Pointer)(unsafe.Add(t, SizeKindHeader+uintptr(i)*Word)) = s
+		at := unsafe.Add(t, SizeKindHeader+uintptr(i)*Word)
+		if w, ok := words[i]; ok {
+			*(*uintptr)(at) = w
+		} else {
+			*(*unsafe.Pointer)(at) = s
+		}
 	}
 	return t
 }

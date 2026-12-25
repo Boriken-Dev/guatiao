@@ -18,14 +18,19 @@ type kindsDocument struct {
 }
 
 type kindDescription struct {
-	Name      string            `json:"name"`
-	FloorHash uint32            `json:"floor_hash"`
-	Object    bool              `json:"object"`
-	Slots     []slotDescription `json:"slots"`
+	Name      string `json:"name"`
+	FloorHash uint32 `json:"floor_hash"`
+	// The hash of each generation after the first, for a kind that grew.
+	Generations []uint32          `json:"generations"`
+	Object      bool              `json:"object"`
+	Slots       []slotDescription `json:"slots"`
 }
 
 type slotDescription struct {
-	Name      string           `json:"name"`
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+	// The generation the slot came in; absent for one the kind was born with.
+	Since     *int             `json:"since"`
 	Fallible  bool             `json:"fallible"`
 	Sensitive bool             `json:"sensitive"`
 	Args      []argDescription `json:"args"`
@@ -59,7 +64,66 @@ func readDocument(text []byte) (*kindsDocument, error) {
 	if doc.Kinds == nil {
 		return nil, fmt.Errorf(`a kinds document is {"kinds": [...]}`)
 	}
+	for _, k := range doc.Kinds {
+		slots := make([]slotGeneration, len(k.Slots))
+		for i, s := range k.Slots {
+			if s.Since != nil && *s.Since < 1 {
+				return nil, fmt.Errorf("`%s.%s`: since is %d: a slot the kind was born with says no `since`", k.Name, s.Name, *s.Since)
+			}
+			slots[i] = slotGeneration{name: s.Name, since: s.since(), required: s.Required}
+		}
+		if err := generationsInOrder(k.Name, slots, len(k.Generations)); err != nil {
+			return nil, err
+		}
+	}
 	return &doc, nil
+}
+
+func (s slotDescription) since() int {
+	if s.Since == nil {
+		return 0
+	}
+	return *s.Since
+}
+
+// slotGeneration is what generationsInOrder reads of a slot.
+type slotGeneration struct {
+	name     string
+	since    int
+	required bool
+}
+
+// generationsInOrder checks that the generations of a kind's slots follow
+// one another, from 1 with none left out, that a later slot is optional,
+// and that the kind holds one hash for each generation after the first,
+// in the words the library's reader uses.
+func generationsInOrder(kind string, slots []slotGeneration, hashes int) error {
+	last := 0
+	for i, s := range slots {
+		where := "`" + kind + "." + s.name + "`"
+		switch {
+		case i == 0 && s.since > 0:
+			return fmt.Errorf("%s: since is %d on the first slot: a kind is born with at least one slot, of generation 0", where, s.since)
+		case s.since < last:
+			return fmt.Errorf("%s is of generation %d, after a slot of generation %d: "+
+				"a generation's slots come after every earlier generation's", where, s.since, last)
+		case s.since > last+1:
+			return fmt.Errorf("%s: since is %d, after generation %d: generations are numbered from 1 with none left out",
+				where, s.since, last)
+		case s.since > 0 && s.required:
+			return fmt.Errorf("%s is required and of generation %d: "+
+				"a slot added after a kind was born may be absent, so it is optional", where, s.since)
+		}
+		last = s.since
+	}
+	if hashes != last {
+		if last == 0 {
+			return fmt.Errorf("`%s`: no slot says `since`: a kind that never grew has no `generations`", kind)
+		}
+		return fmt.Errorf("`%s`: the slots reach generation %d, and the kind holds %d generation hashes: "+
+			"one for each generation after the first", kind, last, hashes)
+	}
+	return nil
 }
 
 // checkDocument has the guatiao library read each kind of a document
@@ -97,10 +161,10 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 	if why, ok := onlyRustAndC(doc)[kind]; ok {
 		return nil, fmt.Errorf("the kind %s is not written for Go: %s", kind, why)
 	}
-	t := &cTable{name: table, floorHash: found.FloorHash, object: found.Object}
+	t := &cTable{name: table, floorHash: found.FloorHash, generations: found.Generations, object: found.Object}
 	for _, s := range found.Slots {
 		where := kind + "." + s.Name
-		slot := cSlot{name: s.Name, ret: "guatiao_status", lent: map[string]bool{}, sensitive: s.Sensitive,
+		slot := cSlot{name: s.Name, since: s.since(), ret: "guatiao_status", lent: map[string]bool{}, sensitive: s.Sensitive,
 			params: []cParam{{typ: "void *", name: "ctx"}}}
 		for _, a := range s.Args {
 			typ, err := cArg(a, where)

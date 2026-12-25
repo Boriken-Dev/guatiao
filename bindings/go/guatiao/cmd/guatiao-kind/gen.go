@@ -15,6 +15,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -467,7 +468,7 @@ var trees = map[string]string{"guatiao_value": "ValueClass", "guatiao_map": "Map
 
 // remoteMethods are guatiao.Remote's methods, which every <Kind>Remote
 // embeds: a slot's method of the same name would hide one.
-var remoteMethods = []string{"Begin", "Destroy", "Destroyed", "Has", "Kind", "Table"}
+var remoteMethods = []string{"Begin", "Destroy", "Destroyed", "Generations", "Has", "Kind", "Table"}
 
 func (p *pkgInfo) gt(f *ast.File) string {
 	if name := p.binding[f]; name != "" {
@@ -522,8 +523,17 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 			return nil, fmt.Errorf("%s: %s is a remote's own method (a <Kind>Remote embeds guatiao.Remote), "+
 				"so no slot's may be called it", where(cs.name), goName)
 		}
+		if word := regexp.MustCompile(`^` + regexp.QuoteMeta(k.kind) + `_generation_[0-9]+$`); word.MatchString(cs.name) {
+			return nil, fmt.Errorf("%s: `%s.%s`: the table's field of that name holds a generation's hash; name the method otherwise",
+				where(cs.name), k.kind, cs.name)
+		}
 		sp := &slotPlan{c: cs, index: i}
 		if m, ok := k.required[goName]; ok {
+			if cs.since > 0 {
+				return nil, fmt.Errorf("%s: `%s.%s` is required and of generation %d: a slot added after a kind was born "+
+					"may be absent, so it is optional: declare %s in an interface of its own, not in %s",
+					where(cs.name), k.kind, cs.name, cs.since, goName, k.iface)
+			}
 			sp.method, sp.required = m, true
 		} else {
 			found := p.methods[goName]
@@ -556,9 +566,18 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 			params = params[:n-1]
 		}
 		m := sp.method
-		dirs, err := directives(m.doc, where(cs.name), "optional", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
+		dirs, err := directives(m.doc, where(cs.name), "optional", "since", "infallible", "lent", "taken", "nullable", "mut", "sensitive")
 		if err != nil {
 			return nil, err
+		}
+		if words, marked := dirs["since"]; marked {
+			n, err := sinceOf(words, where(cs.name))
+			if err != nil {
+				return nil, err
+			}
+			if n != cs.since {
+				return nil, fmt.Errorf("%s: %s is marked //guatiao:since %d, and the kind says generation %d", where(cs.name), m.name, n, cs.since)
+			}
 		}
 		words, marked := dirs["sensitive"]
 		shape, err := sensitiveShape(words)
@@ -978,10 +997,21 @@ func (p *pkgInfo) emitKind(b *bytes.Buffer, k *kindPlan) {
 	kindVar := iface + "Kind"
 	gt := "guatiao"
 	fmt.Fprintf(b, "// %s is the %s kind (%s), as a host binds it and a provider names it.\n", kindVar, k.decl.kind, k.table.name)
-	fmt.Fprintf(b, "var %s = %s.NewKind(%s.KindSpec{\n\tName: %q,\n\tFloorHash: %d,\n\tObject: %t,\n\tSlots: []%s.SlotSpec{\n",
-		kindVar, gt, gt, k.decl.kind, k.table.floorHash, k.table.object, gt)
+	fmt.Fprintf(b, "var %s = %s.NewKind(%s.KindSpec{\n\tName: %q,\n\tFloorHash: %d,\n", kindVar, gt, gt, k.decl.kind, k.table.floorHash)
+	if len(k.table.generations) > 0 {
+		hashes := make([]string, len(k.table.generations))
+		for i, h := range k.table.generations {
+			hashes[i] = strconv.FormatUint(uint64(h), 10)
+		}
+		fmt.Fprintf(b, "\tGenerations: []uint32{%s},\n", strings.Join(hashes, ", "))
+	}
+	fmt.Fprintf(b, "\tObject: %t,\n\tSlots: []%s.SlotSpec{\n", k.table.object, gt)
 	for _, s := range k.slots {
-		fmt.Fprintf(b, "\t\t{Name: %q, Required: %t, Fallible: %t, ", s.c.name, s.required, s.fallible)
+		fmt.Fprintf(b, "\t\t{Name: %q, ", s.c.name)
+		if s.c.since > 0 {
+			fmt.Fprintf(b, "Since: %d, ", s.c.since)
+		}
+		fmt.Fprintf(b, "Required: %t, Fallible: %t, ", s.required, s.fallible)
 		if s.c.sensitive {
 			b.WriteString("Sensitive: true, ")
 		}

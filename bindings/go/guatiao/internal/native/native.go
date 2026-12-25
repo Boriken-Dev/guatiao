@@ -608,6 +608,14 @@ func KindFloorHash(kind string, alloc unsafe.Pointer, out *uint32, why unsafe.Po
 	return uint32(C.gt_core_guatiao_kind_floor_hash(str(kind), a(alloc), (*C.uint32_t)(unsafe.Pointer(out)), n(why)))
 }
 
+// KindGenerationHash is the hash of one generation of the kind whose
+// description kind holds as JSON (0 is the floor hash), or the status and,
+// in why, the reason there is none.
+func KindGenerationHash(kind string, generation uint32, alloc unsafe.Pointer, out *uint32, why unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_kind_generation_hash(str(kind), C.uint32_t(generation), a(alloc),
+		(*C.uint32_t)(unsafe.Pointer(out)), n(why)))
+}
+
 func ValueNull(out unsafe.Pointer) uint32   { return uint32(C.gt_core_guatiao_value_null(n(out))) }
 func ValueAbsent(out unsafe.Pointer) uint32 { return uint32(C.gt_core_guatiao_value_absent(n(out))) }
 func ValueBool(b bool, out unsafe.Pointer) uint32 {
