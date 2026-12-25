@@ -43,7 +43,7 @@ void main() {
     expect('${stale.stderr}', contains('is not what it would write'));
 
     final bad = File('${dir.path}${Platform.pathSeparator}bad.json')
-      ..writeAsStringSync('{"type":"object","properties":{"x":{}}}');
+      ..writeAsStringSync('{"type":"object","properties":{"x":{"minimum":3}}}');
     final named = await run([bad.path, '-o', out, '--name', 'Bad']);
     expect(named.exitCode, 1);
     expect('${named.stderr}', contains('#/properties/x'));
