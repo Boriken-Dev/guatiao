@@ -74,6 +74,12 @@ write now.
   type, each later slot optional); `guatiao_bind_table` reads a table at
   any generation, and remotes and object kinds' types answer
   `generations()`.
+  Julia marks a later slot `@since n` in `@kind` and names the kind's
+  `generations = [...]` (hashed by `Guatiao.kind_generation_hash`);
+  `kinds_of` and `kind_declarations` read `since` and `generations`; a
+  remote reads a table at any generation and answers `Guatiao.has` and
+  `Guatiao.generations`, and a table served from Julia, directly or
+  through guatiao-source-julia, fills every generation's word.
   A handle in the Lua module and the Lua, Rhai and JavaScript sources
   answers `has(name)` and `generations`, and a Lua kind gives its
   `floor_hash` and `generations`; `RawObject`, `LentObject` and

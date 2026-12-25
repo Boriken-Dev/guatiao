@@ -166,9 +166,12 @@ generation's word:
   `"unsupported"`, a JavaScript `Unsupported`); a handle in Lua (the
   source and the module), Rhai and JavaScript answers `has(name)` and
   `generations`. Python served through
-  guatiao-source-py marks a later slot `@since(n)`, as above. A Julia
-  provider serves no kind that grew: the Julia binding marks no slot as
-  added later.
+  guatiao-source-py marks a later slot `@since(n)`, as above.
+- **Julia**: `@since n` before the slot, the kind naming
+  `generations = [hash, ...]` (what `Guatiao.kinds_of` declares from a
+  description); remotes answer `Guatiao.has(r, :slot)` and
+  `Guatiao.generations(r)`, and a Julia provider served through
+  guatiao-source-julia fills every generation's word.
 - **Across a link** an object crosses with how many generations its table
   declares, and the catalog says the same of a table, so a host reads the
   far table's generations; see [remote](remote.md#objects).

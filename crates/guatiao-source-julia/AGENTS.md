@@ -92,7 +92,10 @@ a refusal naming the paths. A package is served only from its own
   that fails to precompile is refused with Julia's summary (`The following
   1 package failed to precompile`); the package's own error is what the
   precompiling process wrote to this process's stderr. An id no longer
-  listed is `GUATIAO_ERR_NOT_FOUND`.
+  listed is `GUATIAO_ERR_NOT_FOUND`. The tables are the binding's: a kind
+  that grew is served at every generation the package's `@kind` declares,
+  each generation's word filled and a slot the provider has no method of
+  left null.
 - **`close`**: once no source of the process holds the package, runs
   `close(lib)` on Julia's thread, which lets each provider's one instance
   go. Opened again later in the process, the package gets a new library

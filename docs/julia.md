@@ -77,6 +77,34 @@ greet = getfield(parentmodule(kinds["greeter"]), :greet)
 Base.invokelatest(greet, g, "ana")   # declared after this code was compiled
 ```
 
+**A kind that grew** ([growing a kind](kinds.md#growing-a-kind)) marks
+each slot added after it was born `@since n`, the generation it came in,
+and names each later generation's hash, the header's
+`<KIND>_GENERATION_<n>`, in `generations`:
+
+```julia
+@kind Shelf floor_hash = 1144830774 generations = [2999282920] begin
+    @required count()::UInt64
+    @required @fallible pack(basket::Taken{Basket})::UInt64
+    @since 1 capacity()::UInt64
+end
+```
+
+A later slot is optional: `@required @since 1` is refused in words when
+the macro runs, as are `@since 0`, a slot of an earlier generation after
+a later one, a generation left out and hashes of another count.
+`Guatiao.kind_generation_hash("shelf", 1)` asks the library for a hash;
+`kinds_of` declares `since` and `generations` from a description. A
+remote binds a table of any generation: one built before a slot existed
+lacks it (`Guatiao.has(r, :capacity)` is false, a call answers
+`Unsupported`), and nothing past this declaration's last generation is
+read; a size ending inside a generation, a word holding another hash and
+a word of 0 beside a filled slot are `FloorMismatch`, naming the kind and
+the generation. `Guatiao.generations(r)` says how many of the kind's
+generations the table declares, an object handed to a provider included.
+A table served from Julia fills every generation's word and leaves null a
+slot its provider has no method of.
+
 ## As a host
 
 ```julia
@@ -332,6 +360,10 @@ first).
 - `examples/julia_provider/JlGreeter/` is the library above, and
   `jl_greeter.guatiao` the manifest guatiao-source-julia serves it by.
 - `examples/greeter_kind/julia/GreeterKind/` declares the greeter kinds.
+- `bindings/julia/Guatiao/test/generations.jl` declares the shelf kinds
+  after they grew and as they were born, reads the Rust shelves of both
+  generations, and has Rust read shelves written in Julia through
+  `examples/shelf_caller`.
 
 ## Checking what is loaded
 

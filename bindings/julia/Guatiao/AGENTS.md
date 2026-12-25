@@ -451,6 +451,25 @@ no slot, two arguments of one slot with one name, a slot named
 `header`, `Lent{Vector{UInt8}}` on a kind that is not an object kind, and an object
 passed or answered on a slot that is not `@fallible`.
 
+**A kind that grew**: `@kind Name floor_hash = N generations = [h, ...]`
+names each later generation's hash (the header's `<KIND>_GENERATION_<n>`;
+`Guatiao.kind_generation_hash(kind, n)` asks the library for one), and
+`@since n` before a slot marks the generation it came in, numbered from
+1. A later slot is optional; `@kind` refuses, in the library's words,
+`@required` beside `@since`, `@since 0`, a slot of an earlier generation
+after a later one, a generation left out, `generations` on a kind with
+no `@since` and hashes of another count. The `KindSpec` lays out each
+later generation's word before its slots (`spec.words`,
+`spec.generations`). A remote binds a table of any generation: a slot
+past the table answers `Unsupported` ("the table ends before `capacity`,
+of generation 1: ..."), `has` is false for it, and nothing past this
+declaration's last generation is read; a size ending inside a
+generation, a word holding another hash and a word of 0 beside a filled
+slot are `FloorMismatch`. `Guatiao.generations(r)` answers how many
+generations the table declares. A table served from Julia fills every
+generation's word. `kinds_of` and `kind_declarations` read `since` and
+`generations` from a description and refuse what `@kind` refuses.
+
 **From a description**: `Guatiao.kinds_of(document; into = Module(:Kinds),
 known = ())` declares every kind of a description document in `into`, as
 `@kind` would (object kinds first), and answers them by C name
