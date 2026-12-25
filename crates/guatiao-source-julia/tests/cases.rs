@@ -111,6 +111,12 @@ const CASES: &[Case] = &[
         limit: Duration::from_secs(900),
         run: a_c_host,
     },
+    Case {
+        name: "a_kind_that_grew_at_both_generations",
+        julia: true,
+        limit: Duration::from_secs(900),
+        run: a_kind_that_grew_at_both_generations,
+    },
 ];
 
 /// What a child case is given by its parent.
@@ -1109,6 +1115,101 @@ fn find_julia() -> (Option<PathBuf>, bool) {
         .status()
         .is_ok_and(|s| s.success());
     (None, on_path)
+}
+
+type Told = Arc<Mutex<Vec<String>>>;
+
+/// A basket after the shelf kind grew, offering `put_many`.
+struct GrownBasket(Told);
+
+impl shelf_kind::Basket for GrownBasket {
+    fn put(&mut self, item: &str) -> Result<(), guatiao::library::ProviderError> {
+        self.0.lock().unwrap().push(item.into());
+        Ok(())
+    }
+    fn put_many(&mut self, item: &str, times: u64) -> Result<(), guatiao::library::ProviderError> {
+        self.0.lock().unwrap().push(format!("{item}*{times}"));
+        Ok(())
+    }
+}
+
+/// A basket as the shelf kind was born: `put` alone.
+struct BornBasket(Told);
+
+impl shelf_kind_born::Basket for BornBasket {
+    fn put(&mut self, item: &str) -> Result<(), guatiao::library::ProviderError> {
+        self.0.lock().unwrap().push(item.into());
+        Ok(())
+    }
+}
+
+/// A Julia package declaring the shelf kinds after they grew serves them:
+/// every generation's word is filled and a slot the package does not write
+/// is null; a host built after the kind grew reads `capacity` and hands
+/// over a basket with `put_many`, one built before reads generation 0 and
+/// hands over a basket the package finds without it.
+fn a_kind_that_grew_at_both_generations(context: &Context) {
+    use shelf_kind::{Shelf, ShelfSlot};
+    let mut registry = Registry::new("grown", "1.0");
+    let mut config = config(context, &[]);
+    config.set(
+        "manifests",
+        text_list(&[tests_dir().join("julia/jl_shelf.guatiao")]),
+    );
+    registry
+        .add_source_file(&context.source, &config)
+        .expect("added");
+    let changed = registry.refresh();
+    assert!(changed.refused.is_empty(), "{changed:?}");
+
+    for (key, capacity) in [("JlShelf_pantry", Some(12)), ("JlShelf_bare", None)] {
+        let offer = registry
+            .offer::<dyn Shelf>(key)
+            .expect("served")
+            .expect("as the shelf after it grew");
+        assert_eq!(offer.generations(), 2, "{key}: the word is filled");
+        let shelf = offer.shared().expect("an instance");
+        assert_eq!(shelf.count(), 3);
+        assert_eq!(
+            shelf
+                .has_slot(ShelfSlot::Capacity)
+                .then(|| shelf.capacity()),
+            capacity,
+            "{key}"
+        );
+        let told = Told::default();
+        let basket = shelf_kind::Basket::into_object(GrownBasket(Arc::clone(&told)));
+        assert_eq!(shelf.pack(basket).expect("packed"), 6);
+        assert_eq!(
+            *told.lock().unwrap(),
+            ["seen 2 true", "apple*2", "pear*2", "fig*2"],
+            "{key}: the basket offers put_many"
+        );
+
+        let offer = registry
+            .offer::<dyn shelf_kind_born::Shelf>(key)
+            .expect("served")
+            .expect("as the shelf before it grew");
+        assert_eq!(offer.generations(), 1, "{key}");
+        let shelf = offer.shared().expect("an instance");
+        assert_eq!(shelf.count(), 3);
+        let told = Told::default();
+        let basket = shelf_kind_born::Basket::into_object(BornBasket(Arc::clone(&told)));
+        assert_eq!(shelf.pack(basket).expect("packed"), 6);
+        assert_eq!(
+            *told.lock().unwrap(),
+            [
+                "seen 1 false",
+                "apple",
+                "apple",
+                "pear",
+                "pear",
+                "fig",
+                "fig"
+            ],
+            "{key}: the basket has no put_many"
+        );
+    }
 }
 
 fn main() -> ExitCode {

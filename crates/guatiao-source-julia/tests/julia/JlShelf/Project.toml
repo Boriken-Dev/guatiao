@@ -1,0 +1,6 @@
+name = "JlShelf"
+uuid = "3d7a52c1-8f0e-4b6a-9c2d-71e5a0f4b8d3"
+version = "0.1.0"
+
+[deps]
+Guatiao = "b1f2b27c-1136-47bf-954e-12ce17b83e3e"

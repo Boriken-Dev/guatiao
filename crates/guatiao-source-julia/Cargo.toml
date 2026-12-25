@@ -36,6 +36,9 @@ libc = "0.2"
 guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load", "provider"] }
 # The kinds the Julia greeters serve.
 greeter_kind = { path = "../../examples/greeter_kind" }
+# A kind that grew, as a host reads it after and before it did.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 
 # A process per case: one Julia per process, and a case that hangs is
 # killed rather than waited for.

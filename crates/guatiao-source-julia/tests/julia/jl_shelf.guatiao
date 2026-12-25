@@ -1,0 +1,4 @@
+type = "julia"
+package = "JlShelf"
+kinds = ["shelf"]
+paths = ["."]
