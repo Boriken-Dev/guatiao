@@ -51,6 +51,18 @@ macro sensitive(ex)
     return esc(Expr(:block, :__guatiao_sensitive__, ex))
 end
 
+"""
+    @since n slot(...)
+
+Marks a slot added after the kind was born with the generation `n` it came
+in (from 1, in table order): an optional slot, since a table built before
+it existed has no place for it. The kind names each later generation's
+hash with `generations = [...]` (the header's `<KIND>_GENERATION_<n>`).
+"""
+macro since(n, ex)
+    return esc(Expr(:block, :__guatiao_since__, n, ex))
+end
+
 "What crosses one argument or answer of a slot."
 struct Shape
     kind::Symbol        # :str :bytes :bytes_mut :scalar :value :map :list :object :text
@@ -65,14 +77,20 @@ struct SlotSpec
     fallible::Bool
     required::Bool
     sensitive::Bool
+    since::Int          # the generation the slot came in: 0 for one the kind was born with
 end
 SlotSpec(name::Symbol, args::Vector{Shape}, answer::Union{Nothing,Shape}, fallible::Bool, required::Bool) =
-    SlotSpec(name, args, answer, fallible, required, false)
+    SlotSpec(name, args, answer, fallible, required, false, 0)
+SlotSpec(name::Symbol, args::Vector{Shape}, answer::Union{Nothing,Shape}, fallible::Bool, required::Bool,
+         sensitive::Bool) = SlotSpec(name, args, answer, fallible, required, sensitive, 0)
 
 """
 A kind described: its C name, floor hash, whether it is an object kind,
-its slots in the header's order, the table's size and the bytes its
-required slots need.
+its slots in the header's order, the table's size and the bytes its first
+generation needs (a smaller table is refused). A kind that grew also holds
+each later generation's hash (`generations`), where each slot sits
+(`offsets`) and where each later generation's word sits (`words`): the
+word starts its generation, and its slots follow.
 """
 struct KindSpec
     name::String
@@ -81,17 +99,63 @@ struct KindSpec
     slots::Vector{SlotSpec}
     size::Int
     floor::Int
+    generations::Vector{UInt32}
+    offsets::Vector{Int}
+    words::Vector{Int}
 end
 
 const WORD = sizeof(Ptr{Cvoid})
 first_slot(spec::KindSpec) = sizeof(GKindHeader) + (spec.object ? WORD : 0)
-slot_offset(spec::KindSpec, i::Int) = first_slot(spec) + (i - 1) * WORD
+slot_offset(spec::KindSpec, i::Int) = spec.offsets[i]
 
-function KindSpec(name::String, floor_hash::Integer, object::Bool, slots::Vector{SlotSpec})
-    size = sizeof(GKindHeader) + (object ? WORD : 0) + length(slots) * WORD
-    # Every slot: a smaller table is refused.
-    return KindSpec(name, UInt32(floor_hash), object, slots, size, size)
+"""
+Why the slots' generations, or the kind's hashes, are not what a kind that
+grew keeps, in the library's words; `nothing` when they are: generations
+follow one another from 1 with none left out, the first slot is of
+generation 0, a later slot is optional, and there is one hash for each
+generation after the first.
+"""
+function generations_refusal(kind::AbstractString, slots, hashes::Integer)
+    last = 0
+    for (i, s) in enumerate(slots)
+        where = "`$kind.$(s.name)`"
+        s.since < 0 && return "$where: since is $(s.since): a generation is numbered from 1"
+        i == 1 && s.since > 0 &&
+            return "$where: since is $(s.since) on the first slot: a kind is born with at least one slot, of generation 0"
+        s.since < last &&
+            return "$where is of generation $(s.since), after a slot of generation $last: a generation's slots come after every earlier generation's"
+        s.since > last + 1 &&
+            return "$where: since is $(s.since), after generation $last: generations are numbered from 1 with none left out"
+        s.since > 0 && s.required &&
+            return "$where is required and of generation $(s.since): a slot added after a kind was born may be absent, so it is optional"
+        last = s.since
+    end
+    hashes == last && return nothing
+    last == 0 && return "`$kind`: no slot says `since`: a kind that never grew has no `generations`"
+    return "`$kind`: the slots reach generation $last, and the kind holds $hashes generation hashes: one for each generation after the first"
 end
+
+function KindSpec(name::String, floor_hash::Integer, object::Bool, slots::Vector{SlotSpec},
+                  generations::AbstractVector = UInt32[])
+    why = generations_refusal(name, slots, length(generations))
+    why === nothing || throw(ArgumentError(why))
+    at = sizeof(GKindHeader) + (object ? WORD : 0)
+    offsets, words = Int[], Int[]
+    for (i, s) in enumerate(slots)
+        if s.since > 0 && slots[i - 1].since != s.since
+            push!(words, at)
+            at += WORD
+        end
+        push!(offsets, at)
+        at += WORD
+    end
+    floor = isempty(words) ? at : words[1]
+    return KindSpec(name, UInt32(floor_hash), object, slots, at, floor, UInt32[UInt32(h) for h in generations],
+        offsets, words)
+end
+
+"Where generation `g` (from 0) ends: where the next one's word starts, or the whole table."
+generation_end(spec::KindSpec, g::Int) = g < length(spec.words) ? spec.words[g + 1] : spec.size
 
 """
     kind(K) -> KindSpec
@@ -692,12 +756,25 @@ mutable struct RemoteState
     scope::Union{Nothing,Scope}
     owned::Bool
     open::Bool
+    reach::Int          # what both the holder and the header say, within the kind's table: nothing past it is read
+    generations::Int    # how many of the kind's generations the table declares
 end
+RemoteState(table::Ptr{Cvoid}, size::Integer, ctx::Ptr{Cvoid}, keep, scope, owned::Bool, open::Bool,
+            (reach, generations)::Tuple{Int,Int}) =
+    RemoteState(table, Int(size), ctx, keep, scope, owned, open, reach, generations)
 
 check_keep(::Nothing) = nothing
 check_keep(s::Scope) = check_scope(s)
 check_keep(x) = isopen(x) || throw(closed_error(x isa Registry ? "registry" : "instance"))
 
+"""
+Checks a table of the kind and answers how far it is read and how many
+of the kind's generations it declares, counting no further than this
+side's own. A `FloorMismatch` for another floor hash, a table smaller than
+generation 0, a size ending inside a generation, a word holding another
+hash, and a word of 0 beside a filled slot; a word of 0 with every slot of
+its generation null is a generation not offered.
+"""
 function check_table(spec::KindSpec, table::Ptr{Cvoid}, size::Integer)
     table == C_NULL && throw(FloorMismatch("no $(spec.name) table"))
     size < spec.floor && throw(FloorMismatch("the $(spec.name) table is $size bytes, smaller than the kind's $(spec.floor)"))
@@ -706,35 +783,81 @@ function check_table(spec::KindSpec, table::Ptr{Cvoid}, size::Integer)
         throw(FloorMismatch("the $(spec.name) table declares $(h.struct_size) bytes, smaller than the kind's $(spec.floor)"))
     h.floor_hash == spec.floor_hash ||
         throw(FloorMismatch("the table's floor_hash $(h.floor_hash) is not the $(spec.name) kind's $(spec.floor_hash)"))
-    return nothing
+    reach = Int(min(size, h.struct_size))
+    isempty(spec.words) && return (min(reach, spec.size), 1)
+    ends = [generation_end(spec, g) for g in 0:length(spec.words)]
+    if reach < spec.size && !(reach in ends)
+        throw(FloorMismatch("the $(spec.name) table is $reach bytes, which is where no generation of the kind ends: " *
+            join(ends[1:end-1], ", ") * " or $(ends[end]) bytes, or more than $(ends[end])"))
+    end
+    declared = 1
+    for (i, at) in enumerate(spec.words)
+        reach < ends[i + 1] && break
+        found = unsafe_load(Ptr{UInt}(table + at))
+        expected = UInt(spec.generations[i])
+        if found == expected
+            declared = i + 1
+        elseif found != 0
+            throw(FloorMismatch("generation $i of `$(spec.name)` was built from another declaration " *
+                "($(hex8(found)), expected $(hex8(expected)))"))
+        elseif any(unsafe_load(Ptr{UInt}(table + slot)) != 0 for slot in (at + WORD):WORD:(ends[i + 1] - WORD))
+            throw(FloorMismatch("generation $i of `$(spec.name)` fills a slot and its hash word is 0: " *
+                "a table offering a generation writes its hash there"))
+        end
+    end
+    return (min(reach, spec.size), declared)
 end
+
+hex8(x::Unsigned) = "0x" * string(x; base = 16, pad = 8)
 
 remote_state(r) = getfield(r, :state)
 
-"The slot's function pointer, or an `Unsupported` error when the provider left it null."
+"Slot `i`'s function pointer in the table: null for one it leaves null or ends before."
+function slot_at(st::RemoteState, spec::KindSpec, i::Int)
+    at = slot_offset(spec, i)
+    at + WORD > st.reach && return C_NULL
+    return unsafe_load(Ptr{Ptr{Cvoid}}(st.table + at))
+end
+
+"The slot's function pointer, or an `Unsupported` error when the table leaves it null or ends before it."
 function slot_pointer(r, spec::KindSpec, i::Int)
     st = remote_state(r)
     st.open || throw(closed_error("object"))
     st.scope === nothing || check_scope(st.scope)
     check_keep(st.keep)
-    f = unsafe_load(Ptr{Ptr{Cvoid}}(st.table + slot_offset(spec, i)))
-    f == C_NULL && throw(GuatiaoError(Unsupported, "this $(spec.name) table has no `$(spec.slots[i].name)`"))
+    f = slot_at(st, spec, i)
+    if f == C_NULL
+        s = spec.slots[i]
+        slot_offset(spec, i) + WORD > st.reach &&
+            throw(GuatiaoError(Unsupported, "the table ends before `$(s.name)`, of generation $(s.since): " *
+                "it was built before the kind grew it"))
+        throw(GuatiaoError(Unsupported, "this $(spec.name) table has no `$(s.name)`"))
+    end
     return f, st.ctx
 end
 
 """
     has(r, slot::Symbol) -> Bool
 
-Whether a remote's table fills the slot (a provider may leave an
-optional one null).
+Whether a remote's table fills the slot: no for one a provider left null,
+and for one of a generation the table was built before.
 """
 function has(r, slot::Symbol)
     st = remote_state(r)
     spec = kind(supertype(typeof(r)))
     i = findfirst(s -> s.name === slot, spec.slots)
     i === nothing && throw(ArgumentError("the $(spec.name) kind has no slot `$slot`"))
-    return unsafe_load(Ptr{Ptr{Cvoid}}(st.table + slot_offset(spec, i))) != C_NULL
+    return slot_at(st, spec, i) != C_NULL
 end
+
+"""
+    generations(r) -> Int
+
+How many of the kind's generations a remote's table declares, counting
+no further than this side's own: 1 for one built as the kind was born,
+`n + 1` when `n` is the last it offers.
+"""
+generations(r) = remote_state(r).generations
 
 """
     bind(K, table, size, ctx; keep = nothing)
@@ -746,8 +869,8 @@ checked open on every call).
 """
 function bind(::Type{K}, table::Ptr{Cvoid}, size::Integer, ctx::Ptr{Cvoid}; keep = nothing) where {K<:Kind}
     spec = kind(K)
-    check_table(spec, table, size)
-    return remote_type(K)(RemoteState(table, Int(size), ctx, keep, nothing, false, true))
+    read = check_table(spec, table, size)
+    return remote_type(K)(RemoteState(table, Int(size), ctx, keep, nothing, false, true, read))
 end
 
 "An object's `destroy` slot, the first after its header."
@@ -766,8 +889,8 @@ end
 function owned_object(::Type{K}, g::GObject) where {K}
     # A table that is not the kind's is refused and the object left alone:
     # its slot after the header need not be a destroy.
-    check_table(kind(K), g.table, g.size)
-    r = remote_type(K)(RemoteState(g.table, Int(g.size), g.ctx, nothing, nothing, true, true))
+    read = check_table(kind(K), g.table, g.size)
+    r = remote_type(K)(RemoteState(g.table, Int(g.size), g.ctx, nothing, nothing, true, true, read))
     finalizer(close_remote, r)
     return r
 end
@@ -825,7 +948,8 @@ const TABLES = Dict{Tuple{DataType,DataType},Ptr{Cvoid}}()
 """
 The table serving the kind `K` through objects of type `T`, built on first
 use and kept for the process: a shim for each slot `T` has a method for,
-null for the rest. A required slot `T` has no method for is an error.
+null for the rest, and every later generation's word holding its hash. A
+required slot `T` has no method for is an error.
 """
 function table_for(::Type{K}, ::Type{T}) where {K<:Kind,T}
     key = (K, T)
@@ -844,6 +968,9 @@ function table_for(::Type{K}, ::Type{T}) where {K<:Kind,T}
     table = Libc.calloc(1, spec.size)
     unsafe_store!(Ptr{GKindHeader}(table), GKindHeader(spec.size, spec.floor_hash))
     spec.object && unsafe_store!(Ptr{Ptr{Cvoid}}(table + sizeof(GKindHeader)), destroy_pointer(K))
+    for (at, hash) in zip(spec.words, spec.generations)
+        unsafe_store!(Ptr{UInt}(table + at), UInt(hash))
+    end
     for (i, s) in enumerate(spec.slots)
         implements(fns[i], T, s) && unsafe_store!(Ptr{Ptr{Cvoid}}(table + slot_offset(spec, i)), pointers[i])
     end
@@ -892,8 +1019,8 @@ answer_object(::Type{K}, out::Ref{GObject}) where {K} = owned_object(K, out[])
 function receive_object_lent(::Type{K}, p::Ptr{GObject}, scope::Scope) where {K}
     p == C_NULL && throw(GuatiaoError(NullArgument, "no object was lent"))
     g = unsafe_load(p)
-    check_table(kind(K), g.table, g.size)
-    return remote_type(K)(RemoteState(g.table, Int(g.size), g.ctx, nothing, scope, false, true))
+    read = check_table(kind(K), g.table, g.size)
+    return remote_type(K)(RemoteState(g.table, Int(g.size), g.ctx, nothing, scope, false, true, read))
 end
 
 function write_object(::Type{K}, out::Ptr{GObject}, result) where {K}
@@ -963,8 +1090,8 @@ c_out_type(sh) = sh[1] === :text ? Ptr{GString} : sh[1] === :scalar ? Ptr{sh[3]}
     sh[1] === :object ? Ptr{GObject} : Ptr{C_TREE[sh[1]]}
 
 """
-    @kind Name floor_hash = N [name = "c_name"] [object = true] begin
-        [@required] [@fallible] [@sensitive] slot(arg::Shape, ...)::Answer
+    @kind Name floor_hash = N [generations = [h, ...]] [name = "c_name"] [object = true] begin
+        [@required] [@fallible] [@sensitive] [@since n] slot(arg::Shape, ...)::Answer
         ...
     end
 
@@ -975,6 +1102,12 @@ each function calls the slot. Slots are listed in the header's order and
 found by position; `floor_hash` is the header's `<table>_FLOOR_HASH`. An
 object kind's `destroy` slot is `close` on its remote. Object kinds a slot
 names must be declared before it.
+
+A kind that grew marks each slot added after it was born `@since n`, the
+generation it came in, and names each later generation's hash, the
+header's `<KIND>_GENERATION_<n>`, in `generations`. A later slot is
+optional: one marked `@required` too is refused, as are generations out of
+order and hashes of another count.
 """
 macro kind(name::Symbol, args...)
     body = args[end]
@@ -995,18 +1128,27 @@ macro kind(name::Symbol, args...)
         required = false
         fallible = false
         sensitive = false
+        since = 0
         while ex isa Expr && ex.head === :macrocall
             m = macro_name(ex.args[1])
+            rest = filter(x -> !(x isa LineNumberNode), ex.args[2:end])
             if endswith(m, "required")
                 required = true
             elseif endswith(m, "fallible")
                 fallible = true
             elseif endswith(m, "sensitive")
                 sensitive = true
+            elseif endswith(m, "since")
+                length(rest) == 2 && rest[1] isa Integer ||
+                    error("@kind $name: @since takes the generation a slot came in, a number, then the slot")
+                since = Int(rest[1])
+                since < 1 && error("@kind $name: @since $since: a generation is numbered from 1; " *
+                    "a slot the kind was born with says no @since")
+                rest = rest[2:end]
             else
                 error("@kind $name: unexpected $m before a slot")
             end
-            ex = filter(x -> !(x isa LineNumberNode), ex.args[2:end])[1]
+            ex = rest[1]
         end
         ex isa Expr && ex.head === :(::) || error("@kind $name: a slot is `name(arg::Shape, ...)::Answer`")
         call, ans = ex.args
@@ -1031,14 +1173,20 @@ macro kind(name::Symbol, args...)
         end
         answer !== nothing && answer[1] === :object && !fallible &&
             error("$where answer: an object crosses on a fallible slot only")
-        push!(slots, (fname = fname, argnames = argnames, shapes = shapes, answer = answer,
-            fallible = fallible, required = required, sensitive = sensitive))
+        push!(slots, (fname = fname, name = fname, argnames = argnames, shapes = shapes, answer = answer,
+            fallible = fallible, required = required, sensitive = sensitive, since = since))
     end
     isempty(slots) && error("$name: a kind needs at least one slot; an empty table serves nothing")
+    hashes = get(opts, :generations, :(UInt32[]))
+    hashes isa Expr && hashes.head in (:vect, :ref) ||
+        error("@kind $name: generations is a list of the header's <KIND>_GENERATION_<n>, [h, ...]")
+    nhashes = length(hashes.args) - (hashes.head === :ref ? 1 : 0)
+    why = generations_refusal(cname, slots, nhashes)
+    why === nothing || error("@kind $name: $why")
 
     shape_expr(sh) = sh === nothing ? :nothing : :($G.Shape($(QuoteNode(sh[1])), $(QuoteNode(sh[2])), $(sh[3] === nothing ? :nothing : sh[3])))
     slot_exprs = [:($G.SlotSpec($(QuoteNode(s.fname)), $G.Shape[$(map(shape_expr, s.shapes)...)], $(shape_expr(s.answer)),
-        $(s.fallible), $(s.required), $(s.sensitive))) for s in slots]
+        $(s.fallible), $(s.required), $(s.sensitive), $(s.since))) for s in slots]
 
     spec_const = Symbol("__guatiao_kind_", name)
     out = Expr(:block)
@@ -1049,7 +1197,8 @@ macro kind(name::Symbol, args...)
     for f in unique(s.fname for s in slots)
         push!(out.args, :(function $f end))
     end
-    push!(out.args, :(const $spec_const = $G.KindSpec($cname, $(opts[:floor_hash]), $object, $G.SlotSpec[$(slot_exprs...)])))
+    push!(out.args, :(const $spec_const = $G.KindSpec($cname, $(opts[:floor_hash]), $object, $G.SlotSpec[$(slot_exprs...)],
+        $hashes)))
     push!(out.args, :($G.kind(::Type{$name}) = $spec_const))
     push!(out.args, :($G.remote_type(::Type{$name}) = $remote))
     push!(out.args, :($G.kind_functions(::Type{$name}) = ($(map(s -> s.fname, slots)...),)))

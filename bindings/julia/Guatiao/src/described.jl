@@ -8,6 +8,29 @@
 
 @cdef "guatiao" "" :plain guatiao_kind_document_read(text::GStr, a::PA, out::PV, why::PV)::UInt32
 @cdef "guatiao" "load" :safe guatiao_registry_kind_descriptions(reg::P, key::GStr, a::PA, out::PV)::UInt32
+@cdef "guatiao" "" :plain guatiao_kind_generation_hash(kind::GStr, generation::UInt32, a::PA, out::Ptr{UInt32}, why::PV)::UInt32
+
+"""
+    kind_generation_hash(kind::AbstractString, n::Integer) -> UInt32
+
+The hash of generation `n` of a kind that grew, computed by the library
+from the kind's description as JSON text: generation 0 is the floor hash,
+generation `n` what the word starting it holds (the header's
+`<KIND>_GENERATION_<n>`). `NotFound` past the last generation the slots
+reach, `BadValue`, in the library's words, for what is no description.
+"""
+function kind_generation_hash(kind::AbstractString, n::Integer)
+    out = Ref{UInt32}(0)
+    why = new_root()
+    status = GC.@preserve out with_text(t -> guatiao_kind_generation_hash(t, UInt32(n), binding_alloc(), out, why), kind)
+    if status != 0
+        message = load_tag(why) == TAG_STRING ? text_of(unsafe_load(payload_ptr(GString, why))) : ""
+        free_root(why)
+        throw(GuatiaoError(status, message))
+    end
+    free_root(why)
+    return out[]
+end
 
 """
     kind_descriptions(reg, key) -> Union{Value,Nothing}
@@ -193,10 +216,14 @@ function kind_declarations(document; known = ())
             get(s, "sensitive", false) === true && (line = Expr(:macrocall, Symbol("@sensitive"), LineNumberNode(0), line))
             get(s, "fallible", false) === true && (line = Expr(:macrocall, Symbol("@fallible"), LineNumberNode(0), line))
             get(s, "required", false) === true && (line = Expr(:macrocall, Symbol("@required"), LineNumberNode(0), line))
+            since = get(s, "since", nothing)
+            since === nothing || (line = Expr(:macrocall, Symbol("@since"), LineNumberNode(0), Int(since), line))
             push!(slots.args, line)
         end
+        options = Any[:(floor_hash = $(UInt32(k["floor_hash"])))]
+        haskey(k, "generations") && push!(options, :(generations = $(Expr(:vect, (UInt32(h) for h in k["generations"])...))))
         push!(decls, Expr(:macrocall, GlobalRef(Guatiao, Symbol("@kind")), LineNumberNode(0), type_name(name),
-            :(floor_hash = $(UInt32(k["floor_hash"]))), :(name = $name), :(object = $(get(k, "object", false) === true)), slots))
+            options..., :(name = $name), :(object = $(get(k, "object", false) === true)), slots))
     end
     return decls
 end
@@ -224,6 +251,7 @@ function kinds_of(document; into::Module = Module(:Kinds), known = ())
     for decl in kind_declarations(doc; known = known)
         Core.eval(into, decl)
     end
-    return Dict{String,Type}(k["name"] => getfield(into, type_name(k["name"])) for k in doc["kinds"]
+    # The types were defined after this call began: read them in the newest world.
+    return Dict{String,Type}(k["name"] => Base.invokelatest(getfield, into, type_name(k["name"])) for k in doc["kinds"]
                              if !haskey(refused, k["name"]))
 end
