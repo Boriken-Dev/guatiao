@@ -62,6 +62,9 @@ windows-sys = { version = ">=0.60.0, <0.62.0", features = ["Win32_System_Threadi
 [dev-dependencies]
 # The kinds' traits, which a Rust host calls the wasm greeters through.
 greeter_kind = { path = "../../examples/greeter_kind" }
+# A kind that grew, at each of its generations.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 # Guests written by hand in the text format, for what no compiler emits.
 wat = "1.236.0"
 
