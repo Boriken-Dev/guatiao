@@ -1857,7 +1857,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             /// destroyed when the handle is dropped.
             fn into_object(self) -> ::guatiao::library::Object<dyn #trait_ident>
             where
-                Self: Sized + Send + 'static,
+                Self: ::core::marker::Sized + ::core::marker::Send + 'static,
             {
                 let cell = ::guatiao::__private::alloc::boxed::Box::new(
                     ::guatiao::library::kind::ObjectCell::<#table, Self>::new(self),
@@ -2590,7 +2590,7 @@ fn emit_shim(
         if m.fallible {
             quote! {
                 // SAFETY: the proxy passes a writable error slot.
-                return unsafe { ::guatiao::library::kind::write_err(__err, #status.into()) };
+                return unsafe { ::guatiao::library::kind::write_err(__err, ::core::convert::Into::into(#status)) };
             }
         } else {
             quote! { return #status; }
@@ -2660,7 +2660,7 @@ fn emit_shim(
                 let f = fail(quote!(::guatiao::Status::from(__e)));
                 quote! {
                     // The caller may be C: checked where it arrives.
-                    let #ident = match ::core::str::from_utf8(#ident.into()) {
+                    let #ident = match ::core::str::from_utf8(::core::convert::Into::into(#ident)) {
                         ::core::result::Result::Ok(__v) => __v,
                         ::core::result::Result::Err(__e) => { #f }
                     };
@@ -2724,7 +2724,7 @@ fn emit_shim(
             ArgKind::Owned(ty) => {
                 let f = fail(quote!(::guatiao::library::ProviderError::new(
                     ::guatiao::Status::GUATIAO_ERR_BAD_VALUE,
-                    &__e.to_string(),
+                    &::guatiao::__private::alloc::string::ToString::to_string(&__e),
                 )));
                 let f2 = fail(quote!(__s));
                 quote! {
@@ -2926,7 +2926,7 @@ fn emit_shim(
                 ::core::result::Result::Ok(__v) => unsafe { ::guatiao::library::kind::write_out(__out, __v) },
                 // SAFETY: the proxy passes a writable error slot.
                 ::core::result::Result::Err(__e) => unsafe {
-                    ::guatiao::library::kind::write_err(__err, ::guatiao::library::ProviderError::from(__e))
+                    ::guatiao::library::kind::write_err(__err, <::guatiao::library::ProviderError as ::core::convert::From<_>>::from(__e))
                 },
             }
         },
@@ -3118,7 +3118,7 @@ fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream
                 let #name = #ident.map_or(::core::ptr::null(), |__v| __v as *const ::guatiao::Value);
             },
             ArgKind::Owned(ty) => {
-                let f = fail(quote!(::guatiao::library::ProviderError::from(__e)));
+                let f = fail(quote!(<::guatiao::library::ProviderError as ::core::convert::From<_>>::from(__e)));
                 let alloc = proxy_alloc(m);
                 quote! {
                     let #name = match <#ty as ::guatiao::ToValue>::to_value_in(&#ident, #alloc) {
@@ -3261,7 +3261,7 @@ fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream
         RetKind::Owned(ty) => {
             let f = fail(quote!(::guatiao::library::ProviderError::new(
                 ::guatiao::Status::GUATIAO_ERR_BAD_VALUE,
-                &__e.to_string(),
+                &::guatiao::__private::alloc::string::ToString::to_string(&__e),
             )));
             quote! {
                 match <#ty as ::guatiao::FromValue>::from_value(&__out) {

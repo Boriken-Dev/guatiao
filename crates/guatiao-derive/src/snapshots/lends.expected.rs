@@ -131,7 +131,10 @@ impl LendsVtable {
                 ::core::result::Result::Ok(__v) => __v,
                 ::core::result::Result::Err(__s) => {
                     return unsafe {
-                        ::guatiao::library::kind::write_err(__err, __s.into())
+                        ::guatiao::library::kind::write_err(
+                            __err,
+                            ::core::convert::Into::into(__s),
+                        )
                     };
                 }
             };
@@ -175,7 +178,7 @@ impl LendsVtable {
                     return __s;
                 }
             };
-            let name = match ::core::str::from_utf8(name.into()) {
+            let name = match ::core::str::from_utf8(::core::convert::Into::into(name)) {
                 ::core::result::Result::Ok(__v) => __v,
                 ::core::result::Result::Err(__e) => {
                     return ::guatiao::Status::from(__e);

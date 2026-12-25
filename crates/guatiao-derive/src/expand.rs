@@ -1301,7 +1301,7 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
             ::guatiao::schema::Extras::extra(
                 #built,
                 "x-advanced",
-                ::core::result::Result::Ok(::guatiao::Value::from(true)),
+                ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(true)),
             )
         };
     }
@@ -1350,7 +1350,7 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
                                 .and_then(|__v| __examples.push_in(__v, __alloc));
                         }
                     )*
-                    __ok.map(|()| ::guatiao::Value::from(__examples))
+                    __ok.map(|()| <::guatiao::Value as ::core::convert::From<_>>::from(__examples))
                 },
             )
         };
@@ -1424,7 +1424,7 @@ fn emit_to(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
             > {
                 let mut __map = ::guatiao::Map::new_in(__alloc);
                 #(#sets)*
-                ::core::result::Result::Ok(::guatiao::Value::from(__map))
+                ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(__map))
             }
         }
     }
@@ -2026,7 +2026,7 @@ fn emit_choice_to(head: &TokenStream, variants: &[VariantPlan]) -> TokenStream {
             > {
                 // `*self`: every pattern is a unit variant or binds by
                 // `ref`, so nothing is moved out of the borrow.
-                ::core::result::Result::Ok(::guatiao::Value::from(
+                ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(
                     ::guatiao::Text::new_in(__alloc, match *self {
                         #(#arms)*
                     })?,
@@ -2183,7 +2183,7 @@ fn emit_arm_to(head: &TokenStream, tag: &str, variants: &[VariantPlan]) -> Token
                 match self {
                     #(#arms)*
                 }
-                ::core::result::Result::Ok(::guatiao::Value::from(__map))
+                ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(__map))
             }
         }
     }

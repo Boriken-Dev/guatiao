@@ -2994,6 +2994,10 @@ write now.
 
 ### Fixed
 
+- **A kind crate without `std` needs no import for the macros.** What
+  `#[guatiao::kind]` and the derives write names every trait and type by
+  its path; a kind with an argument or an answer of its own type asked for
+  `ToString` in scope.
 - **Fortran: `errmsg` is allocated, empty, when a call succeeds**, where it
   was left unallocated and joining it to a text crashed under gfortran.
   A registry, an instance, a remote or a receiver a function returned is

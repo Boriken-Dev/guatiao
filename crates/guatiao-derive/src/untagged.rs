@@ -167,7 +167,7 @@ fn emit_to(head: &TokenStream, plans: &[VariantPlan]) -> TokenStream {
         if v.unit {
             let stored = &v.stored;
             return quote! {
-                Self::#ident => ::core::result::Result::Ok(::guatiao::Value::from(
+                Self::#ident => ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(
                     ::guatiao::Text::new_in(__alloc, #stored)?,
                 )),
             };
@@ -197,7 +197,7 @@ fn emit_to(head: &TokenStream, plans: &[VariantPlan]) -> TokenStream {
             Self::#ident { #(#members,)* .. } => {
                 let mut __map = ::guatiao::Map::new_in(__alloc);
                 #(#sets)*
-                ::core::result::Result::Ok(::guatiao::Value::from(__map))
+                ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(__map))
             }
         }
     });

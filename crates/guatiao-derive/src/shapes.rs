@@ -117,7 +117,7 @@ pub(crate) fn emit_tuple(derive: Derive, head: &TokenStream, fields: &[&Field]) 
                             __alloc,
                         )?;
                     )*
-                    ::core::result::Result::Ok(::guatiao::Value::from(__list))
+                    ::core::result::Result::Ok(<::guatiao::Value as ::core::convert::From<_>>::from(__list))
                 }
             }
         },

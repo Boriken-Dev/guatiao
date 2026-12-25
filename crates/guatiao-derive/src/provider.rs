@@ -438,7 +438,7 @@ fn emit(ty: &Ident, decl: &Decl, has_default_instance: bool) -> TokenStream {
                     let mut __crossed = ::guatiao::__private::alloc::vec::Vec::new();
                     let __records = false
                         #(|| <dyn #live_kinds as ::guatiao::library::Kind>::records_crossed(&mut __crossed))*;
-                    __live + usize::from(__records)
+                    __live + <usize as ::core::convert::From<bool>>::from(__records)
                 }
 
                 fn provider(
