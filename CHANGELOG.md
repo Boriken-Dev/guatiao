@@ -64,6 +64,11 @@ write now.
   `remote`, `object` and `lent` read a table at any generation, answering
   `has_<slot>()` and `generations()`, and `guatiao_check_kinds` checks
   `since` and `generations` against the description.
+  Go puts a later slot's method in an optional interface with
+  `//guatiao:since n`; `guatiao-kind` reads and writes `since` and
+  `generations` (hashed by `guatiao.KindGenerationHash`) and writes
+  `KindSpec.Since` and `Generations`; a remote reads a table at any
+  generation and answers `Has` and `Generations()`.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
   The Python, Rhai, Lua, JavaScript and WebAssembly sources serve a kind

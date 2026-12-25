@@ -167,6 +167,31 @@ type Reporter interface {
 | a struct or map type, a slice, `any` | a `map`, a `list`, a `value` the binding converts: borrowed, or marked `taken`; answered, the same |
 | an object kind's interface | an `object` handed over; marked `lent`, lent; answered, the object |
 
+**A kind that grew** ([Growing a kind](kinds.md#growing-a-kind)) keeps
+each slot appended after it was born in an interface of its own, an
+optional slot, with `//guatiao:since N` on its method saying the
+generation it came in; a later slot whose method is in the kind's own
+interface is refused, since a table built before the slot existed has no
+place for it. Described from a document, the document's `since` says it
+and the directive may repeat it. Born in Go, the description written gets
+the slot's `since` and the kind's `generations`, hashed by the library
+(`guatiao.KindGenerationHash`). `examples/shelf_kind/go` is the shelf
+kinds at generation 1, `examples/shelf_kind/born/go` the same kinds at
+generation 0:
+
+```go
+//guatiao:kind shelf
+type Shelf interface {
+	Count() (uint64, error)
+	Pack(basket Basket) (uint64, error)
+}
+
+type Capacitor interface {
+	//guatiao:since 1
+	Capacity() (uint64, error)
+}
+```
+
 Every method returns an `error` last. A tree answered may be any Go type:
 the binding converts Go values and trees as `encoding/json` does, structs
 by their `guatiao` (or `json`) tags. The binding's
@@ -203,7 +228,19 @@ shouter, _ := greeterkind.GreeterKind.BindInstance(inst)
 
 `Bind` checks the table against the kind (its size and its floor hash)
 before anything in it runs. A slot the provider leaves out answers
-`guatiao.ErrUnsupported`, and `Has(name)` asks first. A refusal is a
+`guatiao.ErrUnsupported`, and `Has(name)` asks first.
+
+A table of a kind that grew is read at whatever generation it was built:
+one built before a slot existed ends before it, and `Has` answers no for
+it; one built after this side's generations is read no further than they
+go. `Generations()` says how many of the kind's generations the table
+declares (1 for one built as the kind was born), so a host can tell "built
+before this existed" from "chose not to offer it". A table whose size ends
+inside a generation, whose word for a generation holds another hash, or
+holds 0 beside a filled slot, is a `*guatiao.FloorMismatch` naming the kind
+and the generation. A table served from Go fills every generation's word,
+leaving null each slot its Go type lacks; an object a host hands over, or
+is handed, is read and served the same way. A refusal is a
 `*guatiao.Error` whose status `errors.Is` matches against `ErrBadValue`,
 `ErrNotFound` and the rest, with the provider's own words. A tree answered
 is decoded into the method's Go type, or kept as a `*guatiao.Value` the
@@ -441,6 +478,10 @@ changes the thread a Go callback runs on.
 - `examples/tally_kind/go/` holds the tally kinds born in Go, the glue
   written from the document they describe as, and a test serving them
   from Go and calling every slot.
+- `examples/shelf_kind/go/` and `examples/shelf_kind/born/go/` hold the
+  shelf kinds after they grew and as they were born; their tests call the
+  Rust shelves at both generations from a Go host at both, and have Rust
+  read Go shelves of both through `shelf_caller`.
 
 ## Checking what is loaded
 

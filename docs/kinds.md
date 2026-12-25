@@ -151,6 +151,9 @@ generation's word:
   the header puts the word, then `optional_since_n` on each slot it
   added; `remote`, `object` and `lent` answer `has_<slot>()` and
   `generations()`.
+- **Go**: the slot's method in an optional interface of its own, with
+  `//guatiao:since n` on it; `guatiao-kind` writes `Since` and the kind's
+  `Generations`, and a remote answers `Has(name)` and `Generations()`.
 - **Rhai, Lua, JavaScript (QuickJS) and WebAssembly** scripts declare no
   `since`: a source serves the kind as the host's `*.kinds.json` describes
   it, filling every generation's word and leaving null each slot a script

@@ -276,6 +276,9 @@ serving each slot.
 // document as JSON ("object" and "slots" read): FNV-1a over the shape and
 // every slot in table order as #[guatiao::kind] spells them.
 func KindFloorHash(kind []byte) (uint32, error) // *Error ErrBadValue: not a kind
+// The hash of generation n of a kind that grew (0: the floor hash), what
+// the word starting that generation holds; computed by the library.
+func KindGenerationHash(kind []byte, n uint32) (uint32, error) // ErrNotFound past the last
 ```
 
 ```go
@@ -341,7 +344,7 @@ method declared in a second interface, a slot named `destroy`, and what
 the library refuses (`mut` bytes on a provider kind: object kinds only).
 With `-document`, `-description` or `-header` alike, a slot whose method
 would be named as one of the remote's own (`Begin`, `Destroy`, `Destroyed`,
-`Has`, `Kind`, `Table`) is refused, and so is a header table with
+`Generations`, `Has`, `Kind`, `Table`) is refused, and so is a header table with
 `guatiao_bytes_mut` and no `destroy`; `-description` has the library read
 the document first (`GUATIAO_LIBRARY`). A refusal writes nothing.
 
@@ -361,16 +364,47 @@ the document first (`GUATIAO_LIBRARY`). A refusal writes nothing.
 | `const guatiao_object *` (lent) | the object kind's interface, valid for the call; its `Destroy` does nothing |
 | `guatiao_object *out` | the object kind's interface: a Go value serving it, or a remote this side owns, which the caller then owns |
 
+**A kind that grew** (`docs/encodings.md`, "A kind that grew"): a slot
+appended after the kind was born says the generation it came in, and is
+optional, so its method is in an interface of its own, never the kind's:
+a later slot whose method is in the kind's interface is refused ("a slot
+added after a kind was born may be absent, so it is optional"). With
+`-description` the document's `since` and `generations` say it (a header's
+`uintptr_t <kind>_generation_<n>` words and `<KIND>_GENERATION_<n>` too);
+the method may repeat it as `//guatiao:since <n>`, refused when it says
+another generation. Born in Go, `//guatiao:since <n>` on the optional
+slot's method says it, and the document gets the slot's `since` and the
+kind's `generations`, each hash computed by the library
+(`KindGenerationHash`). Generations numbered other than from 1 in table
+order with none left out, a `since` of 0, `generations` of another length
+than the slots reach, and a slot named `<kind>_generation_<n>` are
+refused. The generated `KindSpec` carries `Generations` and each later
+slot's `Since`; a kind that never grew gets neither, and its glue is what
+it was. `Kind.Generations()` is the kind's hashes.
+
+A table served from Go fills every generation's word, each slot the Go
+type lacks null. A remote reads a table of any generation, bounded by the
+smaller of the size its holder gives and the header's `struct_size`: one
+ending before a generation lacks its slots, one going past this side's
+generations is read no further, and a word of 0 with its generation's
+slots null is a generation not offered; a size ending inside a
+generation, a word holding another hash and a word of 0 beside a filled
+slot are a `*FloorMismatch` naming the kind and the generation. The same
+holds for an object handed over, lent or answered.
+
 **A remote** (`*GreeterRemote`) has a method per slot, `Has(slot)` (the
-header's slot name), `Kind()`, `Table()`, `Destroy()` (ends an object
+header's slot name; no for a slot the table leaves null or ends before),
+`Generations()` (how many of the kind's generations the table declares,
+counting no further than this side's: 1 for one built as the kind was
+born), `Kind()`, `Table()`, `Destroy()` (ends an object
 this side owns, once; nothing for a provider's table or a lent object) and
 `Destroyed()`, so a kind's own slots may be named `close` and `closed`. A slot past the table's size or null answers `ErrUnsupported`
 (a Rust caller would run the kind's default body, which Go cannot); a
 refusal is the status's `*Error` with the provider's words; a slot that
 cannot fail and fails answers its status. Valid while the library is.
 `Kind.BindTable(table, size, ctx)` makes one over any table, a
-`*FloorMismatch` when the table is smaller than the kind's or has another
-floor hash. An object this side owns and drops unclosed is
+`*FloorMismatch` when the table ends before the kind's first generation
+does or has another floor hash. An object this side owns and drops unclosed is
 destroyed when the collector finds it.
 
 **A Go value as an object of a kind**: any value implementing the object
