@@ -1,6 +1,45 @@
 pub trait Moves: Send + Sync {
     fn keep(&self, v: Value, name: &str, m: Map) -> Result<i64, ProviderError>;
     fn take(&self, l: List) -> i64;
+    /// Whether the other side offers `slot`. Through a table, whether
+    /// it fills the slot: a table built before the slot's generation,
+    /// or one leaving an optional slot null, does not, and calling the
+    /// method then runs its default body. An implementation in this
+    /// program answers `true`; one passing calls on to another may
+    /// answer what that one answers.
+    ///
+    /// Ask before calling a slot whose absence the caller must tell
+    /// from its answer.
+    fn has_slot(&self, slot: MovesSlot) -> bool {
+        let _ = slot;
+        true
+    }
+}
+/// A slot of the kind `moves`, as `Moves::has_slot` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MovesSlot {
+    /// `keep`.
+    Keep,
+    /// `take`.
+    Take,
+}
+impl MovesSlot {
+    /// The slot's name, as the kind's description and header spell it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Take => "take",
+        }
+    }
+    /// The generation the slot came in: 0 for one the kind was born
+    /// with.
+    pub const fn since(self) -> u32 {
+        match self {
+            Self::Keep => 0u32,
+            Self::Take => 0u32,
+        }
+    }
 }
 /// The kind's function table: a header, then one slot per method,
 /// in declaration order.
@@ -259,6 +298,14 @@ impl Moves for ::guatiao::library::Remote<dyn Moves> {
         }
         __out
     }
+    fn has_slot(&self, slot: MovesSlot) -> bool {
+        self.offers(
+            match slot {
+                MovesSlot::Keep => ::core::mem::offset_of!(MovesVtable, keep),
+                MovesSlot::Take => ::core::mem::offset_of!(MovesVtable, take),
+            },
+        )
+    }
 }
 impl ::core::convert::From<::guatiao::library::Remote<dyn Moves>>
 for ::guatiao::__private::alloc::boxed::Box<dyn Moves> {
@@ -272,6 +319,9 @@ impl Moves for ::guatiao::library::Instance<dyn Moves> {
     }
     fn take(&self, l: List) -> i64 {
         (**self).take(l)
+    }
+    fn has_slot(&self, slot: MovesSlot) -> bool {
+        (**self).has_slot(slot)
     }
 }
 impl ::core::convert::From<::guatiao::library::Instance<dyn Moves>>

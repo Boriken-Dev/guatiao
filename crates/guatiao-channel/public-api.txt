@@ -1,19 +1,57 @@
 pub mod guatiao_channel
 pub use guatiao_channel::guatiao
+#[non_exhaustive] pub enum guatiao_channel::ChannelSinkSlot
+pub guatiao_channel::ChannelSinkSlot::Closed
+pub guatiao_channel::ChannelSinkSlot::Receive
+impl guatiao_channel::ChannelSinkSlot
+pub const fn guatiao_channel::ChannelSinkSlot::name(self) -> &'static str
+pub const fn guatiao_channel::ChannelSinkSlot::since(self) -> u32
+impl core::clone::Clone for guatiao_channel::ChannelSinkSlot
+pub fn guatiao_channel::ChannelSinkSlot::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_channel::ChannelSinkSlot
+impl core::cmp::PartialEq for guatiao_channel::ChannelSinkSlot
+pub fn guatiao_channel::ChannelSinkSlot::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao_channel::ChannelSinkSlot
+pub fn guatiao_channel::ChannelSinkSlot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao_channel::ChannelSinkSlot
+pub fn guatiao_channel::ChannelSinkSlot::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao_channel::ChannelSinkSlot
+impl core::marker::StructuralPartialEq for guatiao_channel::ChannelSinkSlot
+#[non_exhaustive] pub enum guatiao_channel::ChannelSlot
+pub guatiao_channel::ChannelSlot::Close
+pub guatiao_channel::ChannelSlot::Send
+impl guatiao_channel::ChannelSlot
+pub const fn guatiao_channel::ChannelSlot::name(self) -> &'static str
+pub const fn guatiao_channel::ChannelSlot::since(self) -> u32
+impl core::clone::Clone for guatiao_channel::ChannelSlot
+pub fn guatiao_channel::ChannelSlot::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_channel::ChannelSlot
+impl core::cmp::PartialEq for guatiao_channel::ChannelSlot
+pub fn guatiao_channel::ChannelSlot::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao_channel::ChannelSlot
+pub fn guatiao_channel::ChannelSlot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for guatiao_channel::ChannelSlot
+pub fn guatiao_channel::ChannelSlot::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for guatiao_channel::ChannelSlot
+impl core::marker::StructuralPartialEq for guatiao_channel::ChannelSlot
 pub const guatiao_channel::KINDS: &[guatiao::library::kind::parts::Describe]
 pub trait guatiao_channel::Channel: core::marker::Send + core::marker::Sync
 pub fn guatiao_channel::Channel::close(&self, u32, &str)
+pub fn guatiao_channel::Channel::has_slot(&self, guatiao_channel::ChannelSlot) -> bool
 pub fn guatiao_channel::Channel::into_object(self) -> guatiao::library::kind::object::Object<dyn guatiao_channel::Channel> where Self: core::marker::Sized + core::marker::Send + 'static
 pub fn guatiao_channel::Channel::send(&self, &[u8]) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 impl guatiao_channel::Channel for guatiao::library::kind::proxy::Remote<dyn guatiao_channel::Channel>
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::Channel>::close(&self, u32, &str)
+pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::Channel>::has_slot(&self, guatiao_channel::ChannelSlot) -> bool
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::Channel>::into_object(self) -> guatiao::library::kind::object::Object<dyn guatiao_channel::Channel> where Self: core::marker::Sized + core::marker::Send + 'static
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::Channel>::send(&self, &[u8]) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub trait guatiao_channel::ChannelSink: core::marker::Send
 pub fn guatiao_channel::ChannelSink::closed(&mut self, u32, &str)
+pub fn guatiao_channel::ChannelSink::has_slot(&self, guatiao_channel::ChannelSinkSlot) -> bool
 pub fn guatiao_channel::ChannelSink::into_object(self) -> guatiao::library::kind::object::Object<dyn guatiao_channel::ChannelSink> where Self: core::marker::Sized + core::marker::Send + 'static
 pub fn guatiao_channel::ChannelSink::receive(&mut self, &[u8]) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 impl guatiao_channel::ChannelSink for guatiao::library::kind::proxy::Remote<dyn guatiao_channel::ChannelSink>
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::ChannelSink>::closed(&mut self, u32, &str)
+pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::ChannelSink>::has_slot(&self, guatiao_channel::ChannelSinkSlot) -> bool
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::ChannelSink>::into_object(self) -> guatiao::library::kind::object::Object<dyn guatiao_channel::ChannelSink> where Self: core::marker::Sized + core::marker::Send + 'static
 pub fn guatiao::library::kind::proxy::Remote<dyn guatiao_channel::ChannelSink>::receive(&mut self, &[u8]) -> core::result::Result<(), guatiao::library::kind::ProviderError>

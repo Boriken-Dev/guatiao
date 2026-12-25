@@ -37,6 +37,49 @@ pub trait Trees: Send + Sync {
     fn list_in(&self, alloc: ::guatiao::Alloc) -> List {
         self.list()
     }
+    /// Whether the other side offers `slot`. Through a table, whether
+    /// it fills the slot: a table built before the slot's generation,
+    /// or one leaving an optional slot null, does not, and calling the
+    /// method then runs its default body. An implementation in this
+    /// program answers `true`; one passing calls on to another may
+    /// answer what that one answers.
+    ///
+    /// Ask before calling a slot whose absence the caller must tell
+    /// from its answer.
+    fn has_slot(&self, slot: TreesSlot) -> bool {
+        let _ = slot;
+        true
+    }
+}
+/// A slot of the kind `trees`, as `Trees::has_slot` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TreesSlot {
+    /// `map`.
+    Map,
+    /// `value`.
+    Value,
+    /// `list`.
+    List,
+}
+impl TreesSlot {
+    /// The slot's name, as the kind's description and header spell it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Map => "map",
+            Self::Value => "value",
+            Self::List => "list",
+        }
+    }
+    /// The generation the slot came in: 0 for one the kind was born
+    /// with.
+    pub const fn since(self) -> u32 {
+        match self {
+            Self::Map => 0u32,
+            Self::Value => 0u32,
+            Self::List => 0u32,
+        }
+    }
 }
 /// The kind's function table: a header, then one slot per method,
 /// in declaration order.
@@ -387,6 +430,15 @@ impl Trees for ::guatiao::library::Remote<dyn Trees> {
     fn list(&self) -> List {
         self.list_in(::guatiao::Alloc::rust())
     }
+    fn has_slot(&self, slot: TreesSlot) -> bool {
+        self.offers(
+            match slot {
+                TreesSlot::Map => ::core::mem::offset_of!(TreesVtable, map),
+                TreesSlot::Value => ::core::mem::offset_of!(TreesVtable, value),
+                TreesSlot::List => ::core::mem::offset_of!(TreesVtable, list),
+            },
+        )
+    }
 }
 impl ::core::convert::From<::guatiao::library::Remote<dyn Trees>>
 for ::guatiao::__private::alloc::boxed::Box<dyn Trees> {
@@ -412,6 +464,9 @@ impl Trees for ::guatiao::library::Instance<dyn Trees> {
     }
     fn list_in(&self, alloc: ::guatiao::Alloc) -> List {
         (**self).list_in(alloc)
+    }
+    fn has_slot(&self, slot: TreesSlot) -> bool {
+        (**self).has_slot(slot)
     }
 }
 impl ::core::convert::From<::guatiao::library::Instance<dyn Trees>>

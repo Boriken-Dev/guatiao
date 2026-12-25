@@ -1,6 +1,45 @@
 pub trait Lends: Send + Sync {
     fn check(&self, config: &mut Map) -> Result<bool, ProviderError>;
     fn fill(&self, v: &mut Value, l: &mut List, name: &str) -> i64;
+    /// Whether the other side offers `slot`. Through a table, whether
+    /// it fills the slot: a table built before the slot's generation,
+    /// or one leaving an optional slot null, does not, and calling the
+    /// method then runs its default body. An implementation in this
+    /// program answers `true`; one passing calls on to another may
+    /// answer what that one answers.
+    ///
+    /// Ask before calling a slot whose absence the caller must tell
+    /// from its answer.
+    fn has_slot(&self, slot: LendsSlot) -> bool {
+        let _ = slot;
+        true
+    }
+}
+/// A slot of the kind `lends`, as `Lends::has_slot` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LendsSlot {
+    /// `check`.
+    Check,
+    /// `fill`.
+    Fill,
+}
+impl LendsSlot {
+    /// The slot's name, as the kind's description and header spell it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Fill => "fill",
+        }
+    }
+    /// The generation the slot came in: 0 for one the kind was born
+    /// with.
+    pub const fn since(self) -> u32 {
+        match self {
+            Self::Check => 0u32,
+            Self::Fill => 0u32,
+        }
+    }
 }
 /// The kind's function table: a header, then one slot per method,
 /// in declaration order.
@@ -268,6 +307,14 @@ impl Lends for ::guatiao::library::Remote<dyn Lends> {
         }
         __out
     }
+    fn has_slot(&self, slot: LendsSlot) -> bool {
+        self.offers(
+            match slot {
+                LendsSlot::Check => ::core::mem::offset_of!(LendsVtable, check),
+                LendsSlot::Fill => ::core::mem::offset_of!(LendsVtable, fill),
+            },
+        )
+    }
 }
 impl ::core::convert::From<::guatiao::library::Remote<dyn Lends>>
 for ::guatiao::__private::alloc::boxed::Box<dyn Lends> {
@@ -281,6 +328,9 @@ impl Lends for ::guatiao::library::Instance<dyn Lends> {
     }
     fn fill(&self, v: &mut Value, l: &mut List, name: &str) -> i64 {
         (**self).fill(v, l, name)
+    }
+    fn has_slot(&self, slot: LendsSlot) -> bool {
+        (**self).has_slot(slot)
     }
 }
 impl ::core::convert::From<::guatiao::library::Instance<dyn Lends>>
