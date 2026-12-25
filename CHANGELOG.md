@@ -61,6 +61,11 @@ write now.
   and a `KindRemote` answers `generations` and `has`.
   `examples/shelf_caller` has Rust call a shelf written in any language,
   at both generations.
+  The Python, Rhai, Lua, JavaScript and WebAssembly sources serve a kind
+  that grew from the description the host gives them: every generation's
+  word filled, a slot the script does not write left null, a slot the
+  description lacks passed over; a script calling a slot an older object
+  it was handed lacks is refused `unsupported` and may go on without it.
 - **Kinds that grew, across a link.** An object of the sender's crosses
   with how many of its kind's generations its table declares (one uint
   after its id; `ObjectRef::Senders { id, generations }`), and a catalog's

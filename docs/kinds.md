@@ -147,6 +147,16 @@ generation's word:
 - **Dart**: `@optional @Since(n)` on the method; generated code carries
   `KindSlot(..., since: n)` and `Kind(..., generations: [...])`; a
   `KindRemote` answers `has(name)` and `generations`.
+- **Rhai, Lua, JavaScript (QuickJS) and WebAssembly** scripts declare no
+  `since`: a source serves the kind as the host's `*.kinds.json` describes
+  it, filling every generation's word and leaving null each slot a script
+  does not write. An object a script is handed may be older than that
+  description, and a call of a slot it lacks is refused `unsupported` (a
+  Rhai `Refusal` with that status, a Lua error whose `status` is
+  `"unsupported"`, a JavaScript `Unsupported`). Python served through
+  guatiao-source-py marks a later slot `@since(n)`, as above. A Julia
+  provider serves no kind that grew: the Julia binding marks no slot as
+  added later.
 - **Across a link** an object crosses with how many generations its table
   declares, and the catalog says the same of a table, so a host reads the
   far table's generations; see [remote](remote.md#objects).
