@@ -42,6 +42,37 @@ guatiao_cpp_test(cpp_throwing SOURCES test_throwing.cpp LIBS guatiao::guatiao
 guatiao_cpp_test(cpp_kinds SOURCES test_kinds.cpp LIBS guatiao::guatiao Threads::Threads BOTH_EXCEPTION_MODES
                  INCLUDES "${GUATIAO_REPO}/examples/greeter_kind/include" "${GUATIAO_REPO}/examples/greeter_kind/cpp")
 set(kinds_include "${GUATIAO_REPO}/examples/greeter_kind/include" "${GUATIAO_REPO}/examples/greeter_kind/cpp")
+# A kind that grew: a host and a provider at each generation, over the
+# Rust shelf libraries and Rust's caller of a shelf (the workspace's build).
+foreach(generation grown born)
+  if(generation STREQUAL "grown")
+    set(shelf_dir "${GUATIAO_REPO}/examples/shelf_kind")
+    set(grown 1)
+  else()
+    set(shelf_dir "${GUATIAO_REPO}/examples/shelf_kind/born")
+    set(grown 0)
+  endif()
+  guatiao_cpp_test(cpp_generations_${generation} SOURCES test_generations.cpp LIBS guatiao::guatiao ${CMAKE_DL_LIBS}
+                   BOTH_EXCEPTION_MODES INCLUDES "${shelf_dir}/include" "${shelf_dir}/cpp"
+                   DEFINITIONS "GT_GROWN=${grown}" "SHELF_DIR=\"${guatiao_native_core_DIRECTORY}\""
+                               "GUATIAO_SHARED_PREFIX=\"${CMAKE_SHARED_LIBRARY_PREFIX}\""
+                               "GUATIAO_SHARED_SUFFIX=\"${CMAKE_SHARED_LIBRARY_SUFFIX}\"")
+endforeach()
+set(shelf_include "${GUATIAO_REPO}/examples/shelf_kind/include" "${GUATIAO_REPO}/examples/shelf_kind/cpp")
+guatiao_cpp_compile_fail(cpp_refuses_a_later_slot_required compile_fail/later_slot_required.cpp
+                         "a slot added after a kind was born may be absent, so it is optional"
+                         LIBS guatiao::guatiao INCLUDES ${shelf_include})
+guatiao_cpp_compile_fail(cpp_refuses_a_generation_left_out compile_fail/generation_left_out.cpp
+                         "generations are numbered from 1 with none left out"
+                         LIBS guatiao::guatiao INCLUDES ${shelf_include})
+guatiao_cpp_compile_fail(cpp_refuses_an_earlier_generation_after_a_later_one compile_fail/earlier_after_later.cpp
+                         "a generation's slots come after every earlier generation's"
+                         LIBS guatiao::guatiao INCLUDES ${shelf_include})
+guatiao_cpp_compile_fail(cpp_refuses_a_since_of_0 compile_fail/since_0.cpp
+                         "since is 0" LIBS guatiao::guatiao INCLUDES ${shelf_include})
+guatiao_cpp_compile_fail(cpp_refuses_a_word_with_no_slots compile_fail/word_without_slots.cpp
+                         "each generation's word is followed by the slots it added"
+                         LIBS guatiao::guatiao INCLUDES ${shelf_include})
 guatiao_cpp_compile_fail(cpp_refuses_a_misdeclared_method compile_fail/misdeclared_method.cpp
                          "does not fit its slot" LIBS guatiao::guatiao INCLUDES ${kinds_include})
 guatiao_cpp_compile_fail(cpp_refuses_a_missing_required_slot compile_fail/missing_required.cpp
@@ -94,6 +125,23 @@ guatiao_check_kinds(cpp_kind_check_refuses_extra_sensitive
                     HEADER kind_check/extra_sensitive.hpp
                     DESCRIPTION kind_check/vault.kinds.json
                     EXPECT "vault.label: declared sensitive, not described sensitive")
+
+guatiao_check_kinds(cpp_grown_kinds_agree_with_their_description
+                    HEADER "${GUATIAO_REPO}/examples/shelf_kind/cpp/shelf_kind.hpp"
+                    DESCRIPTION "${GUATIAO_REPO}/examples/shelf_kind/include/shelf_kind.kinds.json")
+guatiao_check_kinds(cpp_born_kinds_agree_with_their_description
+                    HEADER "${GUATIAO_REPO}/examples/shelf_kind/born/cpp/shelf_kind.hpp"
+                    DESCRIPTION "${GUATIAO_REPO}/examples/shelf_kind/born/include/shelf_kind.kinds.json")
+guatiao_check_kinds(cpp_kind_check_refuses_a_kind_declared_before_it_grew
+                    HEADER "${GUATIAO_REPO}/examples/shelf_kind/born/cpp/shelf_kind.hpp"
+                    DESCRIPTION "${GUATIAO_REPO}/examples/shelf_kind/include/shelf_kind.kinds.json"
+                    EXPECT "shelf: described with 1 generations after the first, declared with 0 words")
+add_test(NAME cpp_kind_check_reads_the_vectors_of_kinds_that_grew
+         COMMAND "${CMAKE_COMMAND}" "-DVECTORS=${GUATIAO_REPO}/crates/guatiao-derive/tests/vectors/floor_hash.json"
+                 "-DCHECK=${GUATIAO_REPO}/bindings/cpp/guatiao/cmake/GuatiaoKindCheck.cmake"
+                 "-DHEADER=${CMAKE_CURRENT_SOURCE_DIR}/kind_check/vector_kinds.hpp"
+                 "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/generation_vectors"
+                 -P "${CMAKE_CURRENT_SOURCE_DIR}/kind_check/generation_vectors.cmake")
 
 # Verified loading: the C greeter, and a marker library built twice (the
 # one checked and the one swapped in over it), each initialiser appending

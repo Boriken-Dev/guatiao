@@ -18,7 +18,12 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <tuple>
+#include <type_traits>
 
 // ---- the preprocessor list GUATIAO_KIND walks (up to 48 slots) -----------
 
@@ -78,14 +83,63 @@
 #define GUATIAO_PP_FE_47(m, x, ...) m x GUATIAO_PP_EXPAND(GUATIAO_PP_FE_46(m, __VA_ARGS__))
 #define GUATIAO_PP_FE_48(m, x, ...) m x GUATIAO_PP_EXPAND(GUATIAO_PP_FE_47(m, __VA_ARGS__))
 
-#define GUATIAO_DETAIL_REQ_required true
-#define GUATIAO_DETAIL_REQ_optional false
-#define GUATIAO_DETAIL_REQ_required_sensitive true
-#define GUATIAO_DETAIL_REQ_optional_sensitive false
-#define GUATIAO_DETAIL_SENS_required false
-#define GUATIAO_DETAIL_SENS_optional false
-#define GUATIAO_DETAIL_SENS_required_sensitive true
-#define GUATIAO_DETAIL_SENS_optional_sensitive true
+// A row's first element, as a tuple: whether the slot is required, whether
+// it is sensitive, its `since` (-1 for one written as 0), and whether the
+// row is a slot or a generation's word.
+#define GUATIAO_DETAIL_TAG_generation (false, false, 0, word)
+#define GUATIAO_DETAIL_TAG_required (true, false, 0, slot)
+#define GUATIAO_DETAIL_TAG_required_since_0 (true, false, -1, slot)
+#define GUATIAO_DETAIL_TAG_required_since_1 (true, false, 1, slot)
+#define GUATIAO_DETAIL_TAG_required_since_2 (true, false, 2, slot)
+#define GUATIAO_DETAIL_TAG_required_since_3 (true, false, 3, slot)
+#define GUATIAO_DETAIL_TAG_required_since_4 (true, false, 4, slot)
+#define GUATIAO_DETAIL_TAG_required_since_5 (true, false, 5, slot)
+#define GUATIAO_DETAIL_TAG_required_since_6 (true, false, 6, slot)
+#define GUATIAO_DETAIL_TAG_required_since_7 (true, false, 7, slot)
+#define GUATIAO_DETAIL_TAG_required_since_8 (true, false, 8, slot)
+#define GUATIAO_DETAIL_TAG_optional (false, false, 0, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_0 (false, false, -1, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_1 (false, false, 1, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_2 (false, false, 2, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_3 (false, false, 3, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_4 (false, false, 4, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_5 (false, false, 5, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_6 (false, false, 6, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_7 (false, false, 7, slot)
+#define GUATIAO_DETAIL_TAG_optional_since_8 (false, false, 8, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive (true, true, 0, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_0 (true, true, -1, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_1 (true, true, 1, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_2 (true, true, 2, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_3 (true, true, 3, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_4 (true, true, 4, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_5 (true, true, 5, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_6 (true, true, 6, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_7 (true, true, 7, slot)
+#define GUATIAO_DETAIL_TAG_required_sensitive_since_8 (true, true, 8, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive (false, true, 0, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_0 (false, true, -1, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_1 (false, true, 1, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_2 (false, true, 2, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_3 (false, true, 3, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_4 (false, true, 4, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_5 (false, true, 5, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_6 (false, true, 6, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_7 (false, true, 7, slot)
+#define GUATIAO_DETAIL_TAG_optional_sensitive_since_8 (false, true, 8, slot)
+#define GUATIAO_DETAIL_T_REQ(r, s, n, w) r
+#define GUATIAO_DETAIL_T_SENS(r, s, n, w) s
+#define GUATIAO_DETAIL_T_SINCE(r, s, n, w) n
+#define GUATIAO_DETAIL_T_ROW(r, s, n, w) w
+#define GUATIAO_DETAIL_APPLY(m, args) GUATIAO_PP_EXPAND(m args)
+#define GUATIAO_DETAIL_PASTE(a, b) GUATIAO_DETAIL_PASTE_(a, b)
+#define GUATIAO_DETAIL_PASTE_(a, b) a##b
+#define GUATIAO_DETAIL_REQ(tag) GUATIAO_DETAIL_APPLY(GUATIAO_DETAIL_T_REQ, GUATIAO_DETAIL_TAG_##tag)
+#define GUATIAO_DETAIL_SENS(tag) GUATIAO_DETAIL_APPLY(GUATIAO_DETAIL_T_SENS, GUATIAO_DETAIL_TAG_##tag)
+#define GUATIAO_DETAIL_SINCE(tag) GUATIAO_DETAIL_APPLY(GUATIAO_DETAIL_T_SINCE, GUATIAO_DETAIL_TAG_##tag)
+#define GUATIAO_DETAIL_ROW(tag) GUATIAO_DETAIL_APPLY(GUATIAO_DETAIL_T_ROW, GUATIAO_DETAIL_TAG_##tag)
+/* Each row macro picks its slot or word form. */
+#define GUATIAO_DETAIL_PICK(what, tag) GUATIAO_DETAIL_PASTE(what, GUATIAO_DETAIL_ROW(tag))
 
 /// Declares a provider kind over its C table:
 ///
@@ -101,6 +155,14 @@
 /// are in the binding's AGENTS.md; a signature that does not match the
 /// table's field is a compile error. The kind's name is the struct's;
 /// GUATIAO_KIND_NAMED gives another (`"session-backend"`).
+///
+/// A kind that grew lists each later generation's word as the header
+/// declares it, `(generation, shelf_generation_1, SHELF_GENERATION_1)`,
+/// and marks each slot it added with its generation beside `optional`:
+/// `(optional_since_1, capacity, std::uint64_t())` (`optional_sensitive_
+/// since_<n>` for a sensitive one; up to generation 8). A later slot is
+/// optional: `required_since_<n>` is a compile error saying so, as is a
+/// `since` that is not the generation of the slot's place in the table.
 #define GUATIAO_KIND(name, table, ...) GUATIAO_DETAIL_KIND(name, #name, table, false, __VA_ARGS__)
 #define GUATIAO_KIND_NAMED(name, kind_name, table, ...) \
   GUATIAO_DETAIL_KIND(name, kind_name, table, false, __VA_ARGS__)
@@ -117,8 +179,28 @@
     static constexpr std::uint32_t floor_hash = table_##_FLOOR_HASH;                                         \
     static constexpr bool is_object = object_;                                                               \
     GUATIAO_PP_FOR_EACH(GUATIAO_DETAIL_SLOT, __VA_ARGS__)                                                    \
-    /* Every slot: a smaller table is not of this kind. */                                                  \
-    static constexpr std::size_t floor_size() noexcept { return sizeof(table_type); }                        \
+    /* Where each generation's word sits and what it holds, and where each slot sits. */                    \
+    static constexpr ::guatiao::detail::kind_word words_[] = {                                               \
+        ::guatiao::detail::kind_word{} GUATIAO_PP_FOR_EACH(GUATIAO_DETAIL_WORD_ENTRY, __VA_ARGS__)};         \
+    static constexpr ::guatiao::detail::kind_place places_[] = {                                             \
+        ::guatiao::detail::kind_place{} GUATIAO_PP_FOR_EACH(GUATIAO_DETAIL_PLACE_ENTRY, __VA_ARGS__)};       \
+    static constexpr ::guatiao::detail::kind_layout layout{                                                  \
+        words_ + 1, sizeof(words_) / sizeof(words_[0]) - 1, places_ + 1,                                     \
+        sizeof(places_) / sizeof(places_[0]) - 1, sizeof(table_type)};                                      \
+    GUATIAO_PP_FOR_EACH(GUATIAO_DETAIL_SLOT_CHECK, __VA_ARGS__)                                              \
+    static_assert(layout.fault() != ::guatiao::detail::kind_layout::born_late,                               \
+                  "guatiao: a kind is born with at least one slot, of generation 0: no generation's word "  \
+                  "comes before its first slot");                                                            \
+    static_assert(layout.fault() != ::guatiao::detail::kind_layout::word_without_slots,                      \
+                  "guatiao: each generation's word is followed by the slots it added: the slots reach "     \
+                  "fewer generations than the kind lists words, one for each generation after the first");  \
+    static_assert(layout.fault() != ::guatiao::detail::kind_layout::word_misplaced,                          \
+                  "guatiao: a generation's word sits right after the slots before it and right before its " \
+                  "own: declare every slot of the table");                                                  \
+    /* Generation 0: a smaller table is not of this kind. */                                                \
+    static constexpr std::size_t floor_size() noexcept { return layout.end(0); }                             \
+    /* How many generations the kind has: 1 for one that never grew. */                                     \
+    static constexpr std::size_t generation_count = layout.word_count + 1;                                   \
     template <class Served, int Mode>                                                                        \
     static constexpr table_type make_table() noexcept {                                                      \
       table_type t{};                                                                                        \
@@ -153,12 +235,19 @@
     }                                                                                                        \
   }
 
-#define GUATIAO_DETAIL_SLOT(req_, n_, ...)                                                                   \
+#define GUATIAO_DETAIL_SLOT(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_SLOT_, tag_)(tag_, n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_SLOT_word(tag_, n_, ...)                                                               \
+  static_assert(std::is_integral_v<decltype(table_type::n_)> &&                                              \
+                    sizeof(table_type::n_) == sizeof(std::uintptr_t),                                        \
+                "guatiao: `" #n_ "`, a generation's word, is not a pointer-sized integer (uintptr_t) in "   \
+                "the C table");
+#define GUATIAO_DETAIL_SLOT_slot(req_, n_, ...)                                                              \
   struct slot_##n_ {                                                                                         \
     using signature = __VA_ARGS__;                                                                           \
     using c_type = decltype(table_type::n_);                                                                 \
-    static constexpr bool required = GUATIAO_PP_CAT(GUATIAO_DETAIL_REQ_, req_);                              \
-    static constexpr bool sensitive = GUATIAO_PP_CAT(GUATIAO_DETAIL_SENS_, req_);                            \
+    static constexpr bool required = GUATIAO_DETAIL_REQ(req_);                                               \
+    static constexpr bool sensitive = GUATIAO_DETAIL_SENS(req_);                                             \
     static constexpr const char* name = #n_;                                                                 \
     static constexpr std::size_t offset = offsetof(table_type, n_);                                          \
     template <class P, class... A>                                                                           \
@@ -185,11 +274,51 @@
   static_assert(::guatiao::detail::shape<slot_##n_>::fits_table,                                             \
                 "guatiao: the C++ signature of `" #n_ "` does not stand for its field in the C table");
 
-#define GUATIAO_DETAIL_SLOT_FILL(req_, n_, ...) slot_##n_::template fill<Served, Mode>(t);
+#define GUATIAO_DETAIL_SLOT_FILL(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_SLOT_FILL_, tag_)(tag_, n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_SLOT_FILL_slot(req_, n_, ...) slot_##n_::template fill<Served, Mode>(t);
+/* Every generation's word holds its hash in a table served here. */
+#define GUATIAO_DETAIL_SLOT_FILL_word(tag_, n_, ...) t.n_ = static_cast<decltype(t.n_)>(__VA_ARGS__);
+
+#define GUATIAO_DETAIL_WORD_ENTRY(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_WORD_ENTRY_, tag_)(n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_WORD_ENTRY_slot(n_, ...)
+#define GUATIAO_DETAIL_WORD_ENTRY_word(n_, ...) \
+  , ::guatiao::detail::kind_word{offsetof(table_type, n_), static_cast<std::uint32_t>(__VA_ARGS__)}
+#define GUATIAO_DETAIL_PLACE_ENTRY(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_PLACE_ENTRY_, tag_)(tag_, n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_PLACE_ENTRY_word(tag_, n_, ...)
+#define GUATIAO_DETAIL_PLACE_ENTRY_slot(tag_, n_, ...) \
+  , ::guatiao::detail::kind_place{offsetof(table_type, n_), GUATIAO_DETAIL_SINCE(tag_)}
+
+/* A slot's `since` against its place in the table, in the words of a description's refusals. */
+#define GUATIAO_DETAIL_SLOT_CHECK(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_SLOT_CHECK_, tag_)(tag_, n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_SLOT_CHECK_word(tag_, n_, ...)
+#define GUATIAO_DETAIL_SLOT_CHECK_slot(tag_, n_, ...)                                                        \
+  static_assert(GUATIAO_DETAIL_SINCE(tag_) >= 0,                                                             \
+                "guatiao: `" #n_ "`: since is 0: a generation is numbered from 1, and a slot the kind was " \
+                "born with says no since");                                                                  \
+  static_assert(!(GUATIAO_DETAIL_REQ(tag_) && GUATIAO_DETAIL_SINCE(tag_) > 0),                               \
+                "guatiao: `" #n_ "` is required and of a later generation: a slot added after a kind was "  \
+                "born may be absent, so it is optional");                                                    \
+  static_assert(GUATIAO_DETAIL_SINCE(tag_) < 0 ||                                                            \
+                    layout.generation_of(offsetof(table_type, n_)) <=                                        \
+                        static_cast<std::size_t>(GUATIAO_DETAIL_SINCE(tag_)),                                \
+                "guatiao: `" #n_ "` sits after the word of a later generation than its since: a "           \
+                "generation's slots come after every earlier generation's");                                \
+  static_assert(GUATIAO_DETAIL_SINCE(tag_) < 0 ||                                                            \
+                    layout.generation_of(offsetof(table_type, n_)) >=                                        \
+                        static_cast<std::size_t>(GUATIAO_DETAIL_SINCE(tag_)),                                \
+                "guatiao: `" #n_ "` says a generation whose word is not before it: generations are "        \
+                "numbered from 1 with none left out");
 
 /* A provider's table is shared: its slots are called through a const handle, from any thread. An */ \
 /* object is one holder's: its slots are called through a handle that is not const, one at a time. */ \
-#define GUATIAO_DETAIL_SLOT_CALL(req_, n_, ...)                                                    \
+#define GUATIAO_DETAIL_SLOT_CALL(tag_, n_, ...) \
+  GUATIAO_PP_EXPAND(GUATIAO_DETAIL_PICK(GUATIAO_DETAIL_SLOT_CALL_, tag_)(tag_, n_, __VA_ARGS__))
+#define GUATIAO_DETAIL_SLOT_CALL_word(tag_, n_, ...)
+#define GUATIAO_DETAIL_SLOT_CALL_slot(req_, n_, ...)                                               \
   template <class... A, class S_ = Self, std::enable_if_t<::guatiao::detail::shared_v<S_>, int> = 0> \
   decltype(auto) n_(A&&... a) const {                                                              \
     return ::guatiao::detail::call_slot<slot_##n_>(static_cast<const S_&>(*this), std::forward<A>(a)...); \
@@ -219,6 +348,64 @@ template <class K>
 class lent;
 
 namespace detail {
+
+/// A generation's word in a kind's table: where it sits, what it holds.
+struct kind_word {
+  std::size_t offset = 0;
+  std::uint32_t hash = 0;
+};
+/// A slot's place in a kind's table and the generation it says it came in.
+struct kind_place {
+  std::size_t offset = 0;
+  int since = 0;
+};
+
+/// A kind's table as its declaration lists it: the words of the
+/// generations after the first, in any order, and the slots.
+struct kind_layout {
+  const kind_word* words;
+  std::size_t word_count;
+  const kind_place* places;
+  std::size_t place_count;
+  std::size_t whole;
+
+  enum fault_kind { none, born_late, word_without_slots, word_misplaced };
+
+  /// The generation a slot at `offset` is in: how many words come before it.
+  constexpr std::size_t generation_of(std::size_t offset) const noexcept {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < word_count; ++i) n += words[i].offset < offset ? 1 : 0;
+    return n;
+  }
+  /// The word starting generation `g` (from 1): the `g`th by place.
+  constexpr std::size_t word_index(std::size_t g) const noexcept {
+    for (std::size_t i = 0; i < word_count; ++i)
+      if (generation_of(words[i].offset) + 1 == g) return i;
+    return 0;
+  }
+  constexpr std::size_t word_offset(std::size_t g) const noexcept { return words[word_index(g)].offset; }
+  constexpr std::uint32_t hash_of(std::size_t g) const noexcept { return words[word_index(g)].hash; }
+  /// Where generation `g` (from 0) ends: a table that ends there lacks every later one.
+  constexpr std::size_t end(std::size_t g) const noexcept { return g < word_count ? word_offset(g + 1) : whole; }
+
+  constexpr fault_kind fault() const noexcept {
+    if (word_count == 0) return none;
+    std::size_t first = whole;
+    for (std::size_t i = 0; i < place_count; ++i) first = places[i].offset < first ? places[i].offset : first;
+    if (word_offset(1) < first) return born_late;
+    for (std::size_t g = 1; g <= word_count; ++g) {
+      // The slot before the word is its last in the generation before; the one after, its first.
+      bool before = false, after = false;
+      for (std::size_t i = 0; i < place_count; ++i) {
+        before = before || places[i].offset + sizeof(std::uintptr_t) == word_offset(g);
+        after = after || places[i].offset == word_offset(g) + sizeof(std::uintptr_t);
+      }
+      if (!after) return word_without_slots;
+      if (!before) return word_misplaced;
+    }
+    return none;
+  }
+};
 
 /// How a table is served: a provider's (no `destroy`), an object handed
 /// over (`destroy` deletes it), an object lent (`destroy` frees nothing).
@@ -417,13 +604,21 @@ struct fits<Slot, P, R(A...), std::void_t<typename Slot::template answer_of<P, A
 
 // ---- reading a table ---------------------------------------------------------
 
+/// How far a table may be read: what both its holder and its header say.
+inline std::size_t reach_of(const void* table, std::size_t size) noexcept {
+  if (!table || size < sizeof(guatiao_kind_header)) return 0;
+  guatiao_kind_header h;
+  std::memcpy(&h, table, sizeof h);
+  return h.struct_size < size ? h.struct_size : size;
+}
+
 /// The slot's function in the table `self` calls through, or null when
-/// the table leaves it empty. Called once `usable()` established the
-/// table covers every slot.
+/// the table leaves it empty or ends before it. Called once `usable()`
+/// established the table is of the kind.
 template <class Slot, class Self>
 typename Slot::c_type slot_fn(const Self& self) noexcept {
   typename Slot::c_type f = nullptr;
-  if (!self.table()) return nullptr;
+  if (!self.table() || reach_of(self.table(), self.table_size()) < Slot::offset + sizeof f) return nullptr;
   std::memcpy(&f, static_cast<const char*>(self.table()) + Slot::offset, sizeof f);
   return f;
 }
@@ -433,14 +628,83 @@ bool has_slot(const Self& self) noexcept {
   return self.usable() && slot_fn<Slot>(self) != nullptr;
 }
 
-/// Whether a table is one of kind `K`: its header's hash, and a size,
-/// given and declared, covering every slot.
+inline std::uintptr_t word_at(const void* table, std::size_t at) noexcept {
+  std::uintptr_t w = 0;
+  std::memcpy(&w, static_cast<const char*>(table) + at, sizeof w);
+  return w;
+}
+
+inline std::string hex8(std::uintptr_t v) {
+  char buf[2 + 2 * sizeof v + 1];
+  std::snprintf(buf, sizeof buf, "0x%08llx", static_cast<unsigned long long>(v));
+  return buf;
+}
+
+/// How many of kind `K`'s generations the table declares, counting no
+/// further than `K`'s own, reading nothing past them: 1 for one built as
+/// the kind was born. 0 when the table is not of the kind: another floor
+/// hash, smaller than generation 0, a size ending inside a generation, a
+/// word holding another hash, or a word of 0 beside a filled slot; then
+/// `why`, when given, says which.
 template <class K>
-bool table_of(const void* table, std::size_t size) noexcept {
-  if (!table || size < K::floor_size()) return false;
+std::size_t declared_generations(const void* table, std::size_t size, std::string* why = nullptr) {
+  constexpr const kind_layout& l = K::layout;
+  if (!table || size < l.end(0)) {
+    if (why) *why = std::string("a table that is not of kind ") + K::kind_name;
+    return 0;
+  }
   guatiao_kind_header h;
   std::memcpy(&h, table, sizeof h);
-  return h.struct_size >= K::floor_size() && h.floor_hash == K::floor_hash;
+  if (h.struct_size < l.end(0) || h.floor_hash != K::floor_hash) {
+    if (why) *why = std::string("a table that is not of kind ") + K::kind_name;
+    return 0;
+  }
+  const std::size_t reach = h.struct_size < size ? h.struct_size : size;
+  if (l.word_count == 0) return 1;
+  bool ends_here = reach >= l.whole;
+  for (std::size_t g = 0; g <= l.word_count && !ends_here; ++g) ends_here = l.end(g) == reach;
+  if (!ends_here) {
+    if (why) {
+      *why = "the " + std::string(K::kind_name) + " table is " + std::to_string(reach) +
+             " bytes, which is where no generation of the kind ends: ";
+      for (std::size_t g = 0; g < l.word_count; ++g) *why += (g ? ", " : "") + std::to_string(l.end(g));
+      *why += " or " + std::to_string(l.whole) + " bytes, or more than " + std::to_string(l.whole);
+    }
+    return 0;
+  }
+  std::size_t declared = 1;
+  for (std::size_t g = 1; g <= l.word_count; ++g) {
+    const std::size_t end = l.end(g);
+    if (reach < end) break;
+    const std::size_t at = l.word_offset(g);
+    const std::uintptr_t found = word_at(table, at);
+    if (found == l.hash_of(g)) {
+      declared = g + 1;
+    } else if (found != 0) {
+      if (why)
+        *why = "generation " + std::to_string(g) + " of `" + K::kind_name + "` was built from another declaration (" +
+               hex8(found) + ", expected " + hex8(l.hash_of(g)) + ")";
+      return 0;
+    } else {
+      for (std::size_t slot = at + sizeof(std::uintptr_t); slot < end; slot += sizeof(std::uintptr_t)) {
+        if (word_at(table, slot) != 0) {
+          if (why)
+            *why = "generation " + std::to_string(g) + " of `" + K::kind_name +
+                   "` fills a slot and its hash word is 0: a table offering a generation writes its hash there";
+          return 0;
+        }
+      }
+    }
+  }
+  return declared;
+}
+
+/// Whether a table is one of kind `K`: its header's hash, a size, given
+/// and declared, covering generation 0, and each later generation it
+/// reaches read as `declared_generations` reads it.
+template <class K>
+bool table_of(const void* table, std::size_t size) noexcept {
+  return declared_generations<K>(table, size) != 0;
 }
 
 inline bool usable_alloc(const guatiao_alloc* a) noexcept {
@@ -1086,11 +1350,30 @@ struct take<list_ref> {
     if (stand_in.tag == GUATIAO_LIST) *c = stand_in.payload.list;
   }
 };
+/// Writes why an object handed to a slot is not of kind `K` into `err`.
+template <class K>
+void refuse_object(const void* table, std::size_t size, guatiao_provider_error* err, bool sensitive) noexcept {
+#if GUATIAO_EXCEPTIONS
+  try {
+#endif
+    std::string why;
+    (void)declared_generations<K>(table, size, &why);
+    write_words(err, GUATIAO_ERR_WRONG_KIND, "an object that is not of its kind: " + why, sensitive);
+#if GUATIAO_EXCEPTIONS
+  } catch (...) {
+    write_words(err, GUATIAO_ERR_WRONG_KIND, "an object that is not of its kind", sensitive);
+  }
+#endif
+}
+
 template <class K>
 struct take<object<K>> {
   object<K> v;
   explicit take(guatiao_object raw) noexcept : v(object<K>::adopt(raw)) {}
   guatiao_status check() const noexcept { return v.usable() ? GUATIAO_OK : GUATIAO_ERR_WRONG_KIND; }
+  void refuse(guatiao_provider_error* err, bool sensitive) const noexcept {
+    refuse_object<K>(v.table(), v.table_size(), err, sensitive);
+  }
   object<K>&& get() noexcept { return std::move(v); }
   void finish() noexcept {}
 };
@@ -1099,9 +1382,30 @@ struct take<lent<K>> {
   lent<K> v;
   explicit take(const guatiao_object* p) noexcept : v(p) {}
   guatiao_status check() const noexcept { return v.usable() ? GUATIAO_OK : GUATIAO_ERR_WRONG_KIND; }
+  void refuse(guatiao_provider_error* err, bool sensitive) const noexcept {
+    refuse_object<K>(v.table(), v.table_size(), err, sensitive);
+  }
   lent<K> get() noexcept { return v; }
   void finish() noexcept {}
 };
+
+template <class T, class = void>
+struct refuses_object : std::false_type {};
+template <class T>
+struct refuses_object<T, std::void_t<decltype(std::declval<const T&>().refuse(nullptr, false))>> : std::true_type {};
+
+/// Writes the words of the first object argument refused, saying why;
+/// false when none was.
+template <class T>
+bool refuse_first_object(const T& arg, bool& done, guatiao_provider_error* err, bool sensitive) noexcept {
+  if constexpr (refuses_object<T>::value) {
+    if (!done && arg.check() == GUATIAO_ERR_WRONG_KIND) {
+      arg.refuse(err, sensitive);
+      done = true;
+    }
+  }
+  return done;
+}
 
 /// Calls the method, catching what it throws: a guatiao::error crosses as
 /// its status and words, std::bad_alloc as ALLOC, anything else as
@@ -1249,6 +1553,9 @@ guatiao_status serve(void* ctx, std::tuple<C...> c, sig_tag<R(A...)>, std::index
   }
   guatiao_status refused = GUATIAO_OK;
   ((refused = refused != GUATIAO_OK ? refused : std::get<I>(args).check()), ...);
+  bool told = false;
+  if (refused == GUATIAO_ERR_WRONG_KIND) (refuse_first_object(std::get<I>(args), told, err, sensitive), ...);
+  if (told) return refused;
   if (refused != GUATIAO_OK) {
     write_words(err, refused,
                 refused == GUATIAO_ERR_BAD_VALUE    ? "text that is not UTF-8"
@@ -1334,6 +1641,9 @@ class remote : public K::template calls<remote<K>> {
   const guatiao_alloc* answer_alloc() const noexcept { return alloc_; }
   /// Whether the table is one of kind `K`.
   bool usable() const noexcept { return detail::table_of<K>(table_, size_); }
+  /// How many of the kind's generations the table declares: 1 for one
+  /// built as the kind was born, 0 for a table not of the kind.
+  std::size_t generations() const noexcept { return detail::declared_generations<K>(table_, size_); }
 
  private:
   const void* table_ = nullptr;
@@ -1408,6 +1718,9 @@ class object : public K::template calls<object<K>> {
   void* ctx() const noexcept { return raw_.ctx; }
   const guatiao_alloc* answer_alloc() const noexcept { return default_alloc(); }
   bool usable() const noexcept { return detail::table_of<K>(raw_.table, raw_.size); }
+  /// How many of the kind's generations the table declares: 1 for one
+  /// built as the kind was born, 0 for a table not of the kind.
+  std::size_t generations() const noexcept { return detail::declared_generations<K>(raw_.table, raw_.size); }
 
  private:
   guatiao_object raw_{};
@@ -1441,6 +1754,9 @@ class lent : public K::template calls<lent<K>> {
   void* ctx() const noexcept { return raw_.ctx; }
   const guatiao_alloc* answer_alloc() const noexcept { return default_alloc(); }
   bool usable() const noexcept { return detail::table_of<K>(raw_.table, raw_.size); }
+  /// How many of the kind's generations the table declares: 1 for one
+  /// built as the kind was born, 0 for a table not of the kind.
+  std::size_t generations() const noexcept { return detail::declared_generations<K>(raw_.table, raw_.size); }
 
  private:
   guatiao_object raw_{};
@@ -1452,19 +1768,22 @@ result<object<K>> receive<object<K>, Sensitive>::take(const guatiao_alloc*) {
   object<K> o = object<K>::adopt(c);
   c = guatiao_object{};
   if (!o) return error_of(GUATIAO_ERR_NULL, "no object was answered");
-  if (!o.usable()) return error_of(GUATIAO_ERR_WRONG_KIND, "the object answered is not of its kind");
+  std::string why;
+  if (declared_generations<K>(o.table(), o.table_size(), &why) == 0)
+    return error_of(GUATIAO_ERR_WRONG_KIND, "the object answered is not of its kind: " + why);
   return o;
 }
 }  // namespace detail
 
 /// A table of kind `K` and its `ctx`; WRONG_KIND for a table of another
-/// kind (another floor hash, or smaller than the kind's whole table).
+/// kind (another floor hash, or smaller than the kind's generation 0), and
+/// for one whose later generations are refused, saying which.
 template <class K>
 result<remote<K>> try_bind_table(const void* table, std::size_t size, void* ctx,
                                  const guatiao_alloc* alloc = default_alloc()) {
   if (!table) return detail::error_of(GUATIAO_ERR_NOT_FOUND, std::string("no table of kind ") + K::kind_name);
-  if (!detail::table_of<K>(table, size))
-    return detail::error_of(GUATIAO_ERR_WRONG_KIND, std::string("a table that is not of kind ") + K::kind_name);
+  std::string why;
+  if (detail::declared_generations<K>(table, size, &why) == 0) return detail::error_of(GUATIAO_ERR_WRONG_KIND, why);
   return remote<K>(table, size, ctx, alloc);
 }
 
