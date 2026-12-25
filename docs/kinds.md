@@ -121,6 +121,10 @@ yes; a wrapper passing calls on to another may override `has_slot` to
 answer what the inner one does. Across a library's edge only a null slot
 says no, so a wrapper served from a library that lacks what its inner
 provider lacks refuses the call with `GUATIAO_ERR_UNSUPPORTED` instead.
+The same holds for a provider or an object written in Rust: its table fills
+every slot its kind has, so one built after the kind grew, whose author wrote
+no body for the new slot, offers it and answers with the default. `has_slot`
+says yes there, which is one more reason for a default to say it did not look.
 `generations()` on an `Offer`, an `Object`, a lent object and a
 `Remote` says how many of the kind's generations the other side declares,
 so a host can tell "built before this existed" from "chose not to offer

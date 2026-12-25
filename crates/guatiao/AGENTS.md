@@ -2138,6 +2138,8 @@ drop(s);                                                             // the libr
   slots (`name()`, `since()`): through a table, whether the other side
   fills the slot (no for a generation it was built before or an optional
   slot left null); an implementation answers `true` and may override it.
+  A Rust table fills every slot, so a slot its author wrote no body for is
+  offered and answers with the default: write a default that says so.
   `generations()` on `Remote`, `Offer`, `Object`, `Borrowed` and
   `BorrowedMut` says how many generations the other side declares.
   A method named `has_slot` or `<kind>_generation_<n>`, and two whose
