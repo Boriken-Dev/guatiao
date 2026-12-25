@@ -41,6 +41,9 @@ guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load",
 greeter_kind = { path = "../../examples/greeter_kind" }
 # The channel kinds and the rules every echo keeps.
 channel_echo_kind = { path = "../../examples/channel_echo/kind" }
+# A kind that grew, at each of its generations.
+shelf_kind = { path = "../../examples/shelf_kind" }
+shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 guatiao-channel = { path = "../guatiao-channel" }
 
 [lints.rust]
