@@ -80,6 +80,9 @@ write now.
   remote reads a table at any generation and answers `Guatiao.has` and
   `Guatiao.generations`, and a table served from Julia, directly or
   through guatiao-source-julia, fills every generation's word.
+  R's `kinds_of` and MATLAB's `guatiao.write_kinds` refuse a description
+  of a kind that grew, naming the kind, rather than lay its table out as
+  it was born.
   A handle in the Lua module and the Lua, Rhai and JavaScript sources
   answers `has(name)` and `generations`, and a Lua kind gives its
   `floor_hash` and `generations`; `RawObject`, `LentObject` and

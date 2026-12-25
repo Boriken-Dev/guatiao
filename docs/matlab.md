@@ -40,8 +40,10 @@ guatiao.write_kinds('../include/greeter_kind.kinds.json', '+greeterkind')
 
 writes a class per kind into the package folder, the description's docs
 as its help; `'Check', true` writes nothing and raises `guatiao:Stale`
-when a class is not what it would write. The greeter kinds below are its
-output:
+when a class is not what it would write. M declares no
+[kind that grew](kinds.md#growing-a-kind): a description giving `since`
+or `generations` raises `guatiao:Unsupported` naming the kind, and
+nothing is written. The greeter kinds below are its output:
 
 ```matlab
 classdef Greeter < guatiao.Kind

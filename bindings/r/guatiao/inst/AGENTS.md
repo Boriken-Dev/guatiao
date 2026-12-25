@@ -505,7 +505,11 @@ that the document lacks; `class` names each kind's S4 class from its C
 name (give another when the same kinds are already declared, as class
 names are global); a slot's generic is `get("greet", envir = where)`. An
 unknown type or a cycle is an error naming the kind and
-slot; text that is not a description is `BadValue` naming where.
+slot; text that is not a description is `BadValue` naming where. R
+declares no kind that grew: a kind giving `generations`, or a slot giving
+`since`, stops `kinds_of` before anything is made ("the kind shelf grew:
+its description gives `since` or `generations`, which R does not read, so
+R declares no kind that grew").
 
 | shape | C | the caller passes | the provider receives / returns |
 | --- | --- | --- | --- |

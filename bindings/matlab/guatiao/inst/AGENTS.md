@@ -468,7 +468,11 @@ document with `jsondecode`; a document it cannot write a class from
 (an object kind not in it, a slot named like a method of
 `guatiao.Kind` or named `header`, an object on a slot that is not
 fallible, a kind with no slot, two arguments of one name, an unknown type) raises `guatiao:BadValue` naming the
-slot. A kind with no description is written by hand, the same way:
+slot. M declares no kind that grew: a kind giving `generations`, or a
+slot giving `since`, raises `guatiao:Unsupported` ("the kind shelf grew:
+its description gives `since` or `generations`, which M does not read, so
+M declares no kind that grew") and nothing is written; a kind class whose
+`<Class>Kind` says so is refused the same way where it is first used. A kind with no description is written by hand, the same way:
 
 ```matlab
 classdef Greeter < guatiao.Kind

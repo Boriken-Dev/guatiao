@@ -59,6 +59,10 @@ answers them by name; the library reads the JSON, so no JSON package is
 needed. A library built with `#[derive(Provider)]` carries the document
 itself, `reg$kind_descriptions("derived_greeter_hello")`.
 
+R declares no [kind that grew](kinds.md#growing-a-kind): `kinds_of`
+stops on a description giving `since` or `generations`, naming the kind
+("the kind shelf grew: ..."), before any kind of the document is made.
+
 ## As a host
 
 ```r

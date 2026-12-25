@@ -172,6 +172,9 @@ generation's word:
   description); remotes answer `Guatiao.has(r, :slot)` and
   `Guatiao.generations(r)`, and a Julia provider served through
   guatiao-source-julia fills every generation's word.
+- **R and MATLAB** declare no kind that grew: R's `kinds_of` and MATLAB's
+  `guatiao.write_kinds` stop on a description giving `since` or
+  `generations`, naming the kind, before anything is made.
 - **Across a link** an object crosses with how many generations its table
   declares, and the catalog says the same of a table, so a host reads the
   far table's generations; see [remote](remote.md#objects).
