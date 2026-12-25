@@ -16,7 +16,7 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 ### `IntakeFormView`
 
 `IntakeFormView({required model, choicesFor, problems = {}, notes = {},
-enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
+prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 
@@ -61,6 +61,17 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
   its border) and the frame draws them from the slot. A screen reader hears
   the title, help, problem and note from the control: put what the frame
   draws of them in an `ExcludeSemantics`, or they are heard twice.
+- `prose(context, text, style)` draws the helps (a section's too), notes and
+  reasons, dialogs included, in place of `FormProse`, which draws the code
+  between backticks as code (`` The `bw` program ``) and tells a screen
+  reader the text without them. The code has the font around it on a tint: a page
+  has no other font than the app brings, and an app that brings one draws
+  `FormProse(text, style: style, codeStyle: ...)`. `FormProse(text, {style,
+  codeStyle, maxLines, overflow})` is also there for an app's own `frame`, whose `slot.help` and
+  `slot.note` keep the backticks; `FormProse.plain(text)` leaves them out,
+  `FormProse.partsOf(text)` splits. Only code spans are read, no other
+  mark-up. A problem is drawn as it is written, since a backtick may be part
+  of what it names, and so are titles.
 - `unsetChoice: true` draws an optional boolean as a choice of not set, on
   and off (`FormWords.notSet`, `trueChoice`, `falseChoice`), for when a
   value not given means something of its own.
@@ -100,7 +111,7 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
-- Typedefs `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
+- Typedefs `FormProseBuilder`, `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
   `FieldSubmitted`, `NewEntry`, `PickBytes`, `SaveBytes`.
 
 ### `FormWords`

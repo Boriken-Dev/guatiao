@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'field_schema.dart';
 import 'form_model.dart';
 import 'paths.dart';
+import 'prose.dart';
 import 'words.dart';
 
 part 'controls.dart';
@@ -186,6 +187,7 @@ class IntakeFormView extends StatelessWidget {
     this.frame,
     this.unsetChoice = false,
     this.onSubmitted,
+    this.prose,
     super.key,
   });
 
@@ -244,6 +246,11 @@ class IntakeFormView extends StatelessWidget {
   /// line, and the box adding an entry adds it.
   final FieldSubmitted? onSubmitted;
 
+  /// Draws the helps, notes and reasons, which may hold code between
+  /// backticks; without it each is a [FormProse]. A problem is drawn as it
+  /// is written, since a backtick may be part of what it names.
+  final FormProseBuilder? prose;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
@@ -264,6 +271,7 @@ class IntakeFormView extends StatelessWidget {
         frame: frame,
         unsetChoice: unsetChoice,
         onSubmitted: onSubmitted,
+        proseBuilder: prose,
       ),
       path: '',
       schema: model.schema,
@@ -288,6 +296,7 @@ class _FormContext {
     required this.frame,
     required this.unsetChoice,
     required this.onSubmitted,
+    required this.proseBuilder,
   });
 
   final FormModel model;
@@ -328,6 +337,24 @@ class _FormContext {
     }
     return Map<String, Object?>.from(begun);
   }
+
+  final FormProseBuilder? proseBuilder;
+
+  /// Whether [text] is drawn by [prose] where a plain string would do too.
+  bool drawsProse(String text) =>
+      text.isNotEmpty &&
+      (proseBuilder != null || FormProse.plain(text) != text);
+
+  /// A help, a note or a reason, drawn by the app or as a [FormProse].
+  Widget prose(
+    BuildContext context,
+    String text,
+    TextStyle? style, {
+    int? maxLines,
+    TextOverflow? overflow,
+  }) =>
+      proseBuilder?.call(context, text, style) ??
+      FormProse(text, style: style, maxLines: maxLines, overflow: overflow);
 
   /// Whether controls are drawn bare, their texts left to a frame.
   bool get bare => frame != null;
@@ -529,7 +556,7 @@ class _Fields extends StatelessWidget {
       children.add(
         _Section(
           key: ValueKey(group.id),
-          words: form.words,
+          form: form,
           id: group.id,
           title: group.title,
           help: group.help,
@@ -550,7 +577,7 @@ class _Fields extends StatelessWidget {
 /// of only the latter is folded whole.
 class _Section extends StatelessWidget {
   const _Section({
-    required this.words,
+    required this.form,
     required this.id,
     required this.title,
     required this.help,
@@ -560,7 +587,7 @@ class _Section extends StatelessWidget {
     super.key,
   });
 
-  final FormWords words;
+  final _FormContext form;
   final String id;
   final String title;
   final String help;
@@ -576,12 +603,14 @@ class _Section extends StatelessWidget {
       tilePadding: EdgeInsets.zero,
       initiallyExpanded: showAdvanced,
       title: Text(label),
-      subtitle: basic.isEmpty && help.isNotEmpty ? Text(help) : null,
+      subtitle: basic.isEmpty && help.isNotEmpty
+          ? form.prose(context, help, null)
+          : null,
       childrenPadding: const EdgeInsets.only(bottom: 8),
       children: advanced,
     );
     if (basic.isEmpty) {
-      return folded(title.isEmpty ? words.moreSettings : title);
+      return folded(title.isEmpty ? form.words.moreSettings : title);
     }
     return Padding(
       key: ValueKey('form-section-$id'),
@@ -597,11 +626,11 @@ class _Section extends StatelessWidget {
           if (help.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(help, style: theme.textTheme.bodySmall),
+              child: form.prose(context, help, theme.textTheme.bodySmall),
             ),
           const SizedBox(height: 8),
           ...basic,
-          if (advanced.isNotEmpty) folded(words.moreSettings),
+          if (advanced.isNotEmpty) folded(form.words.moreSettings),
         ],
       ),
     );
@@ -745,9 +774,9 @@ class _Control extends StatelessWidget {
     if (form.frame case final frame?) {
       final title = required ? words.requiredTitle(slot.title) : slot.title;
       final said = [
-        slot.help,
+        FormProse.plain(slot.help),
         ?slot.problem,
-        ?slot.note,
+        if (slot.note case final note?) FormProse.plain(note),
       ].where((text) => text.isNotEmpty).join('\n');
       shown = frame(
         context,
@@ -766,10 +795,13 @@ class _Control extends StatelessWidget {
           control,
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 12),
-            child: Text(
-              note,
+            child: KeyedSubtree(
               key: form.keyAt('form-note-', path),
-              style: Theme.of(context).textTheme.bodySmall,
+              child: form.prose(
+                context,
+                note,
+                Theme.of(context).textTheme.bodySmall,
+              ),
             ),
           ),
         ],

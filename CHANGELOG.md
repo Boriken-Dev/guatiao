@@ -26,6 +26,9 @@ write now.
   needs a new process. `julia` joins `guatiao_bridge::manifest::TYPES`, so
   the other sources pass over its manifests.
   `examples/julia_provider/jl_greeter.guatiao` serves the example package.
+- **Code in a form's texts is drawn as code**: what stands between backticks
+  in a help, a note or a reason in `guatiao_flutter`, told to a screen
+  reader without them; `IntakeFormView(prose:)` for an app's own drawing.
 - **`guatiao_flutter`'s forms for a product to put in place of its own.**
   `FormModel.check()` answers whether the value may be saved, field by
   field; `shownValue()` leaves hidden fields out; a held secret can be

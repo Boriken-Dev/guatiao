@@ -26,9 +26,11 @@ InputDecoration _decoration(
       border: const OutlineInputBorder(),
     );
   }
+  final drawn = form.drawsProse(help);
   return InputDecoration(
     labelText: required ? form.words.requiredTitle(title) : title,
-    helperText: help.isEmpty ? null : help,
+    helperText: help.isEmpty || drawn ? null : help,
+    helper: drawn ? _Helper(form, help) : null,
     helperMaxLines: 6,
     errorMaxLines: 6,
     errorText: problem,
@@ -37,6 +39,27 @@ InputDecoration _decoration(
     suffixIcon: suffixIcon,
     border: const OutlineInputBorder(),
   );
+}
+
+String? _plain(String? text) => text == null ? null : FormProse.plain(text);
+
+/// The text under a box, drawn with its code where an [InputDecoration]
+/// takes a plain one only, in the style that one would have.
+class _Helper extends StatelessWidget {
+  const _Helper(this.form, this.text);
+
+  final _FormContext form;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final own = theme.inputDecorationTheme.helperStyle;
+    final style = theme.textTheme.bodySmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)
+        .merge(own is WidgetStateTextStyle ? own.resolve(const {}) : own);
+    return form.prose(context, text, style, maxLines: 6);
+  }
 }
 
 /// What the empty box of the field at [path] shows for its default: the
@@ -78,18 +101,17 @@ class _Greyed extends StatelessWidget {
     final theme = Theme.of(context);
     return Tooltip(
       key: form.keyAt('form-unavailable-', path),
-      message: reason,
+      message: FormProse.plain(reason),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           child,
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 12),
-            child: Text(
+            child: form.prose(
+              context,
               reason,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.disabledColor,
-              ),
+              theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor),
             ),
           ),
         ],
@@ -100,11 +122,16 @@ class _Greyed extends StatelessWidget {
 
 /// One choice's words, greyed with its reason under them when it may not
 /// be picked.
-Widget _choiceLabel(BuildContext context, String label, String? reason) {
+Widget _choiceLabel(
+  _FormContext form,
+  BuildContext context,
+  String label,
+  String? reason,
+) {
   if (reason == null) return Text(label, overflow: TextOverflow.ellipsis);
   final theme = Theme.of(context);
   return Tooltip(
-    message: reason,
+    message: FormProse.plain(reason),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,12 +141,11 @@ Widget _choiceLabel(BuildContext context, String label, String? reason) {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: theme.disabledColor),
         ),
-        Text(
+        form.prose(
+          context,
           reason,
+          theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor),
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.disabledColor,
-          ),
         ),
       ],
     ),
@@ -185,7 +211,8 @@ class _Titled extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(form.titleOf(path, schema), style: theme.textTheme.bodyMedium),
-        if (help.isNotEmpty) Text(help, style: theme.textTheme.bodySmall),
+        if (help.isNotEmpty)
+          form.prose(context, help, theme.textTheme.bodySmall),
         if (problem case final problem?)
           Text(
             problem,
@@ -530,10 +557,10 @@ class _Switch extends StatelessWidget {
     final subtitle = problem != null
         ? Text(problem, style: TextStyle(color: theme.colorScheme.error))
         : locked != null
-        ? Text(locked, style: TextStyle(color: theme.disabledColor))
+        ? form.prose(context, locked, TextStyle(color: theme.disabledColor))
         : form.helpOf(path, schema).isEmpty
         ? null
-        : Text(form.helpOf(path, schema));
+        : form.prose(context, form.helpOf(path, schema), null);
     void set(bool? value) => form.model.setValue(path, value == true);
     if (form.bare) {
       final Widget bare = checkbox
@@ -542,7 +569,9 @@ class _Switch extends StatelessWidget {
       return Align(
         key: form.keyAt('form-field-', path),
         alignment: AlignmentDirectional.centerStart,
-        child: locked == null ? bare : Tooltip(message: locked, child: bare),
+        child: locked == null
+            ? bare
+            : Tooltip(message: FormProse.plain(locked), child: bare),
       );
     }
     final Widget tile = checkbox
@@ -563,7 +592,9 @@ class _Switch extends StatelessWidget {
             value: on,
             onChanged: editable ? set : null,
           );
-    return locked == null ? tile : Tooltip(message: locked, child: tile);
+    return locked == null
+        ? tile
+        : Tooltip(message: FormProse.plain(locked), child: tile);
   }
 }
 
@@ -647,7 +678,7 @@ class _Choice extends StatelessWidget {
             return DropdownMenuItem(
               value: at,
               enabled: reason == null,
-              child: _choiceLabel(context, label(at), reason),
+              child: _choiceLabel(form, context, label(at), reason),
             );
           }(),
       ],
@@ -754,11 +785,13 @@ class _RadioChoice extends StatelessWidget {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(label(at)),
-                    subtitle: reason == null ? null : Text(reason),
+                    subtitle: reason == null
+                        ? null
+                        : form.prose(context, reason, null),
                   );
                   return reason == null
                       ? tile
-                      : Tooltip(message: reason, child: tile);
+                      : Tooltip(message: FormProse.plain(reason), child: tile);
                 }(),
             ],
           ),
@@ -806,7 +839,7 @@ class _PickerState extends State<_Picker> {
 
     Widget option(String value, String? reason) {
       final detail = choices.details[value];
-      final main = _choiceLabel(context, label(value), reason);
+      final main = _choiceLabel(form, context, label(value), reason);
       if (detail == null) return main;
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -1101,6 +1134,7 @@ class _ArmChoice extends StatelessWidget {
                 value: word,
                 enabled: form.choiceReason(path, word) == null,
                 child: _choiceLabel(
+                  form,
                   context,
                   label(word),
                   form.choiceReason(path, word),
@@ -1223,6 +1257,7 @@ class _VariantChoice extends StatelessWidget {
                 value: i,
                 enabled: form.choiceReason(path, arms[i].name) == null,
                 child: _choiceLabel(
+                  form,
                   context,
                   arms[i].label,
                   form.choiceReason(path, arms[i].name),
@@ -1240,9 +1275,10 @@ class _VariantChoice extends StatelessWidget {
         if ((heldReason ?? dropsLocked) case final reason?)
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 12),
-            child: Text(
+            child: form.prose(
+              context,
               reason,
-              style: Theme.of(context).textTheme.bodySmall
+              Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: Theme.of(context).disabledColor),
             ),
           ),
@@ -1404,7 +1440,7 @@ class _DialogGroup extends StatelessWidget {
           ? Text(problem, style: TextStyle(color: theme.colorScheme.error))
           : form.helpOf(path, schema).isEmpty
           ? null
-          : Text(form.helpOf(path, schema)),
+          : form.prose(context, form.helpOf(path, schema), null),
       trailing: open,
     );
   }
@@ -1588,11 +1624,10 @@ class _ListOfValuesState extends State<_ListOfValues> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               chip,
-              Text(
+              form.prose(
+                context,
                 reason,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.disabledColor,
-                ),
+                theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor),
               ),
             ],
           );
@@ -1618,7 +1653,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
                   InputChip(
                     key: form.keyAt('form-entry-', path, '-$at'),
                     label: Text(shown),
-                    tooltip: reason ?? lock,
+                    tooltip: _plain(reason ?? lock),
                     onDeleted: editable && reason == null && lock == null
                         ? () => model.removeFromList(
                             path,
@@ -1641,7 +1676,7 @@ class _ListOfValuesState extends State<_ListOfValues> {
                     key: form.keyAt('form-offer-', path, '-${label(value)}'),
                     avatar: const Icon(Icons.add, size: 16),
                     label: Text(label(value)),
-                    tooltip: reason ?? app?.details[value],
+                    tooltip: _plain(reason) ?? app?.details[value],
                     onPressed: editable && reason == null
                         ? () => model.addToList(
                             path,
@@ -1881,7 +1916,7 @@ Widget _entry(
     ],
     IconButton(
       key: buttonKey('remove'),
-      tooltip: lock ?? words.remove(title),
+      tooltip: _plain(lock) ?? words.remove(title),
       icon: const Icon(Icons.delete_outline),
       onPressed: remove,
     ),
@@ -1889,6 +1924,7 @@ Widget _entry(
   final sections = _membersOf(form, path, schema);
   final reason = form.unavailable[path];
   final standard = _Entry(
+    form: form,
     title: title,
     reason: reason,
     buttons: buttons,
@@ -1927,12 +1963,14 @@ Widget _entry(
 
 class _Entry extends StatelessWidget {
   const _Entry({
+    required this.form,
     required this.title,
     required this.buttons,
     required this.child,
     this.reason,
   });
 
+  final _FormContext form;
   final String title;
 
   /// Its buttons: moving it, when it moves, and taking it out.
@@ -1963,11 +2001,14 @@ class _Entry extends StatelessWidget {
               ],
             ),
             if (reason != null)
-              Text(
-                reason!,
+              KeyedSubtree(
                 key: Key('form-entry-reason-$title'),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: Theme.of(context).disabledColor),
+                child: form.prose(
+                  context,
+                  reason!,
+                  Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: Theme.of(context).disabledColor),
+                ),
               ),
             child,
           ],
@@ -2087,7 +2128,7 @@ class _MapOfValues extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip:
-                      form.lockReason(keyedPath(path, key)) ??
+                      _plain(form.lockReason(keyedPath(path, key))) ??
                       form.words.remove(key),
                   icon: const Icon(Icons.delete_outline),
                   onPressed:
@@ -2153,6 +2194,7 @@ class _EntryTextState extends State<_EntryText> {
   Widget build(BuildContext context) {
     final model = widget.form.model;
     if (!_secret) _sync.sync(model.text(widget.path) ?? '');
+    final helped = widget.form.drawsProse(widget.reason ?? '');
     return TextField(
       key: widget.form.keyAt('form-field-', widget.path),
       controller: _controller,
@@ -2171,7 +2213,8 @@ class _EntryTextState extends State<_EntryText> {
               )
             : null,
         labelText: widget.form.words.valueOf(widget.name),
-        helperText: widget.reason,
+        helperText: helped ? null : widget.reason,
+        helper: helped ? _Helper(widget.form, widget.reason!) : null,
         hintText: _secret && model.holds(widget.path)
             ? widget.form.words.secretHeld
             : null,

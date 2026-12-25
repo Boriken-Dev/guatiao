@@ -36,4 +36,5 @@ export 'src/form/form_view.dart'
         SaveBytes;
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting;
+export 'src/form/prose.dart' show FormProse, FormProseBuilder;
 export 'src/form/words.dart' show FieldText, FormRefusal, FormWords;

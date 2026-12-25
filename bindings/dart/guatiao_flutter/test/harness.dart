@@ -31,6 +31,7 @@ Future<FormModel> show(
   FieldFrame? frame,
   bool unsetChoice = false,
   FieldSubmitted? onSubmitted,
+  FormProseBuilder? prose,
   Iterable<String> held = const [],
   PartFor? partFor,
 }) async {
@@ -64,6 +65,7 @@ Future<FormModel> show(
             frame: frame,
             unsetChoice: unsetChoice,
             onSubmitted: onSubmitted,
+            prose: prose,
           ),
         ),
       ),

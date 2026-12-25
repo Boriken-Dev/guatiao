@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Code between backticks in a help, a note or a reason is drawn as code, and
+  told to a screen reader without them: `FormProse`, or the app's own with
+  `IntakeFormView(prose:)`.
 - `IntakeFormView(entryBuilder:)` draws each entry of a list or a map of
   groups from a `FormEntrySlot`: its shown members' controls by key (those
   folded behind "more settings" in `advanced`), its reason and lock, its
