@@ -449,14 +449,14 @@ fn workers_block_asynchronous_signals_and_glibc_takes_only_its_own() {
         // While a thread creates another, glibc blocks every signal in it:
         // another test may be making the pool grow, so the mask is the one
         // it settles on.
-        let patience = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let patience = std::time::Instant::now() + core::time::Duration::from_secs(5);
         let mut blocked = 0;
         while std::time::Instant::now() < patience {
             blocked = status_hex(&format!("/proc/self/task/{id}/status"), "SigBlk:");
             if blocked == expected {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(core::time::Duration::from_millis(1));
         }
         assert_eq!(blocked, expected, "thread {id}: {blocked:x}");
     }
