@@ -205,13 +205,13 @@ Guatiao.fromtext(Timestamp, "2026-10-21T19:15:00.5+05:30")   # Timestamp("2026-1
 | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent` | the value model |
 | `decode`, `Guatiao.schema`, `Guatiao.@config`, `Guatiao.lower` | Julia types in and out, and their schemas |
 | `Timestamp`, `Span`, `Length`, `Guatiao.fromtext`, `Guatiao.totext`, `Guatiao.normalize` | dates, times, spans, exact lengths |
-| `redact`, `unredact` | secrets hidden, and put back from the stored value |
+| `redact`, `unredact`, `destinations_changed` | secrets hidden, and put back from the stored value unless the host they are sent to changed (`x-destination`) |
 | `from_wire`, `to_wire`, `Guatiao.Wire` | values as bytes; channel frames and a receiver checking each value against its channel's schema |
 | `Guatiao.FFI` | for a package over another guatiao library |
 | `Registry`, `Instance`, `Guatiao.bind`, `Guatiao.create`, `Guatiao.refresh!` | hosting plugins |
 | `@kind`, `Lent`, `Taken`, `@required`, `@fallible` | a kind, declared from its C header |
 | `@provider`, `Guatiao.Provider`, `Guatiao.Library`, `Guatiao.library_of`, `Guatiao.register_library` | providers and libraries written in Julia |
-| `GuatiaoError`, `Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch` | errors |
+| `GuatiaoError`, `Unparsed`, `SecretsRefused`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch` | errors |
 
 [`AGENTS.md`](https://github.com/Boriken-Dev/guatiao/blob/main/bindings/julia/Guatiao/AGENTS.md)
 is the full API reference and ships in the package. The C ABI is

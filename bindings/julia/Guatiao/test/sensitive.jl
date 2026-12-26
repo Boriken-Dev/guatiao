@@ -207,7 +207,8 @@ end
 
     more = Dict("recovery" => ["[redacted]", "[redacted]", "[redacted]"])
     e = try unredact(schema, more, stored); nothing catch e; e end
-    @test e isa GuatiaoError && e.status == Guatiao.BadValue
+    @test e isa SecretsRefused && Guatiao.status(e) == Guatiao.BadValue
+    @test e.refused == [Guatiao.Bound("recovery[2]")]
     e = try unredact(5, form, stored); nothing catch e; e end
     @test e isa GuatiaoError && e.status == Guatiao.WrongKind
 end

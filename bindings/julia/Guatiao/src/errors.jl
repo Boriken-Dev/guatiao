@@ -71,9 +71,38 @@ struct Unparsed <: GuatiaoException
 end
 Base.showerror(io::IO, e::Unparsed) = print(io, "Unparsed ", e.form, ": ", e.expected, " at byte ", e.at)
 
+"""
+    Guatiao.Bound
+
+One secret and the destination that binds it, both paths, never a value:
+`key` is the secret's (`relays[0].key`), `by` the destination that changed
+(`relays[0].url`), or `nothing` where nothing is stored for the placeholder.
+"""
+struct Bound
+    key::String
+    by::Union{Nothing,String}
+end
+Bound(key) = Bound(key, nothing)
+Base.show(io::IO, b::Bound) =
+    print(io, "'", b.key, "' ", b.by === nothing ? "(nothing is stored for it)" : "('$(b.by)' changed)")
+
+"""
+    SecretsRefused
+
+The secrets [`unredact`](@ref) would not put back: `refused` holds a
+[`Guatiao.Bound`](@ref) for each one to type again, in the document's order.
+Its `status` is `BadValue`.
+"""
+struct SecretsRefused <: GuatiaoException
+    refused::Vector{Bound}
+end
+Base.showerror(io::IO, e::SecretsRefused) =
+    print(io, "SecretsRefused: these secrets have to be typed again: ", join(e.refused, ", "))
+
 "The status an error crosses with."
 status(e::GuatiaoError) = e.status
 status(::Unparsed) = BadValue
+status(::SecretsRefused) = BadValue
 
 """
     LibraryNotFound

@@ -42,23 +42,86 @@ end
 """
     unredact(schema, submitted, stored; placeholder = "[redacted]") -> Value
 
-`submitted` with the secrets a form left untouched put back from `stored`:
-the write-back half of [`redact`](@ref). Every secret position (exactly
+`submitted` with the secrets a form left untouched put back from `stored`,
+unless a destination that binds one changed.
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form sends the stored password to a host of their choosing. Mark each
+host, port and address.
+
+The write-back half of [`redact`](@ref). Every secret position (exactly
 those `redact` replaces, whatever the schema does not describe included)
 holding `placeholder` takes the value at the same position in `stored`; a
 secret holding anything else is kept as typed, and everything else is kept
-as submitted. Positions pair by object key, by list index and by the arm a
-variant selects. `redact` then `unredact` with the form unchanged returns
+as submitted. `redact` then `unredact` with the form unchanged returns
 `stored`. Local `\$ref`s are followed. `schema`, `submitted` and `stored`
-are `Value`s, views, or plain data. `BadValue` for a placeholder at a
-secret position `stored` has no value for, `WrongKind` for a schema that is
-not a map.
+are `Value`s, views, or plain data.
+
+Positions pair by object key and by the arm a variant selects; a list's
+elements by the field their schema marks `x-identity`, else by index, so an
+element deleted from the front of a list with no such field gives the others
+their neighbour's secrets.
+
+Throws [`SecretsRefused`](@ref), whose `Guatiao.status` is `BadValue`,
+naming every placeholder that is refused: one bound by a field marked
+`x-destination` that changed, appeared or was taken out, and one `stored`
+has nothing for (a key it lacks, an element that pairs with nothing, another
+arm). A tree nested too deep is a `GuatiaoError` `BadValue`, a schema that
+is not a map one of `WrongKind`.
 """
 function unredact(schema, submitted, stored; placeholder::AbstractString = "[redacted]", alloc::Ptr{GAlloc} = binding_alloc())
+    return with_reads((schema, submitted, stored)) do ptrs
+        text = String(placeholder)
+        out = new_root()
+        refused = adopt(new_root(), alloc)
+        try
+            status = @held refused GC.@preserve text guatiao_schema_unredact(
+                ptrs..., gstr(text), alloc, out, node_ptr(refused))
+            status == 0 && return adopt(out, alloc)
+            free_root(out)
+            is_list(refused) && throw(SecretsRefused(read_bounds(refused)))
+            check(status)
+        finally
+            close(refused)
+        end
+    end
+end
+
+"""
+    destinations_changed(schema, submitted, stored; placeholder = "[redacted]") -> Vector{Guatiao.Bound}
+
+Every secret of `submitted` that a changed destination binds, in the
+document's order: what [`unredact`](@ref) refuses by, refusing nothing. For
+a host that lets some people keep a secret on a change, restores secrets its
+own way, or keeps them apart from the settings.
+
+Listed are each secret a changed destination binds, typed new or left as
+`placeholder`; each value marked `x-secret-name` one binds, and each such
+name that changed itself (its `by` is then its own path); and each
+`placeholder` nothing is stored for, whose `by` is `nothing`. An empty list
+means `unredact` refuses nothing. Paths only, never a value. `WrongKind` for
+a schema that is not a map.
+"""
+function destinations_changed(schema, submitted, stored; placeholder::AbstractString = "[redacted]", alloc::Ptr{GAlloc} = binding_alloc())
+    return with_reads((schema, submitted, stored)) do ptrs
+        text = String(placeholder)
+        out = adopt(new_root(), alloc)
+        try
+            check(@held out GC.@preserve text guatiao_schema_destinations_changed(
+                ptrs..., gstr(text), alloc, node_ptr(out)))
+            return read_bounds(out)
+        finally
+            close(out)
+        end
+    end
+end
+
+"`f` with a node for each item: a node's own, or a tree built from plain data and closed after."
+function with_reads(f, items::Tuple)
     owned = Value[]
     shared = AbstractOwner[]
     try
-        ptrs = map((schema, submitted, stored)) do a
+        ptrs = map(items) do a
             if a isa Node
                 o = owner_of(a)
                 share_read!(o)
@@ -69,13 +132,14 @@ function unredact(schema, submitted, stored; placeholder::AbstractString = "[red
             push!(owned, v)
             require_node(v)
         end
-        text = String(placeholder)
-        out = new_root()
-        status = GC.@preserve text shared owned guatiao_schema_unredact(ptrs[1], ptrs[2], ptrs[3], gstr(text), alloc, out)
-        status == 0 || (free_root(out); check(status))
-        return adopt(out, alloc)
+        return GC.@preserve shared owned f(ptrs)
     finally
         foreach(unshare_read!, shared)
         foreach(close, owned)
     end
 end
+
+is_list(v::Value) = @held v load_tag(node_ptr(v)) == TAG_LIST
+
+"The `[{key, by}]` a refusal or a comparison wrote."
+read_bounds(list::Value) = Bound[Bound(item["key"], get(item, "by", nothing)) for item in list[]]

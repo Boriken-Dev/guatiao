@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `unredact`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `unredact`, `destinations_changed`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,9 +23,9 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `unredact`, `wiping_alloc`, `is_sensitive`, `reveal`,
+`absent`, `decode`, `schema`, `redact`, `unredact`, `destinations_changed`, `wiping_alloc`, `is_sensitive`, `reveal`,
 `wipe!`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
-`Unparsed`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
+`Unparsed`, `SecretsRefused`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
 `Instance`, `@kind`, `@provider`, `@required`, `@fallible`, `@sensitive`, `Lent`,
 `Taken`. The rest is reached as `Guatiao.name`.
@@ -219,11 +219,39 @@ is not a map.
 `unredact(schema, submitted, stored; placeholder = "[redacted]")` puts them
 back: `submitted` is what a form returned from a `redact`ed `stored`, and the
 answer has every secret position holding `placeholder` replaced by the value
-at the same position in `stored` (positions pair by key, list index and the
-arm a variant selects); a retyped secret is kept, and a value not at a
-secret position is kept as submitted. Redacting then unredacting an
-unchanged form returns `stored`. `BadValue` for a placeholder with nothing
-stored there. A new `Value`.
+at the same position in `stored`; a retyped secret is kept, and a value not
+at a secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. Positions pair by key and the arm a variant
+selects, and a list's elements by the field marked `x-identity`, else by
+index (then deleting the first element hands each other one its neighbour's
+secrets). A new `Value`.
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret, in the field's schema:
+
+| keyword | on |
+| --- | --- |
+| `"x-destination" => true` | a host, port, address or certificate authority: any change counts |
+| `"x-destination" => "origin"` | a `"format" => "uri"` field: only a change of scheme, user, host or port counts |
+| `"x-identity" => true` | the field of a list's element that names it |
+| `"x-secret-name" => true` | the name of a secret kept elsewhere |
+
+`unredact` throws `SecretsRefused` (`Guatiao.status(e) == BadValue`) for a
+placeholder bound by a destination that changed, appeared or was taken out,
+and for one nothing is stored for. Its `refused` lists **every** secret to
+type again, in the document's order, as `Guatiao.Bound` (`key`
+`relays[0].key`, `by` `relays[0].url`, `nothing` where nothing is stored). No
+value is in it or in its message.
+
+`destinations_changed(schema, submitted, stored; placeholder =
+"[redacted]")` answers the same `Vector{Guatiao.Bound}` and refuses nothing:
+every secret a changed destination binds, typed new or left alone, each
+`x-secret-name` bound or changed, and each placeholder nothing is stored for.
+Ask it when some people may keep a secret on a change, or when secrets are
+kept apart from the settings. When a form can change the provider its
+settings belong to, refuse every placeholder yourself. The rule:
+`docs/encodings.md`.
 
 - `wiping_alloc()`: the library's wiping allocator, kept for the process;
   every block freed through it is overwritten with zeros first. A wiping
@@ -681,8 +709,9 @@ the raw number). `Guatiao.Status` is an enum: `OK`, `BadValue`,
 `AllocFailed`, `WrongKind`, `NotFound`, `NullArgument`, `Gone`,
 `Unsupported`, `Busy`, `CheckRefused` (a host's check refused a file a library
 asked it to read), `Internal`, reached as `Guatiao.BadValue` and so
-on. `GuatiaoError(status, message)` builds one. `Unparsed` has
-`Guatiao.status(e) == BadValue`, and `Wire.Refused` its own status; all three are `Guatiao.GuatiaoException`s. `LibraryNotFound`, `MissingSymbol` and
+on. `GuatiaoError(status, message)` builds one. `Unparsed` and
+`SecretsRefused` have `Guatiao.status(e) == BadValue`, and `Wire.Refused` its
+own status; all four are `Guatiao.GuatiaoException`s. `LibraryNotFound`, `MissingSymbol` and
 `FloorMismatch` are this binding's own.
 
 ## Threads
