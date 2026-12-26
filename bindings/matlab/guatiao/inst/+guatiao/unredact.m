@@ -40,9 +40,9 @@ function [v, refused] = unredact(schema, submitted, stored, placeholder, varargi
     words = cell(1, numel(refused));
     for k = 1:numel(refused)
       if ischar(refused(k).by)
-        words{k} = sprintf('\'%s\' (\'%s\' changed)', refused(k).key, refused(k).by);
+        words{k} = sprintf('''%s'' (''%s'' changed)', refused(k).key, refused(k).by);
       else
-        words{k} = sprintf('\'%s\' (nothing is stored for it)', refused(k).key);
+        words{k} = sprintf('''%s'' (nothing is stored for it)', refused(k).key);
       end
     end
     error('guatiao:BadValue:secrets', '%s', ['these secrets have to be typed again: ' strjoin(words, ', ')]);
