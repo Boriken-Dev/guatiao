@@ -862,33 +862,60 @@ int cmd_redact(gt_call *c) {
   return 1;
 }
 
-/* unredact(schema, submitted, stored, placeholder, alloc) -> id */
+/* unredact(schema, submitted, stored, placeholder, alloc) -> id, []; or [] and
+ * the secrets to type again, as data */
 int cmd_unredact(gt_call *c) {
   guatiao_str ph;
   const guatiao_alloc *a = NULL;
   if (!gt_arg_text(c, 3, "the placeholder", &ph) || !gt_arg_alloc(c, 4, &a) || !GT_NEED_CORE(c, guatiao_schema_unredact))
     return 0;
-  guatiao_value t[3], out;
+  guatiao_value t[3], out, refused;
   const guatiao_value *p[3];
   int at[3] = {0, 1, 2};
   set_absent(&out);
+  set_absent(&refused);
   if (!gt_tree_args(c, 3, at, t, p)) return 0;
-  guatiao_status st = gt_core.guatiao_schema_unredact(p[0], p[1], p[2], ph, a, &out);
+  guatiao_status st = gt_core.guatiao_schema_unredact(p[0], p[1], p[2], ph, a, &out, &refused);
   free_all(t, 3);
   if (st) {
     gt_free(&out);
+    if (refused.tag == GUATIAO_LIST) {
+      mxArray *x = NULL;
+      int ok = gt_read(c, &refused, NULL, &x);
+      gt_free(&refused);
+      if (!ok) return 0;
+      gt_answer(c, 0, mxCreateDoubleMatrix(0, 0, mxREAL));
+      gt_answer(c, 1, x);
+      return 1;
+    }
+    gt_free(&refused);
     return gt_fail(c, st, "%s",
-                   st == GUATIAO_ERR_WRONG_KIND  ? "the schema is not a map"
-                   : st == GUATIAO_ERR_BAD_VALUE ? "a placeholder stands where the stored value has nothing"
-                                                 : "the value could not be unredacted");
+                   st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the value could not be unredacted");
   }
+  gt_free(&refused);
   uint64_t id = gt_owner_new(&out, a);
   if (!id) {
     gt_free(&out);
     return gt_fail(c, GUATIAO_ERR_ALLOC, "out of memory");
   }
   gt_answer(c, 0, mxCreateDoubleScalar((double)id));
+  gt_answer(c, 1, mxCreateDoubleMatrix(0, 0, mxREAL));
   return 1;
+}
+
+/* destinations_changed(schema, submitted, stored, placeholder) -> data */
+int cmd_destinations_changed(gt_call *c) {
+  guatiao_str ph;
+  if (!gt_arg_text(c, 3, "the placeholder", &ph) || !GT_NEED_CORE(c, guatiao_schema_destinations_changed)) return 0;
+  guatiao_value t[3], out;
+  const guatiao_value *p[3];
+  int at[3] = {0, 1, 2};
+  set_absent(&out);
+  if (!gt_tree_args(c, 3, at, t, p)) return 0;
+  guatiao_status st = gt_core.guatiao_schema_destinations_changed(p[0], p[1], p[2], ph, &gt_binding_alloc, &out);
+  free_all(t, 3);
+  return answer_plain(c, st, &out,
+                      st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the values could not be compared");
 }
 
 /* schema_validate(schema, value) -> [] or the refusal as data */

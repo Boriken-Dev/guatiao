@@ -10,6 +10,7 @@ function cases = t_intake()
     'a provider''s form is its own, else the one its schema implies', @provider_forms
     'the flat projection', @flat
     'redaction', @redaction
+    'a stored secret does not follow a changed destination', @destinations
     'validation against a schema', @validation
   };
 end
@@ -163,9 +164,64 @@ function redaction()
   back.close();
   shown.close();
   more = struct('recovery', {{'[redacted]', '[redacted]', '[redacted]'}});
-  expect_error(@() guatiao.unredact(s, more, login), 'guatiao:BadValue');
+  e = expect_error(@() guatiao.unredact(s, more, login), 'guatiao:BadValue:secrets');
+  expect_equal(e.message, ...
+    'these secrets have to be typed again: ''recovery[2]'' (nothing is stored for it)');
   expect_error(@() guatiao.unredact({1}, login, login), 'guatiao:WrongKind');
+  expect_error(@() guatiao.destinations_changed({1}, login, login), 'guatiao:WrongKind');
   s.close();
+end
+
+function b = bounds_of(list)
+  b = struct('key', {}, 'by', {});
+  for k = 1:numel(list)
+    b(k).key = list{k}.key;
+    b(k).by = [];
+    if isfield(list{k}, 'by')
+      b(k).by = list{k}.by;
+    end
+  end
+end
+
+function destinations()
+% The shared vectors every language runs; every secret in them starts
+% with s3cret.
+  file = guatiao.serde.parse(read_text_file( ...
+    fullfile(repo_root(), 'crates', 'guatiao', 'tests', 'vectors', 'destinations.json')));
+  cases = file.at('cases');
+  expect_true(cases.length() > 0, 'has cases');
+  refusals = 0;
+  c = guatiao.Allocator.counting();
+  for k = 1:cases.length()
+    one = cases.at(k);
+    name = one.at('name').data();
+    schema = one.at('schema');
+    submitted = one.at('submitted');
+    stored = one.at('stored');
+    mark = one.at('placeholder').data();
+    changed = guatiao.destinations_changed(schema, submitted, stored, mark);
+    expect_equal(changed, bounds_of(one.at('changed').data()), name);
+    [back, refused] = guatiao.unredact(schema, submitted, stored, mark, 'Alloc', c);
+    if one.has('refused')
+      refusals = refusals + 1;
+      expect_equal(back, [], name);
+      expect_equal(refused, bounds_of(one.at('refused').data()), name);
+      e = expect_error(@() guatiao.unredact(schema, submitted, stored, mark, 'Alloc', c), ...
+                       'guatiao:BadValue:secrets', name);
+      expect_true(isempty(strfind([e.message evalc('disp(e)') evalc('disp(refused)')], 's3cret')), ...
+                  [name ' shows no secret']);
+      for r = 1:numel(refused)
+        expect_true(~isempty(strfind(e.message, [ refused(r).key ])), [name ' names each secret']);
+      end
+    else
+      expect_true(isempty(refused), name);
+      expect_equal(guatiao.serde.emit(back), guatiao.serde.emit(one.at('value')), name);
+      back.close();
+    end
+    expect_equal(c.live(), 0, [name ' frees']);
+  end
+  expect_true(refusals > 0, 'has refusals');
+  file.close();
 end
 
 function validation()

@@ -302,14 +302,42 @@ wiping allocator.
 depth, and whatever the schema does not describe hidden too. Local
 `$ref`s are followed. `WrongKind` for a schema that is not a map.
 
-`guatiao.unredact(schema, submitted, stored, placeholder, 'Alloc', a)`: a
-new `guatiao.Value`, `submitted` (what a form returned from a
-`guatiao.redact`ed `stored`) with every secret position holding
+`[v, refused] = guatiao.unredact(schema, submitted, stored, placeholder,
+'Alloc', a)`: a new `guatiao.Value`, `submitted` (what a form returned from
+a `guatiao.redact`ed `stored`) with every secret position holding
 `placeholder` (default `'[redacted]'`) replaced by the value at the same
-position in `stored`; positions pair by key, list index and the arm a
-variant selects. A retyped secret is kept, and a value not at a secret
+position in `stored`. A retyped secret is kept, and a value not at a secret
 position is kept as submitted. Redacting then unredacting an unchanged form
-returns `stored`. `BadValue` for a placeholder with nothing stored there.
+returns `stored`. Positions pair by key and the arm a variant selects, and a
+list's elements by the field marked `x-identity`, else by index (then
+deleting the first element hands each other one its neighbour's secrets).
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret:
+
+| keyword | on |
+| --- | --- |
+| `x-destination: true` | a host, port, address or certificate authority: any change counts |
+| `x-destination: "origin"` | a `format: "uri"` field: only a change of scheme, user, host or port counts |
+| `x-identity: true` | the field of a list's element that names it |
+| `x-secret-name: true` | the name of a secret kept elsewhere |
+
+A placeholder bound by a destination that changed, appeared or was taken
+out, or with nothing stored for it, raises `guatiao:BadValue:secrets`, its
+message naming **every** secret to type again and never a value. With two
+outputs it answers `[]` and `refused` instead: a struct array in the
+document's order, `key` (`'relays[0].key'`; the paths are guatiao's own,
+indexes from 0) and `by` (`'relays[0].url'`, `[]` where nothing is stored);
+empty when nothing was refused.
+
+`guatiao.destinations_changed(schema, submitted, stored, placeholder)`: the
+same struct array, refusing nothing: every secret a changed destination
+binds, typed new or left alone, each `x-secret-name` bound or changed, and
+each placeholder nothing is stored for. Ask it when some people may keep a
+secret on a change, or when secrets are kept apart from the settings. When a
+form can change the provider its settings belong to, refuse every
+placeholder yourself. The rule: `docs/encodings.md`.
 
 ## Serde: JSON, TOML, YAML
 
