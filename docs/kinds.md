@@ -72,6 +72,19 @@ a map), `create` (a function of a configuration answering an instance's
 state, `this` in its slots), `instances_only` and `available` (a function
 answering `()` or a reason); see [Rhai](rhai.md#built-from-a-configuration-asked-whether-it-runs).
 
+**Nothing, given for a value.** A `value` argument passed borrowed
+(`{"type": "value", "pass": "borrowed"}`: `&Value` in Rust, or any type
+read from a value, such as `Option<i64>`) is a node the callee reads. A
+caller giving its language's nothing for it (`None`, `null`, `nil`,
+`nothing`, `NULL`) sends a null value, a node whose tag is null, which an
+`Option<T>` reads as `None`. Only an argument described `"nullable": true`
+(`Option<&Value>` in Rust) takes no value at all: there the language's
+nothing is a null pointer, which reaches the callee as its own nothing,
+and a null value is given explicitly, as the binding's null `Value`. A
+null pointer for an argument that is not nullable is refused
+(`GUATIAO_ERR_NULL`). Each binding's `AGENTS.md` says how it spells a
+nullable argument.
+
 ## Growing a kind
 
 A kind that is out (a library or a host somebody else built uses it) is
