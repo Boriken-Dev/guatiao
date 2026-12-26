@@ -201,16 +201,32 @@ func Redact(schema, value any, placeholder string) (*Value, error) {
 }
 
 // Unredact is submitted with the secrets a form left untouched put back
-// from stored, as a Value to close: the write-back half of Redact. Every
-// secret position (exactly those Redact replaces, whatever the schema does
-// not describe included) holding placeholder takes the value at the same
-// position in stored; a secret holding anything else is kept as typed, and
-// everything else is kept as submitted. Positions pair by object key, by
-// list index and by the arm a variant selects. Redact then Unredact with
-// the form unchanged returns stored. Local $refs are followed.
-// ErrBadValue for a placeholder at a secret position stored has no value
-// for, ErrWrongKind for a schema that is not a map. schema, submitted and
-// stored are Values, views or plain data.
+// from stored, as a Value to close, unless a destination that binds one
+// changed.
+//
+// A schema with no x-destination protects nothing: whoever may submit the
+// form sends the stored password to a host of their choosing. Mark each
+// host, port and address.
+//
+// It is the write-back half of Redact. Every secret position (exactly
+// those Redact replaces, whatever the schema does not describe included)
+// holding placeholder takes the value at the same position in stored; a
+// secret holding anything else is kept as typed, and everything else is
+// kept as submitted. Redact then Unredact with the form unchanged returns
+// stored. Local $refs are followed.
+//
+// Positions pair by object key and by the arm a variant selects; a list's
+// elements by the field their schema marks x-identity, else by index, so
+// an element deleted from the front of a list with no such field gives the
+// others their neighbour's secrets.
+//
+// The error is a *SecretsRefused, which errors.Is matches against
+// ErrBadValue, naming every placeholder that is refused: one bound by a
+// field marked x-destination that changed, appeared or was taken out, and
+// one stored has nothing for (a key it lacks, an element that pairs with
+// nothing, another arm). ErrBadValue alone is a tree nested too deep,
+// ErrWrongKind a schema that is not a map. schema, submitted and stored
+// are Values, views or plain data.
 func Unredact(schema, submitted, stored any, placeholder string) (*Value, error) {
 	lib, err := core()
 	if err != nil {
@@ -218,14 +234,64 @@ func Unredact(schema, submitted, stored any, placeholder string) (*Value, error)
 	}
 	var out *Value
 	err = withNodes([]any{schema, submitted, stored}, func(nodes []unsafe.Pointer) error {
-		root := native.Calloc(native.SizeValue)
-		if err := check(native.SchemaUnredact(nodes[0], nodes[1], nodes[2], placeholder, lib.Alloc(), root), ""); err != nil {
+		root, refused := native.Calloc(native.SizeValue), native.Calloc(native.SizeValue)
+		status := native.SchemaUnredact(nodes[0], nodes[1], nodes[2], placeholder, lib.Alloc(), root, refused)
+		list := adopt(refused, lib.Alloc())
+		defer list.Close()
+		if status != native.OK {
 			native.ValueFree(root)
 			native.Free(root)
-			return err
+			if native.Tag(refused) != native.TagList {
+				return check(status, "")
+			}
+			bounds, err := readBounds(list)
+			if err != nil {
+				return err
+			}
+			return &SecretsRefused{Refused: bounds}
 		}
 		out = adopt(root, lib.Alloc())
 		return nil
 	})
 	return out, err
+}
+
+// DestinationsChanged is every secret of submitted that a changed
+// destination binds, in the document's order: what Unredact refuses by,
+// refusing nothing. It is for a host that lets some people keep a secret on
+// a change, restores secrets its own way, or keeps them apart from the
+// settings.
+//
+// Listed are each secret a changed destination binds, typed new or left as
+// placeholder; each value marked x-secret-name one binds, and each such
+// name that changed itself (its By is then its own path); and each
+// placeholder nothing is stored for, with a nil By. An empty list means
+// Unredact refuses nothing. Paths only, never a value. ErrWrongKind for a
+// schema that is not a map. schema, submitted and stored are Values, views
+// or plain data.
+func DestinationsChanged(schema, submitted, stored any, placeholder string) ([]Bound, error) {
+	lib, err := core()
+	if err != nil {
+		return nil, err
+	}
+	var changed []Bound
+	err = withNodes([]any{schema, submitted, stored}, func(nodes []unsafe.Pointer) error {
+		root := native.Calloc(native.SizeValue)
+		status := native.SchemaDestinationsChanged(nodes[0], nodes[1], nodes[2], placeholder, lib.Alloc(), root)
+		list := adopt(root, lib.Alloc())
+		defer list.Close()
+		if err := check(status, ""); err != nil {
+			return err
+		}
+		changed, err = readBounds(list)
+		return err
+	})
+	return changed, err
+}
+
+// readBounds reads the [{key, by}] a refusal or a comparison wrote.
+func readBounds(list *Value) ([]Bound, error) {
+	bounds := []Bound{}
+	err := list.Decode(&bounds)
+	return bounds, err
 }

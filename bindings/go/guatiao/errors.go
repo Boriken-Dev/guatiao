@@ -93,6 +93,41 @@ func Errorf(status Status, format string, args ...any) error {
 	return &Error{Status: status, Message: fmt.Sprintf(format, args...)}
 }
 
+// Bound is one secret and the destination that binds it. Both are paths,
+// never a value.
+type Bound struct {
+	// Key is the secret's path, relays[0].key.
+	Key string `guatiao:"key"`
+	// By is the path of the destination that changed, relays[0].url; nil
+	// where nothing is stored for the placeholder.
+	By *string `guatiao:"by"`
+}
+
+func (b Bound) String() string {
+	if b.By == nil {
+		return "'" + b.Key + "' (nothing is stored for it)"
+	}
+	return "'" + b.Key + "' ('" + *b.By + "' changed)"
+}
+
+// SecretsRefused is the error of an Unredact that would not put every
+// secret back: Refused holds each one to type again, in the document's
+// order. errors.Is matches it against ErrBadValue.
+type SecretsRefused struct {
+	Refused []Bound
+}
+
+func (e *SecretsRefused) Error() string {
+	listed := make([]string, len(e.Refused))
+	for i, b := range e.Refused {
+		listed[i] = b.String()
+	}
+	return "guatiao: these secrets have to be typed again: " + strings.Join(listed, ", ")
+}
+
+// Unwrap is ErrBadValue.
+func (e *SecretsRefused) Unwrap() error { return ErrBadValue }
+
 // check is nil for OK, else the *Error for status and message.
 func check(status uint32, message string) error {
 	if status == native.OK {

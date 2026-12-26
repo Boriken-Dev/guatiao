@@ -656,11 +656,39 @@ any depth, and whatever the schema does not describe is hidden too. Local
 `guatiao.Unredact(schema, submitted, stored, "[redacted]")` puts them back:
 `submitted` is what a form returned from a `Redact`ed `stored`, and the
 copy has every secret position holding the placeholder replaced by the
-value at the same position in `stored` (positions pair by key, list index
-and the arm a variant selects); a retyped secret is kept, and a value not
-at a secret position is kept as submitted. Redacting then unredacting an
-unchanged form returns `stored`. `ErrBadValue` for a placeholder with
-nothing stored there. A `*Value` to close.
+value at the same position in `stored`; a retyped secret is kept, and a
+value not at a secret position is kept as submitted. Redacting then
+unredacting an unchanged form returns `stored`. Positions pair by key and
+the arm a variant selects, and a list's elements by the field marked
+`x-identity`, else by index (then deleting the first element hands each
+other one its neighbour's secrets). A `*Value` to close.
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret, in the field's keywords (a struct's
+`schema:"x-destination=true"`):
+
+| keyword | on |
+| --- | --- |
+| `x-destination=true` | a host, port, address or certificate authority: any change counts |
+| `x-destination=origin` | a `format=uri` field: only a change of scheme, user, host or port counts |
+| `x-identity=true` | the field of a list's element that names it |
+| `x-secret-name=true` | the name of a secret kept elsewhere |
+
+`Unredact` answers a `*guatiao.SecretsRefused` (`errors.Is(err,
+ErrBadValue)`) for a placeholder bound by a destination that changed,
+appeared or was taken out, and for one nothing is stored for. Its `Refused`
+lists **every** secret to type again, in the document's order, as `Bound`
+(`Key` `relays[0].key`, `By` a pointer to `relays[0].url`, nil where nothing
+is stored). No value is in it or in its message.
+
+`guatiao.DestinationsChanged(schema, submitted, stored, "[redacted]")`
+answers the same `[]Bound` and refuses nothing: every secret a changed
+destination binds, typed new or left alone, each `x-secret-name` bound or
+changed, and each placeholder nothing is stored for. Ask it when some people
+may keep a secret on a change, or when secrets are kept apart from the
+settings. When a form can change the provider its settings belong to, refuse
+every placeholder yourself. The rule: `docs/encodings.md`.
 
 ## For a package over another guatiao library
 
@@ -735,7 +763,8 @@ to read), `ErrInternal`. The `Status` constants are `OK`, `BadValue`,
 args...)` builds one. `ErrClosed`, `ErrReadOnly`, `*LibraryNotFound`,
 `*MissingSymbol` and `*FloorMismatch` are this binding's own;
 `*civil.Unparsed` (and `guatiao-serde`'s `*serde.ParseError`) unwrap to `ErrBadValue`; a
-channel's `*Refused` unwraps to the `*Error` of its status.
+channel's `*Refused` unwraps to the `*Error` of its status, and
+`Unredact`'s `*SecretsRefused` to `ErrBadValue`.
 
 ## Threads
 
