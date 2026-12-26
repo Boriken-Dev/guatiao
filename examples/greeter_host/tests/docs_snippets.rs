@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The Rust snippets of the landing page, the ownership guide, the migration
-//! page, the configuration page, the page on bridges and the root README,
-//! compiled and checked to still be the text those pages show.
+//! page, the configuration page, the page on bridges, the wrapper example of
+//! the page on kinds and the root README, compiled and checked to still be
+//! the text those pages show.
 //!
 //! Each test holds its own copy of a snippet between marker comments and
 //! compares it, line for line, with the matching fenced `rust` block of the
@@ -21,6 +22,7 @@ const MIGRATING: &str = include_str!("../../../docs/migrating.md");
 const FORMS: &str = include_str!("../../../docs/forms.md");
 const CONFIGURATION: &str = include_str!("../../../docs/configuration.md");
 const BRIDGES: &str = include_str!("../../../docs/bridges.md");
+const KINDS: &str = include_str!("../../../docs/kinds.md");
 const DERIVED_GREETER: &str = include_str!("../../derived_greeter/src/lib.rs");
 
 #[test]
@@ -61,6 +63,59 @@ fn the_landing_page_scans_a_directory_for_a_provider() {
     assert!(!Path::new("/opt/myapp/plugins").exists());
 
     assert_eq!(rust_block(LANDING, 1), marked("TOUR-REGISTRY"));
+}
+
+#[test]
+fn the_kinds_page_guards_a_slot_its_wrapper_was_written_before() {
+    // KINDS-WRAPPER-BEGIN
+    use guatiao::Status;
+    use guatiao::library::ProviderError;
+
+    #[guatiao::kind(wrapper)]
+    pub trait Spawner: Send + Sync {
+        fn spawn(&self, command: &str) -> Result<String, ProviderError>;
+        /// Every command, one at a time.
+        #[guatiao(since = 1)]
+        fn spawn_all(&self, commands: Vec<String>) -> Result<Vec<String>, ProviderError> {
+            commands.iter().map(|c| self.spawn(c)).collect()
+        }
+    }
+
+    /// Answers every slot itself.
+    struct Shell;
+
+    impl SpawnerOffers for Shell {}
+
+    impl Spawner for Shell {
+        fn spawn(&self, command: &str) -> Result<String, ProviderError> {
+            Ok(format!("ran {command}"))
+        }
+    }
+
+    /// Refuses `rm`; written when the kind had `spawn` alone.
+    struct Guard<S: Spawner>(S);
+
+    impl<S: Spawner> SpawnerWrapper for Guard<S> {
+        const KNOWS: u32 = 0;
+        fn inner(&self) -> &dyn Spawner {
+            &self.0
+        }
+        fn spawn(&self, command: &str) -> Result<String, ProviderError> {
+            if command == "rm" {
+                return Err(ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, "not rm"));
+            }
+            self.inner().spawn(command)
+        }
+    }
+    // KINDS-WRAPPER-END
+    let guard = Guard(Shell);
+    let spawner: &dyn Spawner = &guard;
+    assert_eq!(spawner.spawn("ls").unwrap(), "ran ls");
+    assert!(spawner.spawn_all(vec!["ls".into(), "rm".into()]).is_err());
+    assert_eq!(spawner.spawn_all(vec!["ls".into()]).unwrap(), ["ran ls"]);
+    assert!(!spawner.has_slot(SpawnerSlot::SpawnAll));
+
+    assert_eq!(rust_block(KINDS, 1), marked("KINDS-WRAPPER"));
 }
 
 #[test]

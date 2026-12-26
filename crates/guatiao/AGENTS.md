@@ -2159,6 +2159,39 @@ pub trait Shelf: Send + Sync {
 if shelf.has_slot(ShelfSlot::Capacity) { shelf.capacity(); }
 ```
 
+- **Wrapper kinds: `#[guatiao::kind(wrapper)]`**, for a kind whose
+  implementations pass calls on to one another. Rust's side alone: the
+  table, the hashes, the header and the description are the same without
+  it. `has_slot` moves to a supertrait, `<Trait>Offers`, so an
+  implementation names one of two traits, and naming neither stops the
+  build with words saying which:
+  - `impl <Trait>Offers for Mine {}` beside `impl <Trait> for Mine`, for one
+    answering every slot itself;
+  - `impl <Trait>Wrapper for Mine` in place of both, for one passing calls
+    on. Its supertraits are the kind's; blanket impls make every
+    implementation a `<Trait>` and a `<Trait>Offers`. Required:
+    `const KNOWS: u32`, the kind's newest generation it was written
+    against (`u32::MAX`: every slot to come), and `fn inner(&self) -> &dyn
+    <Trait>` (plus `fn inner_mut(&mut self) -> &mut dyn <Trait>` when a slot
+    takes `&mut self`). Every slot is provided, passing the call on to
+    `inner`; one of a generation after `KNOWS` runs the kind's default body
+    over the wrapper instead. `const OWN: &'static [<Trait>Slot] = &[]`
+    names the slots it answers by itself; the provided `has_slot` is `OWN`
+    holding the slot, or its generation up to `KNOWS` and `inner` offering
+    it. `<slot>_in` calls the wrapper's own `<slot>`, never `inner`'s
+    `<slot>_in`, and the answer is copied: write both to build in place.
+  A method named `inner` or `inner_mut` is refused on such a kind.
+  Nothing checks that an `impl <Trait>` with an empty `<Trait>Offers`
+  is not a wrapper.
+
+```rust
+impl ShelfWrapper for Lent {
+    const KNOWS: u32 = 1;
+    fn inner(&self) -> &dyn Shelf { &*self.inner }   // an Arc<dyn Shelf>
+    fn capacity(&self) -> u64 { 10 }                 // only what it changes
+}
+```
+
 - **What may cross.** Receiver `&self`; the trait names `Send + Sync`.
   Arguments: integers, floats, `bool`, `&str`, `&[u8]`, `&Value`,
   `Option<&Value>`, `&Map`, `&List`, `Value`, `Map` and `List` by value (handed

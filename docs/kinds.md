@@ -136,8 +136,8 @@ which takes the slot's name from `<Trait>Slot` (`ShelfSlot::Capacity`) and
 answers, through a table, whether the other side fills that slot: no for
 a generation it was built before and for any optional slot it leaves
 null, of generation 0 too. An implementation in the same program answers
-yes; a wrapper passing calls on to another may override `has_slot` to
-answer what the inner one does. Across a library's edge only a null slot
+yes; a wrapper passing calls on to another answers what the inner one does
+([wrapper kinds](#passing-calls-on-wrapper-kinds)). Across a library's edge only a null slot
 says no, so a wrapper served from a library that lacks what its inner
 provider lacks refuses the call with `GUATIAO_ERR_UNSUPPORTED` instead.
 The same holds for a provider or an object written in Rust: its table fills
@@ -227,3 +227,99 @@ knowing it takes a value without it, and a reader that refuses keys it does
 not know still refuses a newer caller's. The exception is a `repr(C)` record
 lent as `&mut [R]`, which Rust and C read in place: its layout is part of the
 hash, so a field added to it is a break.
+
+## Passing calls on: wrapper kinds
+
+An implementation that passes every call on to another of its kind (a guard
+checking what it is asked, a cache, a counter) must answer for slots the kind
+gains after it was written. `#[guatiao::kind(wrapper)]` makes its author
+choose how. It changes Rust's side alone: the table, its hashes, the C
+header and the description are the same without it.
+
+With it, `has_slot` leaves the kind's trait for a supertrait of its own,
+`ShelfOffers`, so an implementation of `Shelf` names one more trait, and
+writing neither stops the build with words saying what to write:
+
+- **One that answers every slot itself** writes `impl ShelfOffers for Mine {}`
+  beside `impl Shelf for Mine`.
+- **One that passes calls on** implements `ShelfWrapper` in place of `Shelf`:
+  `inner` answers the implementation calls go to (`&*self.0` over an
+  `Arc<dyn Shelf>`, a `Box<dyn Shelf>` or an `Instance<dyn Shelf>`, and over
+  an `Object<dyn K>` of an object kind; `&self.0` over a generic
+  `S: Shelf`), and it writes only the slots it
+  changes. A kind with a slot taking `&mut self` adds `inner_mut`.
+  `ShelfWrapper` makes the type a `Shelf` and a `ShelfOffers`.
+
+**`KNOWS`, required, is the kind's newest generation the wrapper was written
+against**, `u32::MAX` for one that means every slot to come. A slot of a later
+generation is not passed on: its method runs the kind's default body over the
+wrapper, through the wrapper's own slots, and `has_slot` says no. So a guard
+written before `spawn_all` existed still sees every command `spawn_all`
+starts, rather than letting the inner one start them unchecked:
+
+```rust
+use guatiao::Status;
+use guatiao::library::ProviderError;
+
+#[guatiao::kind(wrapper)]
+pub trait Spawner: Send + Sync {
+    fn spawn(&self, command: &str) -> Result<String, ProviderError>;
+    /// Every command, one at a time.
+    #[guatiao(since = 1)]
+    fn spawn_all(&self, commands: Vec<String>) -> Result<Vec<String>, ProviderError> {
+        commands.iter().map(|c| self.spawn(c)).collect()
+    }
+}
+
+/// Answers every slot itself.
+struct Shell;
+
+impl SpawnerOffers for Shell {}
+
+impl Spawner for Shell {
+    fn spawn(&self, command: &str) -> Result<String, ProviderError> {
+        Ok(format!("ran {command}"))
+    }
+}
+
+/// Refuses `rm`; written when the kind had `spawn` alone.
+struct Guard<S: Spawner>(S);
+
+impl<S: Spawner> SpawnerWrapper for Guard<S> {
+    const KNOWS: u32 = 0;
+    fn inner(&self) -> &dyn Spawner {
+        &self.0
+    }
+    fn spawn(&self, command: &str) -> Result<String, ProviderError> {
+        if command == "rm" {
+            return Err(ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, "not rm"));
+        }
+        self.inner().spawn(command)
+    }
+}
+```
+
+`Guard(Shell).spawn_all(..)` runs the default body, so `rm` meets the guard,
+and `has_slot(SpawnerSlot::SpawnAll)` is false. A wrapper that writes a slot's
+method has it called, whatever `KNOWS` says.
+
+**`OWN` names the slots a wrapper answers by itself** (`const OWN:
+&'static [ShelfSlot] = &[ShelfSlot::Capacity];`), which `has_slot` offers even
+where the inner one lacks them. Otherwise `has_slot` is yes for a slot of a
+generation up to `KNOWS` that the inner one offers. It can still be written by
+hand.
+
+**A slot answering a tree costs a copy.** A call through a table runs
+`<slot>_in`, and a wrapper's `<slot>_in` calls its own `<slot>`, never the
+inner one's `<slot>_in`, so a wrapper changing `page` is not bypassed. The
+answer is then copied into the caller's allocator; a wrapper that minds the
+copy writes `page_in` too.
+
+Through a table, `has_slot` asks whether the table fills the slot, and a
+table built for a wrapper fills every one: its later slots run the default
+body there too.
+
+**What the compiler does not check**: a wrapper written as `impl Shelf`
+beside `impl ShelfOffers for Guard {}` compiles, and passes on nothing it does
+not write itself. The attribute makes the author choose; it does not check the
+choice.

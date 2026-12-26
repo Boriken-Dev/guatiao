@@ -274,7 +274,9 @@ a function argument, a borrowed or `impl Trait` return, a `Result` whose
 error is not `ProviderError`, two arguments of one name, a method named `header` (or `destroy` or
 `into_object` on an object kind), a method named `<m>_in` beside a method
 `<m>` answering a tree, an argument whose name starts with
-`__`, and an attribute key other than `name`, `object` and `crate`.
+`__`, a method named `inner` or `inner_mut` on a `wrapper` kind, `wrapper`
+given a value, and an attribute key other than `name`, `object`,
+`wrapper`, `crate` and `records`.
 
 **Types are read by path, not by last segment.** guatiao's `Value`,
 `Map`, `List`, `Text`, `ProviderError`, `Object`, `Status` are recognised
@@ -315,6 +317,13 @@ re-pathing a model type in a kind crate is therefore a new declaration of
 the kind, and every built provider is refused with `HashMismatch` until
 rebuilt; pin each kind's `FLOOR_HASH` in a test of the kind crate so
 that is a decision, not a surprise.
+
+**`#[kind(wrapper)]`** moves `has_slot` into `<Trait>Offers`, a
+supertrait of the kind's, and adds `<Trait>Wrapper` for an
+implementation passing calls on to `inner`, with blanket impls of both
+over it (`guatiao`'s `AGENTS.md` states the interface). The table, the
+hashes and the description do not change; `src/snapshots/wrapper.expected.rs`
+pins the expansion.
 
 **`#[kind(object)]` on a trait** — an **object kind**: a handle one
 caller owns (a session, a scan, a stream), never offered by a registry.

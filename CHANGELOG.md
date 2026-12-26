@@ -14,6 +14,17 @@ write now.
 
 ### Added
 
+- **Wrapper kinds, `#[guatiao::kind(wrapper)]`.** `has_slot` moves to a
+  supertrait, `<Kind>Offers`: an implementation answering every slot
+  itself writes `impl <Kind>Offers for Mine {}`, and one passing calls on
+  to another implements `<Kind>Wrapper` in place of the kind, naming
+  `inner` and `KNOWS`, the kind's newest generation it was written
+  against. A slot of a later generation runs the kind's default body over
+  the wrapper rather than reaching the inner one unchecked, and
+  `has_slot` says no; `OWN` names the slots it answers by itself. Writing
+  neither trait stops the build with words saying which. The table,
+  hashes, C header and description do not change. The grown kinds of
+  `examples/shelf_kind` are wrapper kinds.
 - **`guatiao_intake::validate_given_texts`**: a store holding a part of
   what a schema declares (the options of an address, a command line's
   flags), judged entry by entry with no required field asked for.
