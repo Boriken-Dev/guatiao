@@ -3078,7 +3078,8 @@ write now.
 
 - Flutter forms take text from list add boxes and map new-key boxes on
   leaving the field. `FormModel.commitPendingEntries()` takes it on Save
-  and reports refused entries by path.
+  and reports refused entries by path. The text is kept while the box is
+  closed or not drawn, and an app losing the focus adds nothing.
 - **An error's path is spelled as the path grammar reads it.** A field
   inside a list or an open map had no dot (`frontends[0]token`), in every
   error of reading a value as its type, and a map's key that needs quotes

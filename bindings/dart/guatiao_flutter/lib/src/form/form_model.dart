@@ -5,12 +5,12 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show TextEditingController;
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
-import 'pending_entry.dart';
 import 'words.dart';
 
 /// The hints a form gives one field: guatiao_intake's `widget`,
@@ -1107,8 +1107,15 @@ class FormModel extends ChangeNotifier {
   /// the wiping allocator, the part of the field at [place] itself aside.
   _Stash _take(List<String> roots, String place) {
     bool inside(String path) => roots.any((root) => isAtOrUnder(path, root));
-    _discardPendingWhere(inside);
     final stash = _Stash();
+    for (final box in _addBoxes.toList()) {
+      if (box.taking || !inside(box.path)) continue;
+      if (box.text.isNotEmpty) stash.boxes.add(box.copy());
+      // What draws here next is another part's.
+      box.clear();
+      box.refused.value = null;
+      _dropAddBox(box);
+    }
     for (final root in roots) {
       final at = _at(root);
       if (at == null) continue;
@@ -1161,6 +1168,8 @@ class FormModel extends ChangeNotifier {
     _touched.addAll(stash.touched);
     _cleared.addAll(stash.cleared);
     _held.addAll(stash.held);
+    _addBoxes.addAll(stash.boxes);
+    stash.boxes.clear();
   }
 
   /// Releases the schemas and forms held for paths [where] answers for.
@@ -1346,8 +1355,12 @@ class FormModel extends ChangeNotifier {
     return null;
   }
 
-  void _forgetUnder(String path) {
-    _discardPendingWhere((entry) => isAtOrUnder(entry, path));
+  /// Forgets what was typed and refused at and under [path]; with [keepBox]
+  /// the box adding to [path] keeps its text, as when one entry is taken out.
+  void _forgetUnder(String path, {bool keepBox = false}) {
+    _discardPendingWhere(
+      (at) => isAtOrUnder(at, path) && !(keepBox && at == path),
+    );
     _drafts.removeWhere((key, _) => isAtOrUnder(key, path));
     _issues.removeWhere((key, _) => isAtOrUnder(key, path));
     _ids.removeWhere((key, _) => isAtOrUnder(key, path));
@@ -1356,16 +1369,22 @@ class FormModel extends ChangeNotifier {
 
   // --- lists ----------------------------------------------------------------
 
-  final _pendingEntries = <PendingFormEntry>{};
+  /// The add boxes typed in or drawn now.
+  final _addBoxes = <_AddText>{};
 
-  /// Adds the text in every add box as though Enter had been pressed.
-  /// Returns the paths and messages of the entries still unfinished.
-  /// Call before checking or reading the value to save.
+  /// Adds the text of every add box as though Enter had been pressed, one
+  /// in a part closed now too. Returns the paths and messages of the entries
+  /// still unfinished. Call before checking or reading the value to save.
   Map<String, String> commitPendingEntries() {
     final refused = <String, String>{};
-    for (final entry in _pendingEntries.toList()) {
-      if (!_pendingEntries.contains(entry)) continue;
-      if (entry.commit() case final problem?) refused[entry.path] = problem;
+    for (final box in _addBoxes.toList()) {
+      // An add may move or drop another box.
+      if (!_addBoxes.contains(box) || box.text.trim().isEmpty) continue;
+      // A field hidden now keeps its text until it is shown.
+      if (box.boxes == 0 && !_shows(box.path)) continue;
+      if (takeAddBox(this, box) case final problem?) {
+        refused[box.path] = problem;
+      }
     }
     return Map.unmodifiable(refused);
   }
@@ -1373,10 +1392,32 @@ class FormModel extends ChangeNotifier {
   /// Clears unfinished add boxes and their refusals, for undo or reload.
   void discardPendingEntries() => _discardPendingWhere((_) => true);
 
-  void _discardPendingWhere(bool Function(String) where) {
-    for (final entry in _pendingEntries.toList()) {
-      if (where(entry.path)) entry.discard();
+  /// Whether a view draws a control for [path], in a part closed or not.
+  bool _shows(String path) => _walk(asDrawn: true).any(
+    (visit) =>
+        visit.path == path &&
+        !visit.hidden &&
+        !_heldNow(path) &&
+        (visit.part?.answer == null || visit.part?.compiled != null),
+  );
+
+  void _discardPendingWhere(bool Function(String path) where) {
+    for (final box in _addBoxes.toList()) {
+      // Not the one whose own add this is.
+      if (!box.taking && where(box.path)) _clearAddBox(box);
     }
+  }
+
+  void _clearAddBox(_AddText box) {
+    box.clear();
+    box.refused.value = null;
+    if (box.boxes == 0) _dropAddBox(box);
+  }
+
+  /// Forgets [box]; one still drawn is released by its last box.
+  void _dropAddBox(_AddText box) {
+    _addBoxes.remove(box);
+    if (box.boxes == 0) box.dispose();
   }
 
   /// How many entries the list at [path] holds (one when a one-or-many field
@@ -1502,7 +1543,7 @@ class FormModel extends ChangeNotifier {
       }
       if (held.tag != guatiao.Tag.list) {
         if (at != 0) return;
-        _forgetUnder(path);
+        _forgetUnder(path, keepBox: true);
         _put(path, <Object?>[]);
         _ids[path] = [];
         _checkWhole(path, owner!);
@@ -1512,7 +1553,7 @@ class FormModel extends ChangeNotifier {
       final list = held.asList();
       if (at < 0 || at >= list.length) return;
       if (list.length == 1) {
-        _forgetUnder(path);
+        _forgetUnder(path, keepBox: true);
         _remove(entryPath(path, 0));
         _ids[path] = [];
         _checkWhole(path, owner!);
@@ -1525,7 +1566,7 @@ class FormModel extends ChangeNotifier {
         final kept = tree.isSensitive
             ? guatiao.Value.sensitive(list[keepAt])
             : list[keepAt].clone();
-        _forgetUnder(path);
+        _forgetUnder(path, keepBox: true);
         try {
           _put(path, kept);
         } finally {
@@ -1938,8 +1979,9 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Every field the form draws, at any depth, in the order it draws
-  /// them; a hidden field is listed and nothing under it is.
-  List<_Visit> _walk() {
+  /// them; a hidden field is listed and nothing under it is. With [asDrawn]
+  /// the fields of a group not set yet are listed too, as a view draws them.
+  List<_Visit> _walk({bool asDrawn = false}) {
     final out = <_Visit>[];
 
     void visit(
@@ -2007,7 +2049,10 @@ class FormModel extends ChangeNotifier {
         ),
       );
       // A ready part's fields are walked while it holds nothing yet too.
-      if (hidden || !descends || (held == null && own == null)) return;
+      final unset = asDrawn && held == null && !_heldNow(path);
+      if (hidden || !descends || (held == null && own == null && !unset)) {
+        return;
+      }
       void members(String at, FieldSchema scope, Map<String, Object?> root) {
         for (final group in layout(at, scope)) {
           for (final key in group.fields) {
@@ -2054,7 +2099,7 @@ class FormModel extends ChangeNotifier {
       } else if (memberArm != null) {
         members(path, memberArm, inner);
       } else if (schema.hasMembers) {
-        if (isMap || own != null) members(path, schema, inner);
+        if (isMap || own != null || unset) members(path, schema, inner);
       } else if (schema.isList) {
         if (isList) {
           for (var at = 0; at < held!.asList().length; at++) {
@@ -2306,8 +2351,8 @@ class FormModel extends ChangeNotifier {
     _remapMap(_drafts, moved);
     _remapMap(_issues, moved);
     _remapMap(_ids, moved);
-    for (final entry in _pendingEntries) {
-      entry.path = moved(entry.path) ?? entry.path;
+    for (final box in _addBoxes) {
+      box.path = moved(box.path) ?? box.path;
     }
     _remapMap(_original, moved);
     _remapSet(_touched, moved);
@@ -2418,7 +2463,7 @@ class FormModel extends ChangeNotifier {
     if (_closed) return;
     _closed = true;
     discardPendingEntries();
-    _pendingEntries.clear();
+    _addBoxes.clear();
     tree.close();
     _scope.close();
     for (final scope in _scopes.values) {
@@ -2458,13 +2503,98 @@ class FormModel extends ChangeNotifier {
   }
 }
 
-/// Counts [entry] as pending in [model] until [detachPending].
-void attachPending(FormModel model, PendingFormEntry entry) {
-  if (!model._closed) model._pendingEntries.add(entry);
+/// The text of one add box. The model holds it, so that closing or removing
+/// what the box is drawn in loses nothing.
+class _AddText extends TextEditingController {
+  _AddText(this.path);
+
+  String path;
+
+  /// Why the text was last refused.
+  final refused = ValueNotifier<String?>(null);
+
+  /// Adds [text] as the box does, answering why it was refused. The box
+  /// drawn last gave it, and it is called once that box is gone too.
+  String? Function(String path, String text)? take;
+
+  /// How many boxes draw it now.
+  var boxes = 0;
+  var taking = false;
+
+  _AddText copy() => _AddText(path)
+    ..value = value
+    ..refused.value = refused.value
+    ..take = take;
+
+  // The text may be a secret.
+  @override
+  String toString() => 'TextEditingController';
+
+  @override
+  void dispose() {
+    refused.dispose();
+    super.dispose();
+  }
 }
 
-void detachPending(FormModel model, PendingFormEntry entry) =>
-    model._pendingEntries.remove(entry);
+/// The text of the add box at [path] of [model], for a box that draws it
+/// until [closeAddBox].
+TextEditingController openAddBox(FormModel model, String path) {
+  for (final box in model._addBoxes) {
+    if (box.path == path) return box..boxes += 1;
+  }
+  final box = _AddText(path)..boxes = 1;
+  if (!model._closed) model._addBoxes.add(box);
+  return box;
+}
+
+/// A box no longer draws [box]; text left in it stays pending in [model].
+void closeAddBox(FormModel model, TextEditingController box) {
+  box as _AddText;
+  if (--box.boxes > 0) return;
+  if (box.text.isEmpty || !model._addBoxes.contains(box)) {
+    model._dropAddBox(box);
+  }
+}
+
+/// Whether [box] is still the one [model] keeps for [path].
+bool isAddBoxOf(FormModel model, TextEditingController box, String path) =>
+    (box as _AddText).path == path &&
+    (model._closed || model._addBoxes.contains(box));
+
+ValueListenable<String?> addBoxRefusal(TextEditingController box) =>
+    (box as _AddText).refused;
+
+/// The person changed the text of [box].
+void editedAddBox(TextEditingController box) =>
+    (box as _AddText).refused.value = null;
+
+/// How the box drawing [box] adds what is typed.
+void drawnAddBox(
+  TextEditingController box,
+  String? Function(String path, String text) take,
+) => (box as _AddText).take = take;
+
+/// Adds the text of [box], clearing it, or answers why it was refused.
+String? takeAddBox(FormModel model, TextEditingController box) {
+  box as _AddText;
+  final text = box.text.trim();
+  final take = box.take;
+  if (text.isEmpty || box.taking || take == null) return null;
+  final String? refused;
+  box.taking = true;
+  try {
+    refused = take(box.path, text);
+  } finally {
+    box.taking = false;
+  }
+  if (refused == null) {
+    model._clearAddBox(box);
+  } else {
+    box.refused.value = refused;
+  }
+  return refused;
+}
 
 /// One field as the form draws it, for an app's `FieldBuilder`,
 /// `FieldFrame`, `ChoicesFor` and [PartFor]: what it is, how it is shown
@@ -2802,8 +2932,10 @@ class _Stash {
   final touched = <String>{};
   final cleared = <String>{};
   final held = <String>{};
+  final boxes = <_AddText>[];
 
   bool get isEmpty =>
+      boxes.isEmpty &&
       values.isEmpty &&
       drafts.isEmpty &&
       original.isEmpty &&
@@ -2836,6 +2968,9 @@ class _Stash {
     _remapSet(touched, moved);
     _remapSet(cleared, moved);
     _remapSet(held, moved);
+    for (final box in boxes) {
+      box.path = moved(box.path) ?? box.path;
+    }
     for (final byId in kept.values) {
       for (final stash in byId.values) {
         stash.remap(moved);
@@ -2846,6 +2981,19 @@ class _Stash {
   void close() {
     for (final value in memory.toList()) {
       value.close();
+    }
+    _disposeBoxes();
+  }
+
+  void _disposeBoxes() {
+    for (final box in boxes) {
+      box.dispose();
+    }
+    boxes.clear();
+    for (final byId in kept.values) {
+      for (final stash in byId.values) {
+        stash._disposeBoxes();
+      }
     }
   }
 }

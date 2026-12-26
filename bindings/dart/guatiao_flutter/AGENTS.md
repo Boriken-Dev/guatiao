@@ -78,7 +78,8 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
 - `onSubmitted(path)` hears Enter in a one-line field (text, number,
   number-or-word, a map entry's value, an open choice); a text area takes
   Enter as a new line. A box adding a list value or a map key takes the
-  entry on Enter, Add or leaving the box. Call `model.commitPendingEntries()`
+  entry on Enter, Add or leaving the box for another part of the app (not
+  when the whole app loses the focus). Call `model.commitPendingEntries()`
   when saving, since Save may be pressed while the box still has focus.
 - `unavailable`: path to reason. The field is disabled and greyed with its
   reason, its value kept. Everything under it is disabled too, and an entry
@@ -245,14 +246,21 @@ configuration.
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
-- `commitPendingEntries()` takes the text from each mounted add box as
-  Enter would and returns a path-to-message map for the entries that
-  remain unfinished. A refusal keeps the text and shows its message in
-  the box. Check for an empty map before validating or reading the value
-  to save. Secret text is kept out of the messages and diagnostics.
+- `commitPendingEntries()` takes the text of each add box as Enter would
+  and returns a path-to-message map for the entries that remain
+  unfinished. A refusal keeps the text and shows its message in the box.
+  Check for an empty map before validating or reading the value to save.
+  Secret text is kept out of the messages and diagnostics.
+- The model holds what is typed in an add box, not the box: it stays, and
+  is committed, while the box is closed or not drawn (a folded or removed
+  entry, a closed dialog, a view taken away), and is there when drawn
+  again. It moves with its list entry, goes with a removed one and moves
+  aside with a part not chosen. A field hidden now (`visibleWhen`) keeps
+  its text, neither added nor reported, until it is shown.
 - `discardPendingEntries()` clears the add boxes and their refusals, for
   undo or reload. Replacing or removing a value also clears add boxes at
-  and under that path.
+  and under that path (taking one entry out of a list keeps what is typed
+  to add to it).
 - `partsChanged()` asks for every shown field's part again.
 - `close()` releases the value, the schemas, and what parts compiled and
   kept (wiping what was typed for an `id` not chosen); `dispose()` closes

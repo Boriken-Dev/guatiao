@@ -146,9 +146,7 @@ void main() {
     expect(model.value()['env'], {'PATH': 'kept'});
   });
 
-  testWidgets('discard, replacement and disposal clear pending text', (
-    tester,
-  ) async {
+  testWidgets('discard and replacement clear pending text', (tester) async {
     final model = await show(tester, schema);
     final box = addBox('tags');
     await tester.enterText(box, 'undo');
@@ -159,9 +157,5 @@ void main() {
     model.setValue('tags', ['loaded']);
     await tester.pump();
     expect(tester.widget<TextField>(box).controller!.text, '');
-    await tester.enterText(box, 'detached');
-    await tester.pumpWidget(const SizedBox());
-    expect(model.commitPendingEntries(), isEmpty);
-    expect(model.value()['tags'], ['loaded']);
   });
 }

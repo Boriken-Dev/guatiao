@@ -25,8 +25,10 @@ String withParts(File file) {
   final source = file.readAsStringSync();
   return [
     source,
-    for (final part in RegExp("^part '(.+)';", multiLine: true)
-        .allMatches(source))
+    for (final part in RegExp(
+      "^part '(.+)';",
+      multiLine: true,
+    ).allMatches(source))
       File('${file.parent.path}/${part[1]}').readAsStringSync(),
   ].join('\n');
 }

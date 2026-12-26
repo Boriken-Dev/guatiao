@@ -1643,62 +1643,56 @@ class _BytesControl extends StatelessWidget {
   }
 }
 
-class _EntryController extends TextEditingController {
-  @override
-  String toString() => 'TextEditingController';
-}
-
 abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
-  final _adding = _EntryController();
   final _focus = FocusNode();
-  late final _pending = PendingFormEntry(
-    path,
-    commit: _commit,
-    discard: _discard,
-  );
-  String? _refused;
-  bool _committing = false;
+  late FormModel _model;
+  late TextEditingController _adding;
 
   _FormContext get form;
   String get path;
   bool get canAdd;
-  String? addEntry(String path, String text);
+
+  /// Adds as this box would, from what it is drawn with now: the model
+  /// calls it once the box is gone too, so it holds nothing of this state.
+  String? Function(String path, String text) get take;
+
+  String? get _refused => addBoxRefusal(_adding).value;
 
   @override
   void initState() {
     super.initState();
-    attachPending(form.model, _pending);
+    _open();
     _focus.addListener(_focusChanged);
   }
 
-  void _updatePending(_FormContext previous) {
-    if (previous.model != form.model) {
-      detachPending(previous.model, _pending);
-      _discard();
-      attachPending(form.model, _pending);
-    }
-    _pending.path = path;
+  void _open() {
+    _model = form.model;
+    _adding = openAddBox(_model, path);
+    addBoxRefusal(_adding).addListener(_refusalChanged);
+  }
+
+  void _close() {
+    addBoxRefusal(_adding).removeListener(_refusalChanged);
+    closeAddBox(_model, _adding);
   }
 
   @override
-  void activate() {
-    super.activate();
-    attachPending(form.model, _pending);
-  }
-
-  @override
-  void deactivate() {
-    detachPending(form.model, _pending);
-    super.deactivate();
+  void didUpdateWidget(covariant W oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_model == form.model && isAddBoxOf(_model, _adding, path)) return;
+    _close();
+    _open();
   }
 
   @override
   void dispose() {
     _focus.removeListener(_focusChanged);
     _focus.dispose();
-    _adding.dispose();
+    _close();
     super.dispose();
   }
+
+  void _refusalChanged() => setState(() {});
 
   void _focusChanged() {
     // An app that loses the focus (another window, put aside) parks it on the
@@ -1708,35 +1702,9 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
     if (canAdd) _commit();
   }
 
-  void _edited(String _) => _showRefusal(null);
+  void _edited(String _) => editedAddBox(_adding);
 
-  void _showRefusal(String? issue) {
-    if (issue != _refused) setState(() => _refused = issue);
-  }
-
-  void _discard() {
-    if (_adding.text.isNotEmpty) _adding.clear();
-    _showRefusal(null);
-  }
-
-  String? _commit() {
-    final text = _adding.text.trim();
-    if (text.isEmpty || _committing) return null;
-    _committing = true;
-    try {
-      final issue = canAdd
-          ? addEntry(_pending.path, text)
-          : form.words.entryRefused;
-      if (issue == null) {
-        _discard();
-      } else {
-        _showRefusal(issue);
-      }
-      return issue;
-    } finally {
-      _committing = false;
-    }
-  }
+  void _commit() => takeAddBox(_model, _adding);
 }
 
 class _ListOfValues extends StatefulWidget {
@@ -1775,7 +1743,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
       widget.items.choices == null && (widget.choices?.open ?? true);
 
   @override
-  bool get canAdd => _hasAddBox && form.canEdit(_pending.path, widget.schema);
+  bool get canAdd => _hasAddBox && form.canEdit(path, widget.schema);
 
   bool get _secret =>
       widget.schema.sensitive ||
@@ -1786,26 +1754,33 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
   @override
   void didUpdateWidget(covariant _ListOfValues oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _updatePending(oldWidget.form);
-    if (!_hasAddBox) _discard();
+    if (_hasAddBox) return;
+    _adding.clear();
+    editedAddBox(_adding);
   }
 
   @override
-  String? addEntry(String path, String value) {
-    final unavailable = form.choiceReason(path, value);
-    if (unavailable != null) {
-      return _secret ? form.words.entryRefused : unavailable;
-    }
-    return form.model.addTextToList(
-      path,
-      value,
-      at: widget.items,
-      schema: widget.schema,
-    );
+  String? Function(String path, String text) get take {
+    final form = this.form;
+    final schema = widget.schema;
+    final items = widget.items;
+    final secret = _secret;
+    final hasAddBox = _hasAddBox;
+    return (path, value) {
+      if (!hasAddBox || !form.canEdit(path, schema)) {
+        return form.words.entryRefused;
+      }
+      final unavailable = form.choiceReason(path, value);
+      if (unavailable != null) {
+        return secret ? form.words.entryRefused : unavailable;
+      }
+      return form.model.addTextToList(path, value, at: items, schema: schema);
+    };
   }
 
   @override
   Widget build(BuildContext context) {
+    drawnAddBox(_adding, take);
     final form = widget.form;
     final model = form.model;
     final path = widget.path;
@@ -2270,33 +2245,34 @@ class _NewKeyState extends _AddEntryState<_NewKey> {
   bool get canAdd => widget.onAdd != null;
 
   @override
-  String? addEntry(String path, String key) => widget.onAdd!(path, key);
-
-  @override
-  void didUpdateWidget(covariant _NewKey oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _updatePending(oldWidget.form);
+  String? Function(String path, String text) get take {
+    final add = widget.onAdd;
+    final refused = form.words.entryRefused;
+    return (path, key) => add == null ? refused : add(path, key);
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    key: widget.form.keyAt('form-add-', widget.path),
-    controller: _adding,
-    focusNode: _focus,
-    enabled: canAdd,
-    decoration: InputDecoration(
-      isDense: true,
-      labelText: widget.label,
-      errorText: _refused,
-      suffixIcon: IconButton(
-        tooltip: widget.form.words.add,
-        icon: const Icon(Icons.add),
-        onPressed: canAdd ? _commit : null,
+  Widget build(BuildContext context) {
+    drawnAddBox(_adding, take);
+    return TextField(
+      key: widget.form.keyAt('form-add-', widget.path),
+      controller: _adding,
+      focusNode: _focus,
+      enabled: canAdd,
+      decoration: InputDecoration(
+        isDense: true,
+        labelText: widget.label,
+        errorText: _refused,
+        suffixIcon: IconButton(
+          tooltip: widget.form.words.add,
+          icon: const Icon(Icons.add),
+          onPressed: canAdd ? _commit : null,
+        ),
       ),
-    ),
-    onChanged: _edited,
-    onSubmitted: (_) => _commit(),
-  );
+      onChanged: _edited,
+      onSubmitted: (_) => _commit(),
+    );
+  }
 }
 
 /// What a new entry of a map of [values] starts as.
