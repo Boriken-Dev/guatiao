@@ -754,6 +754,7 @@ class FormModel extends ChangeNotifier {
   /// bytes) or a `guatiao.Ref`, copied.
   void setValue(String path, Object? value) {
     _touch(path);
+    _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.remove(path);
     _issues.remove(path);
     _dropPartsUnder(path);
@@ -1105,6 +1106,7 @@ class FormModel extends ChangeNotifier {
   /// the wiping allocator, the part of the field at [place] itself aside.
   _Stash _take(List<String> roots, String place) {
     bool inside(String path) => roots.any((root) => isAtOrUnder(path, root));
+    _discardPendingWhere(inside);
     final stash = _Stash();
     for (final root in roots) {
       final at = _at(root);
@@ -1344,6 +1346,7 @@ class FormModel extends ChangeNotifier {
   }
 
   void _forgetUnder(String path) {
+    _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.removeWhere((key, _) => isAtOrUnder(key, path));
     _issues.removeWhere((key, _) => isAtOrUnder(key, path));
     _ids.removeWhere((key, _) => isAtOrUnder(key, path));
@@ -1351,6 +1354,29 @@ class FormModel extends ChangeNotifier {
   }
 
   // --- lists ----------------------------------------------------------------
+
+  final _pendingEntries = <PendingFormEntry>{};
+
+  /// Adds the text in every add box as though Enter had been pressed.
+  /// Returns the paths and messages of the entries still unfinished.
+  /// Call before checking or reading the value to save.
+  Map<String, String> commitPendingEntries() {
+    final refused = <String, String>{};
+    for (final entry in _pendingEntries.toList()) {
+      if (!_pendingEntries.contains(entry)) continue;
+      if (entry.commit() case final problem?) refused[entry.path] = problem;
+    }
+    return Map.unmodifiable(refused);
+  }
+
+  /// Clears unfinished add boxes and their refusals, for undo or reload.
+  void discardPendingEntries() => _discardPendingWhere((_) => true);
+
+  void _discardPendingWhere(bool Function(String) where) {
+    for (final entry in _pendingEntries.toList()) {
+      if (where(entry.path)) entry.discard();
+    }
+  }
 
   /// How many entries the list at [path] holds (one when a one-or-many field
   /// holds a single value).
@@ -1833,6 +1859,7 @@ class FormModel extends ChangeNotifier {
   /// keeps nothing afterwards, and [keepSecret] takes it back.
   void clearSecret(String path) {
     _touch(path);
+    _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.remove(path);
     _issues.remove(path);
     _remove(path);
@@ -1856,6 +1883,7 @@ class FormModel extends ChangeNotifier {
     }
     _cleared.remove(path);
     if (!_original.containsKey(path)) return _at(path) != null;
+    _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     final original = _original[path];
     _drafts.remove(path);
     _issues.remove(path);
@@ -2277,6 +2305,9 @@ class FormModel extends ChangeNotifier {
     _remapMap(_drafts, moved);
     _remapMap(_issues, moved);
     _remapMap(_ids, moved);
+    for (final entry in _pendingEntries) {
+      entry.path = moved(entry.path) ?? entry.path;
+    }
     _remapMap(_original, moved);
     _remapSet(_touched, moved);
     _remapSet(_cleared, moved);
@@ -2385,6 +2416,8 @@ class FormModel extends ChangeNotifier {
   void close() {
     if (_closed) return;
     _closed = true;
+    discardPendingEntries();
+    _pendingEntries.clear();
     tree.close();
     _scope.close();
     for (final scope in _scopes.values) {
@@ -2422,6 +2455,22 @@ class FormModel extends ChangeNotifier {
     close();
     super.dispose();
   }
+}
+
+/// An add box registers its operations while mounted. Only the box holds
+/// the text, including when it is refused.
+class PendingFormEntry {
+  PendingFormEntry(this.path, {required this.commit, required this.discard});
+
+  String path;
+  final String? Function() commit;
+  final VoidCallback discard;
+
+  void attach(FormModel model) {
+    if (!model._closed) model._pendingEntries.add(this);
+  }
+
+  void detach(FormModel model) => model._pendingEntries.remove(this);
 }
 
 /// One field as the form draws it, for an app's `FieldBuilder`,

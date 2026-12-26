@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- List add boxes and map new-key boxes take their text on leaving the
+  field. `FormModel.commitPendingEntries()` takes it on Save and names
+  any entries still awaiting correction.
 - A switch drawn in a `frame` answers a press anywhere in its place, which is
   what a screen reader is told; only the drawn switch did.
 - What is in a group marked secret (`x-sensitive` or `writeOnly` on an

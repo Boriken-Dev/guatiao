@@ -3076,6 +3076,9 @@ write now.
 
 ### Fixed
 
+- Flutter forms take text from list add boxes and map new-key boxes on
+  leaving the field. `FormModel.commitPendingEntries()` takes it on Save
+  and reports refused entries by path.
 - **An error's path is spelled as the path grammar reads it.** A field
   inside a list or an open map had no dot (`frontends[0]token`), in every
   error of reading a value as its type, and a map's key that needs quotes

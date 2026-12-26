@@ -1643,6 +1643,98 @@ class _BytesControl extends StatelessWidget {
   }
 }
 
+class _EntryController extends TextEditingController {
+  @override
+  String toString() => 'TextEditingController';
+}
+
+abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
+  final _adding = _EntryController();
+  final _focus = FocusNode();
+  late final _pending = PendingFormEntry(
+    path,
+    commit: _commit,
+    discard: _discard,
+  );
+  String? _refused;
+  bool _committing = false;
+
+  _FormContext get form;
+  String get path;
+  bool get canAdd;
+  String? addEntry(String path, String text);
+
+  @override
+  void initState() {
+    super.initState();
+    _pending.attach(form.model);
+    _focus.addListener(_focusChanged);
+  }
+
+  void _updatePending(_FormContext previous) {
+    if (previous.model != form.model) {
+      _pending.detach(previous.model);
+      _discard();
+      _pending.attach(form.model);
+    }
+    _pending.path = path;
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _pending.attach(form.model);
+  }
+
+  @override
+  void deactivate() {
+    _pending.detach(form.model);
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_focusChanged);
+    _focus.dispose();
+    _adding.dispose();
+    super.dispose();
+  }
+
+  void _focusChanged() {
+    if (!_focus.hasFocus && canAdd) _commit();
+  }
+
+  void _edited(String _) => _showRefusal(null);
+
+  void _showRefusal(String? issue) {
+    if (issue != _refused) setState(() => _refused = issue);
+  }
+
+  void _discard() {
+    if (_adding.text.isNotEmpty) _adding.clear();
+    _showRefusal(null);
+  }
+
+  String? _commit() {
+    final text = _adding.text.trim();
+    if (text.isEmpty || _committing) return null;
+    _committing = true;
+    try {
+      final issue = canAdd
+          ? addEntry(_pending.path, text)
+          : form.words.entryRefused;
+      if (issue == null) {
+        _discard();
+      } else {
+        _showRefusal(issue);
+      }
+      return issue;
+    } finally {
+      _committing = false;
+    }
+  }
+}
+
 class _ListOfValues extends StatefulWidget {
   const _ListOfValues(
     this.form,
@@ -1666,10 +1758,20 @@ class _ListOfValues extends StatefulWidget {
   State<_ListOfValues> createState() => _ListOfValuesState();
 }
 
-class _ListOfValuesState extends State<_ListOfValues> {
-  final _adding = TextEditingController();
-  String? _refused;
+class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
   var _revealed = false;
+
+  @override
+  _FormContext get form => widget.form;
+
+  @override
+  String get path => widget.path;
+
+  bool get _hasAddBox =>
+      widget.items.choices == null && (widget.choices?.open ?? true);
+
+  @override
+  bool get canAdd => _hasAddBox && form.canEdit(_pending.path, widget.schema);
 
   bool get _secret =>
       widget.schema.sensitive ||
@@ -1678,27 +1780,24 @@ class _ListOfValuesState extends State<_ListOfValues> {
       widget.hints?.widget == 'password';
 
   @override
-  void dispose() {
-    _adding.dispose();
-    super.dispose();
+  void didUpdateWidget(covariant _ListOfValues oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updatePending(oldWidget.form);
+    if (!_hasAddBox) _discard();
   }
 
-  void _addText(String text) {
-    final value = text.trim();
-    if (value.isEmpty) return;
-    final unavailable = widget.form.choiceReason(widget.path, value);
+  @override
+  String? addEntry(String path, String value) {
+    final unavailable = form.choiceReason(path, value);
     if (unavailable != null) {
-      setState(() => _refused = unavailable);
-      return;
+      return _secret ? form.words.entryRefused : unavailable;
     }
-    final refused = widget.form.model.addTextToList(
-      widget.path,
+    return form.model.addTextToList(
+      path,
       value,
       at: widget.items,
       schema: widget.schema,
     );
-    setState(() => _refused = refused);
-    if (refused == null) _adding.clear();
   }
 
   @override
@@ -1815,12 +1914,13 @@ class _ListOfValuesState extends State<_ListOfValues> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(fallback, style: theme.textTheme.bodySmall),
           ),
-        if (closed == null && (app == null || app.open))
+        if (_hasAddBox)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: TextField(
               key: form.keyAt('form-add-', path),
               controller: _adding,
+              focusNode: _focus,
               enabled: editable,
               obscureText: secret && !_revealed,
               enableSuggestions: !secret,
@@ -1857,21 +1957,18 @@ class _ListOfValuesState extends State<_ListOfValues> {
                           IconButton(
                             tooltip: words.add,
                             icon: const Icon(Icons.add),
-                            onPressed: editable
-                                ? () => _addText(_adding.text)
-                                : null,
+                            onPressed: editable ? _commit : null,
                           ),
                         ],
                       )
                     : IconButton(
                         tooltip: words.add,
                         icon: const Icon(Icons.add),
-                        onPressed: editable
-                            ? () => _addText(_adding.text)
-                            : null,
+                        onPressed: editable ? _commit : null,
                       ),
               ),
-              onSubmitted: _addText,
+              onChanged: _edited,
+              onSubmitted: (_) => _commit(),
             ),
           ),
       ],
@@ -2152,35 +2249,37 @@ class _NewKey extends StatefulWidget {
   final String label;
 
   /// Adds the key; answers why it was refused, or `null` once added.
-  final String? Function(String key)? onAdd;
+  final String? Function(String path, String key)? onAdd;
 
   @override
   State<_NewKey> createState() => _NewKeyState();
 }
 
-class _NewKeyState extends State<_NewKey> {
-  final _controller = TextEditingController();
-  String? _refused;
+class _NewKeyState extends _AddEntryState<_NewKey> {
+  @override
+  _FormContext get form => widget.form;
 
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  String get path => widget.path;
 
-  void _add() {
-    final key = _controller.text.trim();
-    if (key.isEmpty) return;
-    final refused = widget.onAdd?.call(key);
-    setState(() => _refused = refused);
-    if (refused == null) _controller.clear();
+  @override
+  bool get canAdd => widget.onAdd != null;
+
+  @override
+  String? addEntry(String path, String key) => widget.onAdd!(path, key);
+
+  @override
+  void didUpdateWidget(covariant _NewKey oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updatePending(oldWidget.form);
   }
 
   @override
   Widget build(BuildContext context) => TextField(
     key: widget.form.keyAt('form-add-', widget.path),
-    controller: _controller,
-    enabled: widget.onAdd != null,
+    controller: _adding,
+    focusNode: _focus,
+    enabled: canAdd,
     decoration: InputDecoration(
       isDense: true,
       labelText: widget.label,
@@ -2188,10 +2287,11 @@ class _NewKeyState extends State<_NewKey> {
       suffixIcon: IconButton(
         tooltip: widget.form.words.add,
         icon: const Icon(Icons.add),
-        onPressed: widget.onAdd == null ? null : _add,
+        onPressed: canAdd ? _commit : null,
       ),
     ),
-    onSubmitted: (_) => _add(),
+    onChanged: _edited,
+    onSubmitted: (_) => _commit(),
   );
 }
 
@@ -2264,7 +2364,7 @@ class _MapOfValues extends StatelessWidget {
           path: path,
           label: form.words.newKey(form.titleOf(path, schema)),
           onAdd: editable
-              ? (key) => model.addToMap(path, key, _blank(values))
+              ? (path, key) => model.addToMap(path, key, _blank(values))
               : null,
         ),
       ],
@@ -2402,7 +2502,7 @@ class _MapOfGroups extends StatelessWidget {
           path: path,
           label: form.words.newKey(form.titleOf(path, schema)),
           onAdd: editable
-              ? (key) => model.mapKeys(path).contains(key)
+              ? (path, key) => model.mapKeys(path).contains(key)
                     ? model.addToMap(path, key)
                     : model.addToMap(path, key, form.entryBegun(slot))
               : null,

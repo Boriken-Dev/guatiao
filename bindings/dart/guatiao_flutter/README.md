@@ -115,7 +115,13 @@ final model = FormModel(
 IntakeFormView(model: model)
 ```
 
-`model.value()` answers the value as plain Dart; call `model.dispose()`
+When saving, call `model.commitPendingEntries()` before `model.check()`
+and `model.value()`. This takes text still in a list's add box or a map's
+new-key box, even while the box has focus. If it returns any paths, hold
+the save. The refused entries stay in their boxes with their messages.
+Call `model.discardPendingEntries()` to clear the boxes on undo or reload.
+
+`model.value()` answers the value as plain Dart. Call `model.dispose()`
 when done. To speak Spanish:
 
 ```dart

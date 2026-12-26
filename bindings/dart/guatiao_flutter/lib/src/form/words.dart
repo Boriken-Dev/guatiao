@@ -191,6 +191,9 @@ class FormWords {
   /// A key the map holds already.
   String keyTaken(String key) => '$key is there already.';
 
+  /// An add box whose entry cannot be taken.
+  String get entryRefused => 'This entry cannot be added.';
+
   /// What is refused in a field whose schema is [field], by the library or
   /// by the form's own check of a number against its bounds, as
   /// [refusal] says: the keyword that refused and its limit, to be worded

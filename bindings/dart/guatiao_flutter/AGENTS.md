@@ -77,7 +77,9 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
   value not given means something of its own.
 - `onSubmitted(path)` hears Enter in a one-line field (text, number,
   number-or-word, a map entry's value, an open choice); a text area takes
-  Enter as a new line, and the box adding an entry adds it.
+  Enter as a new line. A box adding a list value or a map key takes the
+  entry on Enter, Add or leaving the box. Call `model.commitPendingEntries()`
+  when saving, since Save may be pressed while the box still has focus.
 - `unavailable`: path to reason. The field is disabled and greyed with its
   reason, its value kept. Everything under it is disabled too, and an entry
   of a list or map can be named (`tags[1]`, `env[PATH]`). A container whose
@@ -150,7 +152,7 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
   `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
-  `notBase64`, `keyTaken`, `partPending`.
+  `notBase64`, `keyTaken`, `entryRefused`, `partPending`.
 
 ### `FormModel` (a `ChangeNotifier`)
 
@@ -243,6 +245,14 @@ configuration.
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
+- `commitPendingEntries()` takes the text from each mounted add box as
+  Enter would and returns a path-to-message map for the entries that
+  remain unfinished. A refusal keeps the text and shows its message in
+  the box. Check for an empty map before validating or reading the value
+  to save. Secret text is kept out of the messages and diagnostics.
+- `discardPendingEntries()` clears the add boxes and their refusals, for
+  undo or reload. Replacing or removing a value also clears add boxes at
+  and under that path.
 - `partsChanged()` asks for every shown field's part again.
 - `close()` releases the value, the schemas, and what parts compiled and
   kept (wiping what was typed for an `id` not chosen); `dispose()` closes
