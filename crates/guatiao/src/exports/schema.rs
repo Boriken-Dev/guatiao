@@ -277,7 +277,8 @@ pub unsafe extern "C" fn guatiao_schema_unredact(
             // SAFETY: `out` is writable by contract and holds ABSENT; the
             // tree, built through `alloc`, moves into it.
             Ok(copy) => { unsafe { ptr::write(out, copy) }; Status::GUATIAO_OK }
-            Err(e) => e.into(),
+            Err(crate::schema::UnredactError::Refused(_)) => Status::GUATIAO_ERR_BAD_VALUE,
+            Err(crate::schema::UnredactError::Value(e)) => e.into(),
         }
     })
 }

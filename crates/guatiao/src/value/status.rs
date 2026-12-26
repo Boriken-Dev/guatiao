@@ -174,7 +174,6 @@ impl From<ValueError> for Status {
             ValueError::TooDeep
             | ValueError::DuplicateKey
             | ValueError::Unrepresentable
-            | ValueError::Unpaired
             | ValueError::Unparsed { .. } => Status::GUATIAO_ERR_BAD_VALUE,
         }
     }

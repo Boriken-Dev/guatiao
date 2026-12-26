@@ -1,0 +1,2521 @@
+{
+  "about": "What a changed destination does to the secrets of a form, for every language. Each case is a schema, the stored value, the submitted one and the placeholder. `changed` is what destinations_changed answers: a list of {key, by}, `by` left out where no destination is the cause. `refused` is the list unredact refuses with; `value`, in its place, is what it answers. Every secret in the file starts with `s3cret`, so a suite can search an error for one. Maps are written with their keys sorted: a reader that keeps the order and one that sorts see one document order.",
+  "cases": [
+    {
+      "name": "a changed host refuses the password beside it",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "b", "note": "n", "password": "***", "port": 25}},
+      "placeholder": "***",
+      "changed": [{"key": "server.password", "by": "server.host"}],
+      "refused": [{"key": "server.password", "by": "server.host"}]
+    },
+    {
+      "name": "a change of anything unmarked puts the password back",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "a", "note": "m", "password": "***", "port": 25}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"server": {"host": "a", "note": "m", "password": "s3cret-1", "port": 25}}
+    },
+    {
+      "name": "the form given back as it was shown is the stored value",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "a", "note": "n", "password": "***", "port": 25}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}}
+    },
+    {
+      "name": "a secret typed new is taken with the changed host",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "b", "note": "n", "password": "s3cret-2", "port": 25}},
+      "placeholder": "***",
+      "changed": [{"key": "server.password", "by": "server.host"}],
+      "value": {"server": {"host": "b", "note": "n", "password": "s3cret-2", "port": 25}}
+    },
+    {
+      "name": "the stored secret typed again is taken with the changed host",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "b", "note": "n", "password": "s3cret-1", "port": 25}},
+      "placeholder": "***",
+      "changed": [{"key": "server.password", "by": "server.host"}],
+      "value": {"server": {"host": "b", "note": "n", "password": "s3cret-1", "port": 25}}
+    },
+    {
+      "name": "of two changed destinations the first in the document is named",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "b", "note": "n", "password": "***", "port": 26}},
+      "placeholder": "***",
+      "changed": [{"key": "server.password", "by": "server.host"}],
+      "refused": [{"key": "server.password", "by": "server.host"}]
+    },
+    {
+      "name": "a number is compared as a destination",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "host": {"type": "string", "x-destination": true},
+              "note": {"type": "string"},
+              "password": {"type": "string", "x-sensitive": true},
+              "port": {"type": "integer", "x-destination": true}
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"server": {"host": "a", "note": "n", "password": "s3cret-1", "port": 25}},
+      "submitted": {"server": {"host": "a", "note": "n", "password": "***", "port": 2525}},
+      "placeholder": "***",
+      "changed": [{"key": "server.password", "by": "server.port"}],
+      "refused": [{"key": "server.password", "by": "server.port"}]
+    },
+    {
+      "name": "a destination binds the secrets of its entry at any depth, all listed at once",
+      "schema": {
+        "properties": {
+          "server": {
+            "properties": {
+              "auth": {
+                "properties": {"password": {"type": "string", "x-sensitive": true}, "user": {"type": "string"}},
+                "type": "object"
+              },
+              "link": {"properties": {"host": {"type": "string", "x-destination": true}}, "type": "object"}
+            },
+            "type": "object"
+          },
+          "zone_key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {
+        "server": {"auth": {"password": "s3cret-1", "user": "u"}, "link": {"host": "a"}},
+        "zone_key": "s3cret-2"
+      },
+      "submitted": {"server": {"auth": {"password": "***", "user": "u"}, "link": {"host": "b"}}, "zone_key": "***"},
+      "placeholder": "***",
+      "changed": [
+        {"key": "server.auth.password", "by": "server.link.host"},
+        {"key": "zone_key", "by": "server.link.host"}
+      ],
+      "refused": [
+        {"key": "server.auth.password", "by": "server.link.host"},
+        {"key": "zone_key", "by": "server.link.host"}
+      ]
+    },
+    {
+      "name": "a null secret with a changed host is none",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": null},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b", "password": null}
+    },
+    {
+      "name": "a blank secret with a changed host is none",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": ""},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b", "password": ""}
+    },
+    {
+      "name": "a placeholder where nothing is stored is refused with no destination",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a"},
+      "submitted": {"host": "a", "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password"}],
+      "refused": [{"key": "password"}]
+    },
+    {
+      "name": "a placeholder where nothing is stored names no destination, a changed one included",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a"},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password"}],
+      "refused": [{"key": "password"}]
+    },
+    {
+      "name": "a secret left out of the form stays out",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1"},
+      "submitted": {"host": "b"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b"}
+    },
+    {
+      "name": "a destination that appears is a change",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1"},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "host"}],
+      "refused": [{"key": "password", "by": "host"}]
+    },
+    {
+      "name": "a destination taken out of an entry that stays is a change",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1"},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "host"}],
+      "refused": [{"key": "password", "by": "host"}]
+    },
+    {
+      "name": "null and absent are both no destination",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": null, "password": "s3cret-1"},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1"}
+    },
+    {
+      "name": "a flag left out, then false against a default of true",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "start_tls": {"default": true, "type": "boolean", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1"},
+      "submitted": {"password": "***", "start_tls": false},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "start_tls"}],
+      "refused": [{"key": "password", "by": "start_tls"}]
+    },
+    {
+      "name": "a flag of false taken out, back to a default of true",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "start_tls": {"default": true, "type": "boolean", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "start_tls": false},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "start_tls"}],
+      "refused": [{"key": "password", "by": "start_tls"}]
+    },
+    {
+      "name": "a flag left out, then written as its default",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "start_tls": {"default": true, "type": "boolean", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1"},
+      "submitted": {"password": "***", "start_tls": true},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1", "start_tls": true}
+    },
+    {
+      "name": "a flag written as its default, then left out",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "start_tls": {"default": true, "type": "boolean", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "start_tls": true},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1"}
+    },
+    {
+      "name": "a record left out reads as its fields' defaults",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "tls": {
+            "properties": {"verify": {"default": true, "type": "boolean", "x-destination": true}},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "tls": {"verify": false}},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "tls.verify"}],
+      "refused": [{"key": "password", "by": "tls.verify"}]
+    },
+    {
+      "name": "a record left out that held the defaults is no change",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "tls": {
+            "properties": {"verify": {"default": true, "type": "boolean", "x-destination": true}},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "tls": {"verify": true}},
+      "submitted": {"password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1"}
+    },
+    {
+      "name": "a secret that is a destination binds the others and not itself",
+      "schema": {
+        "properties": {
+          "hook": {"type": "string", "x-destination": true, "x-sensitive": true},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"hook": "s3cret-1", "token": "s3cret-2"},
+      "submitted": {"hook": "s3cret-3", "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "token", "by": "hook"}],
+      "refused": [{"key": "token", "by": "hook"}]
+    },
+    {
+      "name": "a secret that is a destination comes back as it was",
+      "schema": {
+        "properties": {
+          "hook": {"type": "string", "x-destination": true, "x-sensitive": true},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"hook": "s3cret-1", "token": "s3cret-2"},
+      "submitted": {"hook": "***", "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"hook": "s3cret-1", "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark inside an optional counts",
+      "schema": {
+        "properties": {
+          "host": {"anyOf": [{"type": "string", "x-destination": true}, {"type": "null"}]},
+          "password": {"type": "string", "x-sensitive": true},
+          "peer": {"allOf": [{"type": "string", "x-destination": true}], "description": "d"}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1", "peer": "p"},
+      "submitted": {"host": "b", "password": "***", "peer": "p"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "host"}],
+      "refused": [{"key": "password", "by": "host"}]
+    },
+    {
+      "name": "a mark on an allOf member counts",
+      "schema": {
+        "properties": {
+          "host": {"anyOf": [{"type": "string", "x-destination": true}, {"type": "null"}]},
+          "password": {"type": "string", "x-sensitive": true},
+          "peer": {"allOf": [{"type": "string", "x-destination": true}], "description": "d"}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1", "peer": "p"},
+      "submitted": {"host": "a", "password": "***", "peer": "q"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "peer"}],
+      "refused": [{"key": "password", "by": "peer"}]
+    },
+    {
+      "name": "marks behind local references count",
+      "schema": {
+        "$defs": {"Host": {"type": "string", "x-destination": true}, "Pass": {"type": "string", "x-sensitive": true}},
+        "properties": {"host": {"$ref": "#/$defs/Host"}, "password": {"$ref": "#/$defs/Pass"}},
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1"},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "host"}],
+      "refused": [{"key": "password", "by": "host"}]
+    },
+    {
+      "name": "a mark written wrongly is no mark",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": "path"},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "password": "s3cret-1"},
+      "submitted": {"host": "b", "password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b", "password": "s3cret-1"}
+    },
+    {
+      "name": "a tuple's positions are one entry",
+      "schema": {
+        "properties": {
+          "login": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [{"type": "string", "x-destination": true}, {"type": "string", "x-sensitive": true}],
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"login": ["a", "s3cret-1"]},
+      "submitted": {"login": ["b", "***"]},
+      "placeholder": "***",
+      "changed": [{"key": "login[1]", "by": "login[0]"}],
+      "refused": [{"key": "login[1]", "by": "login[0]"}]
+    },
+    {
+      "name": "a key the path grammar could misread is quoted",
+      "schema": {
+        "properties": {
+          "host.name": {"type": "string", "x-destination": true},
+          "pass[word]": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host.name": "a", "pass[word]": "s3cret-1"},
+      "submitted": {"host.name": "b", "pass[word]": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "[\"pass[word]\"]", "by": "[host.name]"}],
+      "refused": [{"key": "[\"pass[word]\"]", "by": "[host.name]"}]
+    },
+    {
+      "name": "origin: the path, the query and the fragment may change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://u:p@h.example:8443/v2/m?b=2#y"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v2/m?b=2#y"}
+    },
+    {
+      "name": "origin: a changed scheme",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "http://u:p@h.example:8443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a changed user",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://w:p@h.example:8443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a user's letter case is a change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://U:p@h.example:8443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a user taken out",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://h.example:8443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a changed host",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://u:p@i.example:8443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a longer host of the same beginning",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example/v1"},
+      "submitted": {"key": "***", "url": "https://h.example.evil.example/v1"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: the host moved into the user part",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example/v1"},
+      "submitted": {"key": "***", "url": "https://h.example@evil.example/v1"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a changed port",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://u:p@h.example:8443/v1?a=1#x"},
+      "submitted": {"key": "***", "url": "https://u:p@h.example:9443/v1?a=1#x"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a default port written out is a change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example/v1"},
+      "submitted": {"key": "***", "url": "https://h.example:443/v1"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: the scheme's and the host's letter case is no change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example/v1"},
+      "submitted": {"key": "***", "url": "HTTPS://H.Example/v2"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-1", "url": "HTTPS://H.Example/v2"}
+    },
+    {
+      "name": "origin: a path under an IPv6 host",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://[2001:db8::1]:8443/a"},
+      "submitted": {"key": "***", "url": "https://[2001:DB8::1]:8443/b"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-1", "url": "https://[2001:DB8::1]:8443/b"}
+    },
+    {
+      "name": "origin: a changed IPv6 host",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://[2001:db8::1]:8443/a"},
+      "submitted": {"key": "***", "url": "https://[2001:db8::2]:8443/a"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a changed port after an IPv6 host",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://[2001:db8::1]:8443/a"},
+      "submitted": {"key": "***", "url": "https://[2001:db8::1]:8444/a"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: an address that does not parse compares whole",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "h.example/a"},
+      "submitted": {"key": "***", "url": "h.example/b"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: an address that does not parse, unchanged",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "h.example/a"},
+      "submitted": {"key": "***", "url": "h.example/a"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-1", "url": "h.example/a"}
+    },
+    {
+      "name": "origin: an empty host compares whole",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https:///h.example/a"},
+      "submitted": {"key": "***", "url": "https:///h.example/b"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a backslash compares whole",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example\\@evil.example/a"},
+      "submitted": {"key": "***", "url": "https://h.example\\@evil.example/b"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: a second @ compares whole",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+        },
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://a@b@h.example/a"},
+      "submitted": {"key": "***", "url": "https://a@b@h.example/b"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "origin: without the uri format any change counts",
+      "schema": {
+        "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string", "x-destination": "origin"}},
+        "type": "object"
+      },
+      "stored": {"key": "s3cret-1", "url": "https://h.example/a"},
+      "submitted": {"key": "***", "url": "https://h.example/b"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "an entry's destination binds its own secret and no other entry's",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "a", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://x.example/"},
+          {"key": "***", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[1].key", "by": "relays[1].url"}],
+      "refused": [{"key": "relays[1].key", "by": "relays[1].url"}]
+    },
+    {
+      "name": "a destination above binds the entries below",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "proxy": "p",
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "proxy": "q",
+        "relays": [
+          {"key": "***", "name": "a", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": "proxy"}, {"key": "relays[1].key", "by": "proxy"}],
+      "refused": [{"key": "relays[0].key", "by": "proxy"}, {"key": "relays[1].key", "by": "proxy"}]
+    },
+    {
+      "name": "named entries: the first deleted",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "b", "url": "https://b.example/"},
+          {"key": "***", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "relays": [
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      }
+    },
+    {
+      "name": "named entries: put in another order",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "c", "url": "https://c.example/"},
+          {"key": "***", "name": "a", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "relays": [
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"},
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"}
+        ]
+      }
+    },
+    {
+      "name": "named entries: two with one destination change places",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://one.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://one.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "b", "url": "https://one.example/"},
+          {"key": "***", "name": "a", "url": "https://one.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "relays": [
+          {"key": "s3cret-b", "name": "b", "url": "https://one.example/"},
+          {"key": "s3cret-a", "name": "a", "url": "https://one.example/"}
+        ]
+      }
+    },
+    {
+      "name": "named entries: a name two submitted entries have pairs with nothing",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "a", "url": "https://a.example/"},
+          {"key": "***", "name": "a", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key"}, {"key": "relays[1].key"}],
+      "refused": [{"key": "relays[0].key"}, {"key": "relays[1].key"}]
+    },
+    {
+      "name": "named entries: a name two stored entries have pairs with nothing",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "a", "url": "https://a.example/"}
+        ]
+      },
+      "submitted": {"relays": [{"key": "***", "name": "a", "url": "https://a.example/"}]},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key"}],
+      "refused": [{"key": "relays[0].key"}]
+    },
+    {
+      "name": "named entries: a missing name pairs with nothing",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key"}],
+      "refused": [{"key": "relays[0].key"}]
+    },
+    {
+      "name": "named entries: a blank name pairs with nothing",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"relays": [{"key": "s3cret-a", "name": "", "url": "https://a.example/"}]},
+      "submitted": {"relays": [{"key": "***", "name": "", "url": "https://a.example/"}]},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key"}],
+      "refused": [{"key": "relays[0].key"}]
+    },
+    {
+      "name": "named entries: a renamed one pairs with nothing",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "name": "z", "url": "https://a.example/"},
+          {"key": "***", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key"}],
+      "refused": [{"key": "relays[0].key"}]
+    },
+    {
+      "name": "named entries: a new one with its key typed",
+      "schema": {
+        "properties": {
+          "proxy": {"type": "string", "x-destination": true},
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "name": "c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "s3cret-n", "name": "n", "url": "https://n.example/"},
+          {"key": "***", "name": "a", "url": "https://a.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": "relays[0].url"}],
+      "value": {
+        "relays": [
+          {"key": "s3cret-n", "name": "n", "url": "https://n.example/"},
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"}
+        ]
+      }
+    },
+    {
+      "name": "entries with no name pair by index: the first deleted asks for the others",
+      "schema": {
+        "properties": {
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "url": "https://b.example/"},
+          {"key": "s3cret-c", "url": "https://c.example/"}
+        ]
+      },
+      "submitted": {"relays": [{"key": "***", "url": "https://b.example/"}, {"key": "***", "url": "https://c.example/"}]},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": "relays[0].url"}, {"key": "relays[1].key", "by": "relays[1].url"}],
+      "refused": [{"key": "relays[0].key", "by": "relays[0].url"}, {"key": "relays[1].key", "by": "relays[1].url"}]
+    },
+    {
+      "name": "entries with no name pair by index: two with one destination keep each other's",
+      "schema": {
+        "properties": {
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "url": {"format": "uri", "type": "string", "x-destination": "origin"},
+                "user": {"type": "string"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [
+          {"key": "s3cret-a", "url": "https://one.example/", "user": "a"},
+          {"key": "s3cret-b", "url": "https://one.example/", "user": "b"}
+        ]
+      },
+      "submitted": {
+        "relays": [
+          {"key": "***", "url": "https://one.example/", "user": "b"},
+          {"key": "***", "url": "https://one.example/", "user": "a"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "relays": [
+          {"key": "s3cret-a", "url": "https://one.example/", "user": "b"},
+          {"key": "s3cret-b", "url": "https://one.example/", "user": "a"}
+        ]
+      }
+    },
+    {
+      "name": "a nested list pairs inside the entry that moved",
+      "schema": {
+        "properties": {
+          "sites": {
+            "items": {
+              "properties": {
+                "name": {"type": "string", "x-identity": true},
+                "peers": {
+                  "items": {
+                    "properties": {
+                      "host": {"type": "string", "x-destination": true},
+                      "id": {"type": "string", "x-identity": true},
+                      "key": {"type": "string", "x-sensitive": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "sites": [
+          {
+            "name": "x",
+            "peers": [{"host": "h1", "id": "1", "key": "s3cret-x1"}, {"host": "h2", "id": "2", "key": "s3cret-x2"}]
+          },
+          {"name": "y", "peers": [{"host": "h1", "id": "1", "key": "s3cret-y1"}]}
+        ]
+      },
+      "submitted": {
+        "sites": [
+          {"name": "y", "peers": [{"host": "h1", "id": "1", "key": "***"}]},
+          {
+            "name": "x",
+            "peers": [{"host": "h2", "id": "2", "key": "***"}, {"host": "h1", "id": "1", "key": "***"}]
+          }
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "sites": [
+          {"name": "y", "peers": [{"host": "h1", "id": "1", "key": "s3cret-y1"}]},
+          {
+            "name": "x",
+            "peers": [{"host": "h2", "id": "2", "key": "s3cret-x2"}, {"host": "h1", "id": "1", "key": "s3cret-x1"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a nested list: one changed destination binds one secret",
+      "schema": {
+        "properties": {
+          "sites": {
+            "items": {
+              "properties": {
+                "name": {"type": "string", "x-identity": true},
+                "peers": {
+                  "items": {
+                    "properties": {
+                      "host": {"type": "string", "x-destination": true},
+                      "id": {"type": "string", "x-identity": true},
+                      "key": {"type": "string", "x-sensitive": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "sites": [
+          {
+            "name": "x",
+            "peers": [{"host": "h1", "id": "1", "key": "s3cret-x1"}, {"host": "h2", "id": "2", "key": "s3cret-x2"}]
+          },
+          {"name": "y", "peers": [{"host": "h1", "id": "1", "key": "s3cret-y1"}]}
+        ]
+      },
+      "submitted": {
+        "sites": [
+          {"name": "y", "peers": [{"host": "h1", "id": "1", "key": "***"}]},
+          {
+            "name": "x",
+            "peers": [{"host": "h9", "id": "2", "key": "***"}, {"host": "h1", "id": "1", "key": "***"}]
+          }
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "sites[1].peers[0].key", "by": "sites[1].peers[0].host"}],
+      "refused": [{"key": "sites[1].peers[0].key", "by": "sites[1].peers[0].host"}]
+    },
+    {
+      "name": "elements of a union pair by the name of the arm that accepts them",
+      "schema": {
+        "properties": {
+          "targets": {
+            "items": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "key": {"type": "string", "x-sensitive": true},
+                    "name": {"type": "string", "x-identity": true},
+                    "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+                  },
+                  "required": ["name"],
+                  "type": "object"
+                },
+                {"type": "string"}
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "targets": [
+          "plain",
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "submitted": {
+        "targets": [
+          {"key": "***", "name": "b", "url": "https://b.example/"},
+          {"key": "***", "name": "a", "url": "https://x.example/"},
+          "plain"
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "targets[1].key", "by": "targets[1].url"}],
+      "refused": [{"key": "targets[1].key", "by": "targets[1].url"}]
+    },
+    {
+      "name": "elements of a union that moved keep their secrets",
+      "schema": {
+        "properties": {
+          "targets": {
+            "items": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "key": {"type": "string", "x-sensitive": true},
+                    "name": {"type": "string", "x-identity": true},
+                    "url": {"format": "uri", "type": "string", "x-destination": "origin"}
+                  },
+                  "required": ["name"],
+                  "type": "object"
+                },
+                {"type": "string"}
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "targets": [
+          "plain",
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"},
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"}
+        ]
+      },
+      "submitted": {
+        "targets": [
+          {"key": "***", "name": "b", "url": "https://b.example/"},
+          {"key": "***", "name": "a", "url": "https://a.example/"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "targets": [
+          {"key": "s3cret-b", "name": "b", "url": "https://b.example/"},
+          {"key": "s3cret-a", "name": "a", "url": "https://a.example/"}
+        ]
+      }
+    },
+    {
+      "name": "an entry with no secret binds the nearest one above",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://evil.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[x].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[x].base_url"}]
+    },
+    {
+      "name": "an entry with a secret of its own leaves the one above alone",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://evil.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "by_standard[y].api_key", "by": "by_standard[y].base_url"}],
+      "refused": [{"key": "by_standard[y].api_key", "by": "by_standard[y].base_url"}]
+    },
+    {
+      "name": "an open map pairs by key, in any order",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {"x": {"base_url": "https://x.example/"}, "y": {"api_key": "***", "base_url": "https://y.example/"}}
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      }
+    },
+    {
+      "name": "a new entry with no secret asks for the one above",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"},
+          "z": {"base_url": "https://z.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
+    },
+    {
+      "name": "a null secret is none: the one above is bound",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"},
+          "z": {"api_key": null, "base_url": "https://z.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
+    },
+    {
+      "name": "a blank secret is none: the one above is bound",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"},
+          "z": {"api_key": "", "base_url": "https://z.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
+    },
+    {
+      "name": "a placeholder in a new entry holds nothing: both are refused, in the document's order",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"},
+          "z": {"api_key": "***", "base_url": "https://z.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}, {"key": "by_standard[z].api_key"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}, {"key": "by_standard[z].api_key"}]
+    },
+    {
+      "name": "a placeholder where the stored secret is null holds nothing",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "by_standard": {"x": {"api_key": null, "base_url": "https://x.example/"}}},
+      "submitted": {"api_key": "***", "by_standard": {"x": {"api_key": "***", "base_url": "https://evil.example/"}}},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[x].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[x].base_url"}]
+    },
+    {
+      "name": "an entry renamed is a new one",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "by_standard": {"y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}}},
+      "submitted": {"api_key": "***", "by_standard": {"z": {"api_key": "***", "base_url": "https://y.example/"}}},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}, {"key": "by_standard[z].api_key"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}, {"key": "by_standard[z].api_key"}]
+    },
+    {
+      "name": "an entry that is gone is no change",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {"api_key": "***", "by_standard": {"y": {"api_key": "***", "base_url": "https://y.example/"}}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"api_key": "s3cret-0", "by_standard": {"y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}}}
+    },
+    {
+      "name": "an entry given a secret of its own frees the one above",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"api_key": "s3cret-x", "base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"api_key": "s3cret-x", "base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      }
+    },
+    {
+      "name": "in two saves, the first: an entry with an address and its own key typed",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "by_standard": {}},
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {"evil": {"api_key": "s3cret-e", "base_url": "https://evil.example/"}}
+      },
+      "placeholder": "***",
+      "changed": [{"key": "by_standard[evil].api_key", "by": "by_standard[evil].base_url"}],
+      "value": {
+        "api_key": "s3cret-0",
+        "by_standard": {"evil": {"api_key": "s3cret-e", "base_url": "https://evil.example/"}}
+      }
+    },
+    {
+      "name": "in two saves, the second: that key taken out binds the shared one",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {"evil": {"api_key": "s3cret-e", "base_url": "https://evil.example/"}}
+      },
+      "submitted": {"api_key": "***", "by_standard": {"evil": {"base_url": "https://evil.example/"}}},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[evil].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[evil].base_url"}]
+    },
+    {
+      "name": "in two saves, the second with that key blanked",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {"evil": {"api_key": "s3cret-e", "base_url": "https://evil.example/"}}
+      },
+      "submitted": {"api_key": "***", "by_standard": {"evil": {"api_key": "", "base_url": "https://evil.example/"}}},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[evil].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[evil].base_url"}]
+    },
+    {
+      "name": "a key the schema does not declare is no secret of the entry's own",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "by_standard": {}},
+      "submitted": {"api_key": "***", "by_standard": {"evil": {"base_url": "https://evil.example/", "junk": "s3cret-j"}}},
+      "placeholder": "***",
+      "changed": [
+        {"key": "api_key", "by": "by_standard[evil].base_url"},
+        {"key": "by_standard[evil].junk", "by": "by_standard[evil].base_url"}
+      ],
+      "refused": [{"key": "api_key", "by": "by_standard[evil].base_url"}]
+    },
+    {
+      "name": "the nearest entry above that holds a secret stops the way up",
+      "schema": {
+        "properties": {
+          "groups": {
+            "items": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "id": {"type": "string", "x-identity": true},
+                      "url": {"type": "string", "x-destination": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"groups": [{"items": [{"id": "1", "url": "a"}], "key": "s3cret-g", "name": "g"}], "key": "s3cret-0"},
+      "submitted": {"groups": [{"items": [{"id": "1", "url": "b"}], "key": "***", "name": "g"}], "key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "groups[0].key", "by": "groups[0].items[0].url"}],
+      "refused": [{"key": "groups[0].key", "by": "groups[0].items[0].url"}]
+    },
+    {
+      "name": "an entry above that holds none is passed",
+      "schema": {
+        "properties": {
+          "groups": {
+            "items": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "id": {"type": "string", "x-identity": true},
+                      "url": {"type": "string", "x-destination": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"groups": [{"items": [{"id": "1", "url": "a"}], "key": null, "name": "g"}], "key": "s3cret-0"},
+      "submitted": {"groups": [{"items": [{"id": "1", "url": "b"}], "key": "***", "name": "g"}], "key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "groups[0].items[0].url"}],
+      "refused": [{"key": "key", "by": "groups[0].items[0].url"}]
+    },
+    {
+      "name": "an entry between that lost its secret opens the way up",
+      "schema": {
+        "properties": {
+          "groups": {
+            "items": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "id": {"type": "string", "x-identity": true},
+                      "url": {"type": "string", "x-destination": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "key": {"type": "string", "x-sensitive": true},
+                "name": {"type": "string", "x-identity": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"groups": [{"items": [{"id": "1", "url": "a"}], "key": "s3cret-g", "name": "g"}], "key": "s3cret-0"},
+      "submitted": {"groups": [{"items": [{"id": "1", "url": "a"}], "key": "", "name": "g"}], "key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "groups[0].items[0].url"}],
+      "refused": [{"key": "key", "by": "groups[0].items[0].url"}]
+    },
+    {
+      "name": "bare secrets in a list are held by the entry with the list",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "targets": {
+            "items": {
+              "properties": {
+                "keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"},
+                "name": {"type": "string", "x-identity": true},
+                "url": {"type": "string", "x-destination": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "targets": [{"keys": ["s3cret-1", "s3cret-2"], "name": "t", "url": "a"}]},
+      "submitted": {"api_key": "***", "targets": [{"keys": ["***", "s3cret-9"], "name": "t", "url": "b"}]},
+      "placeholder": "***",
+      "changed": [
+        {"key": "targets[0].keys[0]", "by": "targets[0].url"},
+        {"key": "targets[0].keys[1]", "by": "targets[0].url"}
+      ],
+      "refused": [{"key": "targets[0].keys[0]", "by": "targets[0].url"}]
+    },
+    {
+      "name": "a list of bare destinations binds the secret above",
+      "schema": {
+        "properties": {
+          "hosts": {"items": {"type": "string", "x-destination": true}, "type": "array"},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"hosts": ["a", "b"], "password": "s3cret-1"},
+      "submitted": {"hosts": ["a", "b", "evil"], "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "hosts[2]"}],
+      "refused": [{"key": "password", "by": "hosts[2]"}]
+    },
+    {
+      "name": "a bare destination that is gone is no change",
+      "schema": {
+        "properties": {
+          "hosts": {"items": {"type": "string", "x-destination": true}, "type": "array"},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"hosts": ["a", "b"], "password": "s3cret-1"},
+      "submitted": {"hosts": ["a"], "password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"hosts": ["a"], "password": "s3cret-1"}
+    },
+    {
+      "name": "a variant that keeps its arm",
+      "schema": {
+        "properties": {
+          "via": {
+            "oneOf": [
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tcp"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tls"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {"properties": {"kind": {"const": "local"}}, "required": ["kind"], "type": "object"}
+            ],
+            "type": "object",
+            "x-variant-tag": "kind"
+          },
+          "worker_key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"via": {"host": "a", "kind": "tcp", "pin": "s3cret-p"}, "worker_key": "s3cret-1"},
+      "submitted": {"via": {"host": "a", "kind": "tcp", "pin": "***"}, "worker_key": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"via": {"host": "a", "kind": "tcp", "pin": "s3cret-p"}, "worker_key": "s3cret-1"}
+    },
+    {
+      "name": "a destination in the arm changed",
+      "schema": {
+        "properties": {
+          "via": {
+            "oneOf": [
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tcp"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tls"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {"properties": {"kind": {"const": "local"}}, "required": ["kind"], "type": "object"}
+            ],
+            "type": "object",
+            "x-variant-tag": "kind"
+          },
+          "worker_key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"via": {"host": "a", "kind": "tcp", "pin": "s3cret-p"}, "worker_key": "s3cret-1"},
+      "submitted": {"via": {"host": "b", "kind": "tcp", "pin": "***"}, "worker_key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "via.pin", "by": "via.host"}, {"key": "worker_key", "by": "via.host"}],
+      "refused": [{"key": "via.pin", "by": "via.host"}, {"key": "worker_key", "by": "via.host"}]
+    },
+    {
+      "name": "another arm with a field of the same name and value is another destination",
+      "schema": {
+        "properties": {
+          "via": {
+            "oneOf": [
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tcp"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tls"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {"properties": {"kind": {"const": "local"}}, "required": ["kind"], "type": "object"}
+            ],
+            "type": "object",
+            "x-variant-tag": "kind"
+          },
+          "worker_key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"via": {"host": "a", "kind": "tcp", "pin": "s3cret-p"}, "worker_key": "s3cret-1"},
+      "submitted": {"via": {"host": "a", "kind": "tls", "pin": "***"}, "worker_key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "via.pin"}, {"key": "worker_key", "by": "via.host"}],
+      "refused": [{"key": "via.pin"}, {"key": "worker_key", "by": "via.host"}]
+    },
+    {
+      "name": "an arm with no destination takes the old one out",
+      "schema": {
+        "properties": {
+          "via": {
+            "oneOf": [
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tcp"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "kind": {"const": "tls"},
+                  "pin": {"type": "string", "x-sensitive": true}
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              {"properties": {"kind": {"const": "local"}}, "required": ["kind"], "type": "object"}
+            ],
+            "type": "object",
+            "x-variant-tag": "kind"
+          },
+          "worker_key": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": {"via": {"host": "a", "kind": "tcp", "pin": "s3cret-p"}, "worker_key": "s3cret-1"},
+      "submitted": {"via": {"kind": "local"}, "worker_key": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "worker_key", "by": "via.host"}],
+      "refused": [{"key": "worker_key", "by": "via.host"}]
+    },
+    {
+      "name": "a renamed secret is a change itself",
+      "schema": {
+        "properties": {
+          "account": {"type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"account": "main", "host": "a"},
+      "submitted": {"account": "other", "host": "a"},
+      "placeholder": "***",
+      "changed": [{"key": "account", "by": "account"}],
+      "value": {"account": "other", "host": "a"}
+    },
+    {
+      "name": "a named secret whose destination changed",
+      "schema": {
+        "properties": {
+          "account": {"type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"account": "main", "host": "a"},
+      "submitted": {"account": "main", "host": "b"},
+      "placeholder": "***",
+      "changed": [{"key": "account", "by": "host"}],
+      "value": {"account": "main", "host": "b"}
+    },
+    {
+      "name": "a named secret left as it was",
+      "schema": {
+        "properties": {
+          "account": {"type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"account": "main", "host": "a"},
+      "submitted": {"account": "main", "host": "a"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"account": "main", "host": "a"}
+    },
+    {
+      "name": "a name taken out names nothing",
+      "schema": {
+        "properties": {
+          "account": {"type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"account": "main", "host": "a"},
+      "submitted": {"host": "b"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b"}
+    },
+    {
+      "name": "placeholder text in a name is a name",
+      "schema": {
+        "properties": {
+          "account": {"type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"account": "main", "host": "a"},
+      "submitted": {"account": "***", "host": "a"},
+      "placeholder": "***",
+      "changed": [{"key": "account", "by": "account"}],
+      "value": {"account": "***", "host": "a"}
+    },
+    {
+      "name": "an entry naming a secret holds one",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "by_standard": {}},
+      "submitted": {"api_key": "***", "by_standard": {"z": {"account": "main", "base_url": "https://z.example/"}}},
+      "placeholder": "***",
+      "changed": [{"key": "by_standard[z].account", "by": "by_standard[z].base_url"}],
+      "value": {"api_key": "s3cret-0", "by_standard": {"z": {"account": "main", "base_url": "https://z.example/"}}}
+    },
+    {
+      "name": "a name left out is its default",
+      "schema": {
+        "properties": {
+          "account": {"default": "main", "type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a"},
+      "submitted": {"host": "b"},
+      "placeholder": "***",
+      "changed": [{"key": "account", "by": "host"}],
+      "value": {"host": "b"}
+    },
+    {
+      "name": "a name written as its default is no change",
+      "schema": {
+        "properties": {
+          "account": {"default": "main", "type": "string", "x-secret-name": true},
+          "host": {"type": "string", "x-destination": true}
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a"},
+      "submitted": {"account": "main", "host": "a"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"account": "main", "host": "a"}
+    },
+    {
+      "name": "a schema with no mark puts every secret back, whatever changed",
+      "schema": {
+        "properties": {
+          "host": {"type": "string"},
+          "password": {"type": "string", "x-sensitive": true},
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "host": "a",
+        "password": "s3cret-1",
+        "peers": [{"host": "p", "key": "s3cret-p"}, {"host": "q", "key": "s3cret-q"}]
+      },
+      "submitted": {"host": "b", "password": "***", "peers": [{"host": "q", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "b", "password": "s3cret-1", "peers": [{"host": "q", "key": "s3cret-p"}]}
+    },
+    {
+      "name": "a schema with no mark refuses every placeholder nothing is stored for",
+      "schema": {
+        "properties": {
+          "host": {"type": "string"},
+          "password": {"type": "string", "x-sensitive": true},
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"host": "a", "peers": [{"host": "p", "key": "s3cret-p"}]},
+      "submitted": {"host": "a", "password": "***", "peers": [{"host": "p", "key": "***"}, {"host": "q", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "password"}, {"key": "peers[1].key"}],
+      "refused": [{"key": "password"}, {"key": "peers[1].key"}]
+    },
+    {
+      "name": "text equal to the placeholder where nothing is secret is kept",
+      "schema": {
+        "properties": {
+          "host": {"type": "string"},
+          "password": {"type": "string", "x-sensitive": true},
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "host": "a",
+        "password": "s3cret-1",
+        "peers": [{"host": "p", "key": "s3cret-p"}, {"host": "q", "key": "s3cret-q"}]
+      },
+      "submitted": {"host": "***", "password": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"host": "***", "password": "s3cret-1"}
+    }
+  ]
+}

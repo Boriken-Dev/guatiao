@@ -1178,12 +1178,12 @@ fn first_repeat(elements: &[Value]) -> Option<usize> {
 }
 
 /// `key[i]`, for an element an error reports.
-fn at_index(key: &str, i: usize) -> String {
+pub(super) fn at_index(key: &str, i: usize) -> String {
     format!("{key}[{i}]")
 }
 
 /// `key.name`, or `name` alone at the root, for the key an error reports.
-fn nested(key: &str, name: &str) -> String {
+pub(super) fn nested(key: &str, name: &str) -> String {
     if key.is_empty() {
         name.to_string()
     } else {

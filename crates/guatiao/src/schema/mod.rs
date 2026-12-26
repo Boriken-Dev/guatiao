@@ -102,6 +102,7 @@ pub mod doc;
 // layers: the `x-merge` annotation. Here rather than under the merge
 // because the merge touches values only — it is this side that
 // knows both halves. A `//` comment, never a `///`.
+mod destinations;
 mod differences;
 pub mod merge;
 mod pattern;
@@ -113,12 +114,13 @@ pub mod vocab;
 
 pub use build::{ArmBuilder, Extras, FieldBuilder, KindBuilder, SchemaBuilder};
 pub use describe::Schema;
+pub use destinations::{Bound, destinations_changed};
 pub use differences::{
     Difference, differences, differences_in, differences_value, differences_value_in,
 };
 pub use doc::{DocError, SchemaDoc};
 pub use read::{ArmRef, ChoiceRef, Destination, FieldRef, Kind as KindRef, SchemaRef};
-pub use redact::{redact, redact_in, unredact, unredact_in};
+pub use redact::{UnredactError, redact, redact_in, unredact, unredact_in};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
 

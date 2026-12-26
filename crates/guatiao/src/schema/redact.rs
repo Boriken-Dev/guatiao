@@ -22,11 +22,24 @@
 //! holds the placeholder wherever the person left a secret alone.
 //! [`unredact`] is the other half: it puts the stored secrets back before
 //! the submitted value is checked and kept.
+//!
+//! **A stored secret does not follow a changed destination.** Somebody who
+//! may edit a form but not read its password could otherwise change the
+//! host beside it and have the password sent there. A field marked
+//! `x-destination` binds the secrets of its entry, and [`unredact`] refuses
+//! to put one back when it changed. What binds what is in
+//! [`destinations`](super::destinations_changed)' module; what this does
+//! not protect is the first thing [`unredact`] says.
 
 #![forbid(unsafe_code)]
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use super::destinations::{Bound, changes, entry_at, field_at, has_content, pairs};
 use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
-use super::validate::accepts;
+use super::validate::{accepts, at_index};
 use super::vocab;
 use crate::value::alloc::Alloc;
 use crate::value::convert::{ToValue, TryAsRef};
@@ -344,7 +357,26 @@ impl Redactor<'_> {
     }
 }
 
-/// `submitted` with the secrets a form left untouched put back from `stored`.
+/// `submitted` with the secrets a form left untouched put back from `stored`,
+/// unless a destination that binds one changed.
+///
+/// **What this does not protect.** It sees one schema, two values, and
+/// only what the schema marks:
+///
+/// - **A schema with no `x-destination` protects nothing.** Whoever may
+///   submit the form sends the stored password to a host of their choosing.
+/// - **Another provider.** When the configuration belongs to a provider the
+///   form can change, refuse every placeholder yourself: the new schema need
+///   not even call the key a secret.
+/// - **A secret kept apart from the settings**, in a store or behind a
+///   reference shown as it is, leaves no placeholder to refuse. Ask
+///   [`destinations_changed`](super::destinations_changed), marking a name
+///   kept in the settings `x-secret-name`.
+/// - **What a path names.** A certificate authority's file replaced in place
+///   is no change here.
+/// - **Who is asking.** It refuses for everybody. A host that lets somebody
+///   who may read the secret keep it on a change asks
+///   [`destinations_changed`](super::destinations_changed) and decides.
 ///
 /// The write-back half of [`redact`]. A form shows `stored` through
 /// [`redact`], the person edits it, and every secret they did not retype
@@ -365,12 +397,33 @@ impl Redactor<'_> {
 /// whole stored subtree. Every other position, a placeholder-looking text
 /// included, is kept as submitted.
 ///
-/// Positions pair by object key, by list index and by the selected arm of
-/// a variant: a variant whose discriminant the person changed pairs with
-/// nothing. A secret holding anything but `placeholder` is kept, since the
-/// person typed a new one; a secret missing from `submitted` stays missing.
-/// What the schema says about a union is read from `stored`, the value the
-/// form was made from, and from `submitted` where `stored` has nothing.
+/// # What pairs with what
+///
+/// Positions pair by object key, by the selected arm of a variant (one
+/// whose discriminant the person changed pairs with nothing) and, in a
+/// list, by the field its elements mark `x-identity`: an element that moved
+/// keeps its secrets, and one with no name, with a name another element of
+/// either list has too, or with a new name pairs with nothing. **A list whose
+/// elements mark no such field pairs by index**: with the first of three
+/// deleted, the other two take each their neighbour's secret, or are
+/// refused when a destination is marked, and two that change places keep
+/// each other's.
+///
+/// A secret holding anything but `placeholder` is kept, since the person
+/// typed a new one; a secret missing from `submitted` stays missing. What
+/// the schema says about a union is read from `stored`, the value the form
+/// was made from, and from `submitted` where `stored` has nothing.
+///
+/// # When a destination changed
+///
+/// A field marked `x-destination` binds the secrets of its entry (the whole
+/// document, a list's element or an open map's value), at any depth, and
+/// those of the entries below; an entry that holds no secret of its own
+/// binds the nearest entry above that holds one. A placeholder bound by a
+/// destination that changed, appeared or was taken out is refused: the
+/// secret is typed again, or the destination put back. A destination left
+/// out is its schema's `default`. `docs/encodings.md` states the rule for
+/// every language.
 ///
 /// `redact` then `unredact` with the form unchanged returns `stored`
 /// exactly. A `$ref` hides what it points to as it does for [`redact`]:
@@ -380,19 +433,17 @@ impl Redactor<'_> {
 ///
 /// # Errors
 ///
-/// [`ValueError::Unpaired`] when `placeholder` stands at a secret position
-/// `stored` has no value for (a key it lacks, a list it is too short for,
-/// another arm of a variant): the person cannot have meant the placeholder
-/// literally. The error does not name the position: a [`ValueError`] holds
-/// no text.
-/// [`ValueError::TooDeep`] for a value nested past `MAX_DEPTH`, and the
-/// allocator's refusal.
+/// [`UnredactError::Refused`] with **every** placeholder that cannot be put
+/// back, each with the destination that changed, or with none where
+/// `stored` has nothing at its position.
+/// [`UnredactError::Value`] holding [`ValueError::TooDeep`] for a value
+/// nested past `MAX_DEPTH`, and the allocator's refusal.
 pub fn unredact(
     schema: SchemaRef<'_>,
     submitted: &Value,
     stored: &Value,
     placeholder: &str,
-) -> Result<Value, ValueError> {
+) -> Result<Value, UnredactError> {
     unredact_in(schema, submitted, stored, placeholder, Alloc::rust())
 }
 
@@ -403,13 +454,97 @@ pub fn unredact_in(
     stored: &Value,
     placeholder: &str,
     alloc: Alloc,
-) -> Result<Value, ValueError> {
-    Unredactor { placeholder, alloc }.node(schema.as_value(), submitted, Some(stored), 0)
+) -> Result<Value, UnredactError> {
+    let schema = schema.as_value();
+    let restored = restore(schema, submitted, stored, placeholder, alloc)?;
+    if restored.left.is_empty() && restored.unpaired.is_empty() {
+        return Ok(restored.value);
+    }
+    let refused: Vec<Bound> = changes(schema, &restored, stored)?
+        .into_iter()
+        .filter(|found| found.left)
+        .map(|found| found.bound)
+        .collect();
+    if refused.is_empty() {
+        Ok(restored.value)
+    } else {
+        Err(UnredactError::Refused(refused))
+    }
+}
+
+/// Why [`unredact`] gave nothing back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnredactError {
+    /// The secrets to type again, all of them, in the document's order and
+    /// never empty. Paths only, no value.
+    Refused(Vec<Bound>),
+    /// The walk or the building failed.
+    Value(ValueError),
+}
+
+impl From<ValueError> for UnredactError {
+    fn from(e: ValueError) -> UnredactError {
+        UnredactError::Value(e)
+    }
+}
+
+impl core::fmt::Display for UnredactError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            UnredactError::Refused(list) => {
+                f.write_str("these secrets have to be typed again: ")?;
+                for (i, bound) in list.iter().enumerate() {
+                    let comma = if i == 0 { "" } else { ", " };
+                    write!(f, "{comma}{bound}")?;
+                }
+                Ok(())
+            }
+            UnredactError::Value(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl core::error::Error for UnredactError {}
+
+/// The submitted value with every placeholder that pairs put back, and
+/// where the placeholders were, spelled as an error spells a path.
+pub(super) struct Restored {
+    pub(super) value: Value,
+    /// Each one put back, and whether what `stored` holds there is
+    /// something.
+    pub(super) left: BTreeMap<String, bool>,
+    /// Each one nothing is stored for, still in `value`.
+    pub(super) unpaired: BTreeSet<String>,
+}
+
+/// Puts back every placeholder that pairs, whatever changed around it.
+pub(super) fn restore(
+    schema: &Value,
+    submitted: &Value,
+    stored: &Value,
+    placeholder: &str,
+    alloc: Alloc,
+) -> Result<Restored, ValueError> {
+    let mut walk = Unredactor {
+        placeholder,
+        alloc,
+        left: BTreeMap::new(),
+        unpaired: BTreeSet::new(),
+    };
+    let value = walk.node(schema, submitted, Some(stored), "", 0)?;
+    Ok(Restored {
+        value,
+        left: walk.left,
+        unpaired: walk.unpaired,
+    })
 }
 
 struct Unredactor<'p> {
     placeholder: &'p str,
     alloc: Alloc,
+    left: BTreeMap<String, bool>,
+    unpaired: BTreeSet<String>,
 }
 
 impl Unredactor<'_> {
@@ -419,21 +554,37 @@ impl Unredactor<'_> {
 
     /// A secret position: the stored value when the person left the
     /// placeholder, what they typed otherwise.
-    fn resolve(&self, submitted: &Value, stored: Option<&Value>) -> Result<Value, ValueError> {
+    fn resolve(
+        &mut self,
+        submitted: &Value,
+        stored: Option<&Value>,
+        at: &str,
+    ) -> Result<Value, ValueError> {
         if TryAsRef::<str>::try_as_ref(submitted) != Some(self.placeholder) {
             return self.keep(submitted);
         }
         match stored {
-            Some(stored) => self.keep(stored),
-            None => Err(ValueError::Unpaired),
+            Some(stored) => {
+                self.left.insert(at.to_string(), has_content(stored));
+                self.keep(stored)
+            }
+            None => {
+                self.unpaired.insert(at.to_string());
+                self.keep(submitted)
+            }
         }
     }
 
     /// Where no part of the schema tells what is in the value, [`redact`]
     /// kept a scalar and hid a container.
-    fn fallback(&self, submitted: &Value, stored: Option<&Value>) -> Result<Value, ValueError> {
+    fn fallback(
+        &mut self,
+        submitted: &Value,
+        stored: Option<&Value>,
+        at: &str,
+    ) -> Result<Value, ValueError> {
         if is_container(stored.unwrap_or(submitted)) {
-            self.resolve(submitted, stored)
+            self.resolve(submitted, stored, at)
         } else {
             self.keep(submitted)
         }
@@ -444,34 +595,39 @@ impl Unredactor<'_> {
     /// [`redact`] saw there decides what the schema meant: `stored`, or
     /// `submitted` for a position `stored` lacks.
     fn node(
-        &self,
+        &mut self,
         schema: &Value,
         submitted: &Value,
         stored: Option<&Value>,
+        at: &str,
         depth: u32,
     ) -> Result<Value, ValueError> {
         if depth >= MAX_DEPTH {
             return Err(ValueError::TooDeep);
         }
         if marks_secret(schema, depth) {
-            return self.resolve(submitted, stored);
+            return self.resolve(submitted, stored, at);
         }
         let shape = stored.unwrap_or(submitted);
         let kind = Kind::read(Some(schema));
         match kind {
             Kind::List { items, .. } => {
                 if TryAsRef::<List>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored);
+                    return self.fallback(submitted, stored, at);
                 }
                 let Some(elements) = TryAsRef::<List>::try_as_ref(submitted) else {
                     return self.keep(submitted);
                 };
-                let paired = stored.and_then(TryAsRef::<List>::try_as_ref);
+                let paired = stored
+                    .and_then(TryAsRef::<List>::try_as_ref)
+                    .map_or(&[][..], |list| &list[..]);
                 let mut out = List::new_in(self.alloc);
-                for (i, element) in elements.iter().enumerate() {
-                    let counterpart = paired.and_then(|l| l.get(i));
+                let pairs = pairs(items, &elements[..], paired)?;
+                for (i, (element, pair)) in elements.iter().zip(pairs).enumerate() {
+                    let counterpart = pair.map(|p| &paired[p]);
+                    let at = at_index(at, i);
                     out.push_in(
-                        self.node(items, element, counterpart, depth + 1)?,
+                        self.node(items, element, counterpart, &at, depth + 1)?,
                         self.alloc,
                     )?;
                 }
@@ -479,7 +635,7 @@ impl Unredactor<'_> {
             }
             Kind::Tuple(owner) => {
                 if TryAsRef::<List>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored);
+                    return self.fallback(submitted, stored, at);
                 }
                 let Some(elements) = TryAsRef::<List>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -489,9 +645,12 @@ impl Unredactor<'_> {
                 let mut out = List::new_in(self.alloc);
                 for (i, element) in elements.iter().enumerate() {
                     let counterpart = paired.and_then(|l| l.get(i));
+                    let at = at_index(at, i);
                     let restored = match positions.get(i) {
-                        Some(position) => self.node(position, element, counterpart, depth + 1)?,
-                        None => self.fallback(element, counterpart)?,
+                        Some(position) => {
+                            self.node(position, element, counterpart, &at, depth + 1)?
+                        }
+                        None => self.fallback(element, counterpart, &at)?,
                     };
                     out.push_in(restored, self.alloc)?;
                 }
@@ -499,18 +658,26 @@ impl Unredactor<'_> {
             }
             Kind::MapOf(owner) | Kind::Map(owner) => {
                 if TryAsRef::<Map>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored);
+                    return self.fallback(submitted, stored, at);
                 }
                 let Some(map) = TryAsRef::<Map>::try_as_ref(submitted) else {
                     return self.keep(submitted);
                 };
                 let extra = undeclared(owner);
                 let paired = stored.and_then(TryAsRef::<Map>::try_as_ref);
-                self.entries(map, paired, depth, |key, _| declared_part(kind, extra, key))
+                // As an error spells it: `at.key` in an object that declares
+                // fields, `at[key]` in one whose keys are data.
+                let spell = match kind {
+                    Kind::MapOf(_) => entry_at,
+                    _ => field_at,
+                };
+                self.entries(map, paired, at, spell, depth, |key, _| {
+                    declared_part(kind, extra, key)
+                })
             }
             Kind::Variant { tag, .. } => {
                 if TryAsRef::<Map>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored);
+                    return self.fallback(submitted, stored, at);
                 }
                 let Some(map) = TryAsRef::<Map>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -527,7 +694,7 @@ impl Unredactor<'_> {
                                 == Some(self.placeholder))
                 });
                 let arm = chosen_arm(kind, tag, map);
-                self.entries(map, paired, depth, |key, entry| {
+                self.entries(map, paired, at, field_at, depth, |key, entry| {
                     variant_part(tag, arm, key, entry)
                 })
             }
@@ -539,21 +706,21 @@ impl Unredactor<'_> {
                     .filter(|arm| accepts(arm, shape))
                     .collect();
                 let Some((first, rest)) = accepting.split_first() else {
-                    return self.fallback(submitted, stored);
+                    return self.fallback(submitted, stored, at);
                 };
                 if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
-                    return self.resolve(submitted, stored);
+                    return self.resolve(submitted, stored, at);
                 }
                 // Arms that would redact `shape` differently hid it whole.
                 let hidden = redact_node(first, shape, self.placeholder, self.alloc)?;
                 for arm in rest {
                     if redact_node(arm, shape, self.placeholder, self.alloc)? != hidden {
-                        return self.resolve(submitted, stored);
+                        return self.resolve(submitted, stored, at);
                     }
                 }
-                self.node(first, submitted, stored, depth + 1)
+                self.node(first, submitted, stored, at, depth + 1)
             }
-            Kind::Unknown(vocab::REF) => self.resolve(submitted, stored),
+            Kind::Unknown(vocab::REF) => self.resolve(submitted, stored, at),
             Kind::Null
             | Kind::Bool
             | Kind::Int { .. }
@@ -562,35 +729,38 @@ impl Unredactor<'_> {
             | Kind::Bytes
             | Kind::Enum(_)
             | Kind::Unknown(_)
-            | Kind::Missing => self.fallback(submitted, stored),
+            | Kind::Missing => self.fallback(submitted, stored, at),
         }
     }
 
     /// A map's entries, each treated as `part` says for its key and value,
     /// and paired with the entry of `stored` under the same key.
     fn entries<'s>(
-        &self,
+        &mut self,
         map: &Map,
         stored: Option<&Map>,
+        at: &str,
+        spell: fn(&str, &str) -> String,
         depth: u32,
         part: impl Fn(&str, &Value) -> Part<'s>,
     ) -> Result<Value, ValueError> {
         let mut out = Map::new_in(self.alloc);
         for entry in map {
             let counterpart = stored.and_then(|m| m.get(entry.key()));
+            let at = spell(at, entry.key());
             let child = match part(entry.key(), entry.value()) {
                 // Kept as text, but a stored value that was not text was
                 // hidden in its place.
                 Part::Keep => match counterpart {
                     Some(c) if TryAsRef::<str>::try_as_ref(c).is_none() => {
-                        self.resolve(entry.value(), counterpart)?
+                        self.resolve(entry.value(), counterpart, &at)?
                     }
                     _ => self.keep(entry.value())?,
                 },
                 Part::Described(schema) => {
-                    self.node(schema, entry.value(), counterpart, depth + 1)?
+                    self.node(schema, entry.value(), counterpart, &at, depth + 1)?
                 }
-                Part::Hide => self.resolve(entry.value(), counterpart)?,
+                Part::Hide => self.resolve(entry.value(), counterpart, &at)?,
             };
             out.set_in(entry.key(), child, self.alloc)?;
         }

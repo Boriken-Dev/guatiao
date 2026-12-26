@@ -9,9 +9,9 @@
 
 use guatiao::schema::build::{ArmBuilder, FieldBuilder, KindBuilder, SchemaBuilder};
 use guatiao::schema::read::SchemaRef;
-use guatiao::schema::{inline_refs, redact, unredact};
+use guatiao::schema::{Bound, UnredactError, inline_refs, redact, unredact};
 use guatiao::value::convert::TryAsRef;
-use guatiao::{List, Map, Value, ValueError};
+use guatiao::{List, Map, Value};
 
 const HIDDEN: &str = "***";
 
@@ -400,7 +400,7 @@ fn a_discriminant_that_is_not_text_is_hidden() {
     assert!(is_text(at(&out, &["auth", "kind"]), HIDDEN));
 }
 
-fn unredacted(schema: &Value, submitted: &Value, stored: &Value) -> Result<Value, ValueError> {
+fn unredacted(schema: &Value, submitted: &Value, stored: &Value) -> Result<Value, UnredactError> {
     unredact(SchemaRef::new(schema).unwrap(), submitted, stored, HIDDEN)
 }
 
@@ -491,6 +491,15 @@ fn text_equal_to_the_placeholder_where_nothing_is_secret_is_kept() {
     assert!(is_text(at(&out, &["tls", "ca"]), HIDDEN));
 }
 
+/// The refusal of placeholders nothing is stored for.
+fn unpaired(keys: &[&str]) -> Result<Value, UnredactError> {
+    let bound = |key: &&str| Bound {
+        key: key.to_string(),
+        by: None,
+    };
+    Err(UnredactError::Refused(keys.iter().map(bound).collect()))
+}
+
 #[test]
 fn a_placeholder_with_nothing_stored_is_refused() {
     let schema = schema();
@@ -498,7 +507,7 @@ fn a_placeholder_with_nothing_stored_is_refused() {
     // A key the stored value lacks.
     let bare = map(vec![("name", text("srv"))]);
     let form = map(vec![("password", text(HIDDEN))]);
-    assert_eq!(unredacted(&schema, &form, &bare), Err(ValueError::Unpaired));
+    assert_eq!(unredacted(&schema, &form, &bare), unpaired(&["password"]));
 
     // A list longer than the stored one: a peer added in the form.
     let mut peers = Vec::new();
@@ -508,7 +517,7 @@ fn a_placeholder_with_nothing_stored_is_refused() {
     let form = map(vec![("peers", list(peers))]);
     assert_eq!(
         unredacted(&schema, &form, &stored),
-        Err(ValueError::Unpaired)
+        unpaired(&["peers[2].secret"])
     );
 
     // Another arm: the person switched the variant but kept the mask.
@@ -518,7 +527,7 @@ fn a_placeholder_with_nothing_stored_is_refused() {
     )]);
     assert_eq!(
         unredacted(&schema, &form, &stored),
-        Err(ValueError::Unpaired)
+        unpaired(&["auth.token"])
     );
 
     // A new typed secret in a position nothing is stored for is fine.
