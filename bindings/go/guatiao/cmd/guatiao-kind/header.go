@@ -29,7 +29,9 @@ type cSlot struct {
 	ret    string
 	params []cParam
 	// lent are the arguments the field's comment calls lent.
-	lent      map[string]bool
+	lent map[string]bool
+	// nullable are the borrowed values a description says may be none.
+	nullable  map[string]bool
 	sensitive bool
 }
 
@@ -101,6 +103,8 @@ func readTable(header, name string) (*cTable, error) {
 		}
 		slot.since = since
 		slot.lent = map[string]bool{}
+		// A header does not say a value may be none: //guatiao:nullable does.
+		slot.nullable = map[string]bool{}
 		if m := lentRe.FindStringSubmatch(f.comment); m != nil {
 			for _, arg := range tickRe.FindAllStringSubmatch(m[1], -1) {
 				slot.lent[arg[1]] = true

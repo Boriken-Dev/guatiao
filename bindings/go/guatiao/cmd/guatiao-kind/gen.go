@@ -425,6 +425,8 @@ type arg struct {
 	class   string // ValueClass, MapClass, ListClass
 	view    string // "", Ref, MapRef, ListRef, Value
 	objKind string
+	// A borrowed value that may be no value at all: nil crosses as a null pointer.
+	nullable bool
 }
 
 type answer struct {
@@ -601,6 +603,12 @@ func (p *pkgInfo) plan(k *kindDecl, t *cTable) (*kindPlan, error) {
 			a, err := p.argOf(cp, m.params[j], cs.lent[cp.name], m.file)
 			if err != nil {
 				return nil, fmt.Errorf("%s, %s: %w", where(cs.name), cp.name, err)
+			}
+			if words, marked := dirs["nullable"]; cs.nullable[cp.name] || marked && slices.Contains(words, m.params[j].name) {
+				if a.kind != aBorrow || a.class != "ValueClass" {
+					return nil, fmt.Errorf("%s, %s: only a borrowed value may be null", where(cs.name), cp.name)
+				}
+				a.nullable = true
 			}
 			sp.args = append(sp.args, a)
 		}
@@ -1094,7 +1102,11 @@ func (p *pkgInfo) emitCall(b *bytes.Buffer, k *kindPlan, s *slotPlan) {
 			cargs = append(cargs, fmt.Sprintf("%s(%s)", cgoScalars[a.cType], name))
 		case aBorrow, aLend, aTake:
 			fn := map[argKind]string{aBorrow: "Borrow", aLend: "Lend", aTake: "Take"}[a.kind]
-			fmt.Fprintf(b, "\tp%d, err := c.%s(%s, %s.%s)\n\tif err != nil {\n\t\t%s\n\t}\n", i, fn, name, gt, a.class, fail)
+			if a.nullable {
+				fmt.Fprintf(b, "\tp%d, err := c.BorrowNullable(%s)\n\tif err != nil {\n\t\t%s\n\t}\n", i, name, fail)
+			} else {
+				fmt.Fprintf(b, "\tp%d, err := c.%s(%s, %s.%s)\n\tif err != nil {\n\t\t%s\n\t}\n", i, fn, name, gt, a.class, fail)
+			}
 			cargs = append(cargs, fmt.Sprintf("p%d", i))
 		case aObjLend:
 			fmt.Fprintf(b, "\tp%d, err := c.LendObject(%s, %s)\n\tif err != nil {\n\t\t%s\n\t}\n", i, name, a.objKind, fail)
@@ -1213,11 +1225,20 @@ func (p *pkgInfo) emitServe(b *bytes.Buffer, k *kindPlan, s *slotPlan) {
 			fmt.Fprintf(b, "\t\t%s := %s(a%d)\n", v, a.goType, i)
 		case aBorrow, aLend:
 			fn := map[argKind]string{aBorrow: "Borrowed", aLend: "Lent"}[a.kind]
+			if a.view == "" && a.nullable {
+				// No value at all leaves the Go value its zero.
+				fmt.Fprintf(b, "\t\tvar %s %s\n\t\tif a%d != nil {\n\t\t\tif err := s.Decode(a%d, %s.%s, false, &%s); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n", v, a.goType, i, i, gt, a.class, v)
+				return
+			}
 			if a.view == "" {
 				fmt.Fprintf(b, "\t\tvar %s %s\n\t\tif err := s.Decode(a%d, %s.%s, false, &%s); err != nil {\n\t\t\treturn err\n\t\t}\n", v, a.goType, i, gt, a.class, v)
 				return
 			}
-			fmt.Fprintf(b, "\t\tr%d, err := s.%s(a%d, %s.%s)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n", i, fn, i, gt, a.class)
+			if a.nullable {
+				fmt.Fprintf(b, "\t\tr%d, err := s.BorrowedNullable(a%d)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n", i, i)
+			} else {
+				fmt.Fprintf(b, "\t\tr%d, err := s.%s(a%d, %s.%s)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n", i, fn, i, gt, a.class)
+			}
 			switch a.view {
 			case "Ref":
 				fmt.Fprintf(b, "\t\t%s := r%d\n", v, i)

@@ -7,6 +7,8 @@ package guatiao
 import (
 	"reflect"
 	"testing"
+
+	"github.com/Boriken-Dev/guatiao/bindings/go/guatiao/internal/native"
 )
 
 // A list a served method borrows crosses as a map does: the caller passes
@@ -65,5 +67,47 @@ func TestAListBorrowedIsReadAndLeftAsItWas(t *testing.T) {
 	})
 	if st != uint32(NullArgument) {
 		t.Fatalf("status %d for a null list, want %d", st, NullArgument)
+	}
+}
+
+// A borrowed value given nothing: Borrow builds a null value, and only
+// BorrowNullable sends no value at all. Served, a null pointer is refused
+// where the value is not nullable and is the zero Ref where it is.
+func TestNothingBorrowedIsANullValueAndNoValueOnlyWhereNullable(t *testing.T) {
+	c := &Call{}
+	defer func() {
+		for _, f := range c.after {
+			f()
+		}
+	}()
+	for _, nothing := range []any{nil, Ref{}} {
+		p, err := c.Borrow(nothing, ValueClass)
+		if err != nil || p == nil {
+			t.Fatalf("Borrow(%#v) = %v, %v", nothing, p, err)
+		}
+		if tag := Tag(native.Tag(p)); tag != TagNull {
+			t.Fatalf("Borrow(%#v) is a %s", nothing, tag)
+		}
+		if p, err := c.BorrowNullable(nothing); err != nil || p != nil {
+			t.Fatalf("BorrowNullable(%#v) = %v, %v", nothing, p, err)
+		}
+	}
+	d := newKindDesc(KindSpec{Name: "keeper", Slots: []SlotSpec{{Name: "keep"}}})
+	st := serve(d, 0, nil, 0, func(s *Served) error {
+		_, err := s.Borrowed(nil, ValueClass)
+		return err
+	})
+	if st != uint32(NullArgument) {
+		t.Fatalf("status %d for a null value, want %d", st, NullArgument)
+	}
+	var zero bool
+	st = serve(d, 0, nil, 0, func(s *Served) error {
+		r, err := s.BorrowedNullable(nil)
+		zero = r.IsZero()
+		s.Ran()
+		return err
+	})
+	if st != 0 || !zero {
+		t.Fatalf("status %d, zero %v for no value where it may be none", st, zero)
 	}
 }

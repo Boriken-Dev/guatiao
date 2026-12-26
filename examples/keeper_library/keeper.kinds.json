@@ -1,0 +1,45 @@
+{
+  "kinds": [
+    {
+      "name": "keeper",
+      "floor_hash": 2387063185,
+      "object": false,
+      "doc": "Says which value it was lent for the call.",
+      "slots": [
+        {
+          "name": "keep",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "value",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "What it was given, as text."
+        },
+        {
+          "name": "keep_if",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "value",
+              "type": "value",
+              "pass": "borrowed",
+              "nullable": true
+            }
+          ],
+          "answer": {
+            "type": "text"
+          },
+          "doc": "What it was given, as text, or that it was given nothing."
+        }
+      ]
+    }
+  ]
+}

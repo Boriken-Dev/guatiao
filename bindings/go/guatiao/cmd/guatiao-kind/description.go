@@ -42,6 +42,8 @@ type argDescription struct {
 	Type string `json:"type"`
 	Pass string `json:"pass"`
 	Kind string `json:"kind"`
+	// A borrowed value that may be no value at all.
+	Nullable bool `json:"nullable"`
 	// The record a records argument lends, Rust's and C's alone.
 	Record string `json:"record"`
 }
@@ -164,7 +166,7 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 	t := &cTable{name: table, floorHash: found.FloorHash, generations: found.Generations, object: found.Object}
 	for _, s := range found.Slots {
 		where := kind + "." + s.Name
-		slot := cSlot{name: s.Name, since: s.since(), ret: "guatiao_status", lent: map[string]bool{}, sensitive: s.Sensitive,
+		slot := cSlot{name: s.Name, since: s.since(), ret: "guatiao_status", lent: map[string]bool{}, nullable: map[string]bool{}, sensitive: s.Sensitive,
 			params: []cParam{{typ: "void *", name: "ctx"}}}
 		for _, a := range s.Args {
 			typ, err := cArg(a, where)
@@ -174,6 +176,9 @@ func describedTable(doc *kindsDocument, kind, table string) (*cTable, error) {
 			name := cName(a.Name, s.Args)
 			if a.Pass == "lent" && cTrees[a.Type] != "" {
 				slot.lent[name] = true
+			}
+			if a.Nullable {
+				slot.nullable[name] = true
 			}
 			slot.params = append(slot.params, cParam{typ: typ, name: name})
 		}

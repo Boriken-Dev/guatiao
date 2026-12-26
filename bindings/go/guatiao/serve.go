@@ -174,16 +174,23 @@ func wrapRef(r Ref, class TreeClass) any {
 }
 
 // Borrowed is a borrowed tree argument as a read-only view valid for the
-// call: a Ref, MapRef or ListRef as class says. A null value is the zero
-// Ref; a null map or list is ErrNullArgument.
+// call: a Ref, MapRef or ListRef as class says. A null pointer is
+// ErrNullArgument: only a nullable value may be none (BorrowedNullable).
 func (s *Served) Borrowed(p unsafe.Pointer, class TreeClass) (Ref, error) {
 	if p == nil {
-		if class == ValueClass {
-			return Ref{}, nil
-		}
 		return Ref{}, &Error{Status: NullArgument, Message: "the " + class.String() + " argument is null"}
 	}
 	return s.view(s.nodeOver(p, class), nil), nil
+}
+
+// BorrowedNullable is a borrowed value argument that may be no value at
+// all (`nullable` in a description): the zero Ref for a null pointer, else
+// as Borrowed makes it.
+func (s *Served) BorrowedNullable(p unsafe.Pointer) (Ref, error) {
+	if p == nil {
+		return Ref{}, nil
+	}
+	return s.Borrowed(p, ValueClass)
 }
 
 // Lent is a tree lent for the call as a writable view: what the method

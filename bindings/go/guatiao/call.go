@@ -171,17 +171,27 @@ func arm(node unsafe.Pointer, class TreeClass) (unsafe.Pointer, error) {
 	return native.Payload(node), nil
 }
 
-// Borrow is x for a borrowed tree argument (`const guatiao_value *` and
-// the like): a view as it is, plain data built for the call; nil x is a
-// null value.
-func (c *Call) Borrow(x any, class TreeClass) (unsafe.Pointer, error) {
-	if x == nil && class == ValueClass {
+// BorrowNullable is x for a borrowed value argument that may be no value
+// at all (`nullable` in a description, `Option<&Value>` in Rust): nil x, or
+// a zero Ref, is a null pointer; anything else is as Borrow makes it.
+func (c *Call) BorrowNullable(x any) (unsafe.Pointer, error) {
+	if x == nil {
 		return nil, nil
 	}
+	if r, ok := asRef(x); ok && r.o == nil {
+		return nil, nil
+	}
+	return c.Borrow(x, ValueClass)
+}
+
+// Borrow is x for a borrowed tree argument (`const guatiao_value *` and
+// the like): a view as it is, plain data built for the call; nil x, or a
+// zero Ref, is a null value.
+func (c *Call) Borrow(x any, class TreeClass) (unsafe.Pointer, error) {
+	if r, ok := asRef(x); ok && r.o == nil {
+		x = nil
+	}
 	if r, ok := asRef(x); ok {
-		if r.o == nil && class == ValueClass {
-			return nil, nil
-		}
 		node, err := r.requireNode()
 		if err != nil {
 			return nil, err

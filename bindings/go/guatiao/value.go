@@ -293,6 +293,10 @@ func (r Ref) Tag() Tag {
 // IsAbsent reports whether the node is absent.
 func (r Ref) IsAbsent() bool { return r.Tag() == TagAbsent }
 
+// IsZero reports whether r is the zero Ref, naming no tree at all: what a
+// served method gets for a nullable value argument given none.
+func (r Ref) IsZero() bool { return r.o == nil }
+
 // IsNull reports whether the node is null.
 func (r Ref) IsNull() bool { return r.Tag() == TagNull }
 
