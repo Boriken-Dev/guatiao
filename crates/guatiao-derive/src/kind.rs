@@ -4617,7 +4617,7 @@ mod tests {
             wrapped_text.contains("pub trait Pages : PagesOffers + Send + Sync"),
             "{wrapped_text}"
         );
-        // The trait itself no longer carries `has_slot`.
+        // `has_slot` is `PagesOffers`'s, not the trait's.
         let kind = wrapped
             .items
             .iter()
