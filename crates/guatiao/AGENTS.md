@@ -494,7 +494,11 @@ answers `None` for a string.
 Defaulting getters, mirroring the header's `static inline` helpers:
 `bool_or`, `int_or`, `float_or`, `str_or`, `bytes_or`. Iteration is the
 containers': `map.iter()`, `map.keys()`, `map.values()`, `list.iter()`.
-Structural comparison is `PartialEq` on both the node and the container.
+Structural comparison is `PartialEq` on both the node and the container; a
+map's keys count in their order. `Value::same_pairs(&other)` and
+`Map::same_pairs(&other)` ignore that order at every depth: compare a kept
+configuration with one that went through JSON, a page or a language whose
+maps sort their keys with them, never with `==`.
 `Dump(&v)` is a bounded `Debug` tree for diagnostics; a node or key in
 `Alloc::wiping()` prints `[sensitive]`.
 

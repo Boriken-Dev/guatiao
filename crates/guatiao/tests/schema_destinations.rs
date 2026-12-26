@@ -216,3 +216,31 @@ fn the_list_is_optional_and_only_for_a_refusal() {
     assert_eq!(status, Status::GUATIAO_ERR_WRONG_KIND);
     assert_eq!(error.tag(), Ok(Tag::GUATIAO_ABSENT));
 }
+
+/// A page may hand a marked table back with its keys in another order.
+#[test]
+fn a_destination_whose_keys_moved_has_not_changed() {
+    let schema = vectors::to_value(&serde_json::json!({
+        "type": "object",
+        "properties": {
+            "server": {"type": "object", "x-destination": true},
+            "password": {"type": "string", "x-sensitive": true},
+        },
+    }));
+    let settings = |server: [(&str, &str); 2], password: &str| {
+        let mut settings = Map::new();
+        settings.set("server", server.into_iter().collect::<Map>());
+        settings.set("password", password);
+        Value::from(settings)
+    };
+    let stored = settings([("host", "a.example"), ("ca", "one")], "stored");
+    let moved = settings([("ca", "one"), ("host", "a.example")], "****");
+    let changed = settings([("ca", "one"), ("host", "b.example")], "****");
+    let schema = SchemaRef::new(&schema).expect("a schema");
+    let restored = unredact(schema, &moved, &stored, "****").expect("nothing changed");
+    assert!(restored.same_pairs(&stored));
+    assert!(matches!(
+        unredact(schema, &changed, &stored, "****"),
+        Err(UnredactError::Refused(_))
+    ));
+}

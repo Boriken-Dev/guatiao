@@ -290,6 +290,13 @@ impl Value {
 }
 
 impl Value {
+    /// Whether both are the same value, whatever order the keys of a map
+    /// come in, at any depth: [`Map::same_pairs`](crate::Map::same_pairs)
+    /// for any value.
+    pub fn same_pairs(&self, other: &Value) -> bool {
+        crate::value::walk::same_pairs(crate::value::walk::Pair::Values(self, other))
+    }
+
     /// The stored nothing. Owns nothing, so it needs no allocator.
     pub fn null() -> Value {
         Value::blank(Tag::GUATIAO_NULL)
@@ -663,7 +670,8 @@ impl Default for Value {
 
 impl PartialEq for Value {
     /// Structural: the same kind and the same contents, whatever
-    /// allocator either side lives in, at any depth.
+    /// allocator either side lives in, at any depth. A map's keys count in
+    /// their order; [`Value::same_pairs`] ignores it.
     fn eq(&self, other: &Value) -> bool {
         crate::value::walk::equal(crate::value::walk::Pair::Values(self, other))
     }

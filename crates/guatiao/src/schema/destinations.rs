@@ -952,7 +952,8 @@ pub(super) fn changes(
 // --- comparing two destinations --------------------------------------------
 
 fn unchanged(counts: Destination, now: &Value, was: &Value) -> bool {
-    if now == was {
+    // A page or a format may hand a map back with its keys in another order.
+    if now.same_pairs(was) {
         return true;
     }
     if counts == Destination::Any {

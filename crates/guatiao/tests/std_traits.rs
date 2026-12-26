@@ -123,6 +123,36 @@ fn indexing_a_missing_key_panics_as_hashmap_does() {
 }
 
 #[test]
+fn the_same_pairs_in_another_order_are_the_same_at_every_depth() {
+    fn tree(keys: [&str; 3], last: i64) -> Map {
+        let mut tree = Map::new();
+        for key in keys {
+            let inner: Map = keys.iter().map(|k| (*k, 1)).collect();
+            let list: List = [Value::from(inner), Value::from(last)]
+                .into_iter()
+                .collect();
+            tree.set(key, list);
+        }
+        tree
+    }
+    let written = tree(["url", "name", "port"], 2);
+    let sorted = tree(["name", "port", "url"], 2);
+    assert!(written != sorted);
+    assert!(written.same_pairs(&sorted) && sorted.same_pairs(&written));
+    assert!(written.same_pairs(&written));
+    assert!(Value::from(written.clone()).same_pairs(&Value::from(sorted)));
+
+    assert!(!written.same_pairs(&tree(["name", "port", "url"], 3)));
+    assert!(!written.same_pairs(&tree(["name", "port", "uri"], 2)));
+    let two: Map = [("name", 1), ("port", 1)].into_iter().collect();
+    let three: Map = [("url", 1), ("name", 1), ("port", 1)].into_iter().collect();
+    assert!(!two.same_pairs(&three) && !three.same_pairs(&two));
+
+    let list = |items: [i64; 2]| Value::from(items.into_iter().collect::<List>());
+    assert!(!list([1, 2]).same_pairs(&list([2, 1])), "a list is ordered");
+}
+
+#[test]
 fn a_map_hands_its_pairs_out_in_order() {
     let map: Map = [("b", 1), ("a", 2)].into_iter().collect();
     let pairs: Vec<(String, i64)> = map

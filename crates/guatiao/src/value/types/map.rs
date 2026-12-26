@@ -262,6 +262,24 @@ impl Map {
         self.len == 0
     }
 
+    /// Whether both hold the same pairs, whatever order the keys come in,
+    /// here and in every map below. A list's items stay in order, and a
+    /// number is its text, as `==` has it.
+    ///
+    /// For a value that went through a format or a language that does not
+    /// keep the order of keys, where `==` calls it different.
+    ///
+    /// ```
+    /// # use guatiao::Map;
+    /// let written: Map = [("url", "https://example.org"), ("name", "a")].into_iter().collect();
+    /// let back: Map = [("name", "a"), ("url", "https://example.org")].into_iter().collect();
+    /// assert!(written != back);
+    /// assert!(written.same_pairs(&back));
+    /// ```
+    pub fn same_pairs(&self, other: &Map) -> bool {
+        crate::value::walk::same_pairs(crate::value::walk::Pair::Maps(self, other))
+    }
+
     /// Its entries, in insertion order, which is part of the contract.
     pub const fn entries(&self) -> &[Entry] {
         if self.len == 0 {
@@ -756,7 +774,8 @@ super::where_it_lives!(
 impl PartialEq for Map {
     /// Pairwise, in order, each value by [`Value`]'s own comparison.
     /// **Order is significant**: two maps with the same pairs in a
-    /// different order are two different values.
+    /// different order are two different values. [`Map::same_pairs`]
+    /// ignores it.
     fn eq(&self, other: &Map) -> bool {
         crate::value::walk::equal(crate::value::walk::Pair::Maps(self, other))
     }

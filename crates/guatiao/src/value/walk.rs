@@ -680,6 +680,29 @@ pub(crate) enum Pair<'a> {
 /// Allocates only once a container is reached, so comparing two leaves
 /// costs no allocation.
 pub(crate) fn equal(first: Pair<'_>) -> bool {
+    alike(first, true)
+}
+
+/// [`equal`] with the keys of a map, at any depth, in whatever order.
+pub(crate) fn same_pairs(first: Pair<'_>) -> bool {
+    alike(first, false)
+}
+
+/// Two maps' entries by key, for two maps of the same length whose keys come
+/// in different orders. `false` when a key of one is not in the other.
+fn pair_by_key<'a>(a: &'a Map, b: &'a Map, stack: &mut Vec<Pair<'a>>) -> bool {
+    fn sorted(map: &Map) -> Vec<&Entry> {
+        let mut entries: Vec<&Entry> = map.iter().collect();
+        entries.sort_unstable_by_key(|entry| entry.key_bytes());
+        entries
+    }
+    sorted(a).into_iter().zip(sorted(b)).all(|(x, y)| {
+        stack.push(Pair::Values(x.value(), y.value()));
+        x.key_bytes() == y.key_bytes()
+    })
+}
+
+fn alike(first: Pair<'_>, in_order: bool) -> bool {
     let mut stack = Vec::new();
     let mut next = Some(first);
     while let Some(pair) = next.take().or_else(|| stack.pop()) {
@@ -693,14 +716,18 @@ pub(crate) fn equal(first: Pair<'_>) -> bool {
                 same
             }
             Pair::Maps(a, b) => {
+                let before = stack.len();
                 a.len() == b.len()
-                    && a.iter().zip(b.iter()).all(|(x, y)| {
+                    && (a.iter().zip(b.iter()).all(|(x, y)| {
                         let same = x.key_bytes() == y.key_bytes();
                         if same {
                             stack.push(Pair::Values(x.value(), y.value()));
                         }
                         same
-                    })
+                    }) || (!in_order && {
+                        stack.truncate(before);
+                        pair_by_key(a, b, &mut stack)
+                    }))
             }
         };
         if !same {

@@ -283,6 +283,10 @@ the `MapError` names the member, `tls.verify`, `hosts[2]`). Use
   kept) are exact; an integer fitting `i64`/`u64` stays an integer, a float
   keeps its fraction (`2.0` is `2.0`); a number wider than that goes
   through an `f64`. Exact number text is `text::json`.
+- **Key order does not survive every trip**: `serde_json::Value` without
+  `preserve_order`, and many a page or language, sort a map's keys. `==` on
+  a guatiao map counts the order; compare what came back with
+  `Value::same_pairs`.
 - **Absent is refused on writing** and a document nested past `MAX_DEPTH`
   is refused on reading, as everywhere else in this crate.
 - **Reading uses the crate's allocator** (`Alloc::rust()`).

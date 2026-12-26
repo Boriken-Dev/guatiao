@@ -33,6 +33,9 @@ write now.
   has `destinations_changed` spelled its own way.
   `guatiao-source-remote`'s settings mark what decides who receives their
   `key` and `token`.
+- `Value::same_pairs` and `Map::same_pairs`: whether two hold the same pairs
+  whatever order the keys come in, at every depth. `==` counts the order, and
+  a trip through JSON, a page or a language with sorted maps may change it.
 - **Wrapper kinds, `#[guatiao::kind(wrapper)]`.** `has_slot` moves to a
   supertrait, `<Kind>Offers`: an implementation answering every slot
   itself writes `impl <Kind>Offers for Mine {}`, and one passing calls on
