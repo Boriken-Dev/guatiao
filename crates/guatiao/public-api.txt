@@ -6472,6 +6472,7 @@ pub fn guatiao::value::types::map::Map::new_in(guatiao::value::alloc::Alloc) -> 
 pub fn guatiao::value::types::map::Map::push_into(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::remove(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::value::types::map::Map::required(&self, &str) -> core::result::Result<&guatiao::value::value::Value, guatiao::value::convert::MapError>
+pub fn guatiao::value::types::map::Map::same_pairs(&self, &guatiao::value::types::map::Map) -> bool
 pub fn guatiao::value::types::map::Map::set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>)
 pub fn guatiao::value::types::map::Map::set_in(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::try_set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::alloc::AllocError>
@@ -7036,6 +7037,7 @@ pub fn guatiao::value::types::map::Map::new_in(guatiao::value::alloc::Alloc) -> 
 pub fn guatiao::value::types::map::Map::push_into(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::remove(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::value::types::map::Map::required(&self, &str) -> core::result::Result<&guatiao::value::value::Value, guatiao::value::convert::MapError>
+pub fn guatiao::value::types::map::Map::same_pairs(&self, &guatiao::value::types::map::Map) -> bool
 pub fn guatiao::value::types::map::Map::set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>)
 pub fn guatiao::value::types::map::Map::set_in(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::try_set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::alloc::AllocError>
@@ -7330,6 +7332,7 @@ pub fn guatiao::value::types::text::Text::wipe(&mut self)
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::absent() -> guatiao::value::value::Value
 pub fn guatiao::value::value::Value::null() -> guatiao::value::value::Value
+pub fn guatiao::value::value::Value::same_pairs(&self, &guatiao::value::value::Value) -> bool
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::alloc(&self) -> core::result::Result<guatiao::value::alloc::Alloc, guatiao::value::error::ValueError>
 pub unsafe fn guatiao::value::value::Value::from_raw_parts(u32, guatiao::value::value::Payload) -> guatiao::value::value::Value
@@ -7585,6 +7588,7 @@ pub fn guatiao::value::value::Payload::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::absent() -> guatiao::value::value::Value
 pub fn guatiao::value::value::Value::null() -> guatiao::value::value::Value
+pub fn guatiao::value::value::Value::same_pairs(&self, &guatiao::value::value::Value) -> bool
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::alloc(&self) -> core::result::Result<guatiao::value::alloc::Alloc, guatiao::value::error::ValueError>
 pub unsafe fn guatiao::value::value::Value::from_raw_parts(u32, guatiao::value::value::Payload) -> guatiao::value::value::Value
@@ -9113,6 +9117,7 @@ pub fn guatiao::value::types::map::Map::new_in(guatiao::value::alloc::Alloc) -> 
 pub fn guatiao::value::types::map::Map::push_into(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::remove(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::value::types::map::Map::required(&self, &str) -> core::result::Result<&guatiao::value::value::Value, guatiao::value::convert::MapError>
+pub fn guatiao::value::types::map::Map::same_pairs(&self, &guatiao::value::types::map::Map) -> bool
 pub fn guatiao::value::types::map::Map::set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>)
 pub fn guatiao::value::types::map::Map::set_in(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::try_set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::alloc::AllocError>
@@ -9667,6 +9672,7 @@ pub fn guatiao::Timestamp::walk<V: guatiao::value::visit::Visitor>(&self, V) -> 
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::absent() -> guatiao::value::value::Value
 pub fn guatiao::value::value::Value::null() -> guatiao::value::value::Value
+pub fn guatiao::value::value::Value::same_pairs(&self, &guatiao::value::value::Value) -> bool
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::alloc(&self) -> core::result::Result<guatiao::value::alloc::Alloc, guatiao::value::error::ValueError>
 pub unsafe fn guatiao::value::value::Value::from_raw_parts(u32, guatiao::value::value::Payload) -> guatiao::value::value::Value
@@ -11071,6 +11077,7 @@ pub fn guatiao::value::types::map::Map::new_in(guatiao::value::alloc::Alloc) -> 
 pub fn guatiao::value::types::map::Map::push_into(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::remove(&mut self, &str) -> core::option::Option<guatiao::value::value::Value>
 pub fn guatiao::value::types::map::Map::required(&self, &str) -> core::result::Result<&guatiao::value::value::Value, guatiao::value::convert::MapError>
+pub fn guatiao::value::types::map::Map::same_pairs(&self, &guatiao::value::types::map::Map) -> bool
 pub fn guatiao::value::types::map::Map::set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>)
 pub fn guatiao::value::types::map::Map::set_in(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>, guatiao::value::alloc::Alloc) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::types::map::Map::try_set(&mut self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> core::result::Result<(), guatiao::value::alloc::AllocError>
@@ -11672,6 +11679,7 @@ pub fn guatiao::Timestamp::walk<V: guatiao::value::visit::Visitor>(&self, V) -> 
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::absent() -> guatiao::value::value::Value
 pub fn guatiao::value::value::Value::null() -> guatiao::value::value::Value
+pub fn guatiao::value::value::Value::same_pairs(&self, &guatiao::value::value::Value) -> bool
 impl guatiao::value::value::Value
 pub fn guatiao::value::value::Value::alloc(&self) -> core::result::Result<guatiao::value::alloc::Alloc, guatiao::value::error::ValueError>
 pub unsafe fn guatiao::value::value::Value::from_raw_parts(u32, guatiao::value::value::Payload) -> guatiao::value::value::Value
