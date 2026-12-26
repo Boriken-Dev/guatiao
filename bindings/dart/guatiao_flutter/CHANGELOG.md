@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- What is in a group marked secret (`x-sensitive` or `writeOnly` on an
+  object, a list or a map) is a secret itself: a member with no mark of its
+  own was drawn as an ordinary text box, with what it held.
 - A text box shows what the app sets in answer to typing: a value a
   `FormModel` listener changed at once (trimmed, or taken apart) reached
   the model and never the box, which kept what was typed. A number half

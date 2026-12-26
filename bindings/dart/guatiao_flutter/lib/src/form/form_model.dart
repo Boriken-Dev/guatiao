@@ -157,8 +157,7 @@ class FormModel extends ChangeNotifier {
     this.words = const FormWords(),
     Iterable<String> held = const [],
     PartFor? partFor,
-  }) : schema = FieldSchema(schema),
-       _partFor = partFor,
+  }) : _partFor = partFor,
        _scope = _Scope.of(schema, form) {
     try {
       final problem = intake.check(_scope.schema, _scope.form);
@@ -263,7 +262,7 @@ class FormModel extends ChangeNotifier {
   }
 
   /// The schema of the whole record.
-  final FieldSchema schema;
+  late final FieldSchema schema = FieldSchema(_scope.schemaJson);
 
   /// The words its issues are in, and the view draws with.
   final FormWords words;
@@ -2626,9 +2625,10 @@ class _Scope {
   _Scope._(this.schemaJson, this.formJson, this.schema, this.form);
 
   factory _Scope(
-    Map<String, Object?> schemaJson,
+    Map<String, Object?> described,
     Map<String, Object?> formJson,
   ) {
+    final schemaJson = _secretThrough(described);
     final schema = guatiao.Value.fromDart(schemaJson);
     try {
       return _Scope._(
@@ -2665,6 +2665,7 @@ class _Scope {
     }
   }
 
+  /// The schema, what is in a secret group marked as one itself.
   final Map<String, Object?> schemaJson;
   final Map<String, Object?> formJson;
   final guatiao.Value schema;
@@ -2690,6 +2691,37 @@ class _PartState {
 
   /// Whether its members stand beside the field.
   bool get beside => answer?.beside ?? false;
+}
+
+/// [node] with the mark of a secret group on everything in it, since a
+/// field is drawn and kept by its own schema alone. A schema with no
+/// secret is answered as it is.
+Map<String, Object?> _secretThrough(
+  Map<String, Object?> node, [
+  bool within = false,
+]) {
+  if (!within && !FormModel._hasSecret(node)) return node;
+  final secret =
+      within || node['x-sensitive'] == true || node['writeOnly'] == true;
+  Object? under(Object? schema) => schema is Map
+      ? _secretThrough(schema.cast<String, Object?>(), secret)
+      : schema;
+  return {
+    for (final MapEntry(:key, :value) in node.entries)
+      key: switch (key) {
+        'properties' when value is Map => {
+          for (final MapEntry(:key, :value) in value.entries)
+            '$key': under(value),
+        },
+        'items' || 'additionalProperties' => under(value),
+        'prefixItems' ||
+        'anyOf' ||
+        'oneOf' ||
+        'allOf' when value is List => [for (final each in value) under(each)],
+        _ => value,
+      },
+    if (secret) 'x-sensitive': true,
+  };
 }
 
 /// A ready part's schema and form, compiled once per place and id.

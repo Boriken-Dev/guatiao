@@ -336,6 +336,59 @@ void main() {
       expect(tester.widget<EditableText>(textIn('token')).obscureText, isFalse);
     });
 
+    testWidgets('what is in a sensitive group is a secret too', (tester) async {
+      final m = await show(
+        tester,
+        obj({
+          'login': {
+            ...obj({
+              'user': {'type': 'string'},
+              'pin': {
+                'anyOf': [
+                  {'type': 'string'},
+                  {'type': 'null'},
+                ],
+              },
+            }),
+            'x-sensitive': true,
+          },
+          'keys': {
+            'type': 'array',
+            'writeOnly': true,
+            'items': obj({
+              'name': {'type': 'string'},
+            }),
+          },
+          'open': obj({
+            'user': {'type': 'string'},
+          }),
+        }),
+        value: {
+          'login': {'user': 'held-user', 'pin': 'held-pin'},
+          'keys': [
+            {'name': 'held-name'},
+          ],
+          'open': {'user': 'ana'},
+        },
+      );
+      for (final path in ['login.user', 'login.pin', 'keys[0].name']) {
+        expect(
+          tester.widget<EditableText>(textIn(path)).obscureText,
+          isTrue,
+          reason: path,
+        );
+        expect(m.field(path)!.sensitive, isTrue, reason: path);
+      }
+      for (final held in ['held-user', 'held-pin', 'held-name']) {
+        expect(find.text(held), findsNothing);
+      }
+      expect(find.text('ana'), findsOneWidget);
+      expect(m.field('open.user')!.sensitive, isFalse);
+      await tester.enterText(textIn('login.pin'), 'new');
+      await tester.pump();
+      expect(m.read('login'), {'user': 'held-user', 'pin': 'new'});
+    });
+
     testWidgets('readOnly is not editable', (tester) async {
       await show(
         tester,
