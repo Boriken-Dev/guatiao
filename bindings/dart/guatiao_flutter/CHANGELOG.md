@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(initialFocusPath:)` opens a form at a field, and
+  `FormFocusController.focusField(path)` goes to one later, as to the field
+  an error names: the folds, entries and dialogs around it open, it is
+  scrolled into view and focused. `FormEntrySlot.sought` tells an app's own
+  entry drawing to open.
+- The advanced part of a section stays open once the problem that opened it
+  is mended.
 - `FormFieldSlot.toggle` turns a yes-or-no field over, for the label a frame
   draws beside its switch; `null` for another field and while it may not change.
 - Code between backticks in a help, a note or a reason is drawn as code, and

@@ -30,6 +30,7 @@ export 'src/form/form_view.dart'
         FieldFrame,
         FieldSubmitted,
         FormEntrySlot,
+        FormFocusController,
         IntakeFormView,
         NewEntry,
         PickBytes,

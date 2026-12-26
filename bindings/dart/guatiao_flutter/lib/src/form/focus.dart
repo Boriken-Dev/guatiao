@@ -1,0 +1,167 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Going to a field: what is folded around it is opened, it is scrolled into
+// view and given the focus.
+
+part of 'form_view.dart';
+
+/// Moves an [IntakeFormView] to a field, as to the one an error names.
+class FormFocusController {
+  _IntakeFormViewState? _view;
+
+  /// Opens what is folded around the field or entry at [path], scrolls to it
+  /// and gives it the focus. Answers `false`, with nothing changed, for a
+  /// path the form does not draw; also `false` where a later request, typing
+  /// or a move of the focus came first, or the app's own drawing or an open
+  /// dialog keeps it from being shown.
+  Future<bool> focusField(String path) =>
+      _view?._focusField(path) ?? Future.value(false);
+}
+
+/// The text of the box [node] is, or `null` when it is no text box.
+String? _typedIn(FocusNode? node) => node?.context
+    ?.findAncestorStateOfType<EditableTextState>()
+    ?.textEditingValue
+    .text;
+
+/// The form's own control, told apart from what the app draws around it.
+class _Drawn extends StatelessWidget {
+  const _Drawn(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class _AnchorNode extends FocusNode {
+  _AnchorNode() : super(skipTraversal: true);
+}
+
+/// Where the form can go: what is drawn for [path], a field or an entry.
+class _FieldFocus extends StatefulWidget {
+  const _FieldFocus(
+    this.view,
+    this.path,
+    this.child, {
+    this.entry = false,
+    super.key,
+  });
+
+  final _IntakeFormViewState view;
+  final String path;
+  final Widget child;
+
+  /// Whether [path] is an entry, entered at its first member.
+  final bool entry;
+
+  @override
+  State<_FieldFocus> createState() => _FieldFocusState();
+}
+
+class _FieldFocusState extends State<_FieldFocus> {
+  final _anchor = _AnchorNode();
+  var _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.view._targets.add(this);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    widget.view._targets.add(this);
+  }
+
+  @override
+  void deactivate() {
+    widget.view._targets.remove(this);
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _anchor.dispose();
+    super.dispose();
+  }
+
+  /// Where it is on the screen, or `null` while it is not shown: not laid
+  /// out, kept offstage, or under another route.
+  Rect? get shownAt {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return null;
+    var offstage = false;
+    context.visitAncestorElements((ancestor) {
+      if (ancestor.widget case Offstage(offstage: true)) offstage = true;
+      return !offstage;
+    });
+    if (offstage || ModalRoute.of(context)?.isCurrent == false) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  void showAndFocus() {
+    final primary = FocusManager.instance.primaryFocus;
+    // The focus stays where it is when it is on this already: in an entry,
+    // or on a field's own control rather than on a member of it.
+    final within =
+        primary != null &&
+        primary.ancestors.contains(_anchor) &&
+        (widget.entry || !_nested(primary));
+    final node = within ? primary : _pick();
+    unawaited(Scrollable.ensureVisible(node.context ?? context, alignment: .5));
+    if (!within) node.requestFocus();
+  }
+
+  /// Whether [node] belongs to a member or an entry inside this one.
+  bool _nested(FocusNode node) => node.ancestors
+      .takeWhile((above) => above != _anchor)
+      .any((above) => above is _AnchorNode);
+
+  FocusNode _pick() {
+    final nodes =
+        [
+          for (final node in _anchor.traversalDescendants)
+            if (node.canRequestFocus) node,
+        ]..sort((a, b) {
+          final down = a.rect.top.compareTo(b.rect.top);
+          return down != 0 ? down : a.rect.left.compareTo(b.rect.left);
+        });
+    bool box(FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+    bool drawn(FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<_Drawn>() != null;
+    final own = nodes.where((node) => !_nested(node));
+    // An entry is entered at a member or a box, never at a button that
+    // moves or removes it.
+    final order = widget.entry
+        ? [...nodes.where(_nested), ...own.where(box)]
+        : [
+            ...own.where((node) => box(node) && drawn(node)),
+            ...own.where(box),
+            ...own.where(drawn),
+            ...nodes,
+          ];
+    // Where nothing takes the focus, the field itself does.
+    return order.isEmpty ? _anchor : order.first;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _anchor,
+    includeSemantics: false,
+    onFocusChange: (_) {
+      final focused = _anchor.hasPrimaryFocus;
+      if (_focused != focused) setState(() => _focused = focused);
+    },
+    child: Semantics(
+      container: _focused,
+      focusable: _focused ? true : null,
+      focused: _focused ? true : null,
+      child: widget.child,
+    ),
+  );
+}

@@ -2596,6 +2596,44 @@ String? takeAddBox(FormModel model, TextEditingController box) {
   return refused;
 }
 
+/// Whether a view of [model] draws something at [path], in a part closed or
+/// not: a field shown, or an entry of a list or a map.
+bool drawsAt(FormModel model, String path) {
+  final shown = <String, _Visit>{
+    for (final visit in model._walk(asDrawn: true))
+      // A field whose part stands beside it draws nothing.
+      if (!visit.hidden &&
+          !(visit.part?.beside == true && visit.part?.compiled != null))
+        visit.path: visit,
+  };
+  bool entry(String at) {
+    final owner = ownerPath(at);
+    final schema = shown[owner]?.schema;
+    if (schema == null || model._heldNow(owner)) return false;
+    if (schema.isOpenMap) {
+      return model.mapKeys(owner).any((key) => keyedPath(owner, key) == at);
+    }
+    if (!schema.isList &&
+        schema.oneOrManyArm == null &&
+        !schema.arms.any((arm) => arm.isList)) {
+      return false;
+    }
+    for (var position = 0; position < model.lengthOf(owner); position++) {
+      if (entryPath(owner, position) == at) return true;
+    }
+    return false;
+  }
+
+  try {
+    for (var at = path; at.isNotEmpty; at = ownerPath(at)) {
+      if (!shown.containsKey(at) && !entry(at)) return false;
+    }
+  } on FormatException {
+    return false;
+  }
+  return path.isNotEmpty;
+}
+
 /// One field as the form draws it, for an app's `FieldBuilder`,
 /// `FieldFrame`, `ChoicesFor` and [PartFor]: what it is, how it is shown
 /// now, and its value, read and set through the model.

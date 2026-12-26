@@ -122,6 +122,30 @@ closed. If it returns any paths, hold the save. The refused entries stay
 in their boxes with their messages. Call `model.discardPendingEntries()`
 to clear the boxes on undo or reload.
 
+To open the form at a field, give the view `initialFocusPath`. To go to
+one later, as to the field a problem names, give it a
+`FormFocusController`:
+
+```dart
+final focus = FormFocusController();
+
+// In a build method, inside a scrollable:
+IntakeFormView(
+  model: model,
+  problems: problems,
+  initialFocusPath: 'name',
+  focusController: focus,
+);
+
+// After model.check() answered problems:
+await focus.focusField(problems.keys.first);
+```
+
+What is folded around the field opens, it is scrolled into view and takes
+the focus. `focusField` answers `false` for a path the form does not draw,
+and changes nothing. An `entryBuilder` that folds entries opens the one
+whose `sought` is `true`.
+
 `model.value()` answers the value as plain Dart. Call `model.dispose()`
 when done. To speak Spanish:
 
@@ -192,4 +216,5 @@ model.partsChanged();
 
 Like `guatiao_intake`, the package needs the guatiao library: an
 application's build hook bundles it; for this package's own tests set
-`GUATIAO_LIBRARY` to a directory built with `cargo build -p guatiao-intake`.
+`GUATIAO_LIBRARY` to the library file `cargo build -p guatiao-intake`
+builds.

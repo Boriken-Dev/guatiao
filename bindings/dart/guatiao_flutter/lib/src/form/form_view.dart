@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +18,7 @@ import 'prose.dart';
 import 'words.dart';
 
 part 'controls.dart';
+part 'focus.dart';
 
 /// What a field that names something may hold: what to offer, and whether
 /// a value not offered is taken too.
@@ -99,6 +102,7 @@ class FormEntrySlot {
     required this.moveDown,
     required this.remove,
     required this.buttons,
+    required this.sought,
   });
 
   final FormModel model;
@@ -149,6 +153,11 @@ class FormEntrySlot {
   /// `form-remove-<map>-<key>`) and tooltips.
   final List<Widget> buttons;
 
+  /// Whether the form is going to this entry or to something in it: a
+  /// drawing that folds entries opens this one, and leaves it open when this
+  /// turns `false` again.
+  final bool sought;
+
   @override
   String toString() => 'FormEntrySlot($path)';
 }
@@ -171,7 +180,7 @@ typedef SaveBytes = Future<void> Function(
 /// Draws a [FormModel]: its sections in order, each control by what the
 /// schema says the field holds, the fields the form hides left out, and
 /// what is rarely changed (`x-advanced`) folded away.
-class IntakeFormView extends StatelessWidget {
+class IntakeFormView extends StatefulWidget {
   const IntakeFormView({
     required this.model,
     this.choicesFor,
@@ -189,6 +198,9 @@ class IntakeFormView extends StatelessWidget {
     this.unsetChoice = false,
     this.onSubmitted,
     this.prose,
+    this.initialFocusPath,
+    this.onInitialFocusResult,
+    this.focusController,
     super.key,
   });
 
@@ -252,36 +264,164 @@ class IntakeFormView extends StatelessWidget {
   /// is written, since a backtick may be part of what it names.
   final FormProseBuilder? prose;
 
+  /// The path of a field or entry to go to, as [FormFocusController] does,
+  /// once, when the view opens on [model]. It does not take the focus from
+  /// a text box.
+  final String? initialFocusPath;
+
+  /// Hears whether [initialFocusPath] was reached.
+  final ValueChanged<bool>? onInitialFocusResult;
+
+  /// Goes to a field later.
+  final FormFocusController? focusController;
+
+  @override
+  State<IntakeFormView> createState() => _IntakeFormViewState();
+}
+
+class _IntakeFormViewState extends State<IntakeFormView> {
+  /// The path being gone to: what folds around it opens.
+  final _seeking = ValueNotifier<String?>(null);
+  final _targets = <_FieldFocusState>{};
+  var _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focusController?._view = this;
+    _focusInitially();
+  }
+
+  @override
+  void didUpdateWidget(covariant IntakeFormView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusController != oldWidget.focusController) {
+      _detach(oldWidget.focusController);
+      widget.focusController?._view = this;
+    }
+    if (widget.model != oldWidget.model) _focusInitially();
+  }
+
+  @override
+  void dispose() {
+    _detach(widget.focusController);
+    _seeking.dispose();
+    super.dispose();
+  }
+
+  void _detach(FormFocusController? controller) {
+    if (controller?._view == this) controller?._view = null;
+  }
+
+  void _focusInitially() {
+    final path = widget.initialFocusPath;
+    if (path == null) return;
+    final model = widget.model;
+    unawaited(
+      _focusField(path, initial: true).then((focused) {
+        if (mounted && widget.model == model) {
+          widget.onInitialFocusResult?.call(focused);
+        }
+      }),
+    );
+  }
+
+  Future<bool> _focusField(String path, {bool initial = false}) async {
+    final request = ++_request;
+    final model = widget.model;
+    bool superseded() =>
+        !mounted || request != _request || model != widget.model;
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (superseded() || !drawsAt(model, path)) return false;
+    final manager = FocusManager.instance;
+    final before = manager.primaryFocus;
+    final typed = _typedIn(before);
+    // Opening takes the focus from no text box of the route shown.
+    if (initial &&
+        typed != null &&
+        ModalRoute.of(before!.context!)?.isCurrent != false) {
+      return false;
+    }
+    // A scope takes the focus as a route or a dialog opens; anything else
+    // that does, or more text, is the person's doing.
+    bool interrupted() =>
+        superseded() ||
+        (manager.primaryFocus != before &&
+            manager.primaryFocus is! FocusScopeNode) ||
+        (typed != null && _typedIn(before) != typed);
+
+    _seeking.value = path;
+    try {
+      final target = await _settled(path, interrupted);
+      target?.showAndFocus();
+      return target != null;
+    } finally {
+      if (mounted && request == _request) _seeking.value = null;
+    }
+  }
+
+  _FieldFocusState? _target(String path) {
+    for (final target in _targets) {
+      if (target.widget.path == path && target.shownAt != null) return target;
+    }
+    return null;
+  }
+
+  /// The target for [path] once what was opening around it has stopped
+  /// moving it, or `null`.
+  Future<_FieldFocusState?> _settled(
+    String path,
+    bool Function() interrupted,
+  ) async {
+    Rect? last;
+    var still = 0;
+    for (var frame = 0; frame < 120; frame++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (interrupted()) return null;
+      final at = _target(path)?.shownAt;
+      still = at != null && at == last ? still + 1 : 0;
+      last = at;
+      if (still == 3) break;
+    }
+    return _target(path);
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: model,
-    builder: (context, _) => _Fields(
-      form: _FormContext(
-        model: model,
-        choicesFor: choicesFor,
-        problems: problems,
-        notes: notes,
-        enabled: enabled,
-        unavailable: unavailable,
-        unavailableChoices: unavailableChoices,
-        onPickBytes: onPickBytes,
-        onSaveBytes: onSaveBytes,
-        fieldBuilder: fieldBuilder,
-        entryBuilder: entryBuilder,
-        newEntry: newEntry,
-        frame: frame,
-        unsetChoice: unsetChoice,
-        onSubmitted: onSubmitted,
-        proseBuilder: prose,
+    listenable: widget.model,
+    builder: (context, _) => ValueListenableBuilder(
+      valueListenable: _seeking,
+      builder: (context, _, _) => _Fields(
+        form: _FormContext(
+          view: this,
+          model: widget.model,
+          choicesFor: widget.choicesFor,
+          problems: widget.problems,
+          notes: widget.notes,
+          enabled: widget.enabled,
+          unavailable: widget.unavailable,
+          unavailableChoices: widget.unavailableChoices,
+          onPickBytes: widget.onPickBytes,
+          onSaveBytes: widget.onSaveBytes,
+          fieldBuilder: widget.fieldBuilder,
+          entryBuilder: widget.entryBuilder,
+          newEntry: widget.newEntry,
+          frame: widget.frame,
+          unsetChoice: widget.unsetChoice,
+          onSubmitted: widget.onSubmitted,
+          proseBuilder: widget.prose,
+        ),
+        path: '',
+        schema: widget.model.schema,
       ),
-      path: '',
-      schema: model.schema,
     ),
   );
 }
 
 class _FormContext {
   const _FormContext({
+    required this.view,
     required this.model,
     required this.choicesFor,
     required this.problems,
@@ -300,6 +440,7 @@ class _FormContext {
     required this.proseBuilder,
   });
 
+  final _IntakeFormViewState view;
   final FormModel model;
   final ChoicesFor? choicesFor;
   final Map<String, String> problems;
@@ -340,6 +481,13 @@ class _FormContext {
   }
 
   final FormProseBuilder? proseBuilder;
+
+  /// The path being gone to.
+  ValueListenable<String?> get seeking => view._seeking;
+
+  /// [child], as where [path] is gone to.
+  Widget focusAt(String path, Widget child, {bool entry = false, Key? key}) =>
+      _FieldFocus(view, path, child, entry: entry, key: key);
 
   /// Whether [text] is drawn by [prose] where a plain string would do too.
   bool drawsProse(String text) =>
@@ -572,10 +720,12 @@ class _Fields extends StatelessWidget {
         in sections ?? _membersOf(form, path, schema)) {
       final basic = <Widget>[];
       final advanced = <Widget>[];
+      final advancedPaths = <String>[];
       var advancedProblem = false;
       for (final (key, control, folded) in members) {
         if (folded) {
           advanced.add(control);
+          advancedPaths.add(memberPath(path, key));
           advancedProblem =
               advancedProblem || form.hasProblemIn(memberPath(path, key));
         } else {
@@ -592,6 +742,7 @@ class _Fields extends StatelessWidget {
           help: group.help,
           basic: basic,
           advanced: advanced,
+          advancedPaths: advancedPaths,
           showAdvanced: advancedProblem,
         ),
       );
@@ -605,7 +756,7 @@ class _Fields extends StatelessWidget {
 
 /// One section: what most people need, then what few do, folded. A section
 /// of only the latter is folded whole.
-class _Section extends StatelessWidget {
+class _Section extends StatefulWidget {
   const _Section({
     required this.form,
     required this.id,
@@ -613,6 +764,7 @@ class _Section extends StatelessWidget {
     required this.help,
     required this.basic,
     required this.advanced,
+    required this.advancedPaths,
     required this.showAdvanced,
     super.key,
   });
@@ -623,13 +775,71 @@ class _Section extends StatelessWidget {
   final String help;
   final List<Widget> basic;
   final List<Widget> advanced;
+  final List<String> advancedPaths;
+
+  /// Whether what is folded has a problem to show.
   final bool showAdvanced;
 
   @override
+  State<_Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<_Section> {
+  final _expansion = ExpansibleController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.form.seeking.addListener(_seek);
+    _afterBuild(_seek);
+  }
+
+  @override
+  void didUpdateWidget(covariant _Section oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Opened for a problem as it appears, and left open once it is mended,
+    // which is while the person is typing there.
+    if (widget.showAdvanced && !oldWidget.showAdvanced) {
+      _afterBuild(_expansion.expand);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.form.seeking.removeListener(_seek);
+    _expansion.dispose();
+    super.dispose();
+  }
+
+  void _afterBuild(VoidCallback then) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) then();
+    });
+  }
+
+  void _seek() {
+    final sought = widget.form.seeking.value;
+    if (sought != null &&
+        widget.advancedPaths.any((path) => isAtOrUnder(sought, path))) {
+      _expansion.expand();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _Section(
+      :form,
+      :id,
+      :title,
+      :help,
+      :basic,
+      :advanced,
+      :showAdvanced,
+    ) = widget;
     final theme = Theme.of(context);
     Widget folded(String label) => ExpansionTile(
-      key: ValueKey('form-more-$id-$showAdvanced'),
+      key: ValueKey('form-more-$id'),
+      controller: _expansion,
       tilePadding: EdgeInsets.zero,
       initiallyExpanded: showAdvanced,
       title: Text(label),
@@ -812,6 +1022,7 @@ class _Control extends StatelessWidget {
         control = _HeldCleared(form, path, schema, control);
       }
     }
+    control = _Drawn(control);
     final Widget shown;
     if (form.frame case final frame?) {
       final title = required ? words.requiredTitle(slot.title) : slot.title;
@@ -858,6 +1069,9 @@ class _Control extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: reason == null ? shown : _Greyed(form, path, reason, shown),
     );
-    return form.fieldBuilder?.call(context, slot, standard) ?? standard;
+    return form.focusAt(
+      path,
+      form.fieldBuilder?.call(context, slot, standard) ?? standard,
+    );
   }
 }

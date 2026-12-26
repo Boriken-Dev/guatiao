@@ -14,6 +14,9 @@ write now.
 
 ### Added
 
+- A Flutter form opens at a field (`IntakeFormView(initialFocusPath:)`) or
+  goes to one later (`FormFocusController.focusField`), opening what is
+  folded around it.
 - **A stored secret does not follow a changed destination.** A field marked
   `x-destination` (`#[schema(destination)]`, or `destination = "origin"` for
   a URL whose path may change; `FieldBuilder::destination`,

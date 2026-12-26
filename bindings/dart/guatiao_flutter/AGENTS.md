@@ -18,8 +18,26 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 `IntakeFormView({required model, choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
-false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
+false, onSubmitted, initialFocusPath, onInitialFocusResult,
+focusController})` draws a `FormModel`; put it in a scrollable.
 
+- `initialFocusPath`: goes to that field or entry, as `focusField` does,
+  once, when the view opens on its model; a later value of it moves nothing.
+  It takes the focus from no text box. `onInitialFocusResult(bool)` hears
+  whether it arrived.
+- `focusController`: a `FormFocusController`, whose `focusField(path)`
+  answers `Future<bool>`. It opens the folded sections, list and map
+  entries and dialog groups around `path`, scrolls it into view and focuses
+  it, to go to the field an error names. `path` is spelled as `check()` and
+  `issues` spell it (`agents[0].name`, `env[PATH]`, `tls.ca`). A field is
+  focused at its control (a list at its add box), an entry at its first
+  member, else at itself, never at a button that moves or removes it.
+  `false`, with nothing changed, for a path the form does not draw (hidden,
+  unknown, malformed); also `false` where a later request, typing or a move
+  of the focus came first, or an open dialog or the app's own drawing keeps
+  it from being shown. One view at a time.
+- The advanced part of a section opens when a problem in it appears and
+  stays open once it is mended.
 - `choicesFor(slot)` answers `FieldChoices?` for the field a `FormFieldSlot`
   describes (its `format`, `widget`, `holder`, `root`), asked for every
   field and again whenever anything in the record changes. A held value
@@ -45,7 +63,9 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
   them, the field itself left out), each drawn as anywhere else
   (`fieldBuilder` and `frame` apply), and `advanced`, those folded behind
   "more settings", which `members` leaves out; `moveUp`, `moveDown`,
-  `remove`, `null` where the form's own button is disabled or absent; and
+  `remove`, `null` where the form's own button is disabled or absent;
+  `sought`, `true` while the form is going to this entry or something in it
+  (a drawing that folds entries opens it then, and leaves it open); and
   `buttons`, those buttons as the form draws them, keys and tooltips
   included. It holds no value: a secret is read only through its member's
   control.

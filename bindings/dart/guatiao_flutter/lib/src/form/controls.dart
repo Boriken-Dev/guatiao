@@ -1506,7 +1506,7 @@ class _PartControl extends StatelessWidget {
 
 /// A field with members of its own, in a window of its own
 /// (`widget: dialog`).
-class _DialogGroup extends StatelessWidget {
+class _DialogGroup extends StatefulWidget {
   const _DialogGroup(this.form, this.path, this.schema);
 
   final _FormContext form;
@@ -1514,31 +1514,79 @@ class _DialogGroup extends StatelessWidget {
   final FieldSchema schema;
 
   @override
+  State<_DialogGroup> createState() => _DialogGroupState();
+}
+
+class _DialogGroupState extends State<_DialogGroup> {
+  var _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.form.seeking.addListener(_seek);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _seek();
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.form.seeking.removeListener(_seek);
+    super.dispose();
+  }
+
+  /// Opens for a field inside; the group itself is at the button.
+  void _seek() {
+    final sought = widget.form.seeking.value;
+    if (sought != null &&
+        sought != widget.path &&
+        isAtOrUnder(sought, widget.path)) {
+      _show();
+    }
+  }
+
+  void _show() {
+    if (_open) return;
+    _open = true;
+    final form = widget.form;
+    final path = widget.path;
+    final schema = widget.schema;
+    final shown = showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(form.titleOf(path, schema)),
+        content: SingleChildScrollView(
+          child: ListenableBuilder(
+            listenable: form.model,
+            builder: (context, _) => ValueListenableBuilder(
+              valueListenable: form.seeking,
+              builder: (context, _, _) =>
+                  _Fields(form: form, path: path, schema: schema),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: form.keyAt('form-close-', path),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(form.words.close),
+          ),
+        ],
+      ),
+    );
+    unawaited(shown.whenComplete(() => _open = false));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final form = widget.form;
+    final path = widget.path;
+    final schema = widget.schema;
     final problem = form.problemAt(path);
     final theme = Theme.of(context);
     final open = TextButton(
       key: form.keyAt('form-open-', path),
-      onPressed: () => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(form.titleOf(path, schema)),
-          content: SingleChildScrollView(
-            child: ListenableBuilder(
-              listenable: form.model,
-              builder: (context, _) =>
-                  _Fields(form: form, path: path, schema: schema),
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: form.keyAt('form-close-', path),
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(form.words.close),
-            ),
-          ],
-        ),
-      ),
+      onPressed: _show,
       child: Text(
         form.canEdit(path, schema) ? form.words.edit : form.words.view,
       ),
@@ -1847,23 +1895,28 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                 final hidden =
                     secret || isHeldWhole(model, entryPath(path, at));
                 final shown = hidden ? _mask : label(entries[at]);
-                return withReason(
-                  InputChip(
-                    key: form.keyAt('form-entry-', path, '-$at'),
-                    label: Text(shown),
-                    tooltip: _plain(reason ?? lock),
-                    onDeleted: editable && reason == null && lock == null
-                        ? () => model.removeFromList(
-                            path,
-                            at,
-                            schema: widget.schema,
-                          )
-                        : null,
-                    deleteButtonTooltipMessage: hidden
-                        ? words.removeEntry(at + 1)
-                        : words.remove(shown),
+                return form.focusAt(
+                  entryPath(path, at),
+                  key: form.keyAt('form-focus-', entryPath(path, at)),
+                  entry: true,
+                  withReason(
+                    InputChip(
+                      key: form.keyAt('form-entry-', path, '-$at'),
+                      label: Text(shown),
+                      tooltip: _plain(reason ?? lock),
+                      onDeleted: editable && reason == null && lock == null
+                          ? () => model.removeFromList(
+                              path,
+                              at,
+                              schema: widget.schema,
+                            )
+                          : null,
+                      deleteButtonTooltipMessage: hidden
+                          ? words.removeEntry(at + 1)
+                          : words.remove(shown),
+                    ),
+                    reason,
                   ),
-                  reason,
                 );
               }(),
             for (final value in offered)
@@ -1993,14 +2046,19 @@ class _ReadOnlyListUnion extends StatelessWidget {
             runSpacing: 6,
             children: [
               for (var at = 0; at < entries.length; at++)
-                InputChip(
-                  key: form.keyAt('form-entry-', path, '-$at'),
-                  label: Text(
-                    secret
-                        ? _mask
-                        : entries[at] is String
-                        ? entries[at] as String
-                        : jsonEncode(entries[at]),
+                form.focusAt(
+                  entryPath(path, at),
+                  key: form.keyAt('form-focus-', entryPath(path, at)),
+                  entry: true,
+                  InputChip(
+                    key: form.keyAt('form-entry-', path, '-$at'),
+                    label: Text(
+                      secret
+                          ? _mask
+                          : entries[at] is String
+                          ? entries[at] as String
+                          : jsonEncode(entries[at]),
+                    ),
                   ),
                 ),
             ],
@@ -2127,7 +2185,12 @@ Widget _entry(
     child: _Fields(form: form, path: path, schema: schema, sections: sections),
   );
   final builder = form.entryBuilder;
-  if (builder == null) return KeyedSubtree(key: key, child: standard);
+  if (builder == null) {
+    return KeyedSubtree(
+      key: key,
+      child: form.focusAt(path, standard, entry: true),
+    );
+  }
   final members = <String, Widget>{};
   final advanced = <String, Widget>{};
   for (final (group: _, members: shown) in sections) {
@@ -2153,8 +2216,15 @@ Widget _entry(
     moveDown: moves ? onDown : null,
     remove: remove,
     buttons: List.unmodifiable(buttons),
+    sought: switch (form.seeking.value) {
+      final sought? => isAtOrUnder(sought, path),
+      null => false,
+    },
   );
-  return KeyedSubtree(key: key, child: builder(context, slot, standard));
+  return KeyedSubtree(
+    key: key,
+    child: form.focusAt(path, builder(context, slot, standard), entry: true),
+  );
 }
 
 class _Entry extends StatelessWidget {
@@ -2436,10 +2506,14 @@ class _EntryTextState extends State<_EntryText> {
         }
       }),
     );
-    if (!_secret) return box;
-    return _HeldHeard(
-      held: held ? widget.form.words.secretHeld : null,
-      child: box,
+    return widget.form.focusAt(
+      widget.path,
+      _secret
+          ? _HeldHeard(
+              held: held ? widget.form.words.secretHeld : null,
+              child: box,
+            )
+          : box,
     );
   }
 }
