@@ -149,7 +149,7 @@ impl Vault for Safe {
         if len == 1 {
             // Slow, so a caller with a short timeout has gone by the time
             // the answer is written.
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(2500));
         }
         Ok(Text::new_in(alloc, answer(len))?.into())
     }
@@ -384,7 +384,8 @@ fn a_late_answer_to_a_cancelled_call_leaves_nothing() {
     let server = Server::new(registry, Kinds::new(), LinkOptions::new(Trust::Local));
     let source = RemoteSource::new(
         Box::new(Deaf(server)),
-        LinkOptions::new(Trust::Local).timeout(Some(Duration::from_millis(100))),
+        // Room for the listing, too, on a busy machine.
+        LinkOptions::new(Trust::Local).timeout(Some(Duration::from_millis(1000))),
     );
     let registry = host(&source);
     let vault = registry
@@ -398,8 +399,8 @@ fn a_late_answer_to_a_cancelled_call_leaves_nothing() {
     let n = seen_after(|| {
         let gone = vault.read(1).expect_err("it outlasts the timeout");
         assert_eq!(gone.status, Status::GUATIAO_ERR_GONE, "{gone:?}");
-        // The provider answers 500 ms after it was asked, and is heard.
-        std::thread::sleep(Duration::from_millis(900));
+        // The provider answers 2.5 s after it was asked, and is heard.
+        std::thread::sleep(Duration::from_millis(2500));
     });
     assert_eq!(n, 0);
 }
