@@ -127,9 +127,6 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
         refused.to_string().contains("plain_beyond_loopback"),
         "{refused}"
     );
-    let listener =
-        WsListen::bind_beyond_loopback("0.0.0.0:0", common::permit(&["0.0.0.0/0"])).unwrap();
-    assert!(listener.plain_beyond_loopback());
 
     // A documentation address: the connector refuses it before it connects.
     let url = "ws://192.0.2.1:9/";
@@ -166,10 +163,25 @@ fn a_plain_websocket_beyond_loopback_is_off_by_default_and_reported() {
     assert_eq!(found[0].1.value, "true");
 }
 
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows' firewall ask the user"
+)]
+fn a_plain_websocket_listener_told_to_listens_beyond_loopback_and_says_so() {
+    let listener =
+        WsListen::bind_beyond_loopback("0.0.0.0:0", common::permit(&["0.0.0.0/0"])).unwrap();
+    assert!(listener.plain_beyond_loopback());
+}
+
 /// The same over an address of this machine beyond loopback, which only a
 /// machine with a network has. Without one this fails, saying so, unless
 /// `GUATIAO_SKIP_LAN` names the choice to skip it.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows' firewall ask the user"
+)]
 fn a_plain_websocket_beyond_loopback_links_when_named() {
     let Some(ip) = lan_address() else {
         assert!(
@@ -213,6 +225,10 @@ fn a_plain_websocket_beyond_loopback_links_when_named() {
 /// denies here, so the WebSocket refuses too, not permits for want of a
 /// match.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows' firewall ask the user"
+)]
 fn a_wildcard_plain_websocket_listener_refuses_on_a_rule_naming_a_destination() {
     use guatiao_source_remote::acl::{Acl, Action, Rule};
     use guatiao_source_remote::transport::tcp::TcpListen;
@@ -237,6 +253,10 @@ fn a_wildcard_plain_websocket_listener_refuses_on_a_rule_naming_a_destination() 
 /// The server binary listens beyond loopback only when told, and says it
 /// at start.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "listens beyond loopback, which makes Windows' firewall ask the user"
+)]
 fn the_server_program_listens_beyond_loopback_only_when_told() {
     use common::procs;
     use std::process::Command;

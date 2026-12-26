@@ -238,13 +238,19 @@ mod tests {
     }
 
     #[test]
-    fn a_listener_binds_where_it_is_told_and_admits_by_its_list() {
-        // Every interface: the peer at 127.0.0.1 is permitted.
+    #[cfg_attr(
+        windows,
+        ignore = "listens beyond loopback, which makes Windows' firewall ask the user"
+    )]
+    fn a_listener_on_every_interface_admits_a_peer_its_list_permits() {
         let any = TcpListen::bind("0.0.0.0:0", permit(&["127.0.0.0/8"])).expect("a wildcard binds");
         let port = any.local_addr().unwrap().port();
         let _c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         assert!(matches!(any.accept().unwrap(), Accepted::Connection(_)));
+    }
 
+    #[test]
+    fn a_listener_binds_where_it_is_told_and_admits_by_its_list() {
         // Its own address outside the rules, as when peers route to it.
         let routed =
             TcpListen::bind("127.0.0.1:0", permit(&["10.0.0.0/8"])).expect("any address binds");

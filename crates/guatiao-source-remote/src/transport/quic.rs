@@ -1206,10 +1206,13 @@ impl Dial {
         let mut config = quinn::ClientConfig::new(Arc::clone(&attempt.crypto) as Arc<_>);
         config.transport_config(transport());
         let handle = self.rt.handle();
-        let bind: SocketAddr = if addr.is_ipv4() {
-            (core::net::Ipv4Addr::UNSPECIFIED, 0).into()
-        } else {
-            (core::net::Ipv6Addr::UNSPECIFIED, 0).into()
+        // A peer on this machine is reached from loopback: a socket open to every interface makes
+        // a firewall ask about the program.
+        let bind: SocketAddr = match (addr.is_ipv4(), addr.ip().is_loopback()) {
+            (true, true) => (core::net::Ipv4Addr::LOCALHOST, 0).into(),
+            (true, false) => (core::net::Ipv4Addr::UNSPECIFIED, 0).into(),
+            (false, true) => (core::net::Ipv6Addr::LOCALHOST, 0).into(),
+            (false, false) => (core::net::Ipv6Addr::UNSPECIFIED, 0).into(),
         };
         // quinn spawns its drivers on the runtime it is called inside.
         let (endpoint, connecting) = {

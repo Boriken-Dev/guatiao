@@ -58,7 +58,7 @@ fn main() -> Result<(), Failure> {
         .config;
     // A client that resolves `localhost` to `::1` first falls back to
     // the IPv4 address (coqui-web-channel dials each address a name resolves to).
-    let bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, port));
+    let bind = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let listener = Listener::bind(bind, Arc::new(tls))
         .map_err(|e| format!("cannot listen on UDP {bind}: {e}"))?;
     println!("listening on https://localhost:{port}");

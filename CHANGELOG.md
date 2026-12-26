@@ -2345,6 +2345,8 @@ write now.
 
 ### Changed
 
+- **guatiao-source-remote: a `quic://` client of a peer on this machine binds
+  loopback**, not every interface, so a firewall has nothing to ask about.
 - **`schema::unredact` fails with `UnredactError`**, whose `Refused` lists
   every placeholder that cannot be put back as `Bound { key, by }`;
   `ValueError::Unpaired` is gone. `guatiao_schema_unredact` takes a seventh
