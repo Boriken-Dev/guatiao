@@ -3048,6 +3048,11 @@ write now.
 
 ### Fixed
 
+- **An error's path is spelled as the path grammar reads it.** A field
+  inside a list or an open map had no dot (`frontends[0]token`), in every
+  error of reading a value as its type, and a map's key that needs quotes
+  (`["7"]`, `["a]b"]`) had none, there and in the schema's own check: a
+  form could not place such an error.
 - **`guatiao_intake::is_sensitive` answers by every field a key passes
   through**, and by both marks `redact` honours: a member of a group
   marked secret (`login.pin` under `login`), a `writeOnly` field, and a

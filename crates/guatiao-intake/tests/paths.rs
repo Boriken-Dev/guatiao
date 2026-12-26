@@ -374,3 +374,69 @@ fn what_parses_renders_back_to_the_same_segments() {
         "the generator should reach real paths"
     );
 }
+
+/// What refused a value says where, in the spelling this grammar reads, so
+/// a form finds the field an error is about: by reading it as its type and
+/// by checking it against the schema alike.
+#[cfg(feature = "derive")]
+#[test]
+fn an_errors_path_parses_and_reaches_what_it_is_about() {
+    use alloc::collections::BTreeMap;
+
+    use guatiao::schema::{ValidationError, validate_map};
+    use guatiao::{FromValue, Schema, ToValue, Value};
+
+    #[derive(ToValue, FromValue, Schema)]
+    struct Frontend {
+        token: u8,
+        limits: BTreeMap<String, u8>,
+    }
+    #[derive(ToValue, FromValue, Schema)]
+    struct Config {
+        frontends: Vec<Frontend>,
+        named: BTreeMap<String, Frontend>,
+        pairs: Vec<Vec<u8>>,
+    }
+    let schema = Config::schema().unwrap();
+    let schema = guatiao::schema::SchemaRef::new(&schema).unwrap();
+    let good = || Frontend {
+        token: 1,
+        limits: BTreeMap::new(),
+    };
+    for (path, segments) in [
+        ("frontends[1].token", 3),
+        ("frontends[0].limits[film]", 4),
+        ("named[attic].token", 3),
+        ("named[a.b].limits[x y]", 4),
+        (r#"named["7"].token"#, 3),
+        (r#"named["a]b"].limits["\"q\\"]"#, 4),
+        (r#"named[""].token"#, 3),
+        ("pairs[1][0]", 3),
+    ] {
+        let mut config = Config {
+            frontends: vec![good(), good()],
+            named: ["attic", "a.b", "7", "a]b", ""]
+                .map(|k| (k.to_string(), good()))
+                .into(),
+            pairs: vec![vec![1], vec![2]],
+        };
+        for name in ["film", "x y", "\"q\\"] {
+            config.frontends[0].limits.insert(name.into(), 1);
+            for frontend in config.named.values_mut() {
+                frontend.limits.insert(name.into(), 1);
+            }
+        }
+        let mut value = config.to_value().unwrap();
+        *path::get_mut(&mut value, path::parse(path).expect(path)).expect(path) =
+            Value::from("not a number");
+
+        let read = Config::from_value(&value).err().expect(path);
+        assert_eq!(read.key(), path);
+        let checked = validate_map(schema, &value).expect_err(path);
+        assert!(
+            matches!(&checked, ValidationError::BadValue { key, .. } if key == path),
+            "{checked:?}"
+        );
+        assert_eq!(path::parse(path).expect(path).segments().count(), segments);
+    }
+}
