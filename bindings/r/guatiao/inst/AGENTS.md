@@ -21,7 +21,7 @@ library: one is opened at run time.
 | typed | `schema_of`, `config_class`, `field`, `from_value`, `validate`, `redact`, `unredact` |
 | time | `time_parse`, `time_format`, `time_normalize`, `read_length`, `add_span`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length` |
 | registry | `registry` (its methods with `$`) |
-| kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
+| kinds | `kind`, `destroy`, `method`, `lent`, `taken`, `nullable`, `bind_table`, `has_slot`, `call_slot`, `byte_buffer`, `live_objects`, the S4 class `guatiao_remote` |
 | providers | `provider`, `guatiao_library`, `library_of`, `live_instances` |
 | errors | `guatiao_error`, `statuses` |
 | wire | `from_wire`, `to_wire`, `wire_announce`, `wire_send`, `wire_close`, `wire_receiver` (its methods with `$`) |
@@ -518,7 +518,8 @@ R declares no kind that grew").
 | `lent("bytes")` | `guatiao_bytes_mut` | a `byte_buffer(n)`, written in place | a buffer (`length`, `[`, `[<-`, `as.raw`), copied back when the method returns |
 | `"bool"`, `"int8"`..`"uint32"`, `"float"`, `"double"` | the C scalar | a number or logical that fits | a number (an integer for 32 bits and less) or logical |
 | `"int64"`, `"uint64"`, `"size"`, `"intptr"` | the C scalar | an R integer, a whole double, an `integer64`, a `number` or a string spelling an integer, read exactly | as `int64` says (below) |
-| `"value"`, `"map"`, `"list"` | `const guatiao_value *` / `map *` / `list *` | a value, a view or R data | a read-only view, valid for the call |
+| `"value"`, `"map"`, `"list"` | `const guatiao_value *` / `map *` / `list *` | a value, a view or R data (`NULL` is a null value) | a read-only view, valid for the call; a null pointer refuses the call (null argument), as it does for a lent tree |
+| `nullable("value")` (`nullable` in a description) | `const guatiao_value *`, which may be null | `NULL` (a null pointer), or what `"value"` takes; a null value is `value(NULL)` | a read-only view, or `NULL` for a null pointer |
 | `lent("value")`, `lent("map")`, `lent("list")` | the same without `const`, "Lent for the call" | a value or a view, changed in place | a writable view, valid for the call; what is added is built in the allocator the tree records, and what a callee built elsewhere, or wrote over it, is moved, once the call returns, into the allocator the tree recorded when it was lent; a refused move is the call's error (the slot's own refusal first), and so is a key the callee wrote into a lent map that is not UTF-8, removed and freed (bad value), what it answered freed |
 | `taken("value")`, `taken("map")`, `taken("list")` | the same, handed over | a value (moved: it holds absent afterwards), a view (copied) or R data | a value the method owns (and closes, or the collector frees), moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; a null one refuses the call, and each is taken, and freed, even when another argument refuses it |
 | answer `"value"`, `"map"`, `"list"` | `guatiao_value/map/list *out` | a value, moved into this binding's allocator on arrival when the slot built it in its own (or into `wiping_alloc()` when `sensitive`) | any R data or a value, built in the allocator the carrier names (`list()` is an empty map too) |

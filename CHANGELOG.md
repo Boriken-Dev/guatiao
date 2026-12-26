@@ -3050,7 +3050,10 @@ write now.
   wrote for a kind with a borrowed `value` are written again). Julia
   sent a null pointer for `nothing` and served one to a `ValueRef` as
   `nothing`: a nullable value is spelled `Union{ValueRef,Nothing}` in
-  `@kind`, which `kinds_of` reads from the flag.
+  `@kind`, which `kinds_of` reads from the flag. R served a null pointer
+  for any borrowed or lent tree as a null value: it refuses one, and
+  `nullable("value")`, which `kinds_of` reads from the flag, sends and
+  receives `NULL` as no value.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
