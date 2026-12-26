@@ -1206,18 +1206,10 @@ impl Dial {
         let mut config = quinn::ClientConfig::new(Arc::clone(&attempt.crypto) as Arc<_>);
         config.transport_config(transport());
         let handle = self.rt.handle();
-        // A peer on this machine is reached from loopback: a socket open to every interface makes
-        // a firewall ask about the program.
-        let bind: SocketAddr = match (addr.is_ipv4(), addr.ip().is_loopback()) {
-            (true, true) => (core::net::Ipv4Addr::LOCALHOST, 0).into(),
-            (true, false) => (core::net::Ipv4Addr::UNSPECIFIED, 0).into(),
-            (false, true) => (core::net::Ipv6Addr::LOCALHOST, 0).into(),
-            (false, false) => (core::net::Ipv6Addr::UNSPECIFIED, 0).into(),
-        };
         // quinn spawns its drivers on the runtime it is called inside.
         let (endpoint, connecting) = {
             let _inside = handle.enter();
-            let endpoint = quinn::Endpoint::client(bind)?;
+            let endpoint = client_endpoint(addr)?;
             let connecting = endpoint
                 .connect_with(config, addr, &self.name)
                 .map_err(invalid)?;
@@ -1318,6 +1310,29 @@ impl Connect for QuicConnect {
     fn describe(&self) -> String {
         format!("quic {}", self.address)
     }
+}
+
+/// A client's endpoint for a peer at `to`. A peer on this machine is reached from loopback: a
+/// socket open to every interface makes a firewall ask about the program.
+fn client_endpoint(to: SocketAddr) -> io::Result<quinn::Endpoint> {
+    use core::net::{Ipv4Addr, Ipv6Addr};
+    if !to.ip().is_loopback() {
+        return quinn::Endpoint::client(if to.is_ipv4() {
+            (Ipv4Addr::UNSPECIFIED, 0).into()
+        } else {
+            (Ipv6Addr::UNSPECIFIED, 0).into()
+        });
+    }
+    // Not `Endpoint::client`: it opens an IPv6 socket to IPv4 as well, and Windows refuses the
+    // IPv4 options on one bound to `::1`.
+    let socket = if to.is_ipv4() {
+        std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?
+    } else {
+        std::net::UdpSocket::bind((Ipv6Addr::LOCALHOST, 0))?
+    };
+    let runtime =
+        quinn::default_runtime().ok_or_else(|| io::Error::other("no async runtime found"))?;
+    quinn::Endpoint::new(quinn::EndpointConfig::default(), None, socket, runtime)
 }
 
 /// What every connection a listener accepts is built from.
