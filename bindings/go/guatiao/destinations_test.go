@@ -63,8 +63,8 @@ func bounds(list []vectorBound) []guatiao.Bound {
 	return out
 }
 
-// plain is v as Any answers it, read back from a Value.
-func plain(t *testing.T, v any) any {
+// plainOf is v as Any answers it, read back from a Value.
+func plainOf(t *testing.T, v any) any {
 	t.Helper()
 	value, err := guatiao.NewValue(v)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestEveryDestinationVector(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if want := plain(t, c.Value); !reflect.DeepEqual(got, want) {
+				if want := plainOf(t, c.Value); !reflect.DeepEqual(got, want) {
 					t.Errorf("got %#v, want %#v", got, want)
 				}
 				return
@@ -142,12 +142,14 @@ func TestARefusalIsABadValueAndNamesEachSecret(t *testing.T) {
 }
 
 func TestAnotherFailureIsNoRefusal(t *testing.T) {
-	var deep any = "x"
+	// Nested past the walk's bound, a position the schema does describe.
+	var deep, schema any = "x", map[string]any{"type": "string"}
 	for range 200 {
 		deep = []any{deep}
+		schema = map[string]any{"type": "array", "items": schema}
 	}
 	var refused *guatiao.SecretsRefused
-	_, err := guatiao.Unredact(map[string]any{"type": "object"}, deep, deep, "*")
+	_, err := guatiao.Unredact(schema, deep, deep, "*")
 	if !errors.Is(err, guatiao.ErrBadValue) || errors.As(err, &refused) {
 		t.Fatalf("%v", err)
 	}

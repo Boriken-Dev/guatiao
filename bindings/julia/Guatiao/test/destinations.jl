@@ -53,11 +53,13 @@ end
     @test Guatiao.status(e) == Guatiao.BadValue
     @test sprint(showerror, e) == "SecretsRefused: these secrets have to be typed again: " *
         "'server.password' ('server.host' changed), 'token' (nothing is stored for it)"
-    deep = "x"
+    # Nested past the walk's bound, a position the schema does describe.
+    deep, schema = "x", Dict{String,Any}("type" => "string")
     for _ in 1:200
         deep = Any[deep]
+        schema = Dict{String,Any}("type" => "array", "items" => schema)
     end
-    e = caught(() -> unredact(Dict("type" => "object"), deep, deep))
+    e = caught(() -> unredact(schema, deep, deep))
     @test e isa GuatiaoError && e.status == Guatiao.BadValue
     e = caught(() -> destinations_changed(5, Dict(), Dict()))
     @test e isa GuatiaoError && e.status == Guatiao.WrongKind

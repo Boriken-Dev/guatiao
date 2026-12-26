@@ -111,12 +111,15 @@ void main() {
   });
 
   test('another failure is no refusal', () {
+    // Nested past the walk's bound, a position the schema does describe.
     Object? deep = 'x';
+    Object? schema = {'type': 'string'};
     for (var i = 0; i < 200; i++) {
       deep = [deep];
+      schema = {'type': 'array', 'items': schema};
     }
     expect(
-      () => unredact({'type': 'object'}, deep, deep),
+      () => unredact(schema, deep, deep),
       throwsA(allOf(isA<BadValue>(), isNot(isA<SecretsRefused>()))),
     );
     expect(() => unredact(5, {}, {}), throwsA(isA<WrongKind>()));

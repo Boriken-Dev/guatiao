@@ -79,11 +79,16 @@ describe('a refusal', () => {
   });
 
   it('is not what any other failure is', () => {
+    // Nested past the walk's bound, a position the schema does describe.
     let deep: unknown = 'x';
-    for (let i = 0; i < 200; i += 1) deep = [deep];
+    let schema: unknown = { type: 'string' };
+    for (let i = 0; i < 200; i += 1) {
+      deep = [deep];
+      schema = { type: 'array', items: schema };
+    }
     let error: unknown;
     try {
-      unredact({ type: 'object' }, deep, deep);
+      unredact(schema, deep, deep);
     } catch (e) {
       error = e;
     }

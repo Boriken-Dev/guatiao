@@ -79,11 +79,14 @@ def test_a_refusal_is_a_bad_value_and_pickles():
 
 
 def test_another_failure_is_no_refusal():
+    # Nested past the walk's bound, a position the schema does describe.
     deep: object = "x"
+    schema: object = {"type": "string"}
     for _ in range(200):
         deep = [deep]
+        schema = {"type": "array", "items": schema}
     with pytest.raises(BadValue) as excinfo:
-        unredact({"type": "object"}, deep, deep)
+        unredact(schema, deep, deep)
     assert not isinstance(excinfo.value, SecretsRefused)
     with pytest.raises(WrongKind):
         unredact(5, {}, {})
