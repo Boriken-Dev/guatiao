@@ -1701,7 +1701,11 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   }
 
   void _focusChanged() {
-    if (!_focus.hasFocus && canAdd) _commit();
+    // An app that loses the focus (another window, put aside) parks it on the
+    // root scope and hands it back: nobody has left the box.
+    final manager = FocusManager.instance;
+    if (_focus.hasFocus || manager.primaryFocus == manager.rootScope) return;
+    if (canAdd) _commit();
   }
 
   void _edited(String _) => _showRefusal(null);
