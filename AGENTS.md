@@ -108,6 +108,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo package --list -p guatiao --allow-dirty   # must list AGENTS.md, README.md and no dot-prefixed path
 ```
 
+On Linux and macOS `verified_load` and `import_search` keep copies of
+libraries under `target/tmp`, which verified loading refuses where a group
+may write any directory above it: run them with `umask 022` in a checkout
+made with it (`umask 002`, the default of many systems, fails them).
+
 The crate builds for a browser; the module carries the C surface:
 
 ```bash
