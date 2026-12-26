@@ -40,7 +40,11 @@ file and which refuses any other key. Each key states its type, default and
 what it does, so a host tells them from the schema, and a configuration that
 gives a setting at other than its default is told with a note on the first
 refresh (`<path> = <value> (default: <default>)`); the settings of a `policy`
-that differ from modern are told as notes at run time. That `connect`, `child` and
+that differ from modern are told as notes at run time. The settings that decide
+who receives `key` and `token` are marked `x-destination`, so a form over them
+puts neither back when one of those changed
+([the rule](encodings.md#a-stored-secret-does-not-follow-a-changed-destination)).
+That `connect`, `child` and
 `dirs`/`manifests` are exclusive, and which scheme takes which security,
 stay the source's own checks when it starts:
 

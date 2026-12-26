@@ -8,7 +8,10 @@
 
 use guatiao::schema::read::SchemaRef;
 use guatiao::schema::validate::validate_map;
-use guatiao::schema::{PATTERNS_ENFORCED, Schema, differences, inline_refs};
+use guatiao::schema::{
+    PATTERNS_ENFORCED, Schema, UnredactError, destinations_changed, differences, inline_refs,
+    unredact,
+};
 use guatiao::value::convert::{FromValue, TryAsRef};
 use guatiao::{List, Map, Status, Value};
 use guatiao_source_remote::{RemoteSettings, RemoteSource};
@@ -150,4 +153,71 @@ fn settings_survive_the_trip_through_a_value() {
     let map: &Map = TryAsRef::try_as_ref(&value).unwrap();
     assert_eq!(map.len(), 3);
     assert_eq!(RemoteSettings::from_value(&value).unwrap(), settings);
+}
+
+/// A form over the settings: `stored` as it comes back with its key and
+/// token left alone and `key` set to `value`.
+#[test]
+fn a_key_and_a_token_follow_no_setting_that_says_who_receives_them() {
+    let schema = schema();
+    let schema = SchemaRef::new(&schema).unwrap();
+    let stored = Value::from(config(&[
+        ("connect", "wss://lab.example:7000/up".into()),
+        ("key", "a pre-shared key".into()),
+        ("token", "a token".into()),
+        ("timeout_ms", 1000u64.into()),
+    ]));
+    let sent = |key: &str, value: Value| {
+        let mut form = TryAsRef::<Map>::try_as_ref(&stored).unwrap().clone();
+        form.set("key", "***");
+        form.set("token", "***");
+        form.set(key, value);
+        Value::from(form)
+    };
+
+    let mut policy = Map::new();
+    policy.set("profile", "legacy");
+    let deciding: [(&str, Value); 11] = [
+        ("connect", "wss://other.example:7000/up".into()),
+        ("child", texts(&["server"])),
+        ("security", "none".into()),
+        ("state_dir", "elsewhere".into()),
+        ("pins", texts(&["sha256:00"])),
+        ("roots", "platform".into()),
+        ("policy", policy.into()),
+        ("rdma_device", "rxe0".into()),
+        ("plain_beyond_loopback", true.into()),
+        ("dirs", texts(&["peers"])),
+        ("manifests", texts(&["peer.guatiao"])),
+    ];
+    for (key, value) in deciding {
+        let Err(UnredactError::Refused(refused)) =
+            unredact(schema, &sent(key, value), &stored, "***")
+        else {
+            panic!("`{key}` changed, and the secrets followed it");
+        };
+        let refused: Vec<_> = refused
+            .iter()
+            .map(|b| (b.key.as_str(), b.by.as_deref()))
+            .collect();
+        assert_eq!(refused, [("key", Some(key)), ("token", Some(key))]);
+    }
+
+    let same = unredact(schema, &sent("timeout_ms", 5u64.into()), &stored, "***").unwrap();
+    let same = TryAsRef::<Map>::try_as_ref(&same).unwrap();
+    assert_eq!(same.get("token"), Some(&"a token".into()));
+
+    // A file's name is no secret, but what the file holds is sent.
+    let stored = Value::from(config(&[
+        ("connect", "tls://lab.example:7000".into()),
+        ("token_file", "lab.token".into()),
+    ]));
+    let moved = Value::from(config(&[
+        ("connect", "tls://other.example:7000".into()),
+        ("token_file", "lab.token".into()),
+    ]));
+    let bound = destinations_changed(schema, &moved, &stored, "***").unwrap();
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].key, "token_file");
+    assert_eq!(bound[0].by.as_deref(), Some("connect"));
 }

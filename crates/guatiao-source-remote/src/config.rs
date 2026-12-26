@@ -120,7 +120,8 @@ impl guatiao::Schema for Fingerprint {
 /// [`RemoteSource::from_settings`](crate::client::RemoteSource::from_settings)
 /// takes. Which keys are exclusive (`connect`, `child`, `dirs` with
 /// `manifests`) and which schemes take which security stay the source's
-/// checks.
+/// checks. What decides who receives `key` and `token` is marked
+/// `x-destination`: a host's `unredact` puts neither back when it changed.
 #[derive(
     Debug, Clone, Default, PartialEq, guatiao::Schema, guatiao::FromValue, guatiao::ToValue,
 )]
@@ -130,38 +131,47 @@ pub struct RemoteSettings {
     /// `ws://host:port/path`, `wss://host:port/path`,
     /// `https://host:port/path` (WebTransport), `tls://host:port`,
     /// `local://name`, `shm://name` or `rdma://host:port`.
+    #[schema(destination)]
     pub connect: Option<String>,
     /// A child to start and serve on its stdio: the program and its
     /// arguments.
+    #[schema(destination)]
     pub child: Option<Vec<String>>,
     /// The link's security: none on a child, `local://` and `shm://`,
     /// mutual TLS on every network transport unless told. `none` encrypts
     /// nothing and checks no certificate.
+    #[schema(destination)]
     pub security: Option<Security>,
     /// The pre-shared key, as text.
     #[schema(sensitive)]
     pub key: Option<String>,
     /// A file holding the pre-shared key.
+    #[schema(secret_name)]
     pub key_file: Option<String>,
     /// What a client presents when its server requires a token.
     #[schema(sensitive)]
     pub token: Option<String>,
     /// A file holding the token: its text, a byte order mark and one last
     /// line end left out.
+    #[schema(secret_name)]
     pub token_file: Option<String>,
     /// TLS: a directory holding this side's identity and trust store.
+    #[schema(destination)]
     pub state_dir: Option<String>,
     /// TLS: this side's identity file, made when absent.
     pub identity_file: Option<String>,
     /// TLS: the fingerprints of the servers trusted (`sha256:<hex>`);
     /// without any, the trust store's accepted peers.
+    #[schema(destination)]
     pub pins: Option<Vec<Fingerprint>>,
     /// TLS: also trust a server whose certificate an authority issued for
     /// the host dialled: `platform` (the operating system's authorities) or
     /// a CA bundle's path.
+    #[schema(destination)]
     pub roots: Option<String>,
     /// TLS: the policy, a map in coqui-peer-tls's text form (modern, TLS
     /// 1.3 only, unless it names a profile).
+    #[schema(destination)]
     pub policy: Option<guatiao::Map>,
     /// How long a call waits, in milliseconds; 0 waits as long as the
     /// link lives.
@@ -174,16 +184,19 @@ pub struct RemoteSettings {
     #[schema(default = Some(64u64))]
     pub max_calls: Option<u64>,
     /// The RDMA device `rdma://` goes through (default: the first).
+    #[schema(destination)]
     pub rdma_device: Option<String>,
     /// `true` lets a `ws://` URL name a host beyond this machine, with
     /// nothing encrypted.
-    #[schema(default = Some(false))]
+    #[schema(default = Some(false), destination)]
     pub plain_beyond_loopback: Option<bool>,
     /// Instead of `connect` or `child`: directories of peer manifests (and
     /// their immediate subdirectories); the source connects where they say.
+    #[schema(destination)]
     pub dirs: Option<Vec<String>>,
     /// Instead of `connect` or `child`: peer manifest files; the source
     /// connects where they say.
+    #[schema(destination)]
     pub manifests: Option<Vec<String>>,
 }
 

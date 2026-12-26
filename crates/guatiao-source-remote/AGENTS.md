@@ -566,7 +566,11 @@ and what it does; a configuration that gives a setting at other than its
 default is told with a first-refresh note (`<path> = <value> (default:
 <default>)`), and the settings of a TLS policy that differ from `modern`
 are the run-time notes (`TlsDifference`). `key` and `token` are `sensitive`;
-`pins` has a pattern. The
+every setting that decides who receives them (`connect`, `child`, `security`,
+`state_dir`, `pins`, `roots`, `policy`, `rdma_device`,
+`plain_beyond_loopback`, `dirs`, `manifests`) is marked `x-destination`, so a
+form's `unredact` refuses to put them back when one changed, and `key_file`
+and `token_file` `x-secret-name`; `pins` has a pattern. The
 exclusive groups and the scheme/security rules below are the source's own
 checks, read from a map `RemoteSettings` converts to.
 
