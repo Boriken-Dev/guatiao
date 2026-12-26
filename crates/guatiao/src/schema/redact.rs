@@ -25,7 +25,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::read::{ArmRef, Kind, SchemaRef, peel_once, prefix_items};
+use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
 use super::validate::accepts;
 use super::vocab;
 use crate::value::alloc::Alloc;
@@ -94,27 +94,59 @@ pub(super) enum Part<'s> {
     Hide,
 }
 
-/// Whether a schema marks its value as a secret, by itself.
-fn is_secret(schema: &Value) -> bool {
-    let flag = |key| {
-        bool_or(
-            TryAsRef::<Map>::try_as_ref(schema).and_then(|m| m.get(key)),
-            false,
-        )
-    };
-    flag(vocab::X_SENSITIVE) || flag(vocab::WRITE_ONLY)
+/// Whether a schema sets `key` to `true`, by itself.
+fn flag(schema: &Value, key: &str) -> bool {
+    bool_or(
+        TryAsRef::<Map>::try_as_ref(schema).and_then(|m| m.get(key)),
+        false,
+    )
 }
 
-/// Whether a schema marks its value as a secret: by itself, on any member
-/// of an `allOf` (every member describes the whole value), or on what an
-/// optional or a lone `allOf` wraps. Past the depth bound, assumed so.
+/// The text a schema holds under `key`, by itself.
+fn keyword<'s>(schema: &'s Value, key: &str) -> Option<&'s str> {
+    TryAsRef::<Map>::try_as_ref(schema)
+        .and_then(|m| m.get(key))
+        .and_then(TryAsRef::<str>::try_as_ref)
+}
+
+/// Whether a schema marks its value as a secret, as [`marked`] finds one.
 pub(super) fn marks_secret(schema: &Value, depth: u32) -> bool {
+    marked(schema, depth, &|k| {
+        flag(k, vocab::X_SENSITIVE) || flag(k, vocab::WRITE_ONLY)
+    })
+}
+
+/// Whether a schema sets `key` to `true`, as [`marked`] finds a mark.
+pub(super) fn marks_flag(schema: &Value, key: &str, depth: u32) -> bool {
+    marked(schema, depth, &|k| flag(k, key))
+}
+
+/// The `x-destination` of a schema, as [`marked`] finds a mark; the
+/// stricter of two.
+pub(super) fn destination_of(schema: &Value, depth: u32) -> Option<Destination> {
+    if marks_flag(schema, vocab::X_DESTINATION, depth) {
+        return Some(Destination::Any);
+    }
+    let says = |key, text| marked(schema, depth, &|k| keyword(k, key) == Some(text));
+    says(vocab::X_DESTINATION, vocab::DESTINATION_ORIGIN).then(|| {
+        if says(vocab::FORMAT, "uri") {
+            Destination::Origin
+        } else {
+            Destination::Any
+        }
+    })
+}
+
+/// Whether a schema carries a mark: by itself, on any member of an `allOf`
+/// (every member describes the whole value), or on what an optional or a
+/// lone `allOf` wraps. Past the depth bound, assumed so.
+fn marked(schema: &Value, depth: u32, mark: &dyn Fn(&Value) -> bool) -> bool {
     if depth >= MAX_DEPTH {
         return true;
     }
     let mut k = schema;
     loop {
-        if is_secret(k) {
+        if mark(k) {
             return true;
         }
         let members = TryAsRef::<Map>::try_as_ref(k)
@@ -122,7 +154,7 @@ pub(super) fn marks_secret(schema: &Value, depth: u32) -> bool {
             .and_then(TryAsRef::<List>::try_as_ref)
             .map(|list| &list[..])
             .unwrap_or(&[]);
-        if members.iter().any(|m| marks_secret(m, depth + 1)) {
+        if members.iter().any(|m| marked(m, depth + 1, mark)) {
             return true;
         }
         match peel_once(k) {

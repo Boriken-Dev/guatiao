@@ -67,8 +67,8 @@
 //!              "required": [<tag>, …] }
 //! ```
 //!
-//! Plus, on any of them: `default`, `title`, `description` and
-//! [`X_SENSITIVE`]. A key that is not in this file is an **annotation**:
+//! Plus, on any of them: `default`, `title`, `description`,
+//! [`X_SENSITIVE`], [`X_DESTINATION`], [`X_IDENTITY`] and [`X_SECRET_NAME`]. A key that is not in this file is an **annotation**:
 //! carried, never interpreted, and named by whoever writes it.
 //!
 //! # An undeclared key is refused, and the document says so
@@ -329,8 +329,8 @@ pub const ALL_OF: &str = "allOf";
 
 // --- what this crate adds ---------------------------------------------
 //
-// ONE key, and the bar it had to clear: a key belongs here only if this
-// crate acts on it. Presentation keys do not -- they were removed on
+// The bar a key has to clear: it belongs here only if this crate acts on
+// it. Presentation keys do not -- they were removed on
 // 2026-09-24, vocabulary and readers together, and this file does not
 // name them even to say so. They remain perfectly legal in a document:
 // unknown to `known()`, carried as annotations, interpreted by whoever
@@ -344,6 +344,27 @@ pub const ALL_OF: &str = "allOf";
 /// them does about it is its own decision; this says only that somebody
 /// declared the field one.
 pub const X_SENSITIVE: &str = "x-sensitive";
+/// The value decides who receives the secrets beside it: an address, a
+/// host, a port, a peer's id, a certificate authority, TLS on or off.
+/// `true`, where any change of the value counts, or [`DESTINATION_ORIGIN`].
+///
+/// [`unredact`](super::unredact) refuses to put a stored secret back when a
+/// destination that binds it changed, and
+/// [`destinations_changed`](super::destinations_changed) lists which. A
+/// value that is neither spelling is no mark.
+pub const X_DESTINATION: &str = "x-destination";
+/// The value of [`X_DESTINATION`] for a URL whose path may change: only a
+/// change of scheme, user, host or port counts. Read on a field whose
+/// [`FORMAT`] is `uri`; on any other, any change of the value counts.
+pub const DESTINATION_ORIGIN: &str = "origin";
+/// `true` on the field of a list's element that names the element: entries
+/// of two versions of the list pair by its value, wherever they stand.
+/// See [`unredact`](super::unredact).
+pub const X_IDENTITY: &str = "x-identity";
+/// `true` when the value names a secret kept elsewhere (an id in a store,
+/// an account). The name itself is no secret and is never hidden;
+/// [`destinations_changed`](super::destinations_changed) answers for it.
+pub const X_SECRET_NAME: &str = "x-secret-name";
 /// What a person is shown for each value in [`ENUM`], or for each name an
 /// open enumeration lists in [`EXAMPLES`]: a map from the value to its
 /// label.
@@ -446,7 +467,14 @@ pub const KEYWORDS: &[&str] = &[
 ];
 
 /// Every key **this crate** invented, all of them `x-` prefixed.
-pub const EXTENSIONS: &[&str] = &[X_SENSITIVE, X_ENUM_LABELS, X_VARIANT_TAG];
+pub const EXTENSIONS: &[&str] = &[
+    X_SENSITIVE,
+    X_DESTINATION,
+    X_IDENTITY,
+    X_SECRET_NAME,
+    X_ENUM_LABELS,
+    X_VARIANT_TAG,
+];
 
 /// Every key that has a meaning at all: [`KEYWORDS`] and [`EXTENSIONS`].
 ///

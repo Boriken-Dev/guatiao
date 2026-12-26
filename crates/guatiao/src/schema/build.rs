@@ -548,6 +548,49 @@ impl FieldBuilder {
         self
     }
 
+    /// What is here decides who receives the secrets of the entry it is
+    /// in: writes `x-destination: true`, so any change of it counts. See
+    /// [`unredact`](super::unredact), which then asks for the secret again.
+    ///
+    /// Read back with
+    /// [`FieldRef::destination`](super::read::FieldRef::destination).
+    pub fn destination(mut self) -> FieldBuilder {
+        put(&mut self.state, vocab::X_DESTINATION, Ok(Value::from(true)));
+        self
+    }
+
+    /// [`destination`](FieldBuilder::destination) for a URL whose path,
+    /// query and fragment may change: writes `x-destination: "origin"`.
+    /// The field's `format` must be `uri`, or any change counts.
+    ///
+    /// On a host shared by several customers the path alone may name
+    /// another one: use [`destination`](FieldBuilder::destination) there.
+    pub fn destination_origin(mut self) -> FieldBuilder {
+        let alloc = self.alloc;
+        put(
+            &mut self.state,
+            vocab::X_DESTINATION,
+            Text::new_in(alloc, vocab::DESTINATION_ORIGIN).map(Value::from),
+        );
+        self
+    }
+
+    /// Names the list element this field belongs to: writes
+    /// `x-identity: true`, so [`unredact`](super::unredact) pairs the
+    /// elements of the list by this value and not by index.
+    pub fn identity(mut self) -> FieldBuilder {
+        put(&mut self.state, vocab::X_IDENTITY, Ok(Value::from(true)));
+        self
+    }
+
+    /// The value names a secret kept elsewhere: writes
+    /// `x-secret-name: true`. Nothing in it is hidden;
+    /// [`destinations_changed`](super::destinations_changed) answers for it.
+    pub fn secret_name(mut self) -> FieldBuilder {
+        put(&mut self.state, vocab::X_SECRET_NAME, Ok(Value::from(true)));
+        self
+    }
+
     /// JSON Schema's `readOnly`: whoever serves the value owns it, and a
     /// person sees it without editing it. An annotation -- validation
     /// does not refuse a value for it.

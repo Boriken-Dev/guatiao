@@ -9,7 +9,7 @@
 #![cfg(feature = "derive")]
 
 use guatiao::schema::{
-    DocError, Extras, FieldBuilder, KindBuilder, SchemaBuilder, SchemaDoc, SchemaRef,
+    Destination, DocError, Extras, FieldBuilder, KindBuilder, SchemaBuilder, SchemaDoc, SchemaRef,
 };
 use guatiao::value::convert::TryAsRef;
 use guatiao::{Alloc, Schema, Text, Value};
@@ -24,6 +24,114 @@ struct Gateway {
     key: String,
     #[schema(sensitive, annotate("x-rank", 3i64), annotate("x-tags", vec!["a", "b"]))]
     secret: Option<String>,
+}
+
+#[derive(Schema)]
+#[allow(dead_code)]
+struct Relay {
+    #[schema(identity)]
+    name: String,
+    #[schema(destination)]
+    host: Option<String>,
+    #[schema(destination = "origin", format = "uri")]
+    url: String,
+    #[schema(secret_name)]
+    account: String,
+}
+
+/// The derive's words, the builder's methods and the keywords written by
+/// name are the same schema, and the readers answer them.
+#[test]
+fn the_destination_words_write_their_keywords() {
+    let written = SchemaBuilder::new()
+        .field(
+            FieldBuilder::new("name", KindBuilder::string())
+                .option("x-identity", true)
+                .required(),
+        )
+        .field(
+            FieldBuilder::new("host", KindBuilder::string().nullable())
+                .option("x-destination", true),
+        )
+        .field(
+            FieldBuilder::new("url", KindBuilder::string().format("uri"))
+                .option("x-destination", Text::new("origin"))
+                .required(),
+        )
+        .field(
+            FieldBuilder::new("account", KindBuilder::string())
+                .option("x-secret-name", true)
+                .required(),
+        )
+        .finish()
+        .unwrap();
+    let derived = Relay::schema().unwrap();
+    let (derived, by_hand) = (
+        SchemaDoc::from_value(&derived).unwrap(),
+        SchemaDoc::from_value(&written).unwrap(),
+    );
+    for (key, doc) in by_hand.properties() {
+        assert_eq!(
+            derived.property(key).unwrap().to_value().unwrap(),
+            doc.to_value().unwrap(),
+            "property {key}"
+        );
+    }
+    let read = SchemaRef::new(&written).unwrap();
+    let field = |key| read.find(key).unwrap();
+    assert!(field("name").is_identity() && !field("url").is_identity());
+    assert_eq!(field("host").destination(), Some(Destination::Any));
+    assert_eq!(field("url").destination(), Some(Destination::Origin));
+    assert_eq!(field("name").destination(), None);
+    assert!(field("account").is_secret_name() && !field("account").is_secret());
+    assert!(field("account").extra("x-secret-name").is_none(), "ours");
+}
+
+/// A mark is found through an optional and on an `allOf` member; one
+/// written wrongly is none, as `x-sensitive` is; `"origin"` beside another
+/// format counts any change.
+#[test]
+fn the_destination_marks_are_read_as_x_sensitive_is() {
+    let marked = |mark: KindBuilder| KindBuilder::union(vec![mark, KindBuilder::null()]);
+    let field = |kind: KindBuilder| {
+        SchemaBuilder::new()
+            .field(FieldBuilder::new("f", kind))
+            .finish()
+            .unwrap()
+    };
+    let read = |schema: &Value| {
+        let f = SchemaRef::new(schema).unwrap().find("f").unwrap();
+        (f.destination(), f.is_identity(), f.is_secret_name())
+    };
+    let all = KindBuilder::string()
+        .option("x-destination", true)
+        .option("x-identity", true)
+        .option("x-secret-name", true);
+    let inner = field(marked(all));
+    assert_eq!(read(&inner), (Some(Destination::Any), true, true));
+    let mut members = guatiao::List::new();
+    members.push(inner_of(&inner));
+    let wrapped = field(KindBuilder::any().option("allOf", members));
+    assert_eq!(read(&wrapped), (Some(Destination::Any), true, true));
+
+    for wrong in [Value::from("path"), Value::from(false), Value::from(1i64)] {
+        let schema = field(
+            KindBuilder::string()
+                .option("x-destination", wrong.clone())
+                .option("x-identity", "yes")
+                .option("x-secret-name", "yes"),
+        );
+        assert_eq!(read(&schema), (None, false, false));
+    }
+    let hostname = KindBuilder::string()
+        .format("hostname")
+        .option("x-destination", "origin");
+    assert_eq!(read(&field(hostname)).0, Some(Destination::Any));
+}
+
+fn inner_of(schema: &Value) -> Value {
+    let field = SchemaRef::new(schema).unwrap().find("f").unwrap();
+    field.as_value().clone()
 }
 
 /// What a consumer wrote by hand before the derive could say it: the

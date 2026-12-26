@@ -485,6 +485,9 @@ struct SchemaAttrs {
     sensitive: bool,
     /// `writeOnly` alone, where `sensitive` writes it with `x-sensitive`.
     write_only: bool,
+    destination: Option<DestinationAttr>,
+    identity: bool,
+    secret_name: bool,
     /// `#[schema(annotate("x-key", <expr>))]`, each written under its own
     /// key as the expression's `ToValue`.
     annotations: Vec<(LitStr, syn::Expr)>,
@@ -506,6 +509,13 @@ struct SchemaAttrs {
     /// The expression a consumer starts from. Emitted through `ToValue`,
     /// so a default is written in Rust rather than in a value literal.
     default: Option<syn::Expr>,
+}
+
+/// `#[schema(destination)]` and `#[schema(destination = "origin")]`.
+#[derive(Clone, Copy)]
+enum DestinationAttr {
+    Any,
+    Origin,
 }
 
 impl FieldAttrs {
@@ -744,6 +754,25 @@ impl SchemaAttrs {
                 self.sensitive = true;
             } else if meta.path.is_ident("write_only") {
                 self.write_only = true;
+            } else if meta.path.is_ident("destination") {
+                self.destination = Some(if meta.input.peek(syn::Token![=]) {
+                    let what = meta.value()?.parse::<LitStr>()?;
+                    if what.value() != "origin" {
+                        return Err(syn::Error::new_spanned(
+                            what,
+                            "`destination` alone counts any change of the value; \
+                             `destination = \"origin\"` a change of a URL's scheme, user, \
+                             host or port. There is no other.",
+                        ));
+                    }
+                    DestinationAttr::Origin
+                } else {
+                    DestinationAttr::Any
+                });
+            } else if meta.path.is_ident("identity") {
+                self.identity = true;
+            } else if meta.path.is_ident("secret_name") {
+                self.secret_name = true;
             } else if meta.path.is_ident("annotate") {
                 let content;
                 syn::parenthesized!(content in meta.input);
@@ -809,7 +838,8 @@ impl SchemaAttrs {
                 return Err(meta.error(format!(
                     "unrecognised `#[schema(...)]` option. {label} knows `title`, \
                      `description`, `section`, `order`, `advanced`, `sensitive`, \
-                     `write_only`, `annotate(\"x-..\", ..)`, `default`, `read_only`, \
+                     `write_only`, `destination`, `identity`, `secret_name`, \
+                     `annotate(\"x-..\", ..)`, `default`, `read_only`, \
                      `deprecated` and `examples(..)` about the field, and `min_length`, `max_length`, `pattern`, `format`, \
                      `multiple_of`, `min_items` and `max_items` about its values; the \
                      key and whether the field is required come from `#[map(...)]` and \
@@ -1312,6 +1342,21 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
     }
     if a.write_only {
         built = quote! { ::guatiao::schema::FieldBuilder::write_only(#built) };
+    }
+    match a.destination {
+        Some(DestinationAttr::Any) => {
+            built = quote! { ::guatiao::schema::FieldBuilder::destination(#built) };
+        }
+        Some(DestinationAttr::Origin) => {
+            built = quote! { ::guatiao::schema::FieldBuilder::destination_origin(#built) };
+        }
+        None => {}
+    }
+    if a.identity {
+        built = quote! { ::guatiao::schema::FieldBuilder::identity(#built) };
+    }
+    if a.secret_name {
+        built = quote! { ::guatiao::schema::FieldBuilder::secret_name(#built) };
     }
     if a.read_only {
         built = quote! { ::guatiao::schema::FieldBuilder::read_only(#built) };
@@ -2498,6 +2543,32 @@ mod tests {
         assert!(!nul.contains("compile_error"), "{nul}");
     }
 
+    /// The two spellings of `destination`, and any other refused.
+    #[test]
+    fn a_destination_is_any_change_or_the_origin() {
+        let out = schema(quote! {
+            struct S {
+                #[schema(destination, identity)] host: String,
+                #[schema(destination = "origin", format = "uri")] url: String,
+                #[schema(secret_name)] account: String,
+            }
+        });
+        assert!(!out.contains("compile_error"), "{out}");
+        for call in [
+            "destination",
+            "destination_origin",
+            "identity",
+            "secret_name",
+        ] {
+            assert!(
+                out.contains(&format!("FieldBuilder :: {call} (")),
+                "{call}: {out}"
+            );
+        }
+        let bad = schema(quote! { struct S { #[schema(destination = "path")] url: String } });
+        assert!(bad.contains("There is no other"), "{bad}");
+    }
+
     /// **Hygiene, asserted rather than assumed.** Generated code that
     /// names a type by a bare identifier compiles in the module that
     /// happens to have imported it and nowhere else, and the person who
@@ -3357,9 +3428,19 @@ mod tests {
                     continue;
                 }
                 // Spellings this derive has beyond the vectors it shares
-                // with the other one; `an_annotation_key_starts_with_x_and_is_written_once`
-                // and `tests/schema_doc.rs` in the core crate say what they mean.
-                if ["write_only", "annotate", "rest"].contains(&key) {
+                // with the other one; `an_annotation_key_starts_with_x_and_is_written_once`,
+                // `a_destination_is_any_change_or_the_origin` and
+                // `tests/schema_doc.rs` in the core crate say what they mean.
+                if [
+                    "write_only",
+                    "annotate",
+                    "rest",
+                    "destination",
+                    "identity",
+                    "secret_name",
+                ]
+                .contains(&key)
+                {
                     continue;
                 }
                 assert!(

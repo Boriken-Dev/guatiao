@@ -214,6 +214,10 @@ pub fn derive_to_value(input: TokenStream) -> TokenStream {
 /// | `#[schema(advanced)]` | hide unless asked for |
 /// | `#[schema(sensitive)]` | a passphrase or a key: never log it |
 /// | `#[schema(write_only)]` | `writeOnly` alone: accepted, never handed back |
+/// | `#[schema(destination)]` | the value decides who receives its entry's secrets: any change counts |
+/// | `#[schema(destination = "origin")]` | the same for a URL whose path may change |
+/// | `#[schema(identity)]` | the value names the list element it is in |
+/// | `#[schema(secret_name)]` | the value names a secret kept elsewhere |
 /// | `#[schema(annotate("x-key", <expr>))]` | an `x-` annotation, any `ToValue` value |
 /// | `#[schema(default = <expr>)]` | the value a consumer starts from |
 /// | `#[schema(read_only)]`, `#[schema(deprecated)]` | JSON Schema's annotations |

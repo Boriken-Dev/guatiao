@@ -83,6 +83,10 @@ two parse it and ignore it.
 | `advanced` | hide behind an "advanced" toggle | `x-advanced` (a) |
 | `sensitive` | never render, never log, never quote in an error | `x-sensitive` and `writeOnly` |
 | `write_only` | accepted, never handed back, with no claim it is a secret | `writeOnly` alone |
+| `destination` | what is here decides who receives its entry's secrets: any change asks for them again | `x-destination: true` |
+| `destination = "origin"` | the same for a URL (`format = "uri"`) whose path, query and fragment may change; any other text is refused | `x-destination: "origin"` |
+| `identity` | names the list element the field is in, which `unredact` pairs by | `x-identity` |
+| `secret_name` | names a secret kept elsewhere; nothing is hidden | `x-secret-name` |
 | `annotate("x-key", <expr>)` | any `x-` annotation, repeatable, written once per key; the value through `ToValue` | the key |
 | `default = <expr>` | the declared default, as an annotation: the field stays required and `FromValue` does not use it. `#[map(default = <expr>)]` is the one that decodes | `default` |
 | `read_only` | shown, never edited | `readOnly` |

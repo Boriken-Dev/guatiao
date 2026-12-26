@@ -48,6 +48,17 @@ pub struct FieldRef<'a> {
     required: bool,
 }
 
+/// What counts as a change of a field that decides who receives a secret:
+/// see [`FieldRef::destination`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Destination {
+    /// Any change of the value.
+    Any,
+    /// A change of the URL's scheme, user, host or port. Its path, query
+    /// and fragment may change.
+    Origin,
+}
+
 /// One alternative of an enumeration.
 ///
 /// A value and the label keyed against it, resolved here so a caller never
@@ -329,6 +340,30 @@ impl<'a> FieldRef<'a> {
     pub fn is_secret(&self) -> bool {
         super::redact::marks_secret(self.schema, 0)
             || matches!(self.kind(), Kind::Unknown(vocab::REF))
+    }
+
+    /// Whether the value decides who receives the secrets of its entry, and
+    /// what counts as a change of it: `x-destination`, by itself, on what an
+    /// optional wraps or on a member of an `allOf`.
+    ///
+    /// `"origin"` is [`Destination::Origin`] only beside `format: "uri"`,
+    /// and [`Destination::Any`] on any other field.
+    pub fn destination(&self) -> Option<Destination> {
+        super::redact::destination_of(self.schema, 0)
+    }
+
+    /// Whether the value names the list element it is in: `x-identity`,
+    /// found as [`destination`](FieldRef::destination) is. A form may keep a
+    /// row's state by it.
+    pub fn is_identity(&self) -> bool {
+        super::redact::marks_flag(self.schema, vocab::X_IDENTITY, 0)
+    }
+
+    /// Whether the value names a secret kept elsewhere: `x-secret-name`,
+    /// found as [`destination`](FieldRef::destination) is. The name itself
+    /// is not hidden.
+    pub fn is_secret_name(&self) -> bool {
+        super::redact::marks_flag(self.schema, vocab::X_SECRET_NAME, 0)
     }
 
     /// JSON Schema's `readOnly`: shown, never edited. Validation does not
