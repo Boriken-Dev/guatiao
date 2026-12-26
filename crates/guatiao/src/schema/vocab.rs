@@ -68,7 +68,8 @@
 //! ```
 //!
 //! Plus, on any of them: `default`, `title`, `description`,
-//! [`X_SENSITIVE`], [`X_DESTINATION`], [`X_IDENTITY`] and [`X_SECRET_NAME`]. A key that is not in this file is an **annotation**:
+//! [`X_SENSITIVE`], [`X_DESTINATION`], [`X_IDENTITY`] and
+//! [`X_SECRET_NAME`]. A key that is not in this file is an **annotation**:
 //! carried, never interpreted, and named by whoever writes it.
 //!
 //! # An undeclared key is refused, and the document says so

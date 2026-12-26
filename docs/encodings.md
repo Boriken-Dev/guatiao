@@ -670,7 +670,8 @@ relay with no `key` of its own is sent the shared one, so its `url` binds
    entry that holds no secret of its own, outside the entries below it, lets
    its destinations bind the nearest entry above that holds one.
 3. **Holding a secret** is a matter of the submitted value, not of the
-   schema: something that is not null and not empty. A placeholder counts
+   schema: something that is not null, not empty and not blank text, which
+   a program may trim to nothing. A placeholder counts
    where the stored value holds something at its pair. A secret's name
    counts too. A key the schema does not declare does not count, though it
    is bound as a secret is.

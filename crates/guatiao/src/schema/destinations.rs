@@ -253,6 +253,14 @@ pub(super) fn has_content(value: &Value) -> bool {
     !empty
 }
 
+/// Whether a value is text of blanks and control characters alone. A program
+/// that trims a key reads none in it and falls back to the one above, so it
+/// does not free that one; it is a secret all the same.
+fn is_blank(value: &Value) -> bool {
+    TryAsRef::<str>::try_as_ref(value)
+        .is_some_and(|text| text.chars().all(|c| c.is_whitespace() || c.is_control()))
+}
+
 fn is_nothing(value: &Value) -> bool {
     matches!(value.tag(), Ok(Tag::GUATIAO_NULL | Tag::GUATIAO_ABSENT))
 }
@@ -458,7 +466,8 @@ impl<'v> Tree<'v> {
         if let (Class::Named, Some(value)) = (class, value) {
             entry.names.insert(place.within.clone(), value);
         }
-        entry.holds |= held && present && class != Class::Undescribed;
+        entry.holds |=
+            held && present && class != Class::Undescribed && !value.is_some_and(is_blank);
         entry.secrets.push(Secret {
             order,
             at: place.at.clone(),

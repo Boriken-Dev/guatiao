@@ -1721,6 +1721,44 @@
       "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
     },
     {
+      "name": "a secret of spaces is none, for a program trims it: the one above is bound",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "by_standard": {
+            "additionalProperties": {
+              "properties": {
+                "account": {"type": "string", "x-secret-name": true},
+                "api_key": {"type": "string", "x-sensitive": true},
+                "base_url": {"format": "uri", "type": "string", "x-destination": "origin"}
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "api_key": "s3cret-0",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "s3cret-y", "base_url": "https://y.example/"}
+        }
+      },
+      "submitted": {
+        "api_key": "***",
+        "by_standard": {
+          "x": {"base_url": "https://x.example/"},
+          "y": {"api_key": "***", "base_url": "https://y.example/"},
+          "z": {"api_key": " \t\u00a0", "base_url": "https://z.example/"}
+        }
+      },
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}],
+      "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
+    },
+    {
       "name": "a placeholder in a new entry holds nothing: both are refused, in the document's order",
       "schema": {
         "properties": {
