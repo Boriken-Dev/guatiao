@@ -19,7 +19,7 @@ rockspec `guatiao-dev-1.rockspec` builds it with `luarocks make`.
 | `kinds(source)` | loads kind descriptions: a file, or JSON text starting with `{`; answers every kind known, by name |
 | `kind(name)` | one kind known: `.name`, `.object`, `.slots` (names, in table order) |
 | `null` | guatiao's null: the NULL light userdata, the same value as `cjson.null` |
-| `absent` | absent inside a table; `nil` stands for it elsewhere |
+| `absent` | absent inside a table; `nil` stands for it elsewhere, but for a slot's borrowed value argument, where `nil` is a null value |
 | `list(t)`, `map(t)` | `t`, or a new table, marked a list or a map |
 | `bytes(s)` | `s` as bytes rather than text: `tostring`, `#` |
 | `number(x)` | an exact number from text: a Lua number when one holds it exactly, else a `guatiao.number` (`tostring` gives the text; `+ - * /`, `<`, `<=` through its float; `:float()`) |

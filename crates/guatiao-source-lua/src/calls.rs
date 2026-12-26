@@ -597,7 +597,14 @@ pub(crate) fn prepare(lua: &Lua, slot: &SlotDescription, args: Vec<LuaValue>) ->
                     } else {
                         Empty::Map
                     };
-                    let value = values::to_value_as(lua, &v, empty)?;
+                    // Nothing given for a borrowed value is a null value,
+                    // what an `Option<T>` reads as `None`; elsewhere `nil`
+                    // is absent.
+                    let value = if v.is_nil() && *tree == Tree::Value && *pass == Pass::Borrowed {
+                        Value::null()
+                    } else {
+                        values::to_value_as(lua, &v, empty)?
+                    };
                     Prepared::tree(value, *tree, *pass, lent_table, &what)
                         .map_err(LuaError::runtime)?
                 }
@@ -789,6 +796,13 @@ pub(crate) fn received(lua: &Lua, ty: &ArgType, v: &Value) -> LuaResult<(LuaValu
                 }
             };
             (LuaValue::Table(t.clone()), Received::Tree(t))
+        }
+        // Nothing, where the argument may be nothing, is Lua's own, which
+        // `if value` tells: `guatiao.null` is true there.
+        ArgType::Tree { nullable: true, .. }
+            if matches!(v.tag(), Ok(guatiao::Tag::GUATIAO_NULL)) =>
+        {
+            (LuaValue::Nil, Received::Plain)
         }
         _ => (values::to_lua(lua, v)?, Received::Plain),
     })

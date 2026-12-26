@@ -170,7 +170,7 @@ pub fn LuaValues::new(lua: &Lua) -> LuaValues
 
 | guatiao | Lua | back |
 | --- | --- | --- |
-| absent | `nil` (top), `guatiao.absent` (in a table) | either |
+| absent | `nil` (top), `guatiao.absent` (in a table) | either; `nil` given for a slot's borrowed value argument is a null value, and no value at all where the argument is `nullable` |
 | null | `guatiao.null` | |
 | bool | boolean | |
 | number | an integer when its text is one Lua holds exactly (64-bit in 5.4 and 5.5, 2^53 in Luau and LuaJIT); a float when the float's shortest text is the text; else `guatiao.number` (its exact text) | an integer or float as its text; NaN and the infinities refused |

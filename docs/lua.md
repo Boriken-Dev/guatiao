@@ -228,7 +228,7 @@ end
 
 | guatiao | Lua |
 | --- | --- |
-| absent | `nil`; `guatiao.absent` inside a table |
+| absent | `nil`; `guatiao.absent` inside a table, and for a slot's borrowed value argument, where `nil` is a null value (no value at all where the argument is `nullable`) |
 | null | `guatiao.null` (the same light userdata as `cjson.null`) |
 | bool | boolean |
 | number | an integer or a float when one holds its text exactly; else a `guatiao.number` keeping the text (`tostring` gives it, arithmetic goes through its float) |

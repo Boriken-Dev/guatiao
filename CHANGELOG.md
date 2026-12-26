@@ -3056,7 +3056,9 @@ write now.
   receives `NULL` as no value. MATLAB and Octave did the same with a
   null pointer: they refuse one, and `guatiao.nullable('value')`, which
   `guatiao.write_kinds` writes from the flag, sends and receives `[]` as
-  no value.
+  no value. Lua sent an absent value for `nil`, which an `Option<T>`
+  refuses, and a function received `guatiao.null` where a `nullable`
+  argument was given nothing: both are a null value and `nil` now.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
