@@ -503,8 +503,9 @@ final class _Host {
   }
 
   /// The variables cargo needs to link for [triple]: the NDK's clang for
-  /// Android, the deployment target for Apple's platforms, the build's own
-  /// C compiler on Linux; nothing on Windows, where rustc finds MSVC.
+  /// Android, the deployment target for Apple's platforms and macOS's SDK,
+  /// the build's own C compiler on Linux; nothing on Windows, where rustc
+  /// finds MSVC.
   Map<String, String> targetEnvironment(CodeConfig code, String triple) {
     final key = triple.toUpperCase().replaceAll('-', '_');
     final ccKey = triple.replaceAll('-', '_');
@@ -533,14 +534,16 @@ final class _Host {
         final sdk = code.iOS.targetSdk == IOSSdk.iPhoneSimulator
             ? 'iphonesimulator'
             : 'iphoneos';
-        _requireXcode(sdk);
+        _sdkPath(sdk);
         return <String, String>{
           'IPHONEOS_DEPLOYMENT_TARGET': '${code.iOS.targetVersion}.0',
         };
       case OS.macOS:
-        _requireXcode('macosx');
         return <String, String>{
           'MACOSX_DEPLOYMENT_TARGET': '${code.macOS.targetVersion}.0',
+          // Inside an Xcode build `cc` is the toolchain's own clang, which,
+          // unlike /usr/bin/cc, finds no system header without it.
+          'SDKROOT': _sdkPath('macosx'),
         };
       case OS.linux:
         // The compiler Flutter's Linux setup installs (clang): `cc`, rustc's
@@ -557,7 +560,8 @@ final class _Host {
     }
   }
 
-  void _requireXcode(String sdk) {
+  /// Where Xcode keeps [sdk]; fails when there is no Xcode with it.
+  String _sdkPath(String sdk) {
     ProcessResult? result;
     final xcrun = _onPath('xcrun');
     if (xcrun != null) {
@@ -578,6 +582,7 @@ final class _Host {
         'select it with `sudo xcode-select --switch /Applications/Xcode.app`.',
       );
     }
+    return '${result.stdout}'.trim();
   }
 
   /// The clang and archiver to link Android code with: the ones the build

@@ -316,4 +316,63 @@ pub extern "C" fn hook_app_version() -> u32 {
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );
+
+  test(
+    "a crate that compiles C builds with Xcode's own cc first on PATH",
+    () async {
+      final crate = Directory.systemTemp.createTempSync('guatiao_c_crate');
+      addTearDown(() => crate.deleteSync(recursive: true));
+      File('${crate.path}/Cargo.toml').writeAsStringSync('''
+[package]
+name = "hook_c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[workspace]
+''');
+      File('${crate.path}/lib.rs').writeAsStringSync('''
+#[no_mangle]
+pub extern "C" fn hook_c_version() -> u32 {
+    1
+}
+''');
+      File(
+        '${crate.path}/system.c',
+      ).writeAsStringSync('#include <TargetConditionals.h>\n');
+      File('${crate.path}/build.rs').writeAsStringSync('''
+fn main() {
+    let status = std::process::Command::new("cc")
+        .args(["-fsyntax-only", "system.c"])
+        .status()
+        .expect("cc runs");
+    assert!(status.success(), "cc finds the system headers");
+}
+''');
+      final clang = Process.runSync('/usr/bin/xcrun', <String>[
+        '--find',
+        'clang',
+      ]).stdout.toString().trim();
+      final (_, exported) = await _run(
+        symbols: const <String>['hook_c_version'],
+        defines: <String, Object?>{'crate': crate.path},
+        environment: <String, String>{
+          'PATH': <String>[
+            File(clang).parent.path,
+            _cargoDir(),
+            '/usr/bin',
+            '/bin',
+          ].join(':'),
+          'HOME': Platform.environment['HOME']!,
+        },
+      );
+      expect(exported, {'hook_c_version'});
+    },
+    testOn: 'mac-os',
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }

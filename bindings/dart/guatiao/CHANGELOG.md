@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **On macOS the build hook names the SDK (`SDKROOT`) to cargo**: a crate
+  compiling C with a system header failed inside an Xcode build, whose `cc`
+  finds none by itself (`'TargetConditionals.h' file not found`).
+
 - **`null` for a borrowed `value` argument is a null value**: a remote
   passed a null pointer, which a slot that is not `nullable` refuses, so an
   `Option<T>` argument of a Rust kind could not be left out. Files

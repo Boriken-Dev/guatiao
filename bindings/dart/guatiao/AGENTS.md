@@ -68,8 +68,10 @@ code. It never downloads a binary.
   `ANDROID_NDK_LATEST_HOME` or `ANDROID_HOME/ndk`, with
   `--target=<clang triple><api>` and 16 KB pages on 64-bit. macOS and iOS
   set `MACOSX_DEPLOYMENT_TARGET` / `IPHONEOS_DEPLOYMENT_TARGET` from the
-  build. Linux links with the C compiler the build hands the hook
-  (Flutter passes clang), else `cc`; Windows with the MSVC rustc finds.
+  build; macOS also `SDKROOT`, from `xcrun`, so that C a crate compiles
+  finds the system headers. Linux links with the C compiler the build
+  hands the hook (Flutter passes clang), else `cc`; Windows with the MSVC
+  rustc finds.
 - **Failures**, one sentence each, in this order: cargo not on `PATH` or
   in `~/.cargo/bin`; the Android NDK not found; Xcode not found (`xcrun`
   has no SDK); the Rust target not installed (``run `rustup target add
