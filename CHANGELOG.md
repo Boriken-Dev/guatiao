@@ -26,7 +26,11 @@ write now.
   `schema::destinations_changed` (C `guatiao_schema_destinations_changed`)
   is the comparison alone. The rule is in `docs/encodings.md`, its vectors
   in `crates/guatiao/tests/vectors/destinations.json`. A schema with none of
-  the marks behaves as before.
+  the marks behaves as before. Each language raises a refusal as an error of
+  its own holding the whole list (`SecretsRefused` in Python, Node, Dart, Go
+  and Julia, `guatiao_secrets_refused` in R, `secrets_refused` in C++,
+  `guatiao:BadValue:secrets` in MATLAB and Octave, `refused` in Fortran) and
+  has `destinations_changed` spelled its own way.
 - **Wrapper kinds, `#[guatiao::kind(wrapper)]`.** `has_slot` moves to a
   supertrait, `<Kind>Offers`: an implementation answering every slot
   itself writes `impl <Kind>Offers for Mine {}`, and one passing calls on
