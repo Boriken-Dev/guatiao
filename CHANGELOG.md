@@ -3037,7 +3037,11 @@ write now.
   refuses, and so did Node for `null` and `undefined`. Python reads,
   writes and annotates the flag: `Optional[Ref]` in a kind class,
   `kinds.shapes.nullable(VALUE)` by hand; Node reads and writes it, and
-  spells it `t.nullable(t.value)` in `kind()` and a kind class.
+  spells it `t.nullable(t.value)` in `kind()` and a kind class. Go sent a
+  null pointer for the zero `Ref` and took one for any value: its glue
+  reads the flag from a description, or `//guatiao:nullable` on a header's
+  kind, and calls `Call.BorrowNullable`/`Served.BorrowedNullable` for it;
+  `Ref.IsZero()` says no value was given.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
