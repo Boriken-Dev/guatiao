@@ -99,7 +99,7 @@ anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037
 # The pre-shared key's proofs, byte for byte this crate's: HMAC-SHA256 over a
 # label and both nonces, compared in constant time. A git dependency until the
 # coqui family is released, which keeps this crate from publishing.
-coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "98c0ea291d7351bf71b777186b6307d7aa3b52d8", optional = true }
+coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "c1de0dfcaa14955e9fc92cb9ebade417963914bb", optional = true }
 # The digest a required token is compared by. RustCrypto, pure Rust.
 sha2 = { version = "0.10", optional = true }
 # The handshake's nonces.

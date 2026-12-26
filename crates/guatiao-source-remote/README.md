@@ -76,9 +76,9 @@ workspace manifest holds:
 
 ```toml
 [patch.crates-io]
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "8244831bf9904413f0ddcd68e27bcd5528ceada1" }
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "77490317988a2e90b72f3a877e321f16a7f6271b" }
-coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "7c0698359da28a177a159d0f25e25ed0ae5eae7c" }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "427daf8d130e2a55fc9288c7953bab79ab0b13cc" }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "0af42bb803bf8f8f3e1c3fa96be05e44f8436429" }
+coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "c8e7f7c1c566ba050df36277711c369c40f64514" }
 ```
 
 Kind tables are built at run time through `guatiao-libffi` (libffi, built
