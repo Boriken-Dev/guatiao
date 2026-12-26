@@ -178,8 +178,10 @@ def _shape(annotation: Any, *, answer: bool, where: str) -> Any:
             return shapes.MAP
         if base is List:
             return shapes.LIST
-        if base in (Ref, Value, Optional[Ref], Optional[Value]):
+        if base in (Ref, Value):
             return shapes.VALUE
+        if base in (Optional[Ref], Optional[Value]):
+            return shapes.nullable(shapes.VALUE)
         if _is_kind_class(base):
             raise TypeError(f"{where}: an object is handed over or lent: Taken[{base.__name__}] or Lent[{base.__name__}]")
     if base is bool:

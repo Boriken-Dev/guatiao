@@ -1,0 +1,18 @@
+[package]
+name = "keeper_library"
+description = "An example guatiao library whose slots take a value that may be nothing: an Option<i64> and an Option<&Value>"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+guatiao = { path = "../../crates/guatiao", features = ["provider"] }
+
+[lints]
+workspace = true

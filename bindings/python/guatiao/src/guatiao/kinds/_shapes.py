@@ -437,10 +437,15 @@ class _Text(Shape):
 class _Tree(Shape):
     """A value, a map or a list, in one of the ways a tree crosses."""
 
-    def __init__(self, name: str, tag: "int | None", mode: str, sensitive: bool = False) -> None:
+    def __init__(
+        self, name: str, tag: "int | None", mode: str, sensitive: bool = False, nullable: bool = False
+    ) -> None:
         self.name = name
         self.tag = tag
         self.mode = mode  # "borrow", "take", "lend", "answer"
+        # A borrowed value that may be no value at all: `None` crosses as a
+        # null pointer. Elsewhere `None` is a null value.
+        self.nullable = nullable
         # An answer a kind marks sensitive: built in, and kept in, the
         # wiping allocator.
         self.sensitive = sensitive
@@ -483,7 +488,7 @@ class _Tree(Shape):
 
     def pass_(self, value: Any, scope: Scope) -> Any:
         if self.mode == "borrow":
-            if value is None and self.tag is None:
+            if value is None and self.nullable:
                 return None
             if not isinstance(value, Ref):
                 value = scope.keep(Value(value, alloc=wiping_alloc() if scope.sensitive else None))
@@ -549,7 +554,7 @@ class _Tree(Shape):
 
     def receive(self, c_value: Any, scope: Scope) -> Any:
         if not c_value:
-            if self.mode == "borrow" and self.tag is None:
+            if self.nullable:
                 return None
             raise NullArgument(int(_abi.Status.ERR_NULL), f"the {self.name} argument is null")
         if self.mode == "take":
@@ -672,6 +677,15 @@ def lent(what: Any) -> Shape:
     raise TypeError(f"lent() takes VALUE, MAP, LIST or an object kind, not {what!r}")
 
 
+def nullable(what: Any) -> Shape:
+    """A borrowed value that may be no value at all, `nullable(VALUE)`
+    (`Option<&Value>` in Rust): `None` crosses as a null pointer and
+    arrives as `None`, and a null value is given as `Value.null()`."""
+    if what is VALUE:
+        return NULLABLE_VALUE
+    raise TypeError(f"nullable() takes VALUE, not {what!r}")
+
+
 def sensitive_answer(shape: Any) -> Any:
     """The answer `shape` takes in a slot its kind marks sensitive: a tree
     or text built in, and kept in, the wiping allocator. A scalar, an
@@ -714,6 +728,7 @@ BYTES = _Bytes()
 BYTES_MUT = _BytesMut()
 TEXT = _Text()
 VALUE = _Tree("VALUE", None, "borrow")
+NULLABLE_VALUE = _Tree("nullable(VALUE)", None, "borrow", nullable=True)
 MAP = _Tree("MAP", _abi.Tag.MAP, "borrow")
 LIST = _Tree("LIST", _abi.Tag.LIST, "borrow")
 
@@ -741,4 +756,5 @@ __all__ = [
     "LIST",
     "taken",
     "lent",
+    "nullable",
 ]

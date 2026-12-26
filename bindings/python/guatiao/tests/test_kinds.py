@@ -951,7 +951,8 @@ def test_scalars_and_text_cross_and_come_back(probe):
 def test_trees_cross_in_every_mode(probe):
     remote, target = probe
     assert remote.keys({"a": 1, "b": 2}).to_python() == ["a", "b"]
-    assert remote.peek(None).to_python() is ABSENT
+    # `peek` takes a VALUE that is not nullable: `None` arrives as a null value.
+    assert remote.peek(None).to_python() is None
     assert remote.peek([1, "x"]).to_python() == [1, "x"]
     with Value({"k": "v"}) as handed:
         answer = remote.take(handed)

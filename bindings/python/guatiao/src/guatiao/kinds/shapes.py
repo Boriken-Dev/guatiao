@@ -7,8 +7,9 @@
 
 `STR`, `BYTES`, `BYTES_MUT`, `TEXT` (a `String` answer), `VALUE`, `MAP`
 and `LIST` (borrowed arguments, or answers), the scalars
-`BOOL`, `I8` .. `U64`, `USIZE`, `ISIZE`, `F32`, `F64`, and `taken(x)` /
-`lent(x)` for a tree or an object kind handed over or lent.
+`BOOL`, `I8` .. `U64`, `USIZE`, `ISIZE`, `F32`, `F64`, `taken(x)` /
+`lent(x)` for a tree or an object kind handed over or lent, and
+`nullable(VALUE)` for a borrowed value that may be no value at all.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from ._shapes import (
     VALUE,
     Shape,
     lent,
+    nullable,
     taken,
 )
 
@@ -63,4 +65,5 @@ __all__ = [
     "LIST",
     "taken",
     "lent",
+    "nullable",
 ]

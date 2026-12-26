@@ -161,7 +161,7 @@ def _arg(arg: Mapping[str, Any], kinds: Mapping[str, Kind], where: str) -> shape
     if ty in _TREES:
         tree = _TREES[ty]
         if how == "borrowed":
-            return tree
+            return shapes.nullable(tree) if arg.get("nullable") else tree
         if how == "taken":
             return shapes.taken(tree)
         if how == "lent":
@@ -304,6 +304,8 @@ def _arg_description(name: str, shape: shapes.Shape) -> "dict[str, Any]":
     elif isinstance(shape, shapes._Tree):
         how = {"borrow": "borrowed", "take": "taken", "lend": "lent"}[shape.mode]
         out.update(type=_tree_name(shape.tag), **{"pass": how})
+        if shape.nullable:
+            out["nullable"] = True
     else:
         raise TypeError(f"{name}: {shape!r} has no description")
     return out
