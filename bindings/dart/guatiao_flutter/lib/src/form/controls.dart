@@ -251,27 +251,36 @@ Widget _choiceLabel(
 const _mask = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
 
 /// Keeps a text box in step with the model when the app changes the value
-/// under it, and leaves it alone while the person is typing.
+/// under it, and leaves alone what the person typed: a number half typed
+/// (`1.`) stays as it is, though the model shows it as another text.
 class _TextSync {
-  _TextSync(this.controller, this._seen);
+  _TextSync(this.controller, this.shown) : _seen = controller.text;
 
   final TextEditingController controller;
+
+  /// What the model shows for the box now.
+  final String Function() shown;
   String _seen;
-  bool _typing = false;
 
-  /// Call from the box's `onChanged`, before the model hears the text.
-  void typed() => _typing = true;
+  /// Call from the box's `onChanged`: [hear] tells [model] the text. What
+  /// the model then shows is the typing's; anything after it, a listener's
+  /// change in the same moment included, is the app's.
+  void typed(FormModel model, void Function() hear) =>
+      hearTyping(model, () => _seen = shown(), hear);
 
-  /// Call from `build` with what the model shows now.
-  void sync(String current) {
-    if (_typing) {
-      _typing = false;
-      _seen = current;
-      return;
-    }
+  /// Call from `build`.
+  void sync() {
+    final current = shown();
     if (current == _seen) return;
     _seen = current;
-    if (controller.text != current) controller.text = current;
+    if (controller.text == current) return;
+    final caret = controller.selection.extentOffset;
+    controller.value = TextEditingValue(
+      text: current,
+      selection: TextSelection.collapsed(
+        offset: caret < 0 ? caret : math.min(caret, current.length),
+      ),
+    );
   }
 }
 
@@ -352,7 +361,10 @@ class _TextControlState extends State<_TextControl> {
   late final _controller = TextEditingController(
     text: _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
   );
-  late final _sync = _TextSync(_controller, _controller.text);
+  late final _sync = _TextSync(
+    _controller,
+    () => _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
+  );
 
   // Reveals what is typed in this box and nothing else: a held secret is
   // never in the controller, so there is nothing of it to show.
@@ -378,7 +390,7 @@ class _TextControlState extends State<_TextControl> {
         : widget.form.placeholderOf(path, schema, widget.hints) ??
               _defaultHint(widget.form, path, schema);
     final editable = widget.form.canEdit(widget.path, schema);
-    if (!_sensitive) _sync.sync(model.text(widget.path) ?? '');
+    if (!_sensitive) _sync.sync();
     final box = TextField(
       key: widget.form.keyAt('form-field-', widget.path),
       controller: _controller,
@@ -442,8 +454,7 @@ class _TextControlState extends State<_TextControl> {
             : null,
       ),
       onChanged: editable
-          ? (text) {
-              _sync.typed();
+          ? (text) => _sync.typed(model, () {
               if (_sensitive && text.isEmpty) {
                 if (model.isSecretCleared(path) || !model.keepSecret(path)) {
                   model.remove(path);
@@ -451,7 +462,7 @@ class _TextControlState extends State<_TextControl> {
               } else {
                 model.setText(path, text, at: schema);
               }
-            }
+            })
           : null,
       onSubmitted: multiline ? null : widget.form.submitted(path),
     );
@@ -1038,8 +1049,10 @@ class _PickerState extends State<_Picker> {
             valueListenable: controller,
             builder: (context, typed, _) {
               // The box follows a value the app sets, not what is typed.
-              final sync = _sync ??= _TextSync(controller, stored ?? '');
-              sync.sync(form.model.text(path) ?? '');
+              (_sync ??= _TextSync(
+                controller,
+                () => widget.form.model.text(widget.path) ?? '',
+              )).sync();
               final refused = form.choiceReason(path, typed.text);
               return TextField(
                 controller: controller,
@@ -1062,15 +1075,14 @@ class _PickerState extends State<_Picker> {
                 // A held unavailable choice is locked, and an unavailable
                 // one typed in is not taken.
                 onChanged: editable && heldReason == null
-                    ? (text) {
-                        _sync?.typed();
+                    ? (text) => _sync?.typed(form.model, () {
                         final reason = form.choiceReason(path, text);
                         if (reason == null) {
                           form.model.setText(path, text, at: schema);
                         } else {
                           form.model.refuse(path, text, reason);
                         }
-                      }
+                      })
                     : null,
                 onSubmitted: (text) {
                   onSubmitted();
@@ -1099,7 +1111,7 @@ class _NumberOrWord extends StatefulWidget {
 class _NumberOrWordState extends State<_NumberOrWord> {
   late final Object? _word = widget.schema.wordArm!.choices!.first;
   late final _controller = TextEditingController(text: _boxText());
-  late final _sync = _TextSync(_controller, _controller.text);
+  late final _sync = _TextSync(_controller, _boxText);
 
   /// Whether the field takes the word: it holds it, or holds `null` where
   /// the schema's default is the word, `null` being a key not given.
@@ -1132,7 +1144,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
     // The word is a choice like any other: held unavailable, it is
     // locked; unavailable, it is not newly chosen.
     final wordReason = widget.form.choiceReason(widget.path, _word);
-    _sync.sync(_boxText());
+    _sync.sync();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1149,8 +1161,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
             suffix: widget.form.unitOf(widget.path, schema, widget.hints),
           ),
           onSubmitted: widget.form.submitted(widget.path),
-          onChanged: (text) {
-            _sync.typed();
+          onChanged: (text) => _sync.typed(model, () {
             // A word typed in is the choice it names: one the person lacks
             // is not taken.
             final reason = widget.form.choiceReason(widget.path, text.trim());
@@ -1159,7 +1170,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
             } else {
               model.setText(widget.path, text, at: schema);
             }
-          },
+          }),
         ),
         CheckboxListTile(
           key: widget.form.keyAt('form-word-', widget.path),
@@ -2284,7 +2295,10 @@ class _EntryTextState extends State<_EntryText> {
   late final _controller = TextEditingController(
     text: _secret ? '' : widget.form.model.text(widget.path) ?? '',
   );
-  late final _sync = _TextSync(_controller, _controller.text);
+  late final _sync = _TextSync(
+    _controller,
+    () => _secret ? '' : widget.form.model.text(widget.path) ?? '',
+  );
   var _revealed = false;
 
   @override
@@ -2296,7 +2310,7 @@ class _EntryTextState extends State<_EntryText> {
   @override
   Widget build(BuildContext context) {
     final model = widget.form.model;
-    if (!_secret) _sync.sync(model.text(widget.path) ?? '');
+    if (!_secret) _sync.sync();
     final helped = widget.form.drawsProse(widget.reason ?? '');
     final held =
         _secret && _controller.text.isEmpty && model.holds(widget.path);
@@ -2326,8 +2340,7 @@ class _EntryTextState extends State<_EntryText> {
       ),
       onSubmitted: widget.form.submitted(widget.path),
       // An emptied entry is still an entry: it keeps its key.
-      onChanged: (text) {
-        _sync.typed();
+      onChanged: (text) => _sync.typed(model, () {
         if (text.isNotEmpty) {
           model.setText(widget.path, text, at: widget.schema);
         } else if (!_secret ||
@@ -2335,7 +2348,7 @@ class _EntryTextState extends State<_EntryText> {
             !model.keepSecret(widget.path)) {
           model.setValue(widget.path, _blank(widget.schema));
         }
-      },
+      }),
     );
     if (!_secret) return box;
     return _HeldHeard(

@@ -877,8 +877,14 @@ class FormModel extends ChangeNotifier {
     }
   }
 
+  /// Called once a box's text is taken and before anybody else hears it.
+  void Function()? _heard;
+
   void _changed() {
     if (_closed) return;
+    final heard = _heard;
+    _heard = null;
+    heard?.call();
     _askParts();
     if (!_closed) notifyListeners();
   }
@@ -2565,6 +2571,18 @@ FormFieldSlot formFieldSlot({
   final answer = state?.answer;
   if (answer == null) return null;
   return (answer: answer, schema: state!.compiled?.schema);
+}
+
+/// Runs [hear], a box telling [model] what was typed, and calls [heard] at
+/// the first change it makes, before the listeners: what they set in answer
+/// is not what was typed.
+void hearTyping(FormModel model, void Function() heard, void Function() hear) {
+  model._heard = heard;
+  try {
+    hear();
+  } finally {
+    model._heard = null;
+  }
 }
 
 /// Whether a host holds a value at or under [path] that [model] may not

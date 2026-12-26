@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A text box shows what the app sets in answer to typing: a value a
+  `FormModel` listener changed at once (trimmed, or taken apart) reached
+  the model and never the box, which kept what was typed. A number half
+  typed still stays as it is, and the caret keeps its place.
+
 ### Added
 
 - Code between backticks in a help, a note or a reason is drawn as code, and
