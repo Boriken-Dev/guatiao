@@ -67,7 +67,7 @@ end
 struct Shape
     kind::Symbol        # :str :bytes :bytes_mut :scalar :value :map :list :object :text
     mode::Symbol        # :borrow :lend :take :answer
-    type::Any           # the scalar type, or the object kind's abstract type
+    type::Any           # the scalar type, the object kind's abstract type, or Nothing for a value that may be none
 end
 
 struct SlotSpec
@@ -440,8 +440,8 @@ function arm_ptr(node::Ptr{GValue}, kind::Symbol, where)
     return node + PAYLOAD
 end
 
+# `nothing` given is a null value, what an `Option<T>` argument of a Rust kind reads as `None`.
 function pass_borrow(x, scope::Scope, kind::Symbol, sensitive::Bool = false)
-    kind === :value && x === nothing && return Ptr{GValue}(C_NULL)
     if x isa Node
         owner = owner_of(x)
         share_read!(owner)
@@ -453,6 +453,10 @@ function pass_borrow(x, scope::Scope, kind::Symbol, sensitive::Bool = false)
     after!(() -> close(v), scope)
     return arm_ptr(root_node(v), kind, "a borrowed argument")
 end
+
+# A value that may be none (`Union{ValueRef,Nothing}`): `nothing` is no value at all, a null pointer.
+pass_borrow_nullable(x, scope::Scope, sensitive::Bool = false) =
+    x === nothing ? Ptr{GValue}(C_NULL) : pass_borrow(x, scope, :value, sensitive)
 
 function pass_lent(x, scope::Scope, kind::Symbol)
     x isa Node || throw(ArgumentError("a lent argument is a Value or a view, so what the callee changes has somewhere to go"))
@@ -598,13 +602,13 @@ end
 wrap_ref(owner, kind::Symbol) = kind === :map ? MapRef(owner, Key[]) : kind === :list ? ListRef(owner, Key[]) : ValueRef(owner, Key[])
 
 function receive_borrowed(p::Ptr, scope::Scope, kind::Symbol)
-    if p == C_NULL
-        kind === :value && return nothing
-        throw(GuatiaoError(NullArgument, "the $kind argument is null"))
-    end
+    p == C_NULL && throw(GuatiaoError(NullArgument, "the $kind argument is null"))
     node = kind === :value ? Ptr{GValue}(p) : node_over(p, kind, scope)
     return wrap_ref(View(node; scope), kind)
 end
+
+"A value that may be none: `nothing` for a null pointer."
+receive_nullable(p::Ptr, scope::Scope) = p == C_NULL ? nothing : receive_borrowed(p, scope, :value)
 
 "The allocator a container node records, when complete, else this binding's."
 function recorded_alloc(node::Ptr{GValue})
@@ -1079,6 +1083,7 @@ function read_shape(ex, answer::Bool, where)
     ex == :(Vector{UInt8}) && return (:bytes, :borrow, nothing)
     haskey(SCALAR_NAMES, ex) && return (:scalar, :borrow, SCALAR_NAMES[ex])
     ex === :ValueRef && return (:value, :borrow, nothing)
+    ex in (:(Union{ValueRef,Nothing}), :(Union{Nothing,ValueRef})) && return (:value, :borrow, :Nothing)
     ex === :MapRef && return (:map, :borrow, nothing)
     ex === :ListRef && return (:list, :borrow, nothing)
     error("$where: $(ex) is no shape a slot can carry; an object is Taken{K} or Lent{K}")
@@ -1102,6 +1107,12 @@ each function calls the slot. Slots are listed in the header's order and
 found by position; `floor_hash` is the header's `<table>_FLOOR_HASH`. An
 object kind's `destroy` slot is `close` on its remote. Object kinds a slot
 names must be declared before it.
+
+A `ValueRef` argument given `nothing` crosses as a null value, what an
+`Option<T>` argument of a Rust kind reads as `None`. A
+`Union{ValueRef,Nothing}` argument (`nullable` in a description) crosses
+`nothing` as no value at all, and the method receives `nothing` for it; a
+null value is given there as `Value(nothing)`.
 
 A kind that grew marks each slot added after it was born `@since n`, the
 generation it came in, and names each later generation's hash, the
@@ -1230,6 +1241,7 @@ macro kind(name::Symbol, args...)
                   sh[1] === :scalar ? :($G.pass_scalar($(sh[3]), $a)) :
                   sh[1] === :object ? (sh[2] === :take ? :($G.pass_object_taken($(sh[3]), $a, $scope_)) :
                                        :($G.pass_object_lent($(sh[3]), $a, $scope_))) :
+                  sh[2] === :borrow && sh[3] === :Nothing ? :($G.pass_borrow_nullable($a, $scope_, $(s.sensitive))) :
                   sh[2] === :borrow ? :($G.pass_borrow($a, $scope_, $(QuoteNode(sh[1])), $(s.sensitive))) :
                   sh[2] === :lend ? :($G.pass_lent($a, $scope_, $(QuoteNode(sh[1])))) :
                   :($G.pass_taken($a, $scope_, $(QuoteNode(sh[1])), $(s.sensitive)))
@@ -1309,6 +1321,7 @@ macro kind(name::Symbol, args...)
                       sh[1] === :scalar ? p :
                       sh[1] === :object ? (sh[2] === :take ? :($G.receive_object_taken($(sh[3]), $p, $scope_)) :
                                            :($G.receive_object_lent($(sh[3]), $p, $scope_))) :
+                      sh[2] === :borrow && sh[3] === :Nothing ? :($G.receive_nullable($p, $scope_)) :
                       sh[2] === :borrow ? :($G.receive_borrowed($p, $scope_, $(QuoteNode(sh[1])))) :
                       sh[2] === :lend ? :($G.receive_lent($p, $scope_, $(QuoteNode(sh[1])))) :
                       :($G.receive_taken($p, $(QuoteNode(sh[1])), $scope_))

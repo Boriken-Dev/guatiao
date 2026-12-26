@@ -49,6 +49,9 @@ include("json.jl")
     @testset "registry" begin
         include("registry.jl")
     end
+    @testset "borrowed values" begin
+        include("borrowed_value.jl")
+    end
     @testset "verify" begin
         include("verify.jl")
     end

@@ -99,7 +99,7 @@ function described_arg(a, types, where)
     end
     haskey(DESCRIBED_TREES, ty) || throw(ArgumentError("$where: $(repr(ty)) is no argument type"))
     tree = DESCRIBED_TREES[ty]
-    pass == "borrowed" && return tree
+    pass == "borrowed" && return get(a, "nullable", false) === true ? :(Union{$tree,Nothing}) : tree
     pass in ("taken", "lent") || throw(ArgumentError("$where: a $ty is passed borrowed, taken or lent, not $(repr(pass))"))
     return Expr(:curly, pass == "taken" ? :Taken : :Lent, tree)
 end
