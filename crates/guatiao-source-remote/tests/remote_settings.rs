@@ -155,8 +155,8 @@ fn settings_survive_the_trip_through_a_value() {
     assert_eq!(RemoteSettings::from_value(&value).unwrap(), settings);
 }
 
-/// A form over the settings: `stored` as it comes back with its key and
-/// token left alone and `key` set to `value`.
+/// The settings come back from a form with the key and the token left as
+/// placeholders and one other setting changed.
 #[test]
 fn a_key_and_a_token_follow_no_setting_that_says_who_receives_them() {
     let schema = schema();
