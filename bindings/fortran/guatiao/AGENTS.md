@@ -198,12 +198,19 @@ end subroutine
 
 `guatiao_object_schema(title, description)` starts an object schema
 that refuses keys it does not declare; `string_field(name, description,
-default, min_length, max_length, pattern, format, sensitive, required)`,
-`integer_field(name, description, default, minimum, maximum, required)`
-(int64), `number_field` (real64), `boolean_field(name, description,
-default, required)`, `field(name, schema, required)`; a field is
+default, min_length, max_length, pattern, format, sensitive, required,
+destination, destination_origin, identity, secret_name)`,
+`integer_field(name, description, default, minimum, maximum, required,
+destination, identity)` (int64), `number_field` (real64),
+`boolean_field(name, description, default, required, destination)`,
+`field(name, schema, required)`; a field is
 required unless it has a default or `required=.false.`; `sensitive`
-writes `x-sensitive`. `%value()` is the document.
+writes `x-sensitive`, `destination` `x-destination` (what decides who
+receives its neighbours' secrets), `destination_origin` the same as
+`"origin"` (a `format='uri'` field whose path may change), `identity`
+`x-identity` (what names a list's element) and `secret_name`
+`x-secret-name` (the name of a secret kept elsewhere). `%value()` is the
+document.
 `guatiao_schema_of(config)` is a configuration type's schema;
 `call guatiao_decode_config(config, value, stat, errmsg)` checks the value
 against it and calls `decode`.
@@ -218,12 +225,31 @@ a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
 replaced, local `$ref`s followed, and whatever it does not describe
 hidden too.
 `call guatiao_unredact(schema, submitted, stored, placeholder, restored,
-stat, errmsg)`: `submitted` (what a form returned from the redacted
+stat, errmsg, refused)`: `submitted` (what a form returned from the redacted
 `stored`) with every secret position holding `placeholder` replaced by the
-value at the same position in `stored`, paired by key, list index and the
-arm a variant selects; a retyped secret is kept, and a value not at a
-secret position is kept as submitted. `GUATIAO_ERR_BAD_VALUE` for a
-placeholder with nothing stored there.
+value at the same position in `stored`; a retyped secret is kept, and a
+value not at a secret position is kept as submitted. Positions pair by key
+and the arm a variant selects, and a list's elements by the field marked
+`identity`, else by index (then deleting the first element hands each other
+one its neighbour's secrets).
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark each host,
+port, address and certificate authority `destination`.
+`GUATIAO_ERR_BAD_VALUE` for a placeholder bound by a destination that
+changed, appeared or was taken out, or with nothing stored for it: `refused`
+(optional) is then **every** secret to type again, in the document's order,
+an allocatable array of `type(guatiao_bound)` with `key` (`relays[0].key`,
+indexes from 0) and `by` (`relays[0].url`, unallocated where nothing is
+stored), and `errmsg` names them, never a value. `refused` is unallocated
+for any other outcome.
+`call guatiao_destinations_changed(schema, submitted, stored, placeholder,
+changed, stat, errmsg)`: the same array, refusing nothing: every secret a
+changed destination binds, typed new or left alone, each `secret_name` bound
+or changed, and each placeholder nothing is stored for. Ask it when some
+people may keep a secret on a change, or when secrets are kept apart from
+the settings. When a form can change the provider its settings belong to,
+refuse every placeholder yourself. The rule: `docs/encodings.md`.
 
 ## Values on the wire, and channels
 

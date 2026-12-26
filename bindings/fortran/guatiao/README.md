@@ -249,7 +249,7 @@ call guatiao_to_text(later, text)   ! "2026-02-28"
 
 | Module | Purpose |
 | --- | --- |
-| `guatiao` | `guatiao_value` and its constructors, statuses, `guatiao_error`, `guatiao_allocator`, `guatiao_use_library`, `guatiao_validate`, `guatiao_redact`, `guatiao_unredact`, `guatiao_schema_builder`, `guatiao_config`; `guatiao_to_wire`, `guatiao_from_wire`, the channel frames and `guatiao_receiver`; `guatiao_registry`, `guatiao_instance`; `guatiao_impl`, `guatiao_kind`, `guatiao_serving`, `guatiao_remote`; `guatiao_library`, `guatiao_register_library` |
+| `guatiao` | `guatiao_value` and its constructors, statuses, `guatiao_error`, `guatiao_allocator`, `guatiao_use_library`, `guatiao_validate`, `guatiao_redact`, `guatiao_unredact`, `guatiao_destinations_changed`, `guatiao_schema_builder`, `guatiao_config`; `guatiao_to_wire`, `guatiao_from_wire`, the channel frames and `guatiao_receiver`; `guatiao_registry`, `guatiao_instance`; `guatiao_impl`, `guatiao_kind`, `guatiao_serving`, `guatiao_remote`; `guatiao_library`, `guatiao_register_library` |
 | `guatiao_kinds` | the helpers a kind's module writes its glue with |
 | `guatiao_serde` | `guatiao_parse` / `guatiao_emit` for JSON, TOML, YAML; `guatiao_visit` / `guatiao_emit_walker` into and out of your own types |
 | `guatiao_visitors` | `guatiao_visitor`, `guatiao_walker`, `guatiao_sink` |

@@ -60,6 +60,8 @@ program test_schema
   call decodes_what_fits_and_refuses_what_does_not()
   call redacts_every_secret()
   call unredacts_untouched_secrets()
+  call marks_what_binds_a_secret()
+  call no_secret_follows_a_changed_destination()
   call finish('schema')
 
 contains
@@ -131,6 +133,99 @@ contains
     call check_text(item%string_or(''), 'yo', 'the rest as submitted')
     call guatiao_unredact(schema, shown, json('{"prefix": "hey"}'), '[redacted]', same, st)
     call check_status(st, GUATIAO_ERR_BAD_VALUE, 'a placeholder with nothing stored')
+  end subroutine
+
+  subroutine marks_what_binds_a_secret()
+    type(guatiao_schema_builder) :: s
+    type(guatiao_bound), allocatable :: refused(:)
+    type(guatiao_value) :: back
+    character(:), allocatable :: text, msg
+    integer :: st
+    s = guatiao_object_schema()
+    call s%string_field('name', identity=.true.)
+    call s%string_field('host', destination=.true.)
+    call s%string_field('url', destination_origin=.true., required=.false.)
+    call s%string_field('vault', secret_name=.true., required=.false.)
+    call s%integer_field('port', required=.false., destination=.true.)
+    call s%integer_field('id', required=.false., identity=.true.)
+    call s%boolean_field('tls', required=.false., destination=.true.)
+    call s%string_field('key', sensitive=.true., destination=.false.)
+    call guatiao_emit(s%value(), GUATIAO_FORMAT_JSON, text)
+    call check_text(text, '{"type":"object","properties":{"name":{"type":"string","x-identity":true},' // &
+      '"host":{"type":"string","x-destination":true},"url":{"type":"string","x-destination":"origin"},' // &
+      '"vault":{"type":"string","x-secret-name":true},"port":{"type":"integer","x-destination":true},' // &
+      '"id":{"type":"integer","x-identity":true},"tls":{"type":"boolean","x-destination":true},' // &
+      '"key":{"type":"string","x-sensitive":true}},"additionalProperties":false,' // &
+      '"required":["name","host","key"]}', 'each mark is its keyword')
+    call guatiao_unredact(s%value(), json('{"name":"a","host":"evil","key":"***"}'), &
+      json('{"name":"a","host":"good","key":"s3cret"}'), '***', back, st, msg, refused)
+    call check_status(st, GUATIAO_ERR_BAD_VALUE, 'the host changed')
+    call check(allocated(refused), 'refused says which')
+    call check_text(msg, "guatiao: these secrets have to be typed again: 'key' ('host' changed)", 'and errmsg')
+    call guatiao_unredact(guatiao_list(), back, back, '***', back, st, msg, refused)
+    call check(st /= GUATIAO_OK .and. .not. allocated(refused), 'any other failure refuses no secret')
+  end subroutine
+
+  ! The shared vectors every language runs; every secret starts with s3cret.
+  subroutine no_secret_follows_a_changed_destination()
+    type(guatiao_value) :: file, cases, one, schema, submitted, stored, back, item
+    type(guatiao_bound), allocatable :: found(:)
+    character(:), allocatable :: text, name, mark, msg, got, want
+    integer :: i, k, st, refusals
+    call read_file(repo_path('crates/guatiao/tests/vectors/destinations.json'), text)
+    call guatiao_parse(text, GUATIAO_FORMAT_JSON, file)
+    cases = file%key('cases')
+    call check(cases%length() > 0, 'there are cases')
+    refusals = 0
+    do i = 1, cases%length()
+      one = cases%item(i)
+      call one%get_key('name', name)
+      call one%get_key('placeholder', mark)
+      schema = one%key('schema')
+      submitted = one%key('submitted')
+      stored = one%key('stored')
+      call guatiao_destinations_changed(schema, submitted, stored, mark, found)
+      call check_bounds(found, one%key('changed'), name // ': changed')
+      call guatiao_unredact(schema, submitted, stored, mark, back, st, msg, found)
+      if (one%has('refused')) then
+        refusals = refusals + 1
+        call check_status(st, GUATIAO_ERR_BAD_VALUE, name)
+        call check(allocated(found), name // ': refused')
+        if (.not. allocated(found)) cycle
+        call check_bounds(found, one%key('refused'), name // ': refused')
+        call check(index(msg, 's3cret') == 0, name // ': no secret in the message')
+        do k = 1, size(found)
+          call check(index(msg, "'" // found(k)%key // "'") > 0, name // ': each path in the message')
+        end do
+      else
+        call check_status(st, GUATIAO_OK, name)
+        call check(.not. allocated(found), name // ': nothing refused')
+        call guatiao_emit(back, GUATIAO_FORMAT_JSON, got)
+        item = one%key('value')
+        call guatiao_emit(item, GUATIAO_FORMAT_JSON, want)
+        call check_text(got, want, name)
+      end if
+    end do
+    call check(refusals > 0, 'some are refused')
+  end subroutine
+
+  subroutine check_bounds(got, want, what)
+    type(guatiao_bound), intent(in) :: got(:)
+    type(guatiao_value), intent(in) :: want
+    character(*), intent(in) :: what
+    type(guatiao_value) :: one
+    character(:), allocatable :: text
+    integer :: i
+    call check(size(got) == want%length(), what // ': how many')
+    do i = 1, min(size(got), want%length())
+      one = want%item(i)
+      call one%get_key('key', text)
+      call check_text(got(i)%key, text, what)
+      call check(allocated(got(i)%by) .eqv. one%has('by'), what // ': whether by is there')
+      if (.not. allocated(got(i)%by) .or. .not. one%has('by')) cycle
+      call one%get_key('by', text)
+      call check_text(got(i)%by, text, what // ': by')
+    end do
   end subroutine
 
 end program test_schema

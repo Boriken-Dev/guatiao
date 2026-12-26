@@ -15,9 +15,19 @@ module guatiao_schema
   implicit none
   private
 
-  public :: guatiao_validate, guatiao_redact, guatiao_unredact, guatiao_schema_builder, &
+  public :: guatiao_validate, guatiao_redact, guatiao_unredact, guatiao_bound, &
+            guatiao_destinations_changed, guatiao_schema_builder, &
             guatiao_object_schema, guatiao_config, &
             guatiao_schema_of, guatiao_decode_config
+
+  !> A secret to type again: its path (`relays[0].key`), and the
+  !> destination that changed (`relays[0].url`), unallocated where nothing
+  !> is stored for the placeholder. List indexes are from 0, as in every
+  !> guatiao path.
+  type :: guatiao_bound
+    character(:), allocatable :: key
+    character(:), allocatable :: by
+  end type
 
   !> An object schema built field by field: `{"type": "object",
   !> "properties": {...}, "required": [...], "additionalProperties": false}`.
@@ -123,14 +133,67 @@ contains
 
   !> `submitted` (what a form returned from `guatiao_redact` of `stored`)
   !> with every secret position holding `placeholder` replaced by the value
-  !> at the same position in `stored`: the positions `guatiao_redact`
-  !> replaces, paired by key, list index and the arm a variant selects. A
-  !> secret holding anything else is kept as typed. `GUATIAO_ERR_BAD_VALUE`
-  !> for a placeholder with nothing stored there.
-  recursive subroutine guatiao_unredact(schema, submitted, stored, placeholder, restored, stat, errmsg)
+  !> at the same position in `stored`.
+  !>
+  !> A schema with no `x-destination` protects nothing: whoever may submit
+  !> the form sends the stored password to a host of their choosing. Mark
+  !> each host, port and address `destination`.
+  !>
+  !> The positions are those `guatiao_redact` replaces, paired by key and
+  !> the arm a variant selects, a list's elements by the field marked
+  !> `x-identity`, else by index. A secret holding anything else is kept as
+  !> typed. A placeholder bound by a destination that changed, or with
+  !> nothing stored for it, is `GUATIAO_ERR_BAD_VALUE`: `refused` is every
+  !> secret to type again (unallocated for any other outcome), and `errmsg`
+  !> names them, never a value.
+  recursive subroutine guatiao_unredact(schema, submitted, stored, placeholder, restored, stat, errmsg, refused)
     type(guatiao_value), intent(in) :: schema, submitted, stored
     character(*), intent(in), target :: placeholder
     type(guatiao_value), intent(inout) :: restored
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(guatiao_bound), allocatable, intent(out), optional :: refused(:)
+    type(c_ptr) :: ps, pf, pt, out, why
+    integer :: st
+    character(:), allocatable :: msg
+    type(guatiao_value) :: answer, list
+    type(guatiao_bound), allocatable :: found(:)
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) then
+      ps = gt_node(schema)
+      pf = gt_node(submitted)
+      pt = gt_node(stored)
+      if (.not. c_associated(ps) .or. .not. c_associated(pf) .or. .not. c_associated(pt)) then
+        st = GUATIAO_ERR_NOT_FOUND
+        msg = 'guatiao: nothing to unredact'
+      else
+        call gt_new_owned(answer, gt_default_alloc(), out)
+        call gt_new_owned(list, gt_default_alloc(), why)
+        st = gt_schema_unredact(ps, pf, pt, gt_view(placeholder), gt_default_alloc(), out, why)
+        if (st == GUATIAO_OK) then
+          restored = answer
+        else if (list%tag() == GUATIAO_TAG_LIST) then
+          call read_bounds(list, found)
+          msg = 'guatiao: ' // typed_again(found)
+          if (present(refused)) call move_alloc(found, refused)
+        else if (st == GUATIAO_ERR_WRONG_KIND) then
+          msg = 'guatiao: the schema is not a map'
+        else
+          msg = 'guatiao: the value could not be unredacted'
+        end if
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> The comparison `guatiao_unredact` refuses by, alone, refusing nothing:
+  !> every secret whose destination changed, typed new or left alone, each
+  !> name of a secret kept elsewhere (`x-secret-name`) that is bound or
+  !> changed, and each `placeholder` nothing is stored for.
+  recursive subroutine guatiao_destinations_changed(schema, submitted, stored, placeholder, changed, stat, errmsg)
+    type(guatiao_value), intent(in) :: schema, submitted, stored
+    character(*), intent(in), target :: placeholder
+    type(guatiao_bound), allocatable, intent(out) :: changed(:)
     integer, intent(out), optional :: stat
     character(:), allocatable, intent(inout), optional :: errmsg
     type(c_ptr) :: ps, pf, pt, out
@@ -144,21 +207,50 @@ contains
       pt = gt_node(stored)
       if (.not. c_associated(ps) .or. .not. c_associated(pf) .or. .not. c_associated(pt)) then
         st = GUATIAO_ERR_NOT_FOUND
-        msg = 'guatiao: nothing to unredact'
+        msg = 'guatiao: nothing to compare'
       else
         call gt_new_owned(answer, gt_default_alloc(), out)
-        st = gt_schema_unredact(ps, pf, pt, gt_view(placeholder), gt_default_alloc(), out)
+        st = gt_schema_destinations_changed(ps, pf, pt, gt_view(placeholder), gt_default_alloc(), out)
         if (st == GUATIAO_OK) then
-          restored = answer
-        else if (st == GUATIAO_ERR_BAD_VALUE) then
-          msg = 'guatiao: a placeholder stands where the stored value has nothing'
-        else
+          call read_bounds(answer, changed)
+        else if (st == GUATIAO_ERR_WRONG_KIND) then
           msg = 'guatiao: the schema is not a map'
+        else
+          msg = 'guatiao: the values could not be compared'
         end if
       end if
     end if
     call gt_report(st, msg, stat, errmsg)
   end subroutine
+
+  recursive subroutine read_bounds(list, found)
+    type(guatiao_value), intent(in) :: list
+    type(guatiao_bound), allocatable, intent(out) :: found(:)
+    type(guatiao_value) :: one
+    integer :: i
+    allocate (found(list%length()))
+    do i = 1, size(found)
+      one = list%item(i)
+      call one%get_key('key', found(i)%key)
+      if (one%has('by')) call one%get_key('by', found(i)%by)
+    end do
+  end subroutine
+
+  recursive function typed_again(refused) result(msg)
+    type(guatiao_bound), intent(in) :: refused(:)
+    character(:), allocatable :: msg
+    integer :: i
+    msg = 'these secrets have to be typed again: '
+    do i = 1, size(refused)
+      if (i > 1) msg = msg // ', '
+      msg = msg // "'" // refused(i)%key // "'"
+      if (allocated(refused(i)%by)) then
+        msg = msg // " ('" // refused(i)%by // "' changed)"
+      else
+        msg = msg // ' (nothing is stored for it)'
+      end if
+    end do
+  end function
 
   !> An empty object schema to add fields to.
   recursive function guatiao_object_schema(title, description) result(s)
@@ -205,14 +297,18 @@ contains
   end function
 
   !> A text field. Required unless `required` says otherwise or it has a
-  !> default; `sensitive` marks it a secret (`x-sensitive`).
+  !> default; `sensitive` marks it a secret (`x-sensitive`), `destination`
+  !> what decides who receives its neighbours' secrets (`x-destination`;
+  !> `destination_origin` a URL whose path may change), `identity` the name
+  !> of a list's element (`x-identity`), `secret_name` the name of a secret
+  !> kept elsewhere (`x-secret-name`).
   recursive subroutine builder_string(self, name, description, default, min_length, max_length, pattern, format, &
-                            sensitive, required)
+                            sensitive, required, destination, destination_origin, identity, secret_name)
     class(guatiao_schema_builder), intent(inout) :: self
     character(*), intent(in) :: name
     character(*), intent(in), optional :: description, default, pattern, format
     integer, intent(in), optional :: min_length, max_length
-    logical, intent(in), optional :: sensitive, required
+    logical, intent(in), optional :: sensitive, required, destination, destination_origin, identity, secret_name
     type(guatiao_value) :: f
     call property(self, name, 'string', description, wanted(required, present(default)), f)
     if (present(default)) call f%set('default', default)
@@ -220,23 +316,39 @@ contains
     if (present(max_length)) call f%set('maxLength', max_length)
     if (present(pattern)) call f%set('pattern', pattern)
     if (present(format)) call f%set('format', format)
-    if (present(sensitive)) then
-      if (sensitive) call f%set('x-sensitive', .true.)
+    call mark(f, 'x-sensitive', sensitive)
+    call mark(f, 'x-destination', destination)
+    if (present(destination_origin)) then
+      if (destination_origin) call f%set('x-destination', 'origin')
     end if
+    call mark(f, 'x-identity', identity)
+    call mark(f, 'x-secret-name', secret_name)
   end subroutine
 
-  !> An integer field, with optional bounds.
-  recursive subroutine builder_integer(self, name, description, default, minimum, maximum, required)
+  recursive subroutine mark(field, keyword, on)
+    type(guatiao_value), intent(inout) :: field
+    character(*), intent(in) :: keyword
+    logical, intent(in), optional :: on
+    if (.not. present(on)) return
+    if (on) call field%set(keyword, .true.)
+  end subroutine
+
+  !> An integer field, with optional bounds; `destination` (a port) and
+  !> `identity` as for a text field.
+  recursive subroutine builder_integer(self, name, description, default, minimum, maximum, required, &
+                             destination, identity)
     class(guatiao_schema_builder), intent(inout) :: self
     character(*), intent(in) :: name
     character(*), intent(in), optional :: description
     integer(int64), intent(in), optional :: default, minimum, maximum
-    logical, intent(in), optional :: required
+    logical, intent(in), optional :: required, destination, identity
     type(guatiao_value) :: f
     call property(self, name, 'integer', description, wanted(required, present(default)), f)
     if (present(default)) call f%set('default', default)
     if (present(minimum)) call f%set('minimum', minimum)
     if (present(maximum)) call f%set('maximum', maximum)
+    call mark(f, 'x-destination', destination)
+    call mark(f, 'x-identity', identity)
   end subroutine
 
   !> A number field, with optional bounds.
@@ -253,15 +365,16 @@ contains
     if (present(maximum)) call f%set('maximum', maximum)
   end subroutine
 
-  !> A boolean field.
-  recursive subroutine builder_boolean(self, name, description, default, required)
+  !> A boolean field; `destination` (whether to use TLS) as for a text field.
+  recursive subroutine builder_boolean(self, name, description, default, required, destination)
     class(guatiao_schema_builder), intent(inout) :: self
     character(*), intent(in) :: name
     character(*), intent(in), optional :: description
-    logical, intent(in), optional :: default, required
+    logical, intent(in), optional :: default, required, destination
     type(guatiao_value) :: f
     call property(self, name, 'boolean', description, wanted(required, present(default)), f)
     if (present(default)) call f%set('default', default)
+    call mark(f, 'x-destination', destination)
   end subroutine
 
   !> A field whose schema is written out in full (a copy of `schema`).
