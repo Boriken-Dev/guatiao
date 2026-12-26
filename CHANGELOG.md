@@ -3047,7 +3047,10 @@ write now.
   Fortran refused `guatiao_absent()` for a value that is not `nullable`
   and served a null pointer to one: such a value given nothing is a null
   value, and a served slot refuses the pointer (modules `guatiao-kind`
-  wrote for a kind with a borrowed `value` are written again).
+  wrote for a kind with a borrowed `value` are written again). Julia
+  sent a null pointer for `nothing` and served one to a `ValueRef` as
+  `nothing`: a nullable value is spelled `Union{ValueRef,Nothing}` in
+  `@kind`, which `kinds_of` reads from the flag.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
