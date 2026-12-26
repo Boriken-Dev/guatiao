@@ -31,6 +31,35 @@ and the checks a descriptor now passes are the new release's.
 
 ## Values
 
+### `unredact` answers an `UnredactError`
+
+`schema::unredact` and `unredact_in` fail with `UnredactError` in place of
+`ValueError`: `Refused(Vec<Bound>)` names every placeholder that cannot be
+put back, `Value(ValueError)` is any other failure.
+`ValueError::Unpaired` is gone. Before:
+
+```text
+match unredact(schema, &submitted, &stored, "***") {
+    Err(ValueError::Unpaired) => refuse_the_form(),
+    ..
+}
+```
+
+Now a form marks each field:
+
+```text
+match unredact(schema, &submitted, &stored, "***") {
+    Err(UnredactError::Refused(list)) => list.iter().for_each(|b| mark(&b.key, b.by.as_deref())),
+    ..
+}
+```
+
+A schema that marks nothing refuses what it did. Mark each host, port and
+address with `#[schema(destination)]`, so a stored secret does not follow a
+changed one, and the field that names a list's element with
+`#[schema(identity)]`
+([the rule](encodings.md#a-stored-secret-does-not-follow-a-changed-destination)).
+
 ### Building in Rust names no allocator; the `_in` forms do
 
 `ToValue::to_value` and `Schema::schema` take no allocator and build in
@@ -1072,6 +1101,24 @@ as each header's preamble says, so a caller can always free it afterwards.
 `out` must not hold a tree you still own: free or move it first.
 `guatiao_registry_provider_create` writes `out` null and `err` an empty
 error first.
+
+### `guatiao_schema_unredact` takes an `out_error`
+
+A seventh argument, null or a slot for the list of secrets to type again,
+`[{key, by}]`. Before:
+
+```text
+guatiao_schema_unredact(schema, submitted, stored, placeholder, alloc, &out);
+```
+
+Now:
+
+```c
+guatiao_value refused;
+guatiao_status status = guatiao_schema_unredact(
+    schema, submitted, stored, placeholder, alloc, &out, &refused);
+/* GUATIAO_ERR_BAD_VALUE: `refused` names each secret; free it. */
+```
 
 ### Some statuses say what was wrong
 

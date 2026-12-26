@@ -612,19 +612,139 @@ What honours the marks:
   placeholder, and answer the submitted value with every secret position
   (the ones redaction replaces, hidden-for-lack-of-a-description places
   included) holding the placeholder replaced by the value at the same
-  position in the stored one. Positions pair by object key, by list index
-  and by the arm a variant selects. A secret holding anything else was
+  position in the stored one. Positions pair by object key, by the arm a
+  variant selects, and in a list by the element's name or by index
+  ([below](#a-list-entrys-name)). A secret holding anything else was
   retyped and is kept, and so is any value that is not at a secret
   position. A placeholder at a position the stored value has nothing for (a
-  missing key, a shorter list, another arm) is `BadValue`, since nobody can
+  missing key, a shorter list, another arm) is refused, since nobody can
   have meant it literally. Redacting a value and unredacting the
-  unchanged result returns the value.
+  unchanged result returns the value. **A schema that marks no destination
+  lets a stored secret follow a changed address**: the next section.
 - **A form.** The form a schema implies shows a marked text field with
   the `password` widget, masked while it is typed.
 
 What a mark does not do: encrypt the value or compare it in constant
 time. It says who may see it, and the code that shows, logs or returns
 values honours it.
+
+### A stored secret does not follow a changed destination
+
+Somebody may edit a form without being able to read its password. They
+change the host beside it, leave the password as the placeholder, and the
+stored password is sent to a host of their choosing. A schema stops this by
+marking what decides who receives a secret:
+
+| keyword | on | what it says |
+| --- | --- | --- |
+| `x-destination: true` | an address, a host, a port, a peer's id, a certificate authority, TLS on or off | what is here decides who receives this entry's secrets; any change counts |
+| `x-destination: "origin"` | a field of `format: "uri"` | the same, but only a change of scheme, user, host or port counts; the path, the query and the fragment may change |
+| `x-identity: true` | a field of a list's element | this names the element |
+| `x-secret-name: true` | an id in a store, an account | this names a secret kept elsewhere; nothing in it is hidden |
+
+Each is read by itself, on the schema an optional wraps and on a member of
+an `allOf`, as `x-sensitive` is. A keyword written any other way is no mark.
+`"origin"` on a field with another `format`, or none, counts any change.
+
+```json
+{"type": "object", "properties": {
+  "api_key": {"type": "string", "writeOnly": true, "x-sensitive": true},
+  "relays": {"type": "array", "items": {"type": "object", "properties": {
+    "name": {"type": "string", "x-identity": true},
+    "url": {"type": "string", "format": "uri", "x-destination": "origin"},
+    "key": {"type": "string", "writeOnly": true, "x-sensitive": true}}}}}}
+```
+
+Here each relay's `url` binds that relay's `key` and no other relay's. A
+relay with no `key` of its own is sent the shared one, so its `url` binds
+`api_key`.
+
+**The rule.**
+
+1. **An entry** is a list's element, an open map's value, or the whole
+   document. A record inside one, a tuple's position and a variant's arm are
+   part of it. A bare secret in a list or an open map (`keys: ["..."]`)
+   belongs to the entry that holds the list.
+2. **A destination binds** the secrets of its own entry, at any depth, and
+   those of the entries below it; never those of an entry beside it. An
+   entry that holds no secret of its own, outside the entries below it, lets
+   its destinations bind the nearest entry above that holds one.
+3. **Holding a secret** is a matter of the submitted value, not of the
+   schema: something that is not null and not empty. A placeholder counts
+   where the stored value holds something at its pair. A secret's name
+   counts too. A key the schema does not declare does not count, though it
+   is bound as a secret is.
+4. **It is a change** when a destination that binds a secret in the
+   submitted value did not bind it in the stored one, or did with another
+   value. So a destination that appears is a change, and one taken out of an
+   entry that stays is one too. An entry that is gone sends nothing
+   anywhere, and is none. A field left out has its schema's `default`; with
+   none, or null, there is no destination. An optional record left out has
+   none inside it.
+5. **With a bound destination changed, a placeholder is refused**: the
+   secret is typed again, or the destination put back. A secret typed new is
+   always taken.
+
+A new entry with no secret of its own asks for the shared one again. So do
+not mark an address no secret is sent to.
+
+**What `"origin"` compares.** The scheme and the host without regard to
+letter case, the user part and the port as written. A default port written
+out (`https://h` and `https://h:443`) is a change, and so are two spellings
+of one IPv6 address. An address that does not read as
+`scheme://[user@]host[:port]` in the characters a URL may hold is compared
+whole. `"origin"` is the author's choice to make: on a shared host the path
+alone can be another customer's, and there `true` is right.
+
+#### A list entry's name
+
+With `x-identity` on a field of the element, two versions of a list pair by
+that field's value: an element deleted or moved touches no other. An element
+whose name is missing or empty, or that another element of its list has too,
+pairs with nothing, and neither does a renamed one: its placeholders are
+refused. A form may keep a row's state by the same mark.
+
+**A list with no such field pairs by index.** Delete the first of three
+relays and the other two stand where another stood: with a destination marked
+their keys are asked for again, with none marked each gets its neighbour's.
+Two entries with one destination that change places keep each other's key,
+and nothing notices.
+
+#### The refusal, and the comparison alone
+
+A refusal lists **every** secret to type again, in the document's order, so
+a form marks every field in one go: a list of maps
+`{"key": "relays[0].key", "by": "relays[0].url"}`. Both are paths in the
+grammar of `guatiao-intake`, spelled as a validation refusal's `key` is, and
+no value is ever in it. `by` is the first destination in the document that
+changed. It is left out where the stored value has nothing for the
+placeholder. In C it is `out_error` of `guatiao_schema_unredact`, beside
+`GUATIAO_ERR_BAD_VALUE`; in Rust `UnredactError::Refused`.
+
+`guatiao_schema_destinations_changed` (Rust `schema::destinations_changed`)
+answers the same kind of list and refuses nothing. It holds every secret a
+changed destination binds, **typed new or left alone**, every bound secret's
+name, every name that changed (its `by` is itself when no destination did),
+and every placeholder nothing is stored for. Everything a refusal lists is
+in it. Whether the person may use the name they wrote is the host's
+question.
+
+#### What stays the host's
+
+- **A changed provider refuses always.** guatiao sees one schema. When the
+  form can change the provider the settings belong to, refuse every
+  placeholder: the new schema need not even call the key a secret.
+- **A secret kept apart from the settings**, under the entry's name in a
+  store or behind a reference shown as it is, leaves no placeholder to
+  refuse. Mark the reference `x-secret-name` and ask for the comparison.
+- **What a path names.** A certificate authority's file replaced in place is
+  no change here.
+- **Who is asked.** The refusal is for everybody. A host that lets an owner,
+  who may read the secret, keep it on a change does not pass through it: it
+  asks for the comparison and decides.
+
+`crates/guatiao/tests/vectors/destinations.json` holds the cases every
+language is held to.
 
 ### Where a secret lives: the wiping allocator
 

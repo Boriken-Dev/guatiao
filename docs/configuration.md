@@ -122,6 +122,18 @@ check(
 let document = json::to_string_pretty(&schema, Presentation::new())?;
 ```
 
+## A form over a stored secret
+
+A form shows a stored configuration through `redact` and puts back, with
+`unredact`, each secret the person left alone. Mark what decides where a
+secret is sent, or a changed host takes the stored password with it:
+`#[schema(destination)]` on a host, a port or a certificate authority,
+`#[schema(destination = "origin", format = "uri")]` on a URL whose path may
+change, `#[schema(identity)]` on the field that names a list's element, and
+`#[schema(secret_name)]` on the name of a secret kept in a store.
+[Encodings](encodings.md#a-stored-secret-does-not-follow-a-changed-destination)
+has the rule, and what it leaves to the program.
+
 ## From serde's attributes
 
 | serde | guatiao |

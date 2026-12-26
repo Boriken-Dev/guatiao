@@ -14,6 +14,19 @@ write now.
 
 ### Added
 
+- **A stored secret does not follow a changed destination.** A field marked
+  `x-destination` (`#[schema(destination)]`, or `destination = "origin"` for
+  a URL whose path may change; `FieldBuilder::destination`,
+  `destination_origin`, `FieldRef::destination`) decides who receives its
+  entry's secrets, and `unredact` refuses to put one back when it changed,
+  naming every secret to type again and the destination that caused it.
+  `x-identity` (`#[schema(identity)]`) names a list's element, and
+  `unredact` then pairs the list by it and not by index. `x-secret-name`
+  (`#[schema(secret_name)]`) marks the name of a secret kept elsewhere.
+  `schema::destinations_changed` (C `guatiao_schema_destinations_changed`)
+  is the comparison alone. The rule is in `docs/encodings.md`, its vectors
+  in `crates/guatiao/tests/vectors/destinations.json`. A schema with none of
+  the marks behaves as before.
 - **Wrapper kinds, `#[guatiao::kind(wrapper)]`.** `has_slot` moves to a
   supertrait, `<Kind>Offers`: an implementation answering every slot
   itself writes `impl <Kind>Offers for Mine {}`, and one passing calls on
@@ -2323,6 +2336,10 @@ write now.
 
 ### Changed
 
+- **`schema::unredact` fails with `UnredactError`**, whose `Refused` lists
+  every placeholder that cannot be put back as `Bound { key, by }`;
+  `ValueError::Unpaired` is gone. `guatiao_schema_unredact` takes a seventh
+  argument, `out_error` (null allowed), for the same list as `[{key, by}]`.
 - **A refusal names the keyword that refused and its limit.** The map
   `guatiao_schema_validate` writes holds `keyword` and `limit` after
   `expected`: the JSON Schema keyword as the schema spells it (`minimum`,
