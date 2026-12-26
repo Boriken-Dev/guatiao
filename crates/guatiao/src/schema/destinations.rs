@@ -40,7 +40,7 @@ use super::vocab;
 use crate::value::alloc::Alloc;
 use crate::value::convert::{TryAsRef, bracketed};
 use crate::value::error::{MAX_DEPTH, ValueError};
-use crate::value::types::{Buffer, List, Map, Tag, Value};
+use crate::value::types::{Buffer, List, Map, Tag, Text, Value};
 use crate::value::wire::to_bytes_exact;
 
 /// A secret a changed destination binds, or one nothing is stored for.
@@ -101,6 +101,20 @@ pub fn destinations_changed(
     let restored = restore(schema, submitted, stored, placeholder, Alloc::wiping())?;
     let found = changes(schema, &restored, stored)?;
     Ok(found.into_iter().map(|f| f.bound).collect())
+}
+
+/// `list` as a value: `[{key, by}]`, `by` left out where there is none.
+pub(crate) fn bound_value(list: &[Bound], alloc: Alloc) -> Result<Value, ValueError> {
+    let mut out = List::new_in(alloc);
+    for bound in list {
+        let mut entry = Map::new_in(alloc);
+        entry.set_in("key", Text::new_in(alloc, &bound.key)?, alloc)?;
+        if let Some(by) = &bound.by {
+            entry.set_in("by", Text::new_in(alloc, by)?, alloc)?;
+        }
+        out.push_in(entry, alloc)?;
+    }
+    Ok(out.into())
 }
 
 /// One item of the answer, and whether the submitted value holds the

@@ -2314,6 +2314,68 @@
       "refused": [{"key": "worker_key", "by": "via.host"}]
     },
     {
+      "name": "a value read by another arm, which marks nothing, keeps the marks it was stored under",
+      "schema": {
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "key": {"type": "string", "x-sensitive": true}
+                },
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {"extra": {"type": "string"}, "host": {"type": "string"}, "key": {"type": "string"}},
+                "required": ["extra"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"target": {"host": "a", "key": "s3cret-1"}},
+      "submitted": {"target": {"extra": "e", "host": "b", "key": "***"}},
+      "placeholder": "***",
+      "changed": [{"key": "target.key", "by": "target.host"}],
+      "refused": [{"key": "target.key", "by": "target.host"}]
+    },
+    {
+      "name": "a value no arm of a union accepts is held to every arm's marks",
+      "schema": {
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "host": {"type": "string", "x-destination": true},
+                  "key": {"type": "string", "x-sensitive": true}
+                },
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {"extra": {"type": "string"}, "host": {"type": "string"}, "key": {"type": "string"}},
+                "required": ["extra"],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"target": {"host": "a", "key": "s3cret-1"}},
+      "submitted": {"target": {"bogus": "g", "host": "b", "key": "***"}},
+      "placeholder": "***",
+      "changed": [{"key": "target", "by": "target.host"}, {"key": "target.key", "by": "target.host"}],
+      "refused": [{"key": "target.key", "by": "target.host"}]
+    },
+    {
       "name": "a renamed secret is a change itself",
       "schema": {
         "properties": {

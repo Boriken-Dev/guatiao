@@ -997,6 +997,7 @@ fn out_parameter_cases() -> Vec<(&'static str, fn())> {
         }),
         ("guatiao_schema_unredact", || {
             let (schema, value) = (Value::from(Map::new()), Value::from(Map::new()));
+            let mut error = stale();
             // SAFETY: a null allocator is the failure under test.
             leaves_absent("schema_unredact", Status::GUATIAO_ERR_ALLOC, |out| unsafe {
                 guatiao::exports::schema::guatiao_schema_unredact(
@@ -1006,8 +1007,28 @@ fn out_parameter_cases() -> Vec<(&'static str, fn())> {
                     Str::new("*"),
                     core::ptr::null(),
                     out,
+                    &mut error,
                 )
             });
+            assert!(is_absent(&error), "unredact's error slot");
+        }),
+        ("guatiao_schema_destinations_changed", || {
+            let (schema, value) = (Value::from(Map::new()), Value::from(Map::new()));
+            // SAFETY: a null allocator is the failure under test.
+            leaves_absent(
+                "schema_destinations_changed",
+                Status::GUATIAO_ERR_ALLOC,
+                |out| unsafe {
+                    guatiao::exports::schema::guatiao_schema_destinations_changed(
+                        &schema,
+                        &value,
+                        &value,
+                        Str::new("*"),
+                        core::ptr::null(),
+                        out,
+                    )
+                },
+            );
         }),
         ("guatiao_schema_differences", || {
             let (schema, value) = (Value::from(Map::new()), Value::from(Map::new()));

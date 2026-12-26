@@ -114,6 +114,7 @@ pub mod vocab;
 
 pub use build::{ArmBuilder, Extras, FieldBuilder, KindBuilder, SchemaBuilder};
 pub use describe::Schema;
+pub(crate) use destinations::bound_value;
 pub use destinations::{Bound, destinations_changed};
 pub use differences::{
     Difference, differences, differences_in, differences_value, differences_value_in,

@@ -230,6 +230,7 @@ fn unredaction_crosses_the_c_surface() {
             Str::new("[hidden]"),
             alloc.as_raw(),
             &mut out,
+            core::ptr::null_mut(),
         )
     };
     assert_eq!(status, Status::GUATIAO_OK);
@@ -269,6 +270,7 @@ fn unredaction_crosses_the_c_surface() {
             Str::new("*"),
             alloc.as_raw(),
             &mut restored,
+            core::ptr::null_mut(),
         )
     };
     assert_eq!(status, Status::GUATIAO_OK);
@@ -287,6 +289,7 @@ fn unredaction_crosses_the_c_surface() {
             Str::new("*"),
             alloc.as_raw(),
             &mut out,
+            core::ptr::null_mut(),
         )
     };
     assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
@@ -301,6 +304,7 @@ fn unredaction_crosses_the_c_surface() {
             Str::new("*"),
             alloc.as_raw(),
             &mut out,
+            core::ptr::null_mut(),
         )
     };
     assert_eq!(status, Status::GUATIAO_ERR_NULL);

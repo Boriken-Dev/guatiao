@@ -5,9 +5,11 @@
 //! A stored secret does not follow a changed destination: the shared
 //! vectors of `vectors/destinations.json`, and what no error of it shows.
 
-use guatiao::Value;
+use guatiao::exports::schema::{guatiao_schema_destinations_changed, guatiao_schema_unredact};
 use guatiao::schema::read::SchemaRef;
 use guatiao::schema::{Bound, UnredactError, destinations_changed, inline_refs, unredact};
+use guatiao::value::read::Dump;
+use guatiao::{Alloc, List, Map, Status, Str, Tag, Value};
 use serde_json::Value as Json;
 
 #[path = "vectors/read.rs"]
@@ -108,4 +110,109 @@ fn no_error_shows_a_secret() {
         assert!(!shown.contains("s3cret"), "{}: {shown}", case.name);
     }
     assert!(seen > 30, "only {seen} refusals");
+}
+
+/// The C list `[{key, by}]`, holding nothing but those two.
+fn read_list(list: &Value) -> Vec<Bound> {
+    let list = <&List>::try_from(list).expect("a list");
+    list.iter()
+        .map(|item| {
+            let map = <&Map>::try_from(item).expect("a map");
+            let text = |key| {
+                map.get(key)
+                    .map(|v| <&str>::try_from(v).unwrap().to_string())
+            };
+            assert_eq!(map.len(), 1 + usize::from(map.contains_key("by")));
+            Bound {
+                key: text("key").expect("a key"),
+                by: text("by"),
+            }
+        })
+        .collect()
+}
+
+/// The same vectors through the C functions, which follow `$ref`s
+/// themselves.
+#[test]
+fn every_vector_crosses_the_c_surface() {
+    let alloc = Alloc::rust();
+    for case in cases() {
+        let name = &case.name;
+        let placeholder = Str::new(&case.placeholder);
+        let (mut out, mut error) = (Value::from(true), Value::from(true));
+        // SAFETY: well-formed values, a readable view, writable slots.
+        let status = unsafe {
+            guatiao_schema_unredact(
+                &case.schema,
+                &case.submitted,
+                &case.stored,
+                placeholder,
+                alloc.as_raw(),
+                &mut out,
+                &mut error,
+            )
+        };
+        match &case.expected {
+            Ok(value) => {
+                assert_eq!(status, Status::GUATIAO_OK, "{name}");
+                assert_eq!(&out, value, "{name}");
+                assert_eq!(error.tag(), Ok(Tag::GUATIAO_ABSENT), "{name}");
+            }
+            Err(refused) => {
+                assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE, "{name}");
+                assert_eq!(out.tag(), Ok(Tag::GUATIAO_ABSENT), "{name}");
+                assert_eq!(&read_list(&error), refused, "{name}");
+                assert!(!format!("{:?}", Dump(&error)).contains("s3cret"), "{name}");
+            }
+        }
+        let mut changed = Value::from(true);
+        // SAFETY: as above.
+        let status = unsafe {
+            guatiao_schema_destinations_changed(
+                &case.schema,
+                &case.submitted,
+                &case.stored,
+                placeholder,
+                alloc.as_raw(),
+                &mut changed,
+            )
+        };
+        assert_eq!(status, Status::GUATIAO_OK, "{name}");
+        assert_eq!(read_list(&changed), case.changed, "{name}");
+    }
+}
+
+/// A caller that wants no list passes null, and a schema that is no map
+/// leaves the list absent.
+#[test]
+fn the_list_is_optional_and_only_for_a_refusal() {
+    let case = cases()
+        .into_iter()
+        .find(|case| case.expected.is_err())
+        .expect("a refusal");
+    let alloc = Alloc::rust();
+    let unredact = |schema: &Value, error: *mut Value| {
+        let mut out = Value::from(true);
+        // SAFETY: well-formed values, a readable view, a writable `out`, and
+        // a null or writable `error`.
+        let status = unsafe {
+            guatiao_schema_unredact(
+                schema,
+                &case.submitted,
+                &case.stored,
+                Str::new(&case.placeholder),
+                alloc.as_raw(),
+                &mut out,
+                error,
+            )
+        };
+        assert_eq!(out.tag(), Ok(Tag::GUATIAO_ABSENT));
+        status
+    };
+    let refused = unredact(&case.schema, core::ptr::null_mut());
+    assert_eq!(refused, Status::GUATIAO_ERR_BAD_VALUE);
+    let mut error = Value::from(true);
+    let status = unredact(&Value::from("no map"), &mut error);
+    assert_eq!(status, Status::GUATIAO_ERR_WRONG_KIND);
+    assert_eq!(error.tag(), Ok(Tag::GUATIAO_ABSENT));
 }

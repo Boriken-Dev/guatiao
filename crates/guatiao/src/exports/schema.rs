@@ -35,8 +35,8 @@
 use core::ptr;
 
 use super::{entry, out};
-use crate::schema::ValidationError;
 use crate::schema::read::SchemaRef;
+use crate::schema::{UnredactError, ValidationError, bound_value};
 use crate::value::alloc::{Alloc, Allocator};
 use crate::value::status::Status;
 use crate::value::types::{List, Map, Str, Text, Value};
@@ -217,33 +217,146 @@ pub unsafe extern "C" fn guatiao_schema_redact(
 }
 
 /// `submitted` with each secret a form left as `placeholder` put back from
-/// `stored`, written to `out` through `alloc`.
+/// `stored`, written to `out` through `alloc`, unless a destination that
+/// binds one changed.
+///
+/// WHAT THIS DOES NOT PROTECT. A schema with no `x-destination` protects
+/// nothing: whoever may submit the form sends the stored password to a host
+/// of their choosing. A form that can change the provider its settings
+/// belong to: refuse every placeholder yourself, since the new schema need
+/// not call the key a secret. A secret kept apart from the settings leaves
+/// no placeholder to refuse: ask `guatiao_schema_destinations_changed`. A
+/// file a path names, replaced in place, is no change here. And it refuses
+/// for everybody, whoever asks.
 ///
 /// The write-back half of `guatiao_schema_redact`: the value shown through
 /// it, edited and submitted, holds `placeholder` wherever the person did not
 /// retype a secret. Every secret position (exactly those `guatiao_schema_redact`
 /// replaces) holding that text takes the value at the same position in
 /// `stored`; a secret holding anything else is kept as typed, and a value
-/// that is not at a secret position is kept as it is. Positions pair by
-/// object key, by list index and by the arm a variant selects. A value the
-/// schema stops describing (an undeclared key, a union no arm accepts) is
-/// hidden whole by `guatiao_schema_redact` and comes back whole. Passing the
+/// that is not at a secret position is kept as it is. A value the schema
+/// stops describing (an undeclared key, a union no arm accepts) is hidden
+/// whole by `guatiao_schema_redact` and comes back whole. Passing the
 /// result of `guatiao_schema_redact` on `stored` returns `stored`. Local
 /// `$ref`s are followed first.
 ///
-/// `GUATIAO_ERR_BAD_VALUE` for a placeholder at a secret position `stored`
-/// has no value for (a key it lacks, a list too short, another arm), for a
-/// placeholder that is not UTF-8 or a tree nested past `GUATIAO_MAX_DEPTH`;
-/// `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map;
-/// `GUATIAO_ERR_ALLOC` for a null or unusable allocator. `out` is written
-/// ABSENT first.
+/// Positions pair by object key and by the arm a variant selects. A list's
+/// elements pair by the field their schema marks `x-identity`, wherever
+/// they stand; one with no name, a new one, or one another element has too
+/// pairs with nothing. A list with no such field pairs by index, so an
+/// element deleted from the front gives the others their neighbour's
+/// secrets.
+///
+/// A field marked `x-destination` binds the secrets of its entry (the whole
+/// document, a list's element, an open map's value) and of the entries
+/// below; an entry holding no secret binds the nearest above that holds
+/// one. `true` counts any change of the value, `"origin"` on a field of
+/// `format: "uri"` a change of scheme, user, host or port. A placeholder
+/// bound by a destination that changed, appeared or was taken out is
+/// refused. A secret typed new is always taken. `docs/encodings.md` states
+/// the whole rule.
+///
+/// `GUATIAO_ERR_BAD_VALUE` for a refusal. `out_error`, which may be null,
+/// then receives EVERY secret to type again, in the document's order: a
+/// list of maps `{key, by}`, each a path as `guatiao_schema_validate`
+/// spells one, never a value. `by` is the destination that changed, and is
+/// left out where `stored` has nothing at the placeholder's position (a key
+/// it lacks, another arm, an element that pairs with nothing). Free it with
+/// `guatiao_value_free`.
+///
+/// `GUATIAO_ERR_BAD_VALUE` too for a placeholder that is not UTF-8 or a tree
+/// nested past `GUATIAO_MAX_DEPTH`; `GUATIAO_ERR_WRONG_KIND` for a schema
+/// that is not a map; `GUATIAO_ERR_ALLOC` for a null or unusable allocator.
+/// `out` and `out_error` are written ABSENT first, and `out_error` stays so
+/// for any failure that is not a refusal.
+///
+/// # Safety
+///
+/// Every non-null pointer addresses what its type says, the view's bytes
+/// are readable, and `out` and a non-null `out_error` address writable
+/// storage for one value each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn guatiao_schema_unredact(
+    schema: *const Value,
+    submitted: *const Value,
+    stored: *const Value,
+    placeholder: Str,
+    alloc: *const Allocator,
+    out: *mut Value,
+    out_error: *mut Value,
+) -> Status {
+    out!(out);
+    out!(out_error);
+    entry!(schema, submitted, stored, out => {
+        // SAFETY: the caller's contract.
+        let (schema, submitted, stored) = unsafe { (&*schema, &*submitted, &*stored) };
+        // SAFETY: the caller's contract on `alloc`.
+        let Ok(alloc) = (unsafe { Alloc::from_raw(alloc) }) else {
+            return Status::GUATIAO_ERR_ALLOC;
+        };
+        let placeholder = match core::str::from_utf8(placeholder.into()) {
+            Ok(text) => text,
+            Err(e) => return e.into(),
+        };
+        if SchemaRef::new(schema).is_none() {
+            return Status::GUATIAO_ERR_WRONG_KIND;
+        }
+        let inlined = match crate::schema::inline_refs(schema) {
+            Ok(inlined) => inlined,
+            Err(e) => return e.into(),
+        };
+        let Some(schema) = SchemaRef::new(&inlined) else {
+            return Status::GUATIAO_ERR_WRONG_KIND;
+        };
+        match crate::schema::unredact_in(schema, submitted, stored, placeholder, alloc) {
+            // SAFETY: `out` is writable by contract and holds ABSENT; the
+            // tree, built through `alloc`, moves into it.
+            Ok(copy) => { unsafe { ptr::write(out, copy) }; Status::GUATIAO_OK }
+            Err(UnredactError::Refused(list)) => {
+                if !out_error.is_null() && let Ok(detail) = bound_value(&list, alloc) {
+                    // SAFETY: `out_error` is writable by contract and holds
+                    // ABSENT.
+                    unsafe { ptr::write(out_error, detail) };
+                }
+                Status::GUATIAO_ERR_BAD_VALUE
+            }
+            Err(UnredactError::Value(e)) => e.into(),
+        }
+    })
+}
+
+/// Every secret of `submitted` that a changed destination binds, written to
+/// `out` through `alloc` as a list of maps `{key, by}`, empty when nothing
+/// changed.
+///
+/// The comparison `guatiao_schema_unredact` refuses by, alone, for a host
+/// that lets some people keep a secret on a change, that restores secrets
+/// its own way, or that keeps them apart from the settings. It refuses
+/// nothing itself. In the document's order, the list holds:
+///
+/// - each secret `submitted` holds, typed new or left as `placeholder`,
+///   that a changed destination binds: `key` its path, `by` the first
+///   destination in the document that changed;
+/// - each value marked `x-secret-name` (the name of a secret kept
+///   elsewhere) that a changed destination binds, and each such name that
+///   changed itself, whose `by` is then its own path;
+/// - each `placeholder` nothing is stored for, with no `by`.
+///
+/// So everything `guatiao_schema_unredact` would refuse is in it, and an
+/// empty list means it refuses nothing. Paths only, never a value. Local
+/// `$ref`s are followed first.
+///
+/// `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map,
+/// `GUATIAO_ERR_BAD_VALUE` for a placeholder that is not UTF-8 or a tree
+/// nested past `GUATIAO_MAX_DEPTH`, `GUATIAO_ERR_ALLOC` for a null or
+/// unusable allocator. `out` is written ABSENT first.
 ///
 /// # Safety
 ///
 /// Every non-null pointer addresses what its type says, the view's bytes
 /// are readable, and `out` addresses writable storage for one value.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn guatiao_schema_unredact(
+pub unsafe extern "C" fn guatiao_schema_destinations_changed(
     schema: *const Value,
     submitted: *const Value,
     stored: *const Value,
@@ -273,12 +386,13 @@ pub unsafe extern "C" fn guatiao_schema_unredact(
         let Some(schema) = SchemaRef::new(&inlined) else {
             return Status::GUATIAO_ERR_WRONG_KIND;
         };
-        match crate::schema::unredact_in(schema, submitted, stored, placeholder, alloc) {
+        let found = crate::schema::destinations_changed(schema, submitted, stored, placeholder)
+            .and_then(|list| bound_value(&list, alloc));
+        match found {
             // SAFETY: `out` is writable by contract and holds ABSENT; the
             // tree, built through `alloc`, moves into it.
-            Ok(copy) => { unsafe { ptr::write(out, copy) }; Status::GUATIAO_OK }
-            Err(crate::schema::UnredactError::Refused(_)) => Status::GUATIAO_ERR_BAD_VALUE,
-            Err(crate::schema::UnredactError::Value(e)) => e.into(),
+            Ok(list) => { unsafe { ptr::write(out, list) }; Status::GUATIAO_OK }
+            Err(e) => e.into(),
         }
     })
 }
