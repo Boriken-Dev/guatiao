@@ -11,7 +11,28 @@ redact <- function(schema, value, placeholder = "[redacted]", alloc = NULL) {
 }
 
 unredact <- function(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL) {
-  .gt_root(.Call(C_unredact, schema, submitted, stored, enc2utf8(placeholder), alloc))
+  back <- .Call(C_unredact, schema, submitted, stored, enc2utf8(placeholder), alloc)
+  if (is.list(back)) .gt_secrets_refused(.gt_bounds(back))
+  .gt_root(back)
+}
+
+destinations_changed <- function(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL) {
+  .gt_bounds(.Call(C_destinations_changed, schema, submitted, stored, enc2utf8(placeholder), alloc))
+}
+
+# The [{key, by}] a refusal or a comparison wrote, a row each; `by` is NA
+# where nothing is stored for the placeholder.
+.gt_bounds <- function(found) {
+  data.frame(key = vapply(found, function(b) b$key, ""),
+    by = vapply(found, function(b) if (is.null(b$by)) NA_character_ else b$by, ""), stringsAsFactors = FALSE)
+}
+
+.gt_secrets_refused <- function(refused) {
+  why <- ifelse(is.na(refused$by), "(nothing is stored for it)", sprintf("('%s' changed)", refused$by))
+  stop(structure(class = c("guatiao_secrets_refused", "guatiao_error", "error", "condition"),
+    list(message = paste("these secrets have to be typed again:",
+      paste(sprintf("'%s' %s", refused$key, why), collapse = ", ")), call = NULL,
+      status = "BadValue", code = 7L, refused = refused)))
 }
 
 validate <- function(schema, value) .Call(C_schema_validate, schema, value)

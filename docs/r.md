@@ -221,7 +221,10 @@ string in its global `CHARSXP` cache, shared and kept), copies made by
 `value_data()`, `as.raw()` or any element read of a revealed view, and whatever a provider keeps of its own.
 `redact(schema, value)` replaces every field a schema marks
 (`x-sensitive` or `writeOnly`) at any depth; `unredact(schema, submitted,
-stored)` puts the untouched ones back into a form that came from it.
+stored)` puts the untouched ones back into a form that came from it. Mark
+each host, port and address of the schema `x-destination`: `unredact` then
+signals `guatiao_secrets_refused`, whose `refused` lists every secret to type
+again, under one that changed. A schema that marks none protects nothing.
 
 ## Threads
 

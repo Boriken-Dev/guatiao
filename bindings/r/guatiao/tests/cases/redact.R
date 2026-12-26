@@ -35,7 +35,48 @@ case("redaction", with_library({
   close(back)
   close(shown)
   more <- list(recovery = list("[redacted]", "[redacted]", "[redacted]"))
-  expect_error(unredact(s, more, login), "guatiao_error")
+  e <- expect_error(unredact(s, more, login), "guatiao_secrets_refused")
+  expect_true(inherits(e, "guatiao_error"))
+  expect_equal(e$refused$key, "recovery[2]")
+  expect_true(is.na(e$refused$by))
+  expect_equal(conditionMessage(e),
+    "BadValue: these secrets have to be typed again: 'recovery[2]' (nothing is stored for it)")
   expect_error(unredact(list(1), login, login), "guatiao_error")
   close(s)
+}))
+
+# A stored secret does not follow a changed destination: the shared vectors
+# every language runs.
+
+case("destinations: the shared vectors", with_library({
+  file <- read_json(readLines(repo_file("crates", "guatiao", "tests", "vectors", "destinations.json"),
+    encoding = "UTF-8"))
+  expect_true(length(file$cases) > 0, "has cases")
+  bounds_of <- function(list) data.frame(key = vapply(list, function(b) b$key, ""),
+    by = vapply(list, function(b) if (is.null(b$by)) NA_character_ else b$by, ""), stringsAsFactors = FALSE)
+  refusals <- 0L
+  for (one in file$cases) {
+    a <- counting()
+    changed <- destinations_changed(one$schema, one$submitted, one$stored, one$placeholder, alloc = a)
+    expect_equal(changed, bounds_of(one$changed), what = one$name)
+    if (is.null(one[["refused"]])) {
+      back <- unredact(one$schema, one$submitted, one$stored, one$placeholder, alloc = a)
+      want <- value(one$value)
+      expect_equal(value_data(back, numbers = "text"), value_data(want, numbers = "text"), what = one$name)
+      close(want)
+      close(back)
+    } else {
+      refusals <- refusals + 1L
+      e <- expect_error(unredact(one$schema, one$submitted, one$stored, one$placeholder, alloc = a),
+        "guatiao_secrets_refused", what = one$name)
+      expect_equal(e$refused, bounds_of(one$refused), what = one$name)
+      # Every secret of the file starts with s3cret.
+      shown <- paste(c(conditionMessage(e), utils::capture.output(print(e), str(e), print(changed))), collapse = " ")
+      expect_true(!grepl("s3cret", shown, fixed = TRUE), paste(one$name, "shows no secret"))
+      expect_true(all(vapply(e$refused$key, grepl, NA, x = conditionMessage(e), fixed = TRUE)), one$name)
+    }
+    expect_equal(live(a), 0, what = paste(one$name, "frees"))
+  }
+  expect_true(refusals > 0L, "has refusals")
+  expect_error(destinations_changed(list(1), list(), list()), "guatiao_error")
 }))

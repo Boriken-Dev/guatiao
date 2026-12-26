@@ -18,6 +18,7 @@ SEXP C_alloc_wiping(void);
 SEXP C_answer(SEXP, SEXP);
 SEXP C_date_add_span(SEXP, SEXP);
 SEXP C_datetime_add_span(SEXP, SEXP);
+SEXP C_destinations_changed(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_duration_read(SEXP);
 SEXP C_file_carries(SEXP, SEXP);
 SEXP C_has_export(SEXP, SEXP);
@@ -50,7 +51,6 @@ SEXP C_number_read(SEXP);
 SEXP C_open_library(SEXP, SEXP);
 SEXP C_pending_destroys(void);
 SEXP C_redact(SEXP, SEXP, SEXP, SEXP);
-SEXP C_registry_source_file_settings(SEXP, SEXP);
 SEXP C_registry_add_source_file(SEXP, SEXP, SEXP);
 SEXP C_registry_collect(SEXP);
 SEXP C_registry_create(SEXP, SEXP, SEXP);
@@ -73,10 +73,9 @@ SEXP C_registry_register_entry(SEXP, SEXP, SEXP);
 SEXP C_registry_retire(SEXP, SEXP);
 SEXP C_registry_scan(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_registry_set_import_search(SEXP, SEXP);
-SEXP C_registry_set_verify(SEXP, SEXP, SEXP, SEXP, SEXP);
-SEXP C_unredact(SEXP, SEXP, SEXP, SEXP, SEXP);
-SEXP C_verify_live(void);
 SEXP C_registry_set_priority(SEXP, SEXP, SEXP);
+SEXP C_registry_set_verify(SEXP, SEXP, SEXP, SEXP, SEXP);
+SEXP C_registry_source_file_settings(SEXP, SEXP);
 SEXP C_registry_unload(SEXP, SEXP, SEXP);
 SEXP C_registry_watch_dir(SEXP, SEXP, SEXP);
 SEXP C_remote_call(SEXP, SEXP, SEXP, SEXP);
@@ -95,10 +94,12 @@ SEXP C_time_normalize(SEXP, SEXP);
 SEXP C_time_parse(SEXP, SEXP, SEXP);
 SEXP C_unit_answer(SEXP, SEXP);
 SEXP C_units(SEXP, SEXP, SEXP);
+SEXP C_unredact(SEXP, SEXP, SEXP, SEXP, SEXP);
 SEXP C_value_close(SEXP);
 SEXP C_value_is_open(SEXP);
 SEXP C_value_new(SEXP, SEXP);
 SEXP C_value_wipe(SEXP);
+SEXP C_verify_live(void);
 SEXP C_wire_accept(SEXP, SEXP);
 SEXP C_wire_decode(SEXP, SEXP);
 SEXP C_wire_encode(SEXP);
@@ -122,6 +123,7 @@ static const R_CallMethodDef calls[] = {
     {"C_answer", (DL_FUNC)(void (*)(void)) & C_answer, 2},
     {"C_date_add_span", (DL_FUNC)(void (*)(void)) & C_date_add_span, 2},
     {"C_datetime_add_span", (DL_FUNC)(void (*)(void)) & C_datetime_add_span, 2},
+    {"C_destinations_changed", (DL_FUNC)(void (*)(void)) & C_destinations_changed, 5},
     {"C_duration_read", (DL_FUNC)(void (*)(void)) & C_duration_read, 1},
     {"C_file_carries", (DL_FUNC)(void (*)(void)) & C_file_carries, 2},
     {"C_has_export", (DL_FUNC)(void (*)(void)) & C_has_export, 2},
@@ -154,7 +156,6 @@ static const R_CallMethodDef calls[] = {
     {"C_open_library", (DL_FUNC)(void (*)(void)) & C_open_library, 2},
     {"C_pending_destroys", (DL_FUNC)(void (*)(void)) & C_pending_destroys, 0},
     {"C_redact", (DL_FUNC)(void (*)(void)) & C_redact, 4},
-    {"C_registry_source_file_settings", (DL_FUNC)(void (*)(void)) & C_registry_source_file_settings, 2},
     {"C_registry_add_source_file", (DL_FUNC)(void (*)(void)) & C_registry_add_source_file, 3},
     {"C_registry_collect", (DL_FUNC)(void (*)(void)) & C_registry_collect, 1},
     {"C_registry_create", (DL_FUNC)(void (*)(void)) & C_registry_create, 3},
@@ -177,10 +178,9 @@ static const R_CallMethodDef calls[] = {
     {"C_registry_retire", (DL_FUNC)(void (*)(void)) & C_registry_retire, 2},
     {"C_registry_scan", (DL_FUNC)(void (*)(void)) & C_registry_scan, 5},
     {"C_registry_set_import_search", (DL_FUNC)(void (*)(void)) & C_registry_set_import_search, 2},
-    {"C_registry_set_verify", (DL_FUNC)(void (*)(void)) & C_registry_set_verify, 5},
-    {"C_unredact", (DL_FUNC)(void (*)(void)) & C_unredact, 5},
-    {"C_verify_live", (DL_FUNC)(void (*)(void)) & C_verify_live, 0},
     {"C_registry_set_priority", (DL_FUNC)(void (*)(void)) & C_registry_set_priority, 3},
+    {"C_registry_set_verify", (DL_FUNC)(void (*)(void)) & C_registry_set_verify, 5},
+    {"C_registry_source_file_settings", (DL_FUNC)(void (*)(void)) & C_registry_source_file_settings, 2},
     {"C_registry_unload", (DL_FUNC)(void (*)(void)) & C_registry_unload, 3},
     {"C_registry_watch_dir", (DL_FUNC)(void (*)(void)) & C_registry_watch_dir, 3},
     {"C_remote_call", (DL_FUNC)(void (*)(void)) & C_remote_call, 4},
@@ -199,10 +199,12 @@ static const R_CallMethodDef calls[] = {
     {"C_time_parse", (DL_FUNC)(void (*)(void)) & C_time_parse, 3},
     {"C_unit_answer", (DL_FUNC)(void (*)(void)) & C_unit_answer, 2},
     {"C_units", (DL_FUNC)(void (*)(void)) & C_units, 3},
+    {"C_unredact", (DL_FUNC)(void (*)(void)) & C_unredact, 5},
     {"C_value_close", (DL_FUNC)(void (*)(void)) & C_value_close, 1},
     {"C_value_is_open", (DL_FUNC)(void (*)(void)) & C_value_is_open, 1},
     {"C_value_new", (DL_FUNC)(void (*)(void)) & C_value_new, 2},
     {"C_value_wipe", (DL_FUNC)(void (*)(void)) & C_value_wipe, 1},
+    {"C_verify_live", (DL_FUNC)(void (*)(void)) & C_verify_live, 0},
     {"C_wire_accept", (DL_FUNC)(void (*)(void)) & C_wire_accept, 2},
     {"C_wire_decode", (DL_FUNC)(void (*)(void)) & C_wire_decode, 2},
     {"C_wire_encode", (DL_FUNC)(void (*)(void)) & C_wire_encode, 1},

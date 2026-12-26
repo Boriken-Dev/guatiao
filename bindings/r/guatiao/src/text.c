@@ -347,26 +347,48 @@ SEXP C_redact(SEXP schema, SEXP value, SEXP placeholder, SEXP alloc) {
   return owner;
 }
 
+/* The restored value's owner, or, refused, the list of the secrets to type
+ * again as R data. */
 SEXP C_unredact(SEXP schema, SEXP submitted, SEXP stored, SEXP placeholder, SEXP alloc) {
+  const guatiao_alloc *a = gt_alloc_arg(alloc);
+  guatiao_value ts, tf, tt, out, refused;
+  set_absent(&out);
+  set_absent(&refused);
+  guatiao_str p = gt_str_arg(placeholder, "the placeholder");
+  const guatiao_value *s, *f, *t;
+  gt_tree_args(schema, &ts, &s, submitted, &tf, &f, stored, &tt, &t);
+  guatiao_status st = GT_CORE_FN(guatiao_schema_unredact)(s, f, t, p, a, &out, &refused);
+  gt_free(&ts);
+  gt_free(&tf);
+  gt_free(&tt);
+  if (st) {
+    gt_free(&out);
+    if (refused.tag == GUATIAO_LIST) return gt_read_and_free(&refused, 0);
+    gt_free(&refused);
+    gt_raise(st, st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the value could not be unredacted");
+  }
+  gt_free(&refused);
+  SEXP owner = gt_owner_new(&out, a, alloc);
+  if (!owner) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
+  return owner;
+}
+
+SEXP C_destinations_changed(SEXP schema, SEXP submitted, SEXP stored, SEXP placeholder, SEXP alloc) {
   const guatiao_alloc *a = gt_alloc_arg(alloc);
   guatiao_value ts, tf, tt, out;
   set_absent(&out);
   guatiao_str p = gt_str_arg(placeholder, "the placeholder");
   const guatiao_value *s, *f, *t;
   gt_tree_args(schema, &ts, &s, submitted, &tf, &f, stored, &tt, &t);
-  guatiao_status st = GT_CORE_FN(guatiao_schema_unredact)(s, f, t, p, a, &out);
+  guatiao_status st = GT_CORE_FN(guatiao_schema_destinations_changed)(s, f, t, p, a, &out);
   gt_free(&ts);
   gt_free(&tf);
   gt_free(&tt);
   if (st) {
     gt_free(&out);
-    gt_raise(st, st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map"
-                 : st == GUATIAO_ERR_BAD_VALUE ? "a placeholder stands where the stored value has nothing"
-                                               : "the value could not be unredacted");
+    gt_raise(st, st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the values could not be compared");
   }
-  SEXP owner = gt_owner_new(&out, a, alloc);
-  if (!owner) gt_raise(GUATIAO_ERR_ALLOC, "out of memory");
-  return owner;
+  return gt_read_and_free(&out, 0);
 }
 
 SEXP C_schema_validate(SEXP schema, SEXP value) {

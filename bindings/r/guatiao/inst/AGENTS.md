@@ -252,10 +252,39 @@ schema that is not a map.
 NULL)` puts them back: `submitted` is what a form returned from a
 `redact`ed `stored`, and the answer, a new value, has every secret position
 holding the placeholder replaced by the value at the same position in
-`stored` (positions pair by key, list index and the arm a variant
-selects); a retyped secret is kept, and a value not at a secret position is
+`stored`; a retyped secret is kept, and a value not at a secret position is
 kept as submitted. Redacting then unredacting an unchanged form returns
-`stored`. `BadValue` for a placeholder with nothing stored there.
+`stored`. Positions pair by key and the arm a variant selects, and a list's
+elements by the field marked `x-identity`, else by index (then deleting the
+first element hands each other one its neighbour's secrets).
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret, in the field's keywords
+(``field("character", `x-destination` = TRUE)``):
+
+| keyword | on |
+| --- | --- |
+| `` `x-destination` = TRUE `` | a host, port, address or certificate authority: any change counts |
+| `` `x-destination` = "origin" `` | a `format = "uri"` field: only a change of scheme, user, host or port counts |
+| `` `x-identity` = TRUE `` | the field of a list's element that names it |
+| `` `x-secret-name` = TRUE `` | the name of a secret kept elsewhere |
+
+`unredact` signals `guatiao_secrets_refused` (a `guatiao_error`, `BadValue`)
+for a placeholder bound by a destination that changed, appeared or was taken
+out, and for one nothing is stored for. Its `refused` is a data frame of
+**every** secret to type again, in the document's order: `key`
+(`relays[0].key`) and `by` (`relays[0].url`, `NA` where nothing is stored).
+No value is in it or in its message.
+
+`destinations_changed(schema, submitted, stored, placeholder =
+"[redacted]", alloc = NULL)` answers the same data frame and refuses nothing:
+every secret a changed destination binds, typed new or left alone, each
+`x-secret-name` bound or changed, and each placeholder nothing is stored for.
+Ask it when some people may keep a secret on a change, or when secrets are
+kept apart from the settings. When a form can change the provider its
+settings belong to, refuse every placeholder yourself. The rule:
+`docs/encodings.md`.
 
 ## Values as bytes, and channels
 
@@ -653,9 +682,9 @@ gave none). `statuses` is the named table: `OK` 0, `BadValue` 7,
 `AllocFailed` 8, `WrongKind` 9, `NotFound` 10, `NullArgument` 11, `Gone`
 12, `Unsupported` 13, `Busy` 14, `CheckRefused` 15 (a host's check refused a
 file a library asked it to read), `Internal` 100. `guatiao_error(status,
-message)` builds one. `guatiao_parse_error` and `guatiao_unparsed` are
-`guatiao_error`s with status `BadValue` (the first is signalled by
-`guatiao.serde`). The `guatiao_wire_*` refusals are `guatiao_error`s with
+message)` builds one. `guatiao_parse_error`, `guatiao_unparsed` and
+`guatiao_secrets_refused` (see `unredact`) are `guatiao_error`s with status
+`BadValue` (the first is signalled by `guatiao.serde`). The `guatiao_wire_*` refusals are `guatiao_error`s with
 their status (see Values as bytes, and channels). `guatiao_closed`,
 `guatiao_library_not_found` and `guatiao_missing_symbol` are this
 package's own.

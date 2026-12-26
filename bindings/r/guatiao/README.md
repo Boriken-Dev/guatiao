@@ -206,7 +206,7 @@ time_parse("timestamp", "2026-10-21T19:15:00.5+05:30")    # <instant 2026-10-21T
 | `value`, `absent`, `number`, `value_data`, `push`, `insert`, `delete`, `clear`, `merge_from`, `lower_value` | the value model |
 | `schema_of`, `config_class`, `field`, `from_value`, `validate` | configurations and their schemas |
 | `time_parse`, `time_format`, `time_normalize`, `civil_time`, `civil_datetime`, `instant`, `span`, `exact_length`, `add_span`, `read_length` | dates, times, spans, exact lengths |
-| `redact`, `unredact` | secrets hidden, and put back from the stored value |
+| `redact`, `unredact`, `destinations_changed` | secrets hidden, and put back from the stored value unless the host they are sent to changed (`x-destination`) |
 | `to_wire`, `from_wire`, `wire_announce`, `wire_send`, `wire_close`, `wire_receiver` | values as bytes, and channels |
 | `registry` | hosting plugins: `$scan_dir`, `$providers`, `$bind`, `$create`, `$refresh`, ... |
 | `kind`, `method`, `lent`, `taken`, `has_slot`, `byte_buffer`, `bind_table` | a kind, declared from its C header |

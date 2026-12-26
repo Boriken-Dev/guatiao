@@ -24,7 +24,8 @@ signals one to answer that status with its words:
 \code{stop(guatiao_error("BadValue", "nobody to greet"))}; any other error
 answers \code{Internal} with its message. \code{guatiao_parse_error}
 (\code{format}, \code{line}, \code{column}, \code{reason}) and
-\code{guatiao_unparsed} (\code{form}, \code{at}, \code{expected}) are
+\code{guatiao_unparsed} (\code{form}, \code{at}, \code{expected}) and
+\code{guatiao_secrets_refused} (\code{refused}, see \code{\link{unredact}}) are
 \code{guatiao_error}s with status \code{BadValue}. A closed value, registry or
 handle signals \code{guatiao_closed}.
 }

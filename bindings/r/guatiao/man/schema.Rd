@@ -5,6 +5,7 @@
 \alias{from_value}
 \alias{redact}
 \alias{unredact}
+\alias{destinations_changed}
 \alias{validate}
 \title{Schemas from S4 classes, typed reading, checks and redaction}
 \usage{
@@ -14,6 +15,7 @@ field(type, default, doc = "", ...)
 from_value(x, type)
 redact(schema, value, placeholder = "[redacted]", alloc = NULL)
 unredact(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL)
+destinations_changed(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL)
 validate(schema, value)
 }
 \arguments{
@@ -37,6 +39,8 @@ For \code{field}, the slot's class.}
 \code{schema_of}: the JSON Schema (2020-12) as a list. \code{config_class}: the
 class generator, invisibly. \code{field}: a field description.
 \code{from_value}: an object of \code{type}. \code{redact}, \code{unredact}: a new value.
+\code{destinations_changed}: a data frame with a row per secret and the columns
+\code{key} and \code{by}, both paths.
 \code{validate}: \code{NULL} when the schema accepts the value, else the
 refusal as a list (\code{key}, \code{message}, \code{expected} or \code{known},
 and for a refused value \code{keyword}, the JSON Schema keyword that refused, and
@@ -58,9 +62,24 @@ ignored; a refusal is a \code{guatiao_error} \code{BadValue} naming the path
 \code{writeOnly}) at any depth, and whatever the schema does not describe.
 
 \code{unredact} is its write-back half: every such position of \code{submitted} that holds
-\code{placeholder} takes the value at the same position in \code{stored}, a secret
-retyped is kept, and a placeholder with nothing stored there is a
-\code{guatiao_error} \code{BadValue}.
+\code{placeholder} takes the value at the same position in \code{stored}, and a secret
+retyped is kept. \strong{A schema with no \code{x-destination} protects nothing}: whoever may
+submit the form sends the stored password to a host of their choosing, so mark each host,
+port and address \code{`x-destination` = TRUE} (\code{"origin"} for a URL whose path may
+change). Positions pair by key and by the arm a variant selects; a list's elements by the
+field marked \code{x-identity}, else by index, so an element deleted from the front of a list
+with no such field gives the others their neighbour's secrets.
+
+A placeholder bound by a destination that changed, appeared or was taken out, or with
+nothing stored for it, is refused: a \code{guatiao_secrets_refused}, a
+\code{guatiao_error} \code{BadValue} whose \code{refused} is a data frame of every secret
+to type again, in the document's order: \code{key} its path (\code{relays[0].key}),
+\code{by} the destination that changed (\code{relays[0].url}), \code{NA} where nothing is
+stored. No value is in it.
+
+\code{destinations_changed} answers the same data frame and refuses nothing: every secret a
+changed destination binds, typed new or left alone, each name of a secret kept elsewhere
+(\code{x-secret-name}) that is bound or changed, and each placeholder nothing is stored for.
 }
 \examples{
 if (nzchar(Sys.getenv("GUATIAO_LIBRARY"))) {
