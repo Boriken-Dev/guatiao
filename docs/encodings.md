@@ -671,10 +671,10 @@ relay with no `key` of its own is sent the shared one, so its `url` binds
    its destinations bind the nearest entry above that holds one.
 3. **Holding a secret** is a matter of the submitted value, not of the
    schema: something that is not null, not empty and not blank text, which
-   a program may trim to nothing. A placeholder counts
-   where the stored value holds something at its pair. A secret's name
-   counts too. A key the schema does not declare does not count, though it
-   is bound as a secret is.
+   a program may trim to nothing. (Blank text is still listed as a secret
+   typed.) A placeholder counts where the stored value holds something at
+   its pair. A secret's name counts too. A key the schema does not declare
+   does not count, though it is bound as a secret is.
 4. **It is a change** when a destination that binds a secret in the
    submitted value did not bind it in the stored one, or did with another
    value. So a destination that appears is a change, and one taken out of an

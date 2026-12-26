@@ -138,9 +138,10 @@ pub const guatiao::exports::merge::GUATIAO_MERGE_SIMPLE: u32
 pub const guatiao::exports::merge::GUATIAO_MERGE_SUBSTITUTE: u32
 #[no_mangle] pub unsafe c fn guatiao::exports::merge::guatiao_merge(u32, *const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, u32, *const guatiao::exports::merge::MergeOverride<'_>, usize, *mut guatiao::value::value::Value, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::schema
+#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_destinations_changed(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_differences(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_redact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
-#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_unredact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_unredact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_validate(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub unsafe fn guatiao::exports::schema::schema_export<T: guatiao::schema::describe::Schema>(*const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub mod guatiao::exports::span
@@ -3347,12 +3348,16 @@ pub fn guatiao::schema::build::FieldBuilder::default(self, impl core::convert::I
 pub fn guatiao::schema::build::FieldBuilder::default_checked(self, core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::deprecated(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::description(self, &str) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::destination(self) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::destination_origin(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::examples<I, V>(self, I) -> guatiao::schema::build::FieldBuilder where I: core::iter::traits::collect::IntoIterator<Item = V>, V: core::convert::Into<guatiao::value::value::Value>
+pub fn guatiao::schema::build::FieldBuilder::identity(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::new(&str, guatiao::schema::build::KindBuilder) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::new_in(guatiao::value::alloc::Alloc, &str, guatiao::schema::build::KindBuilder) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::option(self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::read_only(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::required(self) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::secret_name(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::sensitive(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::title(self, &str) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::write_only(self) -> guatiao::schema::build::FieldBuilder
@@ -3876,6 +3881,18 @@ pub fn guatiao::schema::merge::merge_overrides(guatiao::schema::read::SchemaRef<
 pub fn guatiao::schema::merge::merge_with_schema(guatiao::schema::read::SchemaRef<'_>, guatiao::value::merge::MergeMode, &guatiao::value::value::Value, &guatiao::value::value::Value, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::merge::MergeError>
 pub fn guatiao::schema::merge::parse_mode(&str) -> core::option::Option<guatiao::schema::merge::DeclaredMerge>
 pub mod guatiao::schema::read
+pub enum guatiao::schema::read::Destination
+pub guatiao::schema::read::Destination::Any
+pub guatiao::schema::read::Destination::Origin
+impl core::clone::Clone for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::read::Destination
+impl core::cmp::PartialEq for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for guatiao::schema::read::Destination
+impl core::marker::StructuralPartialEq for guatiao::schema::read::Destination
 #[non_exhaustive] pub enum guatiao::schema::read::Kind<'a>
 pub guatiao::schema::read::Kind::Bool
 pub guatiao::schema::read::Kind::Bytes
@@ -3948,15 +3965,18 @@ pub fn guatiao::schema::read::FieldRef<'a>::as_value(&self) -> &'a guatiao::valu
 pub fn guatiao::schema::read::FieldRef<'a>::declared_type(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::default(&self) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::description(&self) -> &'a str
+pub fn guatiao::schema::read::FieldRef<'a>::destination(&self) -> core::option::Option<guatiao::schema::read::Destination>
 pub fn guatiao::schema::read::FieldRef<'a>::examples(&self) -> &'a [guatiao::value::value::Value]
 pub fn guatiao::schema::read::FieldRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::format(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_identity(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret_name(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
@@ -4004,6 +4024,7 @@ pub const guatiao::schema::vocab::DEFAULT: &str
 pub const guatiao::schema::vocab::DEFS: &str
 pub const guatiao::schema::vocab::DEPRECATED: &str
 pub const guatiao::schema::vocab::DESCRIPTION: &str
+pub const guatiao::schema::vocab::DESTINATION_ORIGIN: &str
 pub const guatiao::schema::vocab::DIALECT: &str
 pub const guatiao::schema::vocab::ENUM: &str
 pub const guatiao::schema::vocab::EXAMPLES: &str
@@ -4043,10 +4064,25 @@ pub const guatiao::schema::vocab::TYPE_OBJECT: &str
 pub const guatiao::schema::vocab::TYPE_STRING: &str
 pub const guatiao::schema::vocab::UNIQUE_ITEMS: &str
 pub const guatiao::schema::vocab::WRITE_ONLY: &str
+pub const guatiao::schema::vocab::X_DESTINATION: &str
 pub const guatiao::schema::vocab::X_ENUM_LABELS: &str
+pub const guatiao::schema::vocab::X_IDENTITY: &str
+pub const guatiao::schema::vocab::X_SECRET_NAME: &str
 pub const guatiao::schema::vocab::X_SENSITIVE: &str
 pub const guatiao::schema::vocab::X_VARIANT_TAG: &str
 pub fn guatiao::schema::vocab::known(&str) -> bool
+pub enum guatiao::schema::Destination
+pub guatiao::schema::Destination::Any
+pub guatiao::schema::Destination::Origin
+impl core::clone::Clone for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::read::Destination
+impl core::cmp::PartialEq for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::read::Destination
+pub fn guatiao::schema::read::Destination::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for guatiao::schema::read::Destination
+impl core::marker::StructuralPartialEq for guatiao::schema::read::Destination
 #[non_exhaustive] pub enum guatiao::schema::DocError
 pub guatiao::schema::DocError::NotASchema
 pub guatiao::schema::DocError::NotAnAnnotation
@@ -4112,6 +4148,22 @@ pub fn guatiao::schema::read::Kind<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::Kind<'a>
 pub fn guatiao::schema::read::Kind<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for guatiao::schema::read::Kind<'a>
+#[non_exhaustive] pub enum guatiao::schema::UnredactError
+pub guatiao::schema::UnredactError::Refused(alloc::vec::Vec<guatiao::schema::Bound>)
+pub guatiao::schema::UnredactError::Value(guatiao::value::error::ValueError)
+impl core::clone::Clone for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::UnredactError
+impl core::cmp::PartialEq for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::eq(&self, &Self) -> bool
+impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::from(guatiao::value::error::ValueError) -> guatiao::schema::UnredactError
+impl core::error::Error for guatiao::schema::UnredactError
+impl core::fmt::Debug for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::schema::UnredactError
 #[non_exhaustive] pub enum guatiao::schema::ValidationError
 pub guatiao::schema::ValidationError::BadValue
 pub guatiao::schema::ValidationError::BadValue::expected: alloc::string::String
@@ -4157,6 +4209,19 @@ pub fn guatiao::schema::read::ArmRef<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::ArmRef<'a>
 pub fn guatiao::schema::read::ArmRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for guatiao::schema::read::ArmRef<'a>
+pub struct guatiao::schema::Bound
+pub guatiao::schema::Bound::by: core::option::Option<alloc::string::String>
+pub guatiao::schema::Bound::key: alloc::string::String
+impl core::clone::Clone for guatiao::schema::Bound
+pub fn guatiao::schema::Bound::clone(&self) -> Self
+impl core::cmp::Eq for guatiao::schema::Bound
+impl core::cmp::PartialEq for guatiao::schema::Bound
+pub fn guatiao::schema::Bound::eq(&self, &Self) -> bool
+impl core::fmt::Debug for guatiao::schema::Bound
+pub fn guatiao::schema::Bound::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao::schema::Bound
+pub fn guatiao::schema::Bound::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao::schema::Bound
 pub struct guatiao::schema::ChoiceRef<'a>
 impl<'a> guatiao::schema::read::ChoiceRef<'a>
 pub fn guatiao::schema::read::ChoiceRef<'a>::label(&self) -> &'a str
@@ -4185,12 +4250,16 @@ pub fn guatiao::schema::build::FieldBuilder::default(self, impl core::convert::I
 pub fn guatiao::schema::build::FieldBuilder::default_checked(self, core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::deprecated(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::description(self, &str) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::destination(self) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::destination_origin(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::examples<I, V>(self, I) -> guatiao::schema::build::FieldBuilder where I: core::iter::traits::collect::IntoIterator<Item = V>, V: core::convert::Into<guatiao::value::value::Value>
+pub fn guatiao::schema::build::FieldBuilder::identity(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::new(&str, guatiao::schema::build::KindBuilder) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::new_in(guatiao::value::alloc::Alloc, &str, guatiao::schema::build::KindBuilder) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::option(self, &str, impl core::convert::Into<guatiao::value::value::Value>) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::read_only(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::required(self) -> guatiao::schema::build::FieldBuilder
+pub fn guatiao::schema::build::FieldBuilder::secret_name(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::sensitive(self) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::title(self, &str) -> guatiao::schema::build::FieldBuilder
 pub fn guatiao::schema::build::FieldBuilder::write_only(self) -> guatiao::schema::build::FieldBuilder
@@ -4205,15 +4274,18 @@ pub fn guatiao::schema::read::FieldRef<'a>::as_value(&self) -> &'a guatiao::valu
 pub fn guatiao::schema::read::FieldRef<'a>::declared_type(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::default(&self) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::description(&self) -> &'a str
+pub fn guatiao::schema::read::FieldRef<'a>::destination(&self) -> core::option::Option<guatiao::schema::read::Destination>
 pub fn guatiao::schema::read::FieldRef<'a>::examples(&self) -> &'a [guatiao::value::value::Value]
 pub fn guatiao::schema::read::FieldRef<'a>::extra(&self, &str) -> core::option::Option<&'a guatiao::value::value::Value>
 pub fn guatiao::schema::read::FieldRef<'a>::extras(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&'a str, &'a guatiao::value::value::Value)> + use<'a>
 pub fn guatiao::schema::read::FieldRef<'a>::format(&self) -> core::option::Option<&'a str>
 pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_identity(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret_name(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
@@ -4728,6 +4800,7 @@ impl<T: guatiao::schema::describe::Schema> guatiao::schema::describe::Schema for
 pub fn core::option::Option<T>::kind(guatiao::value::alloc::Alloc) -> guatiao::schema::build::KindBuilder
 pub fn core::option::Option<T>::schema() -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn core::option::Option<T>::schema_in(guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::destinations_changed(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str) -> core::result::Result<alloc::vec::Vec<guatiao::schema::Bound>, guatiao::value::error::ValueError>
 pub fn guatiao::schema::differences(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, core::option::Option<&guatiao::value::value::Value>, &str) -> core::result::Result<alloc::vec::Vec<guatiao::schema::Difference>, guatiao::value::error::ValueError>
 pub fn guatiao::schema::differences_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, core::option::Option<&guatiao::value::value::Value>, &str, guatiao::value::alloc::Alloc) -> core::result::Result<alloc::vec::Vec<guatiao::schema::Difference>, guatiao::value::error::ValueError>
 pub fn guatiao::schema::differences_value(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, core::option::Option<&guatiao::value::value::Value>, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
@@ -4736,8 +4809,8 @@ pub fn guatiao::schema::inline_refs(&guatiao::value::value::Value) -> core::resu
 pub fn guatiao::schema::inline_refs_in(&guatiao::value::value::Value, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
-pub fn guatiao::schema::unredact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
-pub fn guatiao::schema::unredact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::unredact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::schema::UnredactError>
+pub fn guatiao::schema::unredact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::schema::UnredactError>
 pub fn guatiao::schema::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_text(guatiao::schema::read::FieldRef<'_>, &str) -> core::result::Result<(), guatiao::schema::ValidationError>
 pub fn guatiao::schema::validate_value(guatiao::schema::read::FieldRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>
@@ -5571,7 +5644,6 @@ pub guatiao::value::error::ValueError::NotUtf8
 pub guatiao::value::error::ValueError::OutOfRange
 pub guatiao::value::error::ValueError::TooDeep
 pub guatiao::value::error::ValueError::UnknownTag(u32)
-pub guatiao::value::error::ValueError::Unpaired
 pub guatiao::value::error::ValueError::Unparsed
 pub guatiao::value::error::ValueError::Unparsed::at: usize
 pub guatiao::value::error::ValueError::Unparsed::expected: &'static str
@@ -5590,6 +5662,8 @@ impl core::convert::From<guatiao::value::error::ValueError> for guatiao::exports
 pub fn guatiao::exports::visit::Stopped::from(guatiao::value::error::ValueError) -> guatiao::exports::visit::Stopped
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::library::kind::ProviderError
 pub fn guatiao::library::kind::ProviderError::from(guatiao::value::error::ValueError) -> guatiao::library::kind::ProviderError
+impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::from(guatiao::value::error::ValueError) -> guatiao::schema::UnredactError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::doc::DocError
 pub fn guatiao::schema::doc::DocError::from(guatiao::value::error::ValueError) -> guatiao::schema::doc::DocError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::value::merge::MergeError
@@ -8605,7 +8679,6 @@ pub guatiao::value::ValueError::NotUtf8
 pub guatiao::value::ValueError::OutOfRange
 pub guatiao::value::ValueError::TooDeep
 pub guatiao::value::ValueError::UnknownTag(u32)
-pub guatiao::value::ValueError::Unpaired
 pub guatiao::value::ValueError::Unparsed
 pub guatiao::value::ValueError::Unparsed::at: usize
 pub guatiao::value::ValueError::Unparsed::expected: &'static str
@@ -8624,6 +8697,8 @@ impl core::convert::From<guatiao::value::error::ValueError> for guatiao::exports
 pub fn guatiao::exports::visit::Stopped::from(guatiao::value::error::ValueError) -> guatiao::exports::visit::Stopped
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::library::kind::ProviderError
 pub fn guatiao::library::kind::ProviderError::from(guatiao::value::error::ValueError) -> guatiao::library::kind::ProviderError
+impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::from(guatiao::value::error::ValueError) -> guatiao::schema::UnredactError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::doc::DocError
 pub fn guatiao::schema::doc::DocError::from(guatiao::value::error::ValueError) -> guatiao::schema::doc::DocError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::value::merge::MergeError
@@ -10547,7 +10622,6 @@ pub guatiao::ValueError::NotUtf8
 pub guatiao::ValueError::OutOfRange
 pub guatiao::ValueError::TooDeep
 pub guatiao::ValueError::UnknownTag(u32)
-pub guatiao::ValueError::Unpaired
 pub guatiao::ValueError::Unparsed
 pub guatiao::ValueError::Unparsed::at: usize
 pub guatiao::ValueError::Unparsed::expected: &'static str
@@ -10566,6 +10640,8 @@ impl core::convert::From<guatiao::value::error::ValueError> for guatiao::exports
 pub fn guatiao::exports::visit::Stopped::from(guatiao::value::error::ValueError) -> guatiao::exports::visit::Stopped
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::library::kind::ProviderError
 pub fn guatiao::library::kind::ProviderError::from(guatiao::value::error::ValueError) -> guatiao::library::kind::ProviderError
+impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::UnredactError
+pub fn guatiao::schema::UnredactError::from(guatiao::value::error::ValueError) -> guatiao::schema::UnredactError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::schema::doc::DocError
 pub fn guatiao::schema::doc::DocError::from(guatiao::value::error::ValueError) -> guatiao::schema::doc::DocError
 impl core::convert::From<guatiao::value::error::ValueError> for guatiao::value::merge::MergeError

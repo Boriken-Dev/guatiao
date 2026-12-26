@@ -1721,7 +1721,7 @@
       "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
     },
     {
-      "name": "a secret of spaces is none, for a program trims it: the one above is bound",
+      "name": "a secret of spaces does not free the one above, for a program may trim it, and is listed as typed",
       "schema": {
         "properties": {
           "api_key": {"type": "string", "x-sensitive": true},
@@ -1755,7 +1755,10 @@
         }
       },
       "placeholder": "***",
-      "changed": [{"key": "api_key", "by": "by_standard[z].base_url"}],
+      "changed": [
+        {"key": "api_key", "by": "by_standard[z].base_url"},
+        {"key": "by_standard[z].api_key", "by": "by_standard[z].base_url"}
+      ],
       "refused": [{"key": "api_key", "by": "by_standard[z].base_url"}]
     },
     {
