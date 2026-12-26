@@ -317,10 +317,11 @@ contains
     if (present(pattern)) call f%set('pattern', pattern)
     if (present(format)) call f%set('format', format)
     call mark(f, 'x-sensitive', sensitive)
-    call mark(f, 'x-destination', destination)
     if (present(destination_origin)) then
       if (destination_origin) call f%set('x-destination', 'origin')
     end if
+    ! After it: given both, the stricter stands.
+    call mark(f, 'x-destination', destination)
     call mark(f, 'x-identity', identity)
     call mark(f, 'x-secret-name', secret_name)
   end subroutine

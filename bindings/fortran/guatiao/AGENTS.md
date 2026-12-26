@@ -207,7 +207,8 @@ destination, identity)` (int64), `number_field` (real64),
 required unless it has a default or `required=.false.`; `sensitive`
 writes `x-sensitive`, `destination` `x-destination` (what decides who
 receives its neighbours' secrets), `destination_origin` the same as
-`"origin"` (a `format='uri'` field whose path may change), `identity`
+`"origin"` (a `format='uri'` field whose path may change; `destination`
+beside it stands), `identity`
 `x-identity` (what names a list's element) and `secret_name`
 `x-secret-name` (the name of a secret kept elsewhere). `%value()` is the
 document.

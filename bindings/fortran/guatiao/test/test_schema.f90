@@ -145,6 +145,7 @@ contains
     call s%string_field('name', identity=.true.)
     call s%string_field('host', destination=.true.)
     call s%string_field('url', destination_origin=.true., required=.false.)
+    call s%string_field('api', destination=.true., destination_origin=.true., required=.false.)
     call s%string_field('vault', secret_name=.true., required=.false.)
     call s%integer_field('port', required=.false., destination=.true.)
     call s%integer_field('id', required=.false., identity=.true.)
@@ -153,10 +154,11 @@ contains
     call guatiao_emit(s%value(), GUATIAO_FORMAT_JSON, text)
     call check_text(text, '{"type":"object","properties":{"name":{"type":"string","x-identity":true},' // &
       '"host":{"type":"string","x-destination":true},"url":{"type":"string","x-destination":"origin"},' // &
+      '"api":{"type":"string","x-destination":true},' // &
       '"vault":{"type":"string","x-secret-name":true},"port":{"type":"integer","x-destination":true},' // &
       '"id":{"type":"integer","x-identity":true},"tls":{"type":"boolean","x-destination":true},' // &
       '"key":{"type":"string","x-sensitive":true}},"additionalProperties":false,' // &
-      '"required":["name","host","key"]}', 'each mark is its keyword')
+      '"required":["name","host","key"]}', 'each mark is its keyword, the stricter of two')
     call guatiao_unredact(s%value(), json('{"name":"a","host":"evil","key":"***"}'), &
       json('{"name":"a","host":"good","key":"s3cret"}'), '***', back, st, msg, refused)
     call check_status(st, GUATIAO_ERR_BAD_VALUE, 'the host changed')
