@@ -2171,7 +2171,9 @@ if shelf.has_slot(ShelfSlot::Capacity) { shelf.capacity(); }
     on. Its supertraits are the kind's; blanket impls make every
     implementation a `<Trait>` and a `<Trait>Offers`. Required:
     `const KNOWS: u32`, the kind's newest generation it was written
-    against (`u32::MAX`: every slot to come), and `fn inner(&self) -> &dyn
+    against (the number for one that checks, changes or measures what a
+    call carries; `u32::MAX`, every slot to come, for one passing each call
+    on as it came), and `fn inner(&self) -> &dyn
     <Trait>` (plus `fn inner_mut(&mut self) -> &mut dyn <Trait>` when a slot
     takes `&mut self`). Every slot is provided, passing the call on to
     `inner`; one of a generation after `KNOWS` runs the kind's default body

@@ -3715,8 +3715,10 @@ fn emit_wrapper(
         #unsaid
         #vis trait #wrapper: #supertraits {
             /// The kind's newest generation this wrapper was written against:
-            /// a slot of a later one is not passed on. `u32::MAX` passes on
-            /// every slot, those to come included.
+            /// a slot of a later one is not passed on. The number for a
+            /// wrapper that checks, changes or measures what a call carries;
+            /// `u32::MAX`, every slot to come, for one that passes each call
+            /// on as it came.
             const KNOWS: u32;
 
             /// The slots this wrapper answers by itself, which `has_slot`

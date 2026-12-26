@@ -255,7 +255,11 @@ against**, `u32::MAX` for one that means every slot to come. A slot of a later
 generation is not passed on: its method runs the kind's default body over the
 wrapper, through the wrapper's own slots, and `has_slot` says no. So a guard
 written before `spawn_all` existed still sees every command `spawn_all`
-starts, rather than letting the inner one start them unchecked:
+starts, rather than letting the inner one start them unchecked. Write the
+number in every wrapper that checks, changes or measures something a call
+carries: one that sets a working directory would miss it in a slot it does
+not know, with no error to show for it. `u32::MAX` is for one that passes
+every call on as it came, such as one that keeps something alive beside it:
 
 ```rust
 use guatiao::Status;
