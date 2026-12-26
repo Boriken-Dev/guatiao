@@ -78,7 +78,9 @@ Value redact(
 }
 
 /// [submitted] with the secrets a form left untouched put back from
-/// [stored]; see the VM's `unredact`, which this matches.
+/// [stored], unless a destination that binds one changed, which throws
+/// [SecretsRefused]. A schema with no `x-destination` protects nothing. See
+/// the VM's `unredact`, which this matches.
 Value unredact(
   Object? schema,
   Object? submitted,
@@ -97,13 +99,68 @@ Value unredact(
   }
 
   final out = m.alloc(valueSize);
+  final refused = m.alloc(valueSize);
+  var taken = false;
+  try {
+    final schemaNode = nodeOf(schema);
+    final submittedNode = nodeOf(submitted);
+    final storedNode = nodeOf(stored);
+    final status = withScratch(
+      (s) => m.call('guatiao_schema_unredact', [
+        schemaNode,
+        submittedNode,
+        storedNode,
+        s.str(placeholder),
+        allocator,
+        out,
+        refused,
+      ]),
+    );
+    if (m.u32(refused) == Tag.list.code) {
+      taken = true;
+      throw SecretsRefused(boundsFrom(takeValue(refused)));
+    }
+    checkStatus(status);
+  } catch (_) {
+    freeRoot(out);
+    rethrow;
+  } finally {
+    if (!taken) freeRoot(refused);
+    for (final v in built) {
+      v.close();
+    }
+  }
+  return Value.adopt(out, alloc: allocator);
+}
+
+/// Every secret of [submitted] that a changed destination binds, refusing
+/// nothing; see the VM's `destinationsChanged`, which this matches.
+List<Bound> destinationsChanged(
+  Object? schema,
+  Object? submitted,
+  Object? stored, {
+  String placeholder = '[redacted]',
+  Address? alloc,
+}) {
+  final m = WasmModule.current;
+  final allocator = alloc ?? m.defaultAlloc;
+  final built = <Value>[];
+  Address nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = m.alloc(valueSize);
+  var taken = false;
   try {
     final schemaNode = nodeOf(schema);
     final submittedNode = nodeOf(submitted);
     final storedNode = nodeOf(stored);
     withScratch(
       (s) => checkStatus(
-        m.call('guatiao_schema_unredact', [
+        m.call('guatiao_schema_destinations_changed', [
           schemaNode,
           submittedNode,
           storedNode,
@@ -113,15 +170,14 @@ Value unredact(
         ]),
       ),
     );
-  } catch (_) {
-    freeRoot(out);
-    rethrow;
+    taken = true;
+    return boundsFrom(takeValue(out));
   } finally {
+    if (!taken) freeRoot(out);
     for (final v in built) {
       v.close();
     }
   }
-  return Value.adopt(out, alloc: allocator);
 }
 
 /// Where [value] differs from [baseline], or from the schema's defaults;

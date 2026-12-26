@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A stored secret does not follow a changed destination.** `unredact`
+  throws `SecretsRefused`, a `BadValue` whose `refused` lists each secret to
+  type again (`Bound`: its `key`, and `by`, the `x-destination` field that
+  changed), where it threw a `BadValue` naming none.
+  `destinationsChanged(schema, submitted, stored)` answers that comparison
+  and refuses nothing. A list whose elements mark a field `x-identity` pairs
+  by it and not by index. On the VM and the web.
+
 - **A kind that grew**: a description's `since` and `generations` are
   read and written (`KindSlot(since:)`, `Kind(generations:)`), a slot
   declared `@optional @Since(n)` in Dart is of generation `n`, a table

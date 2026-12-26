@@ -56,6 +56,53 @@ class BadValue extends GuatiaoException {
   BadValue(super.code, [super.message]);
 }
 
+/// One secret and the destination that binds it. Both are paths, never a
+/// value.
+final class Bound {
+  const Bound(this.key, [this.by]);
+
+  /// The secret's path, `relays[0].key`.
+  final String key;
+
+  /// The path of the destination that changed, `relays[0].url`; `null`
+  /// where nothing is stored for the placeholder.
+  final String? by;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Bound && other.key == key && other.by == by;
+
+  @override
+  int get hashCode => Object.hash(key, by);
+
+  @override
+  String toString() => by == null
+      ? "'$key' (nothing is stored for it)"
+      : "'$key' ('$by' changed)";
+}
+
+/// The secrets `unredact` would not put back.
+class SecretsRefused extends BadValue {
+  SecretsRefused(Iterable<Bound> refused)
+    : this._(List<Bound>.unmodifiable(refused));
+
+  SecretsRefused._(this.refused)
+    : super(
+        Status.badValue.code,
+        'these secrets have to be typed again: ${refused.join(', ')}',
+      );
+
+  /// Each one to type again, in the document's order.
+  final List<Bound> refused;
+}
+
+/// The `[{key, by}]` a refusal or a comparison wrote, as plain Dart. Not
+/// part of the package's API.
+List<Bound> boundsFrom(Object? list) => [
+  for (final item in (list! as List).cast<Map<Object?, Object?>>())
+    Bound(item['key']! as String, item['by'] as String?),
+];
+
 class AllocFailed extends GuatiaoException {
   AllocFailed(super.code, [super.message]);
 }

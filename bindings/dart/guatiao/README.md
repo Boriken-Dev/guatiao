@@ -355,7 +355,14 @@ time.PlainDate.parse('2026-01-31').add(time.Span(months: 1));   // 2026-02-28
 time.toDuration([90, 500000000]);                      // 90.5 seconds
 
 final shown = redact(schema, value);                   // secrets hidden
+final stored = unredact(schema, form, value);          // the untouched ones put back
 ```
+
+A form may change the host beside a password it cannot read. Mark each host,
+port and address of the schema `'x-destination': true`, and `unredact`
+refuses to put a stored secret back under a changed one: `SecretsRefused` (a
+`BadValue`) lists each secret to type again. A schema that marks none
+protects nothing.
 
 Text a form's grammar refuses throws `Unparsed`, a `FormatException`
 carrying the byte offset and what was expected there.

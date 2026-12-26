@@ -108,20 +108,32 @@ Value redact(
 }
 
 /// [submitted] with the secrets a form left untouched put back from
-/// [stored]: the write-back half of [redact].
+/// [stored], unless a destination that binds one changed.
 ///
-/// Every secret position (exactly those [redact] replaces, what the schema
-/// does not describe included) holding [placeholder] takes the value at the
-/// same position in [stored]; a secret holding anything else is kept as
-/// typed, and everything else is kept as submitted. Positions pair by
-/// object key, by list index and by the arm a variant selects. [redact]
-/// then [unredact] with the form unchanged returns [stored]. Local `$ref`s
-/// are followed.
+/// **A schema with no `x-destination` protects nothing**: whoever may
+/// submit the form sends the stored password to a host of their choosing.
+/// Mark each host, port and address.
+///
+/// The write-back half of [redact]. Every secret position (exactly those
+/// [redact] replaces, what the schema does not describe included) holding
+/// [placeholder] takes the value at the same position in [stored]; a secret
+/// holding anything else is kept as typed, and everything else is kept as
+/// submitted. [redact] then [unredact] with the form unchanged returns
+/// [stored]. Local `$ref`s are followed.
+///
+/// Positions pair by object key and by the arm a variant selects; a list's
+/// elements by the field their schema marks `x-identity`, else by index, so
+/// an element deleted from the front of a list with no such field gives the
+/// others their neighbour's secrets.
+///
+/// Throws [SecretsRefused], a [BadValue], naming every placeholder that is
+/// refused: one bound by a field marked `x-destination` that changed,
+/// appeared or was taken out, and one [stored] has nothing for (a key it
+/// lacks, an element that pairs with nothing, another arm). [BadValue]
+/// alone is a tree nested too deep, [WrongKind] a schema that is not a map.
 ///
 /// [schema], [submitted] and [stored] are [Ref]s or [Value]s, or what
 /// [Value.fromDart] takes. The copy is a new [Value] the caller closes.
-/// Throws [BadValue] for a placeholder at a secret position [stored] has no
-/// value for, and [WrongKind] for a schema that is not a map.
 Value unredact(
   Object? schema,
   Object? submitted,
@@ -140,13 +152,84 @@ Value unredact(
   }
 
   final out = calloc<guatiao_value>();
+  final refused = calloc<guatiao_value>();
+  var taken = false;
+  try {
+    final schemaNode = nodeOf(schema);
+    final submittedNode = nodeOf(submitted);
+    final storedNode = nodeOf(stored);
+    final status = using(
+      (arena) => lib.bindings.guatiao_schema_unredact(
+        schemaNode,
+        submittedNode,
+        storedNode,
+        strOf(arena, placeholder).ref,
+        allocator,
+        out,
+        refused,
+      ),
+    );
+    if (refused.ref.tag == Tag.list.code) {
+      taken = true;
+      throw SecretsRefused(boundsFrom(takeValue(refused)));
+    }
+    checkStatus(status);
+  } catch (_) {
+    lib.bindings.guatiao_value_free(out);
+    calloc.free(out);
+    rethrow;
+  } finally {
+    if (!taken) {
+      lib.bindings.guatiao_value_free(refused);
+      calloc.free(refused);
+    }
+    for (final v in built) {
+      v.close();
+    }
+  }
+  return Value.adopt(out, alloc: allocator);
+}
+
+/// Every secret of [submitted] that a changed destination binds, in the
+/// document's order: what [unredact] refuses by, refusing nothing.
+///
+/// For a host that lets some people keep a secret on a change, restores
+/// secrets its own way, or keeps them apart from the settings. Listed are
+/// each secret a changed destination binds, typed new or left as
+/// [placeholder]; each value marked `x-secret-name` one binds, and each such
+/// name that changed itself (its [Bound.by] is then its own path); and each
+/// [placeholder] nothing is stored for, with no [Bound.by]. An empty list
+/// means [unredact] refuses nothing. Paths only, never a value.
+///
+/// [schema], [submitted] and [stored] are [Ref]s or [Value]s, or what
+/// [Value.fromDart] takes. Throws [WrongKind] for a schema that is not a
+/// map.
+List<Bound> destinationsChanged(
+  Object? schema,
+  Object? submitted,
+  Object? stored, {
+  String placeholder = '[redacted]',
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = native.core();
+  final allocator = alloc ?? lib.alloc;
+  final built = <Value>[];
+  Pointer<guatiao_value> nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = calloc<guatiao_value>();
+  var taken = false;
   try {
     final schemaNode = nodeOf(schema);
     final submittedNode = nodeOf(submitted);
     final storedNode = nodeOf(stored);
     using((arena) {
       checkStatus(
-        lib.bindings.guatiao_schema_unredact(
+        lib.bindings.guatiao_schema_destinations_changed(
           schemaNode,
           submittedNode,
           storedNode,
@@ -156,16 +239,17 @@ Value unredact(
         ),
       );
     });
-  } catch (_) {
-    lib.bindings.guatiao_value_free(out);
-    calloc.free(out);
-    rethrow;
+    taken = true;
+    return boundsFrom(takeValue(out));
   } finally {
+    if (!taken) {
+      lib.bindings.guatiao_value_free(out);
+      calloc.free(out);
+    }
     for (final v in built) {
       v.close();
     }
   }
-  return Value.adopt(out, alloc: allocator);
 }
 
 /// Where [value] differs from [baseline], or from the schema's defaults

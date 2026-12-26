@@ -41,11 +41,12 @@ export 'src/registry.dart'
     show Instance, ProviderTable, Registry;
 export 'src/schema.dart'
     if (dart.library.js_interop) 'src/web/schema_web.dart'
-    show differences, redact, unredact, validate;
+    show destinationsChanged, differences, redact, unredact, validate;
 export 'src/status.dart'
     show
         AllocFailed,
         BadValue,
+        Bound,
         Busy,
         CheckRefused,
         Gone,
@@ -53,6 +54,7 @@ export 'src/status.dart'
         InternalError,
         NotFound,
         NullArgument,
+        SecretsRefused,
         Status,
         Unsupported,
         WrongKind;

@@ -1794,6 +1794,50 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_schema_destinations_changed(
+    ffi.Pointer<guatiao_value> schema,
+    ffi.Pointer<guatiao_value> submitted,
+    ffi.Pointer<guatiao_value> stored,
+    guatiao_str placeholder,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_schema_destinations_changed(
+      schema,
+      submitted,
+      stored,
+      placeholder,
+      alloc,
+      out,
+    );
+  }
+
+  late final _guatiao_schema_destinations_changedPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            guatiao_str,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_schema_destinations_changed');
+  late final _guatiao_schema_destinations_changed =
+      _guatiao_schema_destinations_changedPtr
+          .asFunction<
+            int Function(
+              ffi.Pointer<guatiao_value>,
+              ffi.Pointer<guatiao_value>,
+              ffi.Pointer<guatiao_value>,
+              guatiao_str,
+              ffi.Pointer<guatiao_alloc>,
+              ffi.Pointer<guatiao_value>,
+            )
+          >();
+
   int guatiao_schema_differences(
     ffi.Pointer<guatiao_value> schema,
     ffi.Pointer<guatiao_value> value,
@@ -1877,6 +1921,7 @@ class GuatiaoBindings {
     guatiao_str placeholder,
     ffi.Pointer<guatiao_alloc> alloc,
     ffi.Pointer<guatiao_value> out,
+    ffi.Pointer<guatiao_value> out_error,
   ) {
     return _guatiao_schema_unredact(
       schema,
@@ -1885,6 +1930,7 @@ class GuatiaoBindings {
       placeholder,
       alloc,
       out,
+      out_error,
     );
   }
 
@@ -1898,6 +1944,7 @@ class GuatiaoBindings {
             guatiao_str,
             ffi.Pointer<guatiao_alloc>,
             ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
           )
         >
       >('guatiao_schema_unredact');
@@ -1909,6 +1956,7 @@ class GuatiaoBindings {
           ffi.Pointer<guatiao_value>,
           guatiao_str,
           ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
           ffi.Pointer<guatiao_value>,
         )
       >();
@@ -2937,6 +2985,8 @@ const String GUATIAO_KEY_DEPRECATED = 'deprecated';
 
 const String GUATIAO_KEY_DESCRIPTION = 'description';
 
+const String GUATIAO_KEY_DESTINATION_ORIGIN = 'origin';
+
 const String GUATIAO_KEY_DIALECT =
     'https://json-schema.org/draft/2020-12/schema';
 
@@ -3010,7 +3060,13 @@ const String GUATIAO_KEY_UNIQUE_ITEMS = 'uniqueItems';
 
 const String GUATIAO_KEY_WRITE_ONLY = 'writeOnly';
 
+const String GUATIAO_KEY_X_DESTINATION = 'x-destination';
+
 const String GUATIAO_KEY_X_ENUM_LABELS = 'x-enum-labels';
+
+const String GUATIAO_KEY_X_IDENTITY = 'x-identity';
+
+const String GUATIAO_KEY_X_SECRET_NAME = 'x-secret-name';
 
 const String GUATIAO_KEY_X_SENSITIVE = 'x-sensitive';
 
