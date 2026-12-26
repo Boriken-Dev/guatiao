@@ -830,6 +830,32 @@ class view : public reader<view> {
   const guatiao_value* node_ = nullptr;
 };
 
+/// A kind's borrowed value that may be no value at all (`nullable` in its
+/// description, `Option<&Value>` in Rust): empty, it crosses as a null
+/// pointer. A `view` given as a slot's plain `view` argument is always a
+/// node: an empty one crosses as a null value.
+class nullable_view {
+ public:
+  constexpr nullable_view() noexcept = default;
+  constexpr nullable_view(std::nullptr_t) noexcept {}
+  constexpr nullable_view(view v) noexcept : node_(v.raw()) {}
+  /// What converts to a view (a `value`, a `map`, ...), borrowed as one.
+  template <class T, std::enable_if_t<!std::is_same_v<std::decay_t<T>, view> &&
+                                          !std::is_same_v<std::decay_t<T>, nullable_view> &&
+                                          std::is_convertible_v<const T&, view>,
+                                      int> = 0>
+  nullable_view(const T& t) noexcept : node_(static_cast<view>(t).raw()) {}
+  /// Whether a value was given.
+  constexpr bool has_value() const noexcept { return node_ != nullptr; }
+  constexpr explicit operator bool() const noexcept { return has_value(); }
+  /// The value given; an absent view when none was.
+  constexpr view operator*() const noexcept { return view(node_); }
+  constexpr const guatiao_value* raw() const noexcept { return node_; }
+
+ private:
+  const guatiao_value* node_ = nullptr;
+};
+
 /// Deep equality: the same kind, the same text, bytes and booleans, maps
 /// holding the same pairs IN THE SAME ORDER. Numbers compare as text.
 bool operator==(view a, view b);

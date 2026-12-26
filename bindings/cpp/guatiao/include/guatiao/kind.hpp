@@ -469,6 +469,10 @@ struct c_arg<view> {
   using type = const guatiao_value*;
 };
 template <>
+struct c_arg<nullable_view> {
+  using type = const guatiao_value*;
+};
+template <>
 struct c_arg<map_view> {
   using type = const guatiao_map*;
 };
@@ -802,9 +806,23 @@ struct send<T, std::enable_if_t<is_scalar_v<T>>> {
   T arg() const noexcept { return v; }
   guatiao_status after(const guatiao_alloc*) noexcept { return GUATIAO_OK; }
 };
+/// A borrowed value is a node: an empty view is a null value, built here.
 template <>
 struct send<view> {
   view v;
+  guatiao_value null_node = null_value();
+  const guatiao_value* arg() const noexcept { return v.raw() ? v.raw() : &null_node; }
+  guatiao_status after(const guatiao_alloc*) noexcept { return GUATIAO_OK; }
+  static guatiao_value null_value() noexcept {
+    guatiao_value n = blank();
+    n.tag = GUATIAO_NULL;
+    return n;
+  }
+};
+/// A nullable value: an empty one is no value at all, a null pointer.
+template <>
+struct send<nullable_view> {
+  nullable_view v;
   const guatiao_value* arg() const noexcept { return v.raw(); }
   guatiao_status after(const guatiao_alloc*) noexcept { return GUATIAO_OK; }
 };
@@ -1209,11 +1227,20 @@ struct take<T, std::enable_if_t<is_scalar_v<T>>> {
   T get() noexcept { return c; }
   void finish() noexcept {}
 };
+/// A borrowed value is a node: a null pointer is refused.
 template <>
 struct take<view> {
   const guatiao_value* c;
-  guatiao_status check() const noexcept { return GUATIAO_OK; }
+  guatiao_status check() const noexcept { return c ? GUATIAO_OK : GUATIAO_ERR_NULL; }
   view get() noexcept { return view(c); }
+  void finish() noexcept {}
+};
+/// A nullable value: a null pointer is the empty nullable_view.
+template <>
+struct take<nullable_view> {
+  const guatiao_value* c;
+  guatiao_status check() const noexcept { return GUATIAO_OK; }
+  nullable_view get() noexcept { return c ? nullable_view(view(c)) : nullable_view(); }
   void finish() noexcept {}
 };
 template <>

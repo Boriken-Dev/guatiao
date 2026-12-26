@@ -9,6 +9,7 @@ guatiao_cpp_test(cpp_sensitive SOURCES test_sensitive.cpp LIBS guatiao::guatiao 
 guatiao_cpp_test(cpp_vectors SOURCES test_vectors.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 guatiao_cpp_test(cpp_frees SOURCES test_frees.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 guatiao_cpp_test(cpp_borrowed_list SOURCES test_borrowed_list.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
+guatiao_cpp_test(cpp_borrowed_value SOURCES test_borrowed_value.cpp LIBS guatiao::guatiao BOTH_EXCEPTION_MODES)
 # The library of four providers a settings screen lists, written in C: the
 # catalog test copies this file to a directory of its own and scans it.
 enable_language(C)
@@ -106,6 +107,13 @@ guatiao_check_kinds(cpp_kind_check_reads_a_named_kind_past_a_comment
                     HEADER kind_check/named_after_a_comment.hpp
                     DESCRIPTION "${GUATIAO_REPO}/examples/greeter_kind/include/greeter_kind.kinds.json"
                     EXPECT "tally.count: declared void\\(\\), described int64_t\\(\\)")
+guatiao_check_kinds(cpp_kind_check_reads_a_nullable_value
+                    HEADER kind_check/keeper_kind.hpp
+                    DESCRIPTION "${GUATIAO_REPO}/examples/keeper_library/keeper.kinds.json")
+guatiao_check_kinds(cpp_kind_check_refuses_a_nullable_value_declared_a_view
+                    HEADER kind_check/keeper_not_nullable.hpp
+                    DESCRIPTION "${GUATIAO_REPO}/examples/keeper_library/keeper.kinds.json"
+                    EXPECT "keeper.keep_if: declared string\\(view\\), described string\\(nullable_view\\)")
 guatiao_check_kinds(cpp_sensitive_kinds_agree_with_their_description
                     HEADER kind_check/vault_kind.hpp
                     DESCRIPTION kind_check/vault.kinds.json)
