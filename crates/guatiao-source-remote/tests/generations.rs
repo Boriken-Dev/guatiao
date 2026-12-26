@@ -25,11 +25,13 @@ type Told = Arc<Mutex<Vec<String>>>;
 /// A shelf after the kind grew: it packs through `put_many`.
 mod grown_library {
     use guatiao::library::{Object, ProviderError};
-    use shelf_kind::{Basket, Shelf};
+    use shelf_kind::{Basket, Shelf, ShelfOffers};
 
     #[derive(Default, guatiao::Provider)]
     #[provider(Shelf)]
     pub struct Pantry;
+
+    impl ShelfOffers for Pantry {}
 
     impl Shelf for Pantry {
         fn count(&self) -> u64 {
@@ -98,9 +100,11 @@ fn at_once() -> Vec<String> {
 /// A host built after the kind grew: its basket offers `put_many`.
 mod grown_host {
     use super::*;
-    use shelf_kind::{Basket, Shelf, ShelfSlot};
+    use shelf_kind::{Basket, BasketOffers, Shelf, ShelfSlot};
 
     struct Recording(Told);
+
+    impl BasketOffers for Recording {}
 
     impl Basket for Recording {
         fn put(&mut self, item: &str) -> Result<(), ProviderError> {

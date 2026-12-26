@@ -1122,6 +1122,8 @@ type Told = Arc<Mutex<Vec<String>>>;
 /// A basket after the shelf kind grew, offering `put_many`.
 struct GrownBasket(Told);
 
+impl shelf_kind::BasketOffers for GrownBasket {}
+
 impl shelf_kind::Basket for GrownBasket {
     fn put(&mut self, item: &str) -> Result<(), guatiao::library::ProviderError> {
         self.0.lock().unwrap().push(item.into());

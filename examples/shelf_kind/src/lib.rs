@@ -11,13 +11,17 @@
 //! other side was built before the slot existed. [`Basket::put_many`]'s
 //! default puts the items in one at a time, which is the same answer;
 //! [`Shelf::capacity`]'s default, 0, is no answer at all, so a caller asks
-//! [`Shelf::has_slot`] first.
+//! [`ShelfOffers::has_slot`] first.
+//!
+//! Both kinds are `wrapper` kinds: an implementation states the slots it
+//! offers with `impl ShelfOffers for Mine {}`, or passes calls on to another
+//! shelf through [`ShelfWrapper`].
 
 use guatiao::library::{Object, ProviderError};
 
 /// Where a shelf puts what it packs: implemented by the HOST and handed
 /// over, the library owning it from the call on.
-#[guatiao::kind(object)]
+#[guatiao::kind(object, wrapper)]
 pub trait Basket: Send {
     /// One item, put in.
     fn put(&mut self, item: &str) -> Result<(), ProviderError>;
@@ -33,7 +37,7 @@ pub trait Basket: Send {
 }
 
 /// A shelf of items.
-#[guatiao::kind]
+#[guatiao::kind(wrapper)]
 pub trait Shelf: Send + Sync {
     /// How many kinds of item it holds.
     fn count(&self) -> u64;

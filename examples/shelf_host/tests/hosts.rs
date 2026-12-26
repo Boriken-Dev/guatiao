@@ -187,10 +187,12 @@ type Told = Arc<Mutex<Vec<String>>>;
 /// A host built against the kind after it grew.
 mod grown {
     use super::*;
-    use shelf_kind::{Basket, Shelf, ShelfSlot};
+    use shelf_kind::{Basket, BasketOffers, Shelf, ShelfSlot, ShelfWrapper};
 
     /// The basket this host hands over: it offers `put_many`.
     struct Recording(Told);
+
+    impl BasketOffers for Recording {}
 
     impl Basket for Recording {
         fn put(&mut self, item: &str) -> Result<(), ProviderError> {
@@ -232,6 +234,34 @@ mod grown {
             told,
             capacity,
         }
+    }
+
+    /// A shelf passing calls on to the one a library serves, written
+    /// against generation `G` of the kind.
+    struct Lent<const G: u32>(Arc<dyn Shelf>);
+
+    impl<const G: u32> ShelfWrapper for Lent<G> {
+        const KNOWS: u32 = G;
+        fn inner(&self) -> &dyn Shelf {
+            &*self.0
+        }
+    }
+
+    /// Whether a `Lent<G>` over `library`'s shelf offers `capacity`, and
+    /// what it answers.
+    pub(super) fn wrapped<const G: u32>(library: &Library) -> (bool, u64) {
+        let mut registry = Registry::new("shelf-host", env!("CARGO_PKG_VERSION"));
+        registry.load_file(&library.file).expect("the file loads");
+        let inner = registry
+            .offer::<dyn Shelf>(library.provider)
+            .expect("filed under its key")
+            .expect("the table validates")
+            .shared()
+            .expect("its ctx is its instance");
+        let lent = Lent::<G>(inner);
+        let shelf: &dyn Shelf = &lent;
+        assert_eq!(shelf.count(), 3);
+        (shelf.has_slot(ShelfSlot::Capacity), shelf.capacity())
     }
 }
 
@@ -304,6 +334,23 @@ fn a_rust_host_of_generation_1_takes_a_shelf_of_either() {
         };
         assert_eq!(found, want, "{shelf}");
     }
+}
+
+/// A wrapper offers a slot when the shelf it wraps does and it was written
+/// knowing the slot's generation; otherwise it runs the slot's default body.
+#[test]
+fn a_wrapper_offers_capacity_where_the_shelf_and_its_knowledge_do() {
+    assert_eq!(
+        grown::wrapped::<1>(&rust_born()),
+        (false, 0),
+        "over a table built before the kind grew"
+    );
+    assert_eq!(grown::wrapped::<1>(&rust_grown()), (true, 12));
+    assert_eq!(
+        grown::wrapped::<0>(&rust_grown()),
+        (false, 0),
+        "written before the kind grew: the default body, not the shelf's"
+    );
 }
 
 #[test]

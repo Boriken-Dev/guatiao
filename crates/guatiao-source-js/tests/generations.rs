@@ -150,9 +150,11 @@ const TWICE: [&str; 6] = ["apple", "apple", "pear", "pear", "fig", "fig"];
 
 mod grown {
     use super::*;
-    use shelf_kind::{Basket, Shelf, ShelfSlot};
+    use shelf_kind::{Basket, BasketOffers, Shelf, ShelfSlot};
 
     pub(super) struct Recording(pub(super) Told);
+
+    impl BasketOffers for Recording {}
 
     impl Basket for Recording {
         fn put(&mut self, item: &str) -> Result<(), ProviderError> {

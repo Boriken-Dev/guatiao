@@ -118,6 +118,8 @@ type Told = Arc<Mutex<Vec<String>>>;
 
 struct GrownBasket(Told);
 
+impl shelf_kind::BasketOffers for GrownBasket {}
+
 impl shelf_kind::Basket for GrownBasket {
     fn put(&mut self, item: &str) -> Result<(), ProviderError> {
         self.0.lock().unwrap().push(item.to_string());
@@ -215,6 +217,8 @@ fn a_table_served_at_generation_0_is_called_from_either() {
 /// A compiled shelf of generation 1.
 #[derive(Default)]
 struct Grown;
+
+impl shelf_kind::ShelfOffers for Grown {}
 
 impl shelf_kind::Shelf for Grown {
     fn count(&self) -> u64 {

@@ -89,10 +89,12 @@ unsafe fn answer(report: Map, out: *mut Value) -> Status {
 
 mod grown {
     use super::*;
-    use shelf_kind::{Basket, Shelf, ShelfSlot};
+    use shelf_kind::{Basket, BasketOffers, Shelf, ShelfSlot};
 
     /// The basket handed over: it offers `put_many`.
     pub(super) struct Recording(pub(super) Told);
+
+    impl BasketOffers for Recording {}
 
     impl Basket for Recording {
         fn put(&mut self, item: &str) -> Result<(), ProviderError> {

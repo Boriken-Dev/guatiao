@@ -8,7 +8,7 @@
 
 use guatiao::Provider;
 use guatiao::library::{Object, ProviderError};
-use shelf_kind::{Basket, Shelf};
+use shelf_kind::{Basket, Shelf, ShelfOffers};
 
 /// What the shelf holds.
 const ITEMS: [&str; 3] = ["apple", "pear", "fig"];
@@ -17,6 +17,8 @@ const ITEMS: [&str; 3] = ["apple", "pear", "fig"];
 #[derive(Default, Provider)]
 #[provider(Shelf)]
 pub struct Pantry;
+
+impl ShelfOffers for Pantry {}
 
 impl Shelf for Pantry {
     fn count(&self) -> u64 {
