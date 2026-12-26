@@ -3034,8 +3034,10 @@ write now.
   `Option<i64>` of a Rust kind, read from a value) is a null value, which
   `Option<T>` reads as `None`; only a `nullable` argument (`Option<&Value>`)
   takes no value at all. Python sent a null pointer, which such a slot
-  refuses. Python reads, writes and annotates the flag:
-  `Optional[Ref]` in a kind class, `kinds.shapes.nullable(VALUE)` by hand.
+  refuses, and so did Node for `null` and `undefined`. Python reads,
+  writes and annotates the flag: `Optional[Ref]` in a kind class,
+  `kinds.shapes.nullable(VALUE)` by hand; Node reads and writes it, and
+  spells it `t.nullable(t.value)` in `kind()` and a kind class.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by

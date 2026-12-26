@@ -295,7 +295,8 @@ made) and the object kinds their slots reach, each once, in the format
 `kindsOf` loads and the Dart generator reads. A method's slot name is its
 snake_case (`greetInto` is `greet_into`); a method that would not come
 back the same (`parseHTTP`) throws `TypeError`, as do two different kinds
-of one name. A borrowed `t.value` is described as not null.
+of one name. A borrowed `t.value` is described as not null, and
+`t.nullable(t.value)` as `nullable`.
 `describeKinds(Object.values(kindsOf(document)))` equals `document`.
 
 **A kind written as TypeScript interfaces** (`guatiao/describe`),
@@ -393,7 +394,8 @@ K>` an object of an object kind the caller owns.
 | `t.bytes` | `guatiao_bytes` | a `Uint8Array`, `ArrayBuffer` or typed array | a `Uint8Array` copy |
 | `t.bytesMut` | `guatiao_bytes_mut` | a `Uint8Array`, written in place | a `Uint8Array`, copied back when it returns |
 | `t.text` (answer) | `guatiao_string *out` | `string` | `string` |
-| `t.value` | `const guatiao_value *` (null allowed) | a `Ref`, plain data or `null` | a read-only `Ref` or `null`, valid for the call |
+| `t.value` | `const guatiao_value *` | a `Ref` or plain data; `null` and `undefined` are a null value, what an `Option<T>` argument of a Rust kind reads as `None` | a read-only `Ref`, valid for the call |
+| `t.nullable(t.value)` (`nullable` in a description, `Ref \| null` in an interface) | `const guatiao_value *` that may be null | a `Ref` or plain data; `null` and `undefined` are no value at all, a null pointer, and `Value.null()` the null value | a read-only `Ref`, or `null` for no value |
 | `t.map` | `const guatiao_map *` | a `Ref` or plain data | a read-only `MapRef`, valid for the call |
 | `t.list` | `const guatiao_list *` | a `Ref` or plain data | a read-only `ListRef`, valid for the call |
 | `t.taken(t.map)`, `t.taken(t.list)`, `t.taken(t.value)` | a tree handed over | a `Value` (moved: left absent), a `Ref` (copied) or plain data | a `Value` it owns, moved into this binding's allocator on arrival (copied only where the caller built it elsewhere), so it may be kept past the caller's library; taken, and freed, even when another argument refuses the call |
@@ -406,7 +408,8 @@ K>` an object of an object kind the caller owns.
 
 A description names the same shapes: its scalars as `t` does (`i64`,
 `usize`, ...), `str`, `bytes`, `bytes_mut` (`t.bytesMut`), `text`;
-`value`/`map`/`list` with `pass` `borrowed` (`t.value`, `t.map`, `t.list`),
+`value`/`map`/`list` with `pass` `borrowed` (`t.value`, `t.map`, `t.list`;
+a `nullable` value `t.nullable(t.value)`),
 `taken` (`t.taken(...)`) or `lent` (`t.lent(...)`); `object` with its
 `kind`, `pass` `taken` or `lent`, and as an answer the object kind
 itself. `kind()`, a kind class and `kindsOf` refuse, as `#[guatiao::kind]`
