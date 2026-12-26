@@ -14,6 +14,7 @@ from __future__ import annotations
 from .errors import (
     AllocFailed,
     BadValue,
+    Bound,
     Busy,
     CheckRefused,
     Gone,
@@ -21,13 +22,14 @@ from .errors import (
     Internal,
     NotFound,
     NullArgument,
+    SecretsRefused,
     Unparsed,
     Unsupported,
     WrongKind,
 )
 from ._lib import LibraryNotFound, MissingSymbol, use_library
 from .registry import Allowance, Checked, ImportSearch, Instance, Placement, Registry, Role
-from .schema import differences, redact, unredact
+from .schema import destinations_changed, differences, redact, unredact
 from .value import ABSENT, List, Map, Ref, Value, wiping_alloc
 from . import wire
 
@@ -47,6 +49,8 @@ __all__ = [
     "Allowance",
     "Checked",
     "Instance",
+    "Bound",
+    "destinations_changed",
     "differences",
     "redact",
     "unredact",
@@ -54,6 +58,7 @@ __all__ = [
     "wire",
     "GuatiaoError",
     "BadValue",
+    "SecretsRefused",
     "Unparsed",
     "AllocFailed",
     "WrongKind",

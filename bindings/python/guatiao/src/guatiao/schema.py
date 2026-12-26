@@ -2,19 +2,21 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""What a schema says about a value: here, which parts are secrets."""
+"""What a schema says about a value: here, which parts are secrets, and
+what decides who receives them."""
 
 from __future__ import annotations
 
 import contextlib
 import ctypes
+from collections.abc import Iterator
 from typing import Any
 
 from . import _abi, _lib
-from .errors import check
+from .errors import Bound, SecretsRefused, check
 from .value import Ref, Value, _make_str, _reading
 
-__all__ = ["differences", "redact", "unredact"]
+__all__ = ["destinations_changed", "differences", "redact", "unredact"]
 
 
 def redact(
@@ -62,6 +64,33 @@ def redact(
             built.close()
 
 
+@contextlib.contextmanager
+def _nodes(*items: Any) -> "Iterator[list[Any]]":
+    """A pointer per item for one call: a `Ref`'s own node, or a tree built
+    from anything else and closed after."""
+    owned = []
+    with contextlib.ExitStack() as reads:
+        try:
+            pointers = []
+            for item in items:
+                if isinstance(item, Ref):
+                    pointers.append(reads.enter_context(_reading(item)))
+                else:
+                    built = Value(item)
+                    owned.append(built)
+                    pointers.append(ctypes.byref(built._raw))
+            yield pointers
+        finally:
+            for built in owned:
+                built.close()
+
+
+def _bounds(raw: "_abi.Value", alloc: "_abi.Alloc") -> "list[Bound]":
+    """The `[{key, by}]` in `raw`, which is freed even when reading fails."""
+    with Value(_raw=raw, alloc=alloc) as listed:
+        return [Bound(item["key"], item.get("by")) for item in listed.to_python()]
+
+
 def unredact(
     schema: Any,
     submitted: Any,
@@ -70,7 +99,12 @@ def unredact(
     *,
     alloc: "_abi.Alloc | None" = None,
 ) -> Value:
-    """`submitted` with the secrets a form left untouched put back from `stored`.
+    """`submitted` with the secrets a form left untouched put back from
+    `stored`, unless a destination that binds one changed.
+
+    **A schema with no `x-destination` protects nothing**: whoever may
+    submit the form sends the stored password to a host of their choosing.
+    Mark each host, port and address.
 
     The write-back half of `redact`: a form shows `stored` through
     `redact`, and what comes back holds `placeholder` wherever the person
@@ -78,45 +112,72 @@ def unredact(
     replaces, including what the schema does not describe) holding
     `placeholder` takes the value at the same position in `stored`; a
     secret holding anything else is kept as typed, and everything else is
-    kept as submitted. Positions pair by object key, by list index and by
-    the arm a variant selects. `redact` then `unredact` with the form
-    unchanged returns `stored`. Local `$ref`s are followed.
+    kept as submitted. `redact` then `unredact` with the form unchanged
+    returns `stored`. Local `$ref`s are followed.
 
-    Raises `BadValue` for a placeholder at a secret position `stored` has
-    no value for (a key it lacks, a list too short, another arm) and
-    `WrongKind` for a schema that is not a map. `schema`, `submitted` and
-    `stored` are `Value`s or `Ref`s, or what `Value(...)` takes. The result
-    is a new `Value` the caller closes."""
+    Positions pair by object key and by the arm a variant selects; a
+    list's elements by the field their schema marks `x-identity`, else by
+    index, so an element deleted from the front of a list with no such
+    field gives the others their neighbour's secrets.
+
+    Raises `SecretsRefused`, a `BadValue`, naming every placeholder that is
+    refused: one bound by a field marked `x-destination` that changed,
+    appeared or was taken out, and one `stored` has nothing for (a key it
+    lacks, an element that pairs with nothing, another arm). `BadValue`
+    alone is a tree nested too deep, `WrongKind` a schema that is not a
+    map. `schema`, `submitted` and `stored` are `Value`s or `Ref`s, or what
+    `Value(...)` takes. The result is a new `Value` the caller closes."""
     lib = _lib.core()
     alloc_struct = alloc if alloc is not None else lib.alloc
-    owned = []
-    reads = contextlib.ExitStack()
-    try:
-        pointers = []
-        for item in (schema, submitted, stored):
-            if isinstance(item, Ref):
-                pointers.append(reads.enter_context(_reading(item)))
-            else:
-                built = Value(item)
-                owned.append(built)
-                pointers.append(ctypes.byref(built._raw))
+    with _nodes(schema, submitted, stored) as pointers:
+        view, _buf = _make_str(placeholder.encode("utf-8"))
+        out = _abi.Value()
+        refused = _abi.Value()
+        status = lib.guatiao_schema_unredact(
+            *pointers,
+            view,
+            ctypes.byref(alloc_struct),
+            ctypes.byref(out),
+            ctypes.byref(refused),
+        )
+        if refused.tag != _abi.Tag.ABSENT:
+            raise SecretsRefused(_bounds(refused, alloc_struct))
+        check(status)
+        return Value(_raw=out, alloc=alloc_struct)
+
+
+def destinations_changed(
+    schema: Any,
+    submitted: Any,
+    stored: Any,
+    placeholder: str = "[redacted]",
+    *,
+    alloc: "_abi.Alloc | None" = None,
+) -> "list[Bound]":
+    """Every secret of `submitted` that a changed destination binds, in the
+    document's order: what `unredact` refuses by, refusing nothing.
+
+    For a host that lets some people keep a secret on a change, restores
+    secrets its own way, or keeps them apart from the settings. Listed are
+    each secret a changed destination binds, typed new or left as
+    `placeholder`; each value marked `x-secret-name` one binds, and each
+    such name that changed itself (its `by` is then its own path); and each
+    `placeholder` nothing is stored for, with `by` `None`. An empty list
+    means `unredact` refuses nothing. Paths only, never a value.
+
+    `schema`, `submitted` and `stored` are `Value`s or `Ref`s, or what
+    `Value(...)` takes. Raises `WrongKind` for a schema that is not a map."""
+    lib = _lib.core()
+    alloc_struct = alloc if alloc is not None else lib.alloc
+    with _nodes(schema, submitted, stored) as pointers:
         view, _buf = _make_str(placeholder.encode("utf-8"))
         out = _abi.Value()
         check(
-            lib.guatiao_schema_unredact(
-                pointers[0],
-                pointers[1],
-                pointers[2],
-                view,
-                ctypes.byref(alloc_struct),
-                ctypes.byref(out),
+            lib.guatiao_schema_destinations_changed(
+                *pointers, view, ctypes.byref(alloc_struct), ctypes.byref(out)
             )
         )
-        return Value(_raw=out, alloc=alloc_struct)
-    finally:
-        reads.close()
-        for built in owned:
-            built.close()
+        return _bounds(out, alloc_struct)
 
 
 def differences(

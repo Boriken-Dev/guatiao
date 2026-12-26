@@ -252,6 +252,22 @@ shown = redact(schema, value)                      # secrets replaced by "[redac
 stored = unredact(schema, form, value)             # the untouched ones put back
 ```
 
+A form may change the host beside a password it cannot read. Mark each
+host, port and address of the schema with `"x-destination": True`, and
+`unredact` refuses to put a stored secret back under a changed one:
+`SecretsRefused` (a `BadValue`) lists each secret to type again. A schema
+that marks none protects nothing.
+
+```python
+from guatiao import SecretsRefused
+
+try:
+    stored = unredact(schema, form, value)
+except SecretsRefused as refusal:
+    for key, by in refusal.refused:                # "server.password", "server.host"
+        mark(key, by)
+```
+
 Text a form's grammar refuses raises `guatiao.Unparsed`, a `ValueError`
 carrying the byte offset and what was expected there.
 

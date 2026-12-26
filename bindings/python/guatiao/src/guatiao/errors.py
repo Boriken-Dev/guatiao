@@ -7,7 +7,8 @@
 from __future__ import annotations
 
 import ctypes
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, NamedTuple, Optional
 
 from . import _abi, _lib
 
@@ -80,6 +81,35 @@ class Unparsed(BadValue, ValueError):
 
 def _unparsed(expected: str, form: str, at: int) -> Unparsed:
     return Unparsed(expected, form=form, at=at)
+
+
+class Bound(NamedTuple):
+    """One secret and the destination that binds it. Both are paths, never
+    a value."""
+
+    #: The secret's path, `relays[0].key`.
+    key: str
+    #: The path of the destination that changed, `relays[0].url`; `None`
+    #: where nothing is stored for the placeholder.
+    by: Optional[str] = None
+
+
+class SecretsRefused(BadValue):
+    """The secrets `unredact` would not put back. `refused` holds a `Bound`
+    for each one to type again, in the document's order."""
+
+    def __init__(self, refused: "Iterable[Bound]") -> None:
+        self.refused = list(refused)
+        listed = ", ".join(
+            f"'{b.key}' (nothing is stored for it)" if b.by is None else f"'{b.key}' ('{b.by}' changed)"
+            for b in self.refused
+        )
+        super().__init__(
+            int(_abi.Status.ERR_BAD_VALUE), f"these secrets have to be typed again: {listed}"
+        )
+
+    def __reduce__(self) -> "tuple[Any, tuple[Any, ...]]":
+        return (type(self), (self.refused,))
 
 
 class Unsupported(GuatiaoError):

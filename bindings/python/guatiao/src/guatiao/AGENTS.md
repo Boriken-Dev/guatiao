@@ -639,7 +639,7 @@ A secret crosses as the value it holds; its schema marks it with
 `writeOnly: true` and `x-sensitive: true`.
 
 ```python
-from guatiao import redact, unredact
+from guatiao import destinations_changed, redact, unredact
 
 shown = redact(schema, value, placeholder="[redacted]")   # a new Value; close it
 ```
@@ -654,11 +654,38 @@ map.
 placeholder="[redacted]")` is the other half: `submitted` is what a form
 returned from a `redact`ed `stored`, and the copy has every secret position
 holding `placeholder` replaced by the value at the same position in
-`stored` (positions pair by key, list index and the arm a variant
-selects); a secret the person retyped is kept, and a value not at a secret
+`stored`; a secret the person retyped is kept, and a value not at a secret
 position is kept as submitted. Redacting then unredacting an unchanged form
-returns `stored`. `BadValue` for a placeholder with nothing stored there;
+returns `stored`. Positions pair by key and the arm a variant selects, and a
+list's elements by the field marked `x-identity`, else by index (then
+deleting the first element hands each other one its neighbour's secrets).
 `WrongKind` for a schema that is not a map. A new `Value`; close it.
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret, in the keywords of the field
+(`Annotated[str, {"x-destination": True}]` in a configuration class):
+
+| keyword | on |
+| --- | --- |
+| `"x-destination": True` | a host, port, address or certificate authority: any change counts |
+| `"x-destination": "origin"` | a `format: "uri"` field: only a change of scheme, user, host or port counts |
+| `"x-identity": True` | the field of a list's element that names it |
+| `"x-secret-name": True` | the name of a secret kept elsewhere |
+
+`unredact` raises `SecretsRefused` (a `BadValue`) for a placeholder bound by
+a destination that changed, appeared or was taken out, and for one nothing is
+stored for. Its `refused` lists **every** secret to type again, in the
+document's order, as `Bound(key, by)`: `("relays[0].key", "relays[0].url")`,
+`by` `None` where nothing is stored. No value is in it or in its message.
+
+`destinations_changed(schema, submitted, stored, placeholder="[redacted]")`
+answers the same `list[Bound]` and refuses nothing: every secret a changed
+destination binds, typed new or left alone, each `x-secret-name` bound or
+changed, and each placeholder nothing is stored for. Ask it when some people
+may keep a secret on a change, or when secrets are kept apart from the
+settings. When a form can change the provider its settings belong to, refuse
+every placeholder yourself. The rule: `docs/encodings.md`.
 
 **Where a value differs.** `differences(schema, value, baseline=None,
 placeholder="***")` lists where `value` departs from `baseline`, or from the
