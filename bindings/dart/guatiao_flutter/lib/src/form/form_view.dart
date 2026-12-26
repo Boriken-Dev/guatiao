@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'field_schema.dart';
 import 'form_model.dart';
 import 'paths.dart';
+import 'pending_entry.dart';
 import 'prose.dart';
 import 'words.dart';
 

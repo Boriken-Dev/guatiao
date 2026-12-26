@@ -1667,15 +1667,15 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   @override
   void initState() {
     super.initState();
-    _pending.attach(form.model);
+    attachPending(form.model, _pending);
     _focus.addListener(_focusChanged);
   }
 
   void _updatePending(_FormContext previous) {
     if (previous.model != form.model) {
-      _pending.detach(previous.model);
+      detachPending(previous.model, _pending);
       _discard();
-      _pending.attach(form.model);
+      attachPending(form.model, _pending);
     }
     _pending.path = path;
   }
@@ -1683,12 +1683,12 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   @override
   void activate() {
     super.activate();
-    _pending.attach(form.model);
+    attachPending(form.model, _pending);
   }
 
   @override
   void deactivate() {
-    _pending.detach(form.model);
+    detachPending(form.model, _pending);
     super.deactivate();
   }
 

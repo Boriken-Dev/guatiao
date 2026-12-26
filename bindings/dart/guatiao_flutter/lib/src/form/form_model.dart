@@ -10,6 +10,7 @@ import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
+import 'pending_entry.dart';
 import 'words.dart';
 
 /// The hints a form gives one field: guatiao_intake's `widget`,
@@ -2457,21 +2458,13 @@ class FormModel extends ChangeNotifier {
   }
 }
 
-/// An add box registers its operations while mounted. Only the box holds
-/// the text, including when it is refused.
-class PendingFormEntry {
-  PendingFormEntry(this.path, {required this.commit, required this.discard});
-
-  String path;
-  final String? Function() commit;
-  final VoidCallback discard;
-
-  void attach(FormModel model) {
-    if (!model._closed) model._pendingEntries.add(this);
-  }
-
-  void detach(FormModel model) => model._pendingEntries.remove(this);
+/// Counts [entry] as pending in [model] until [detachPending].
+void attachPending(FormModel model, PendingFormEntry entry) {
+  if (!model._closed) model._pendingEntries.add(entry);
 }
+
+void detachPending(FormModel model, PendingFormEntry entry) =>
+    model._pendingEntries.remove(entry);
 
 /// One field as the form draws it, for an app's `FieldBuilder`,
 /// `FieldFrame`, `ChoicesFor` and [PartFor]: what it is, how it is shown
