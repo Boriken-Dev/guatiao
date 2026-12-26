@@ -71,7 +71,7 @@ static ffi_type *type_of(int s) {
 }
 
 static int known_arg(int s) {
-  return (s >= S_STRING && s <= S_INTPTR) || (s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_OBJECT) ||
+  return (s >= S_STRING && s <= S_INTPTR) || (s >= S_VALUE && s <= S_NULLABLE_VALUE) || (s >= S_LENT_VALUE && s <= S_LENT_OBJECT) ||
          (s >= S_TAKEN_VALUE && s <= S_TAKEN_LIST) || s == S_TAKEN_OBJECT;
 }
 
@@ -174,7 +174,8 @@ SEXP C_kind_new(SEXP name, SEXP floor_hash, SEXP object, SEXP args, SEXP rets, S
       strcpy(at, CHAR(STRING_ELT(an, j)));
       s->arg_names[j] = at;
       at += strlen(at) + 1;
-      s->args[j] = INTEGER(a)[j];
+      s->args[j] = INTEGER(a)[j] == S_NULLABLE_VALUE ? S_VALUE : INTEGER(a)[j];
+      s->nullable[j] = INTEGER(a)[j] == S_NULLABLE_VALUE;
       SEXP kp = VECTOR_ELT(ak, j);
       s->arg_kind[j] = TYPEOF(kp) == EXTPTRSXP ? (gt_kind *)R_ExternalPtrAddr(kp) : NULL;
     }
@@ -604,10 +605,14 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
   SEXP bufs = PROTECT(Rf_allocVector(VECSXP, sl->nargs));
 
   /* First what can fail or run R code: text, scalars, trees built from R data. */
+  int none[GT_MAX_ARGS];
+  memset(none, 0, sizeof none);
   for (int j = 0; j < sl->nargs && !fail; j++) {
     SEXP x = VECTOR_ELT(args, j);
     int s = sl->args[j];
-    if (s == S_STRING) {
+    if (sl->nullable[j] && x == R_NilValue) {
+      none[j] = 1;
+    } else if (s == S_STRING) {
       if (TYPEOF(x) != STRSXP || XLENGTH(x) != 1 || STRING_ELT(x, 0) == NA_STRING) {
         fail = GUATIAO_ERR_BAD_VALUE;
         arg_refused(msg, sizeof msg, sl, j, "want one string");
@@ -708,6 +713,10 @@ SEXP C_remote_call(SEXP handle, SEXP index, SEXP args, SEXP int64) {
     int s = sl->args[j];
     if (!((s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_LIST) || (s >= S_TAKEN_VALUE && s <= S_TAKEN_LIST)))
       continue;
+    if (none[j]) {
+      store[j].p = NULL;
+      continue;
+    }
     guatiao_value *node = &tmp[j];
     gt_owner *o = NULL;
     if (!built[j]) {
@@ -1095,6 +1104,15 @@ static SEXP served_args(served_job *j) {
       SET_VECTOR_ELT(args, k, x);
       continue;
     }
+    if (((s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_LIST)) && !sl->nullable[k] &&
+        !*(void **)j->args[1 + k]) {
+      if (!refused) {
+        refused = GUATIAO_ERR_NULL;
+        snprintf(j->msg, sizeof j->msg, "the %s argument is null",
+                 tree_tag(s) == GUATIAO_MAP ? "map" : tree_tag(s) == GUATIAO_LIST ? "list" : "value");
+      }
+      continue;
+    }
     if (s < S_TAKEN_VALUE || s > S_TAKEN_LIST) continue;
     if (!*(void **)j->args[1 + k]) {
       if (!refused) {
@@ -1164,9 +1182,9 @@ static SEXP served_args(served_job *j) {
       int lent = s >= S_LENT_VALUE;
       guatiao_value *node;
       if (!p) {
-        set_absent(&j->view_tmp[k]);
-        j->view_tmp[k].tag = GUATIAO_NULL;
-        node = &j->view_tmp[k];
+        /* A nullable value given no value at all: the method receives NULL. */
+        SET_VECTOR_ELT(args, k, R_NilValue);
+        continue;
       } else if (tree_tag(s) < 0) {
         node = (guatiao_value *)p;
       } else {

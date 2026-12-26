@@ -33,6 +33,7 @@ enum {
   S_VALUE = 20, /* borrowed: const guatiao_value * */
   S_MAP = 21,
   S_LIST = 22,
+  S_NULLABLE_VALUE = 23, /* borrowed, or a null pointer for no value: read as S_VALUE with nullable set */
   S_LENT_VALUE = 30, /* the caller's, for the call */
   S_LENT_MAP = 31,
   S_LENT_LIST = 32,
@@ -52,6 +53,7 @@ struct gt_kind;
 typedef struct gt_slot {
   int nargs;
   int args[GT_MAX_ARGS];
+  int nullable[GT_MAX_ARGS]; /* a borrowed value that may be no value at all: R's NULL is a null pointer */
   struct gt_kind *arg_kind[GT_MAX_ARGS]; /* the object kind an object shape names */
   int ret;
   int fallible;

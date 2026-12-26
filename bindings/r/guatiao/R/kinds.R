@@ -22,6 +22,13 @@
 # (handed over with the call).
 lent <- function(shape) structure(list(shape = shape), class = c("guatiao_lent", "guatiao_shape"))
 taken <- function(shape) structure(list(shape = shape), class = c("guatiao_taken", "guatiao_shape"))
+# A borrowed value that may be no value at all: NULL given is a null
+# pointer, and the method receives NULL for one; a null value is value(NULL).
+nullable <- function(shape) {
+  if (!identical(shape, "value")) stop("nullable() takes \"value\", a borrowed value", call. = FALSE)
+  structure(list(shape = shape), class = c("guatiao_nullable", "guatiao_shape"))
+}
+.GT_NULLABLE_VALUE <- 23L
 
 method <- function(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive = FALSE) {
   args <- list(...)
@@ -49,6 +56,8 @@ method <- function(..., returns = NULL, required = FALSE, fallible = FALSE, sens
       return(list(code = .GT_TAKEN_OBJECT, kind = s$shape))
     }
     code <- .gt_taken_shapes[s$shape]
+  } else if (inherits(s, "guatiao_nullable")) {
+    code <- .GT_NULLABLE_VALUE
   } else {
     code <- .gt_shapes[s]
   }
@@ -208,7 +217,7 @@ kind <- function(name, floor_hash, ..., object = FALSE, class = .gt_camel(name),
   if (is.null(ty) || !ty %in% c("value", "map", "list")) {
     stop(sprintf("%s: %s is no argument type", where, deparse(ty)), call. = FALSE)
   }
-  if (pass == "borrowed") return(ty)
+  if (pass == "borrowed") return(if (isTRUE(a$nullable)) nullable(ty) else ty)
   if (pass == "taken") return(taken(ty))
   if (pass == "lent") return(lent(ty))
   stop(sprintf("%s: a %s is passed borrowed, taken or lent", where, ty), call. = FALSE)
@@ -595,6 +604,7 @@ print.guatiao_buffer <- function(x, ...) {
     a <- codes$args[[j]]
     if (a$code == .GT_TAKEN_OBJECT || a$code == .GT_LENT_OBJECT) args[[j]] <- .gt_remote(a$kind, args[[j]], NULL)
     else if (a$code %in% c(20L, 21L, 22L, 30L, 31L, 32L)) args[[j]] <- .gt_node(args[[j]], list())
+    else if (a$code == .GT_NULLABLE_VALUE && !is.null(args[[j]])) args[[j]] <- .gt_node(args[[j]], list())
     else if (a$code %in% c(40L, 41L, 42L)) args[[j]] <- .gt_root(args[[j]])
   }
   if (is.null(obj)) return(list(12L, "the object was released"))

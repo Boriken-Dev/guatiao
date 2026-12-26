@@ -6,6 +6,7 @@
 \alias{method}
 \alias{lent}
 \alias{taken}
+\alias{nullable}
 \alias{bind_table}
 \alias{has_slot}
 \alias{call_slot}
@@ -21,6 +22,7 @@ kinds_of(document, known = list(), class = .gt_camel, where = new.env())
 method(..., returns = NULL, required = FALSE, fallible = FALSE, sensitive = FALSE)
 lent(shape)
 taken(shape)
+nullable(shape)
 bind_table(kind, table, size, ctx, keep = NULL)
 has_slot(remote, slot)
 call_slot(self, i, args, int64 = NULL)
@@ -69,7 +71,10 @@ wiping allocator in its carrier and receives a tree or text answer as a
 \code{guatiao_value} kept there, never as an R string; an R provider's
 answer is built there. Not part of the floor hash.}
 \item{shape}{\code{"value"}, \code{"map"}, \code{"list"}, \code{"bytes"} (lent
-only) or an object kind.}
+only) or an object kind. For \code{nullable}, \code{"value"}: a borrowed
+value that may be no value at all, where \code{NULL} given is a null pointer
+and a method receives \code{NULL} for one; a null value there is
+\code{value(NULL)}. A \code{"value"} given \code{NULL} is a null value.}
 \item{kind}{A kind, as \code{kind()} answers it.}
 \item{table, ctx}{External pointers: a table and the context its slots take.}
 \item{size}{The table's size in bytes, as the library compiled it.}
