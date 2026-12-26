@@ -298,7 +298,8 @@ word and leaves null the slots the class does not define. A document's
 | `bytes` / `bytearray` | `guatiao_bytes` / `guatiao_bytes_mut` (an object kind's only) | -- |
 | `bool`, `float` (F64), `kinds.I8`..`I64`, `U8`..`U64`, `USIZE`, `ISIZE`, `F32` | the scalar | the scalar |
 | `int` | refused: say its width | refused |
-| `Map`, `List`, `Ref` / `Value` / `Optional[Ref]` | `const guatiao_map *`, `const guatiao_list *`, `const guatiao_value *` (null for `None`) | -- |
+| `Map`, `List`, `Ref` / `Value` | `const guatiao_map *`, `const guatiao_list *`, `const guatiao_value *`; `None` given is a null value, what an `Option<T>` argument of a Rust kind reads as `None` | -- |
+| `Optional[Ref]` (`nullable` in a description) | `const guatiao_value *` that may be null: `None` is no value at all, a null pointer, arriving as `None`; `Value.null()` gives the null value | -- |
 | `kinds.MapAnswer` (or `Map`), `kinds.ListAnswer` (or `List`), `kinds.ValueAnswer` (or `Value`) | -- | `guatiao_map/list/value *out`, a carrier |
 | `Taken[Map]`, `Taken[List]`, `Taken[Value]` | a tree handed over | -- |
 | `Lent[Map]`, `Lent[List]`, `Lent[Ref]` | a tree lent (`&mut`) | -- |
@@ -391,7 +392,7 @@ when the module is not what it would write.
 **By hand**: `Kind(name, struct=None, *, floor_hash, methods,
 is_object=False)` with `Method(name, args=(), returns=None, *,
 fallible=False, required=False)` and the shapes of `guatiao.kinds.shapes`
-(`STR`, `MAP`, `taken(MAP)`, `lent(kind)`, ...) is the same description
+(`STR`, `MAP`, `taken(MAP)`, `lent(kind)`, `nullable(VALUE)`, ...) is the same description
 without a class; the class builds one.
 
 ## Providers written in Python

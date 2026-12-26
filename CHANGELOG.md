@@ -3029,6 +3029,14 @@ write now.
 
 ### Fixed
 
+- **Nothing given for a borrowed value argument is a null value.** A
+  caller's `None` for a `value` argument that is not `nullable` (an
+  `Option<i64>` of a Rust kind, read from a value) is a null value, which
+  `Option<T>` reads as `None`; only a `nullable` argument (`Option<&Value>`)
+  takes no value at all. Python sent a null pointer, which such a slot
+  refuses. Python reads, writes and annotates the flag:
+  `Optional[Ref]` in a kind class, `kinds.shapes.nullable(VALUE)` by hand.
+  `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
   its path; a kind with an argument or an answer of its own type asked for
