@@ -1281,5 +1281,7 @@ fn localhost_links_whichever_of_its_addresses_the_server_listens_on() {
     let linked = connect.connect().map(drop);
     assert!(linked.is_ok(), "{linked:?}");
     let took = started.elapsed();
-    assert!(took < Duration::from_secs(3), "{took:?}");
+    // Under the 10 s an address that hears nothing back is given, and over the
+    // 3 s in which QUIC sends a lost first packet twice more.
+    assert!(took < Duration::from_secs(8), "{took:?}");
 }
