@@ -224,7 +224,18 @@ void schemas() {
   CHECK(kept["secret"].string_or("") == "new");
   CHECK(kept["name"].string_or("") == "bo");
   guatiao::value nothing = MUST(guatiao::try_make(item::map({{"name", "ana"}})));
-  CHECK(guatiao::try_unredact(schema, shown, nothing, "***").code() == guatiao::status::bad_value);
+  auto unpaired = guatiao::try_unredact(schema, shown, nothing, "***");
+  CHECK(unpaired.code() == guatiao::status::bad_value);
+  if (!unpaired.ok()) {
+    CHECK((guatiao::refused_secrets(unpaired.error()) == std::vector<guatiao::bound>{{"secret", std::nullopt}}));
+    CHECK(unpaired.error().message() == "these secrets have to be typed again: 'secret' (nothing is stored for it)");
+  }
+  // Another BAD_VALUE names no secret.
+  auto unread = guatiao::try_unredact(schema, shown, good, "\xff");
+  CHECK(unread.code() == guatiao::status::bad_value);
+  if (!unread.ok()) CHECK(guatiao::refused_secrets(unread.error()).empty());
+  guatiao::value five = MUST(guatiao::try_make(item(5)));
+  CHECK(guatiao::try_destinations_changed(five, shown, good, "***").code() == guatiao::status::wrong_kind);
 
   guatiao::value earlier = MUST(guatiao::try_make(item::map({{"a", 1}, {"n", item::map({{"x", 1}, {"y", 2}})}})));
   guatiao::value later = MUST(guatiao::try_make(item::map({{"n", item::map({{"y", 3}})}, {"b", 2}})));

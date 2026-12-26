@@ -147,6 +147,25 @@ void schema_paths() {
     (void)clash;
   }
   CHECK_NONE_LEFT("validating, redacting and merging, with their refusals");
+  // A refusal built in a caller's allocator outlives it.
+  gt_test::counting other;
+  {
+    guatiao::value schema = MUST(guatiao::try_make(item::map({
+        {"type", "object"},
+        {"properties", item::map({{"host", item::map({{"type", "string"}, {"x-destination", true}})},
+                                  {"pw", item::map({{"type", "string"}, {"x-sensitive", true}})}})},
+    })));
+    guatiao::value stored = MUST(guatiao::try_make(item::map({{"host", "a"}, {"pw", "b"}})));
+    guatiao::value form = MUST(guatiao::try_make(item::map({{"host", "z"}, {"pw", "-"}})));
+    auto refused = guatiao::try_unredact(schema, form, stored, "-", other.get());
+    CHECK(other.live() == 0);
+    CHECK(!refused.ok() && guatiao::refused_secrets(refused.error()).size() == 1);
+    CHECK(guatiao::try_unredact(schema, stored, stored, "-", other.get()).ok());
+    auto changed = guatiao::try_destinations_changed(schema, form, stored, "-", other.get());
+    CHECK(changed.ok() && changed->size() == 1);
+    CHECK(other.live() == 0);
+  }
+  CHECK_NONE_LEFT("putting secrets back, refused and not");
 }
 
 void time_paths() {

@@ -49,6 +49,23 @@ void values() {
     CHECK(e.detail()["at"].int_or(-1) == 8);
     CHECK(std::string(e.what()).find("expected") != std::string::npos);
   }
+  guatiao::value schema = guatiao::make(item::map({
+      {"type", "object"},
+      {"properties", item::map({{"host", item::map({{"type", "string"}, {"x-destination", true}})},
+                                {"pw", item::map({{"type", "string"}, {"x-sensitive", true}})}})},
+  }));
+  guatiao::value stored = guatiao::make(item::map({{"host", "a"}, {"pw", "s3cret"}}));
+  guatiao::value form = guatiao::make(item::map({{"host", "b"}, {"pw", "***"}}));
+  const std::vector<guatiao::bound> bound{{"pw", "host"}};
+  CHECK(guatiao::destinations_changed(schema, form, stored, "***") == bound);
+  CHECK(thrown([&] { guatiao::unredact(schema, form, stored, "***"); }) == guatiao::status::bad_value);
+  try {
+    guatiao::unredact(schema, form, stored, "***");
+    CHECK(false);
+  } catch (const guatiao::secrets_refused& e) {
+    CHECK(e.refused() == bound);
+    CHECK(std::string(e.what()) == "these secrets have to be typed again: 'pw' ('host' changed)");
+  }
   // `result::value()` throws what the result carries.
   auto r = guatiao::try_make(item::number("x"));
   CHECK(thrown([&] { (void)r.value(); }) == guatiao::status::bad_value);

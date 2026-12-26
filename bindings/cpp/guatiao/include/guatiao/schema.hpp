@@ -55,24 +55,116 @@ inline result<value> try_redact(view schema, view v, std::string_view placeholde
   return value::adopt(out);
 }
 
+/// One secret and the destination that binds it. Both are paths, never a
+/// value.
+struct bound {
+  /// The secret's path, `relays[0].key`.
+  std::string key;
+  /// The path of the destination that changed, `relays[0].url`; empty where
+  /// nothing is stored for the placeholder.
+  std::optional<std::string> by;
+
+  friend bool operator==(const bound& a, const bound& b) { return a.key == b.key && a.by == b.by; }
+  friend bool operator!=(const bound& a, const bound& b) { return !(a == b); }
+};
+
+namespace detail {
+
+/// The `[{key, by}]` a refusal or a comparison wrote.
+inline std::vector<bound> read_bounds(view list) {
+  std::vector<bound> out;
+  for (view entry : list.as_list()) {
+    bound b{std::string(entry["key"].string_or("")), std::nullopt};
+    if (auto by = entry["by"].string()) b.by = std::string(*by);
+    out.push_back(std::move(b));
+  }
+  return out;
+}
+
+inline std::string refusal_message(const std::vector<bound>& refused) {
+  std::string out = "these secrets have to be typed again: ";
+  bool first = true;
+  for (const bound& b : refused) {
+    if (!first) out += ", ";
+    first = false;
+    out += "'" + b.key + "' " + (b.by ? "('" + *b.by + "' changed)" : std::string("(nothing is stored for it)"));
+  }
+  return out;
+}
+
+}  // namespace detail
+
+/// The secrets `try_unredact` would not put back, when `e` is its refusal:
+/// each one to type again, in the document's order. Empty for any other
+/// error.
+inline std::vector<bound> refused_secrets(const error& e) {
+  return e.code() == status::bad_value ? detail::read_bounds(e.detail()) : std::vector<bound>();
+}
+
 /// `submitted` with the secrets a form left untouched put back from
-/// `stored`: the write-back half of `try_redact`. Every secret position
+/// `stored`, unless a destination that binds one changed.
+///
+/// A schema with no `x-destination` protects nothing: whoever may submit
+/// the form sends the stored password to a host of their choosing. Mark
+/// each host, port and address.
+///
+/// The write-back half of `try_redact`. Every secret position
 /// (exactly those `try_redact` replaces, and what the schema does not
 /// describe) holding `placeholder` takes the value at the same position in
 /// `stored`; a secret holding anything else is kept as typed, and everything
-/// else is kept as submitted. Positions pair by key, by list index and by the
-/// arm a variant selects. `bad_value` for a placeholder at a secret position
-/// `stored` has no value for.
+/// else is kept as submitted. Positions pair by key and by the arm a variant
+/// selects; a list's elements by the field their schema marks `x-identity`,
+/// else by index, so an element deleted from the front of a list with no
+/// such field gives the others their neighbour's secrets.
+///
+/// `bad_value` with a list as its detail (`refused_secrets` reads it) for
+/// every placeholder that is refused: one bound by a field marked
+/// `x-destination` that changed, appeared or was taken out, and one `stored`
+/// has nothing for (a key it lacks, an element that pairs with nothing,
+/// another arm). `bad_value` with no detail for a tree nested too deep.
 inline result<value> try_unredact(view schema, view submitted, view stored, std::string_view placeholder,
                                   const guatiao_alloc* alloc = default_alloc()) {
   guatiao_value out = detail::blank();
+  guatiao_value refused = detail::blank();
   guatiao_status s = guatiao_schema_unredact(schema.raw(), submitted.raw(), stored.raw(),
-                                             detail::str(placeholder), alloc, &out);
-  if (s != GUATIAO_OK) {
-    guatiao_value_free(&out);
-    return detail::error_of(s, "the value could not be unredacted");
+                                             detail::str(placeholder), alloc, &out, &refused);
+  if (s == GUATIAO_OK) {
+    guatiao_value_free(&refused);
+    return value::adopt(out);
   }
-  return value::adopt(out);
+  guatiao_value_free(&out);
+  value list = value::adopt(refused);
+  if (!list.is_list()) return detail::error_of(s, "the value could not be unredacted");
+  std::string message = detail::refusal_message(detail::read_bounds(list));
+  // The detail lives as long as the error: not in a caller's allocator that
+  // may be gone by then.
+  guatiao_value kept = list.release();
+  if (detail::settle(kept, default_alloc()) != GUATIAO_OK) {
+    guatiao_value_free(&kept);
+    return ::guatiao::error(status::alloc, "the list of refused secrets could not be kept");
+  }
+  return ::guatiao::error(status::bad_value, std::move(message), kept);
+}
+
+/// Every secret of `submitted` that a changed destination binds, in the
+/// document's order: what `try_unredact` refuses by, refusing nothing. For a
+/// host that lets some people keep a secret on a change, restores secrets
+/// its own way, or keeps them apart from the settings.
+///
+/// Listed are each secret a changed destination binds, typed new or left as
+/// `placeholder`; each value marked `x-secret-name` one binds, and each such
+/// name that changed itself (its `by` is then its own path); and each
+/// `placeholder` nothing is stored for, with no `by`. An empty list means
+/// `try_unredact` refuses nothing. Paths only, never a value.
+inline result<std::vector<bound>> try_destinations_changed(view schema, view submitted, view stored,
+                                                           std::string_view placeholder,
+                                                           const guatiao_alloc* alloc = default_alloc()) {
+  guatiao_value out = detail::blank();
+  guatiao_status s = guatiao_schema_destinations_changed(schema.raw(), submitted.raw(), stored.raw(),
+                                                         detail::str(placeholder), alloc, &out);
+  value list = value::adopt(out);
+  if (s != GUATIAO_OK) return detail::error_of(s, "the values could not be compared");
+  return detail::read_bounds(list);
 }
 
 /// How two maps layer.
@@ -124,9 +216,28 @@ inline void validate(view schema, view config) { try_validate(schema, config).va
 inline value redact(view schema, view v, std::string_view placeholder, const guatiao_alloc* alloc = default_alloc()) {
   return try_redact(schema, v, placeholder, alloc).value();
 }
+
+/// What `unredact` throws for a refusal: an `error` of status `bad_value`
+/// that holds each secret to type again, in the document's order.
+class secrets_refused : public error {
+ public:
+  explicit secrets_refused(const error& e) : error(e), refused_(refused_secrets(e)) {}
+  const std::vector<bound>& refused() const noexcept { return refused_; }
+
+ private:
+  std::vector<bound> refused_;
+};
+
+/// `try_unredact`, throwing `secrets_refused` for a refusal.
 inline value unredact(view schema, view submitted, view stored, std::string_view placeholder,
-                       const guatiao_alloc* alloc = default_alloc()) {
-  return try_unredact(schema, submitted, stored, placeholder, alloc).value();
+                      const guatiao_alloc* alloc = default_alloc()) {
+  auto back = try_unredact(schema, submitted, stored, placeholder, alloc);
+  if (!back.ok() && back.error().detail().is_list()) throw secrets_refused(back.error());
+  return std::move(back).value();
+}
+inline std::vector<bound> destinations_changed(view schema, view submitted, view stored, std::string_view placeholder,
+                                               const guatiao_alloc* alloc = default_alloc()) {
+  return try_destinations_changed(schema, submitted, stored, placeholder, alloc).value();
 }
 inline value merge(merge_mode mode, view earlier, view later, const merge_options& options = {},
                    const guatiao_alloc* alloc = default_alloc()) {

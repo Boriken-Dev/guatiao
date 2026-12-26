@@ -213,6 +213,47 @@ void time_vectors(view doc) {
   }
 }
 
+std::vector<guatiao::bound> bounds(view list) {
+  std::vector<guatiao::bound> out;
+  for (view e : list.as_list()) {
+    guatiao::bound b{std::string(e["key"].string_or("")), std::nullopt};
+    if (!e["by"].is_absent()) b.by = std::string(e["by"].string_or(""));
+    out.push_back(b);
+  }
+  return out;
+}
+
+// A stored secret does not follow a changed destination.
+void destinations(view doc) {
+  std::size_t seen = 0;
+  std::size_t refusals = 0;
+  for (view c : doc["cases"].as_list()) {
+    ++seen;
+    std::string name(c["name"].string_or("?"));
+    std::string_view placeholder = c["placeholder"].string_or("");
+    auto changed = guatiao::try_destinations_changed(c["schema"], c["submitted"], c["stored"], placeholder);
+    CHECK_MSG(changed.ok() && *changed == bounds(c["changed"]), name + ": what changed");
+    auto back = guatiao::try_unredact(c["schema"], c["submitted"], c["stored"], placeholder);
+    if (c["refused"].is_absent()) {
+      CHECK_MSG(back.ok() && *back == c["value"], name + ": its value");
+      continue;
+    }
+    ++refusals;
+    CHECK_MSG(back.code() == guatiao::status::bad_value, name + ": refused");
+    if (back.ok()) continue;
+    auto refused = guatiao::refused_secrets(back.error());
+    CHECK_MSG(refused == bounds(c["refused"]), name + ": the secrets to type again");
+    // Every secret of the file starts with s3cret.
+    std::string shown = back.error().what();
+    for (const auto& b : refused) {
+      CHECK_MSG(shown.find(b.key) != std::string::npos, name + ": named in the message");
+      shown += b.key + b.by.value_or("");
+    }
+    CHECK_MSG(shown.find("s3cret") == std::string::npos, name + ": no secret in the error");
+  }
+  CHECK_MSG(seen > 0 && refusals > 0, "the vector file holds cases");
+}
+
 }  // namespace
 
 int main() {
@@ -222,5 +263,8 @@ int main() {
   wire_conversation(wire);
   guatiao::value time = MUST(gt_test::read_json(gt_test::read_repo_file("crates/guatiao/tests/vectors/time.json")));
   time_vectors(time);
+  guatiao::value secrets =
+      MUST(gt_test::read_json(gt_test::read_repo_file("crates/guatiao/tests/vectors/destinations.json")));
+  destinations(secrets);
   return gt_test::finish("vectors");
 }

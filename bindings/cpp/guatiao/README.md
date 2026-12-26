@@ -111,7 +111,7 @@ if (!r) std::printf("%s\n", r.error().what());
 | `error`, `result<T>`, `status` | failures |
 | `date`, `time_of_day`, `date_time`, `timestamp`, `span`, `length`, `normalize` | the time forms |
 | `to_wire`, `from_wire`, `wire_announce`, `wire_send`, `wire_close`, `receiver` | values as bytes, and channels |
-| `validate`, `redact`, `unredact`, `merge` | schemas, secrets, layering |
+| `validate`, `redact`, `unredact`, `destinations_changed`, `merge` | schemas, secrets (a stored one is refused, `secrets_refused`, where the host it is sent to changed), layering |
 | `registry`, `instance`, `rules` | a host: loading, sources, `refresh()`, ranking, unloading |
 | `GUATIAO_KIND`, `GUATIAO_OBJECT_KIND`, `remote<K>`, `object<K>`, `lent<K>` | kinds: declared over their C tables, called through any table |
 | `library`, `GUATIAO_LIBRARY`, `guatiao_library_target` | providers written in C++, as a library file a scan finds |
