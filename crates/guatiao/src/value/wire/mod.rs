@@ -234,7 +234,18 @@ pub fn to_bytes(value: &Value) -> Result<Vec<u8>, ValueError> {
 /// [`to_bytes`] into a vector allocated once, at the size the bytes
 /// take: it never grows, so no earlier block of it is left behind, which
 /// is what a caller wiping it afterwards needs.
-pub(crate) fn to_bytes_exact(value: &Value) -> Result<Vec<u8>, ValueError> {
+///
+/// ```
+/// use guatiao::{Value, Wipe, value::wire};
+///
+/// let secret = Value::from("hunter2");
+/// let mut bytes = wire::to_bytes_exact(&secret)?;
+/// assert_eq!(bytes.len(), wire::encoded_len(&secret)?);
+/// // ... encrypt the bytes, then overwrite them:
+/// bytes.wipe();
+/// # Ok::<(), guatiao::ValueError>(())
+/// ```
+pub fn to_bytes_exact(value: &Value) -> Result<Vec<u8>, ValueError> {
     let mut out = Vec::with_capacity(encoded_len(value)?);
     encode(value, &mut out)?;
     debug_assert_eq!(
@@ -246,8 +257,8 @@ pub(crate) fn to_bytes_exact(value: &Value) -> Result<Vec<u8>, ValueError> {
 }
 
 /// How many bytes [`encode`] writes for `value`, refusing what it
-/// refuses.
-pub(crate) fn encoded_len(value: &Value) -> Result<usize, ValueError> {
+/// refuses: the room to reserve in a buffer that must not grow.
+pub fn encoded_len(value: &Value) -> Result<usize, ValueError> {
     let mut n = 0usize;
     let mut stack = vec![value];
     while let Some(node) = stack.pop() {

@@ -14,6 +14,9 @@ write now.
 
 ### Added
 
+- **`wire::to_bytes_exact` and `wire::encoded_len`** are public: a value's
+  wire bytes in a vector allocated once at their size, so a secret encoded
+  for storage and then wiped leaves no earlier block behind.
 - **A kind grows by appending generations.** A slot added to a kind that
   is out is marked `#[guatiao(since = N)]`, generations numbered from 1 in
   the order of the slots, and has a default body (the derive refuses one

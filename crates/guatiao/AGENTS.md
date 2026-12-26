@@ -528,6 +528,8 @@ bytes as bytes, a map in its order, the same bytes on every pointer width.
 ```rust
 wire::encode(&Value, &mut Vec<u8>) -> Result<(), ValueError>   // a node its door refuses: refused
 wire::to_bytes(&Value) -> Result<Vec<u8>, ValueError>
+wire::to_bytes_exact(&Value) -> Result<Vec<u8>, ValueError>   // allocated once: no block left behind by growth, for a secret wiped after
+wire::encoded_len(&Value) -> Result<usize, ValueError>        // the bytes encode writes: the room to reserve
 wire::decode(&[u8]) -> Result<Value, WireError>                // decode_in(Alloc, ..)
 WireError::{Truncated, UnknownTag, Overlong, NotUtf8, NotANumber, NotABool,
             DuplicateKey, Trailing, Alloc, ..} { at: usize, .. }   // the byte it went wrong at

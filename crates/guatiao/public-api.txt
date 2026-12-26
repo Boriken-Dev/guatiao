@@ -8508,7 +8508,9 @@ pub fn guatiao::value::wire::decode_as<T: guatiao::value::visit::FromWalk>(&[u8]
 pub fn guatiao::value::wire::decode_in(guatiao::value::alloc::Alloc, &[u8]) -> core::result::Result<guatiao::value::value::Value, guatiao::value::wire::WireError>
 pub fn guatiao::value::wire::encode(&guatiao::value::value::Value, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::encode_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T, &mut alloc::vec::Vec<u8>) -> core::result::Result<(), guatiao::value::error::ValueError>
+pub fn guatiao::value::wire::encoded_len(&guatiao::value::value::Value) -> core::result::Result<usize, guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::to_bytes(&guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
+pub fn guatiao::value::wire::to_bytes_exact(&guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
 pub fn guatiao::value::wire::to_bytes_of<T: guatiao::value::visit::Walk + ?core::marker::Sized>(&T) -> core::result::Result<alloc::vec::Vec<u8>, guatiao::value::error::ValueError>
 #[non_exhaustive] pub enum guatiao::value::AllocError
 pub guatiao::value::AllocError::Failed
