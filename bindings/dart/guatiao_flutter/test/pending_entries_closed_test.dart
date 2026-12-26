@@ -29,8 +29,14 @@ Widget fold(BuildContext context, FormEntrySlot entry, Widget standard) =>
       children: [standard],
     );
 
+/// Folds or opens an entry with no pointer: in a browser a press outside a
+/// text box takes its focus, which adds what is typed.
 Future<void> toggle(WidgetTester tester, String path) async {
-  await tester.tap(find.text('fold $path'));
+  final tile = find.ancestor(
+    of: find.text('fold $path'),
+    matching: find.byType(ListTile),
+  );
+  tester.widget<ListTile>(tile).onTap!();
   await tester.pumpAndSettle();
 }
 

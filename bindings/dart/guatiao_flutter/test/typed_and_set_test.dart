@@ -86,6 +86,8 @@ Future<FormModel> _show(WidgetTester tester) async {
 String _shown(String path) => _controllers[path]!.text;
 
 void main() {
+  setUpAll(setUpGuatiao);
+
   for (final (path, typed, set) in _cases) {
     testWidgets('$path shows what the app sets before the next frame', (
       tester,

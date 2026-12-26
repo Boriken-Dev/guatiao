@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
@@ -90,7 +91,9 @@ void main() {
           await tester.tap(find.text('Save'));
         }
         await tester.pump();
-        expect(addBoxHadFocus, !keyboard);
+        // In a browser a press outside a text box takes its focus, which adds
+        // the entry before the button hears of it.
+        expect(addBoxHadFocus, !keyboard && !kIsWeb);
         expect(saved, entry);
         expect(model.value()[path], entry);
         expect(tester.widget<TextField>(addBox(path)).controller!.text, '');
