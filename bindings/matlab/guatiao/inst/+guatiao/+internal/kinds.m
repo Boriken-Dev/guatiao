@@ -127,6 +127,10 @@ function [code, kind] = arg_code(s, where)
            'value', 20; 'map', 21; 'list', 22};
   lent = {'value', 30; 'map', 31; 'list', 32; 'bytes', 33};
   taken = {'value', 40; 'map', 41; 'list', 42};
+  if isstruct(s) && isfield(s, 'wrap') && strcmp(s.wrap, 'nullable')
+    code = 23;
+    return
+  end
   if isstruct(s) && isfield(s, 'wrap')
     table = lent;
     object = 34;

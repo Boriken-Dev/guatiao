@@ -84,7 +84,7 @@ static ffi_type *type_of(int s) {
 }
 
 static int known_arg(int s) {
-  return (s >= S_STRING && s <= S_INTPTR) || (s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_OBJECT) ||
+  return (s >= S_STRING && s <= S_INTPTR) || (s >= S_VALUE && s <= S_NULLABLE_VALUE) || (s >= S_LENT_VALUE && s <= S_LENT_OBJECT) ||
          (s >= S_TAKEN_VALUE && s <= S_TAKEN_LIST) || s == S_TAKEN_OBJECT;
 }
 
@@ -201,7 +201,8 @@ int cmd_kind_new(gt_call *c) {
     for (int j = 0; ok && j < s->nargs; j++) {
       int code = 0, kid = 0;
       if (!int_at(a, (size_t)j, &code) || !known_arg(code)) ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "an unknown argument shape");
-      s->args[j] = code;
+      s->args[j] = code == S_NULLABLE_VALUE ? S_VALUE : code;
+      s->nullable[j] = code == S_NULLABLE_VALUE;
       if (ok && (code == S_LENT_OBJECT || code == S_TAKEN_OBJECT)) {
         if (!int_at(ak, (size_t)j, &kid) || !(s->arg_kind[j] = (gt_kind *)gt_handle_get((uint64_t)kid, GT_H_KIND)))
           ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "an object shape names its kind");
@@ -717,10 +718,14 @@ int cmd_remote_call(gt_call *c) {
   int has_buffers = 0;
 
   /* First what can fail or run M code: text, scalars, trees built from data. */
+  int none[GT_MAX_ARGS];
+  memset(none, 0, sizeof none);
   for (int j = 0; ok && j < sl->nargs; j++) {
     const mxArray *x = mxGetCell(args, (mwIndex)j);
     int s = sl->args[j];
-    if (s == S_STRING) {
+    if (sl->nullable[j] && x && mxGetClassID(x) == mxDOUBLE_CLASS && mxIsEmpty(x)) {
+      none[j] = 1;
+    } else if (s == S_STRING) {
       guatiao_str t;
       if (!x || !gt_mx_utf8(c, x, "a text argument", &t)) ok = gt_fail(c, GUATIAO_ERR_BAD_VALUE, "argument %d: want text", j + 1);
       else {
@@ -776,6 +781,10 @@ int cmd_remote_call(gt_call *c) {
     int s = sl->args[j];
     if (!((s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_LIST) || (s >= S_TAKEN_VALUE && s <= S_TAKEN_LIST)))
       continue;
+    if (none[j]) {
+      store[j].p = NULL;
+      continue;
+    }
     guatiao_value *node = &tmp[j];
     const guatiao_alloc *owner_alloc = &gt_binding_alloc;
     if (refs[j]) {
@@ -1150,6 +1159,15 @@ static int served_args(served_job *j, mxArray **out, char *msg, size_t msglen) {
       mxSetCell(args, (mwIndex)k, mxCreateDoubleScalar((double)id));
       continue;
     }
+    if (((s >= S_VALUE && s <= S_LIST) || (s >= S_LENT_VALUE && s <= S_LENT_LIST)) && !sl->nullable[k] &&
+        !*(void **)j->args[1 + k]) {
+      if (!refused) {
+        refused = GUATIAO_ERR_NULL;
+        snprintf(msg, msglen, "the %s argument is null",
+                 tree_tag(s) == GUATIAO_MAP ? "map" : tree_tag(s) == GUATIAO_LIST ? "list" : "value");
+      }
+      continue;
+    }
     if (s < S_TAKEN_VALUE || s > S_TAKEN_LIST) continue;
     if (!*(void **)j->args[1 + k]) {
       if (!refused) {
@@ -1219,9 +1237,9 @@ static int served_args(served_job *j, mxArray **out, char *msg, size_t msglen) {
       int lent = s >= S_LENT_VALUE;
       guatiao_value *node;
       if (!p) {
-        set_absent(&j->view_tmp[k]);
-        j->view_tmp[k].tag = GUATIAO_NULL;
-        node = &j->view_tmp[k];
+        /* A nullable value given no value at all: the method receives []. */
+        mxSetCell(args, (mwIndex)k, mxCreateDoubleMatrix(0, 0, mxREAL));
+        continue;
       } else if (tree_tag(s) < 0) {
         node = (guatiao_value *)p;
       } else {

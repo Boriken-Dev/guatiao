@@ -13,7 +13,8 @@ function s = slot(name, args, varargin)
 % Shapes: 'string', 'bytes', 'bool', 'int8' .. 'uint64', 'float', 'double',
 % 'size', 'intptr', 'value', 'map'; guatiao.lent(...) of 'value',
 % 'map', 'list', 'bytes' or an object kind's class; guatiao.taken(...) of
-% 'value', 'map', 'list' or an object kind's class. Options: 'Returns' (a
+% 'value', 'map', 'list' or an object kind's class; guatiao.nullable('value'),
+% a borrowed value that may be no value at all. Options: 'Returns' (a
 % shape that is not 'bytes', or an object kind's class; default none),
 % 'Required' (a slot every table fills, wherever it is), 'Fallible'
 % (the slot ends in guatiao_provider_error *err), 'Sensitive' (answers are

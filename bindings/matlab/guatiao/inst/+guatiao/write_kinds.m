@@ -276,6 +276,9 @@ function shape = shape_of(t, classes, objects, pkg, where)
       switch pass
         case 'borrowed'
           shape = quoted(type);
+          if field(t, 'nullable', false)
+            shape = ['guatiao.nullable(' shape ')'];
+          end
         case {'lent', 'taken'}
           shape = ['guatiao.' pass '(' quoted(type) ')'];
         otherwise

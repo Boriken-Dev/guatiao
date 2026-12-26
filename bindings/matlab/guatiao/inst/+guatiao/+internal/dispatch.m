@@ -32,6 +32,10 @@ function r = dispatch(kind_id, i, ctx, args, answer)
       switch c.args(j)
         case {20, 21, 22, 30, 31, 32}
           args{j} = guatiao.Value.adopt(args{j}, true);
+        case 23
+          if ~isempty(args{j})
+            args{j} = guatiao.Value.adopt(args{j}, true);
+          end
         case {40, 41, 42}
           args{j} = guatiao.Value.adopt(args{j});
         case 33
