@@ -454,7 +454,11 @@ there, the blocks it leaves overwritten, when its handle is the tree's
 only one, else copied and the provider's own tree left to the provider); a `guatiao_string` answer `character(:), allocatable` (or
 `type(guatiao_value), intent(inout)` kept in the wiping allocator when
 the slot is marked sensitive); a borrowed
-tree a read-only `guatiao_value`, a lent one a writable one, both closed
+tree a read-only `guatiao_value` (a caller's `guatiao_absent()`, or a
+value holding no tree, is a null value for a borrowed `value`, what an
+`Option<T>` of a Rust kind reads as `None`, and a null pointer served is
+refused; for one described `nullable` it is no value at all, a null
+pointer, arriving absent, and `guatiao_null()` the null value), a lent one a writable one, both closed
 when the call returns (keep a copy and it reads closed); a tree handed
 over a `guatiao_value` the method owns; an object handed over a
 `class(<kind>), allocatable` the method keeps with `move_alloc` (or
@@ -650,7 +654,8 @@ its answer with the remote-side helpers:
 | `guatiao_object_arg(impl, remote, kind, obj, stat)` | an object handed to the other side: a remote this side owns given, any other object served |
 | `guatiao_map_out(answer, out, alloc)` | a tree answer's carrier: an empty map naming `alloc` (the remote's `self%r%alloc`) |
 | `guatiao_list_out(answer, out, alloc)`, `guatiao_value_out(answer, out, alloc)` | the same for a list answer, and for a value answer (an absent node naming `alloc`) |
-| `guatiao_borrow_tree(v, tag, ptr, stat)` | a borrowed tree: the map arm for `GUATIAO_TAG_MAP`, the node itself for `GUATIAO_TAG_ABSENT`; `GUATIAO_ERR_NULL` for nothing there, `GUATIAO_ERR_WRONG_KIND` for another kind |
+| `guatiao_borrow_tree(v, tag, ptr, stat)` | a borrowed tree: the map arm for `GUATIAO_TAG_MAP`, the node itself for `GUATIAO_TAG_ABSENT` (a null value for nothing there); `GUATIAO_ERR_NULL` for no map or list, `GUATIAO_ERR_WRONG_KIND` for another kind |
+| `guatiao_borrow_nullable(v, ptr, stat)` | a borrowed value described `nullable`: a null `ptr` for nothing there, else the node |
 | `guatiao_settle_home(answer, stat)` | once the call answered: the answer moved into the carrier's allocator; a non-zero `stat` (optional) is an error to report |
 | `guatiao_call_error(status, err, error)` | the slot's status and words as `error`, its string freed |
 

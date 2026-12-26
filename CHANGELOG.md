@@ -3044,6 +3044,10 @@ write now.
   `Ref.IsZero()` says no value was given. C++ sent a null pointer for an
   empty `view` and took one for any `view`: a slot spells a nullable value
   `guatiao::nullable_view`, which the kind check reads from the flag.
+  Fortran refused `guatiao_absent()` for a value that is not `nullable`
+  and served a null pointer to one: such a value given nothing is a null
+  value, and a served slot refuses the pointer (modules `guatiao-kind`
+  wrote for a kind with a borrowed `value` are written again).
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by
