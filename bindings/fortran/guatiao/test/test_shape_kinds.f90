@@ -323,6 +323,7 @@ contains
 
   subroutine trees_borrowed_lent_and_taken()
     type(guatiao_value) :: m, v, answer, l, got, item
+    type(guatiao_value) :: none   ! no tree at all
     logical :: ok
     m = guatiao_map()
     call m%set('a', 1_int64)
@@ -332,7 +333,7 @@ contains
     call l%push(4_int64)
     call l%push(5_int64)
     call g%borrow(m, v, guatiao_absent(), l, answer, error)
-    call check(.not. allocated(error), 'borrow: a map, a value, a null value and a list are borrowed')
+    call check(.not. allocated(error), 'borrow: a map, a value, no value and a list are borrowed')
     item = answer%key('l')
     call check(item%int_or(-1_int64) == 204, 'borrow: the list is read')
     item = answer%key('l_push')
@@ -343,8 +344,23 @@ contains
     item = answer%key('v')
     call check(item%int_or(-1_int64) == GUATIAO_TAG_STRING, 'borrow: the value is read')
     item = answer%key('n')
-    call check(item%bool_or(.false.), 'borrow: the null value is null')
+    call check(item%bool_or(.false.), 'borrow: nothing given where a value may be none is no value')
     call check(m%length() == 2, 'borrow: what was borrowed is left as it was')
+    ! Nothing given where a value may not be none is a null value, what an
+    ! Option<T> of a Rust kind reads as None; a null value given where it
+    ! may be none stays one.
+    call g%borrow(m, guatiao_absent(), guatiao_null(), l, answer, error)
+    call check(.not. allocated(error), 'borrow: nothing and a null value are borrowed')
+    item = answer%key('v')
+    call check(item%int_or(-1_int64) == GUATIAO_TAG_NULL, 'borrow: nothing given for a value is a null value')
+    item = answer%key('n')
+    call check(.not. item%bool_or(.true.), 'borrow: a null value given where a value may be none is a value')
+    call g%borrow(m, none, none, l, answer, error)
+    call check(.not. allocated(error), 'borrow: no tree at all is borrowed as nothing')
+    item = answer%key('v')
+    call check(item%int_or(-1_int64) == GUATIAO_TAG_NULL, 'borrow: no tree given for a value is a null value')
+    item = answer%key('n')
+    call check(item%bool_or(.false.), 'borrow: no tree given where a value may be none is no value')
     l = guatiao_list()
     call g%lend(m, l, ok, error)
     call check(.not. allocated(error) .and. ok, 'lend: a map and a list are lent')
@@ -366,9 +382,9 @@ contains
     call check(.not. allocated(error) .and. got%int_or(-1_int64) == 42, 'number: a value is answered')
   end subroutine
 
-  ! A C caller that passes null where a map or a list is borrowed (the
-  ! sixth slot, `borrow`, after the header) is refused, as every other
-  ! binding refuses it, before the method runs.
+  ! A C caller that passes null where a map, a list or a value that may
+  ! not be none is borrowed (the sixth slot, `borrow`, after the header)
+  ! is refused, as every other binding refuses it, before the method runs.
   subroutine a_null_tree_is_refused()
     abstract interface
       function borrow_c(ctx, x1, x2, x3, x4, out, err) bind(c) result(status)
@@ -393,6 +409,8 @@ contains
                'null: a null map is refused')
     call check(f(g%r%ctx, pm, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr, c_null_ptr) == GUATIAO_ERR_NULL, &
                'null: a null list is refused')
+    call check(f(g%r%ctx, pm, c_null_ptr, c_null_ptr, pl, c_null_ptr, c_null_ptr) == GUATIAO_ERR_NULL, &
+               'null: a null value is refused where it may not be none')
   end subroutine
 
   ! A whole value, the node itself: lent it is written back where it

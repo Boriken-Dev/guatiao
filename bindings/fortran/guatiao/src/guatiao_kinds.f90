@@ -33,7 +33,7 @@ module guatiao_kinds
             guatiao_taken_list, guatiao_lent_value, guatiao_end_lent_value, guatiao_taken_value
   public :: guatiao_call_error, guatiao_map_out, guatiao_settle_home, guatiao_string_in, &
             guatiao_lend_tree, guatiao_settle_lent, guatiao_lent_refusal, guatiao_hand_over, guatiao_object_arg, &
-            guatiao_list_out, guatiao_value_out, guatiao_borrow_tree
+            guatiao_list_out, guatiao_value_out, guatiao_borrow_tree, guatiao_borrow_nullable
   public :: guatiao_wiped_text, guatiao_wiped_bytes, guatiao_wiped_back, guatiao_wiped_end, guatiao_wipe_text_out
   public :: guatiao_generation_word
 
@@ -125,6 +125,10 @@ module guatiao_kinds
   end type
 
   integer, save :: live = 0
+
+  !> The null value a borrowed value given nothing points at: read-only,
+  !> shared by every call.
+  type(gt_value), target, save :: null_node = gt_value(GUATIAO_TAG_NULL, 0, gt_owned())
 
 contains
 
@@ -1157,9 +1161,10 @@ contains
   !> A tree a remote slot borrows (`const guatiao_value *`, `const
   !> guatiao_map *` or `const guatiao_list *`): for GUATIAO_TAG_MAP or
   !> GUATIAO_TAG_LIST that arm of the node `v` names, for
-  !> GUATIAO_TAG_ABSENT the node itself, whatever it holds.
-  !> GUATIAO_ERR_NULL for nothing there (a value that may be null passes
-  !> a null `ptr` instead), GUATIAO_ERR_WRONG_KIND for another kind.
+  !> GUATIAO_TAG_ABSENT the node itself, whatever it holds, and a null
+  !> value for nothing there (absent, or no tree): what `Option<T>` reads
+  !> as `None`. GUATIAO_ERR_NULL for no map or list,
+  !> GUATIAO_ERR_WRONG_KIND for another kind.
   recursive subroutine guatiao_borrow_tree(v, tag, ptr, stat)
     type(guatiao_value), intent(in) :: v
     integer(c_int32_t), intent(in) :: tag
@@ -1168,23 +1173,41 @@ contains
     type(gt_value), pointer :: n
     ptr = gt_node(v)
     stat = GUATIAO_OK
-    if (.not. c_associated(ptr)) then
-      stat = GUATIAO_ERR_NULL
+    if (c_associated(ptr)) then
+      call c_f_pointer(ptr, n)
+      if (n%tag /= GUATIAO_TAG_ABSENT) then
+        if (tag == GUATIAO_TAG_ABSENT) return
+        if (n%tag /= tag) then
+          ptr = c_null_ptr
+          stat = GUATIAO_ERR_WRONG_KIND
+          return
+        end if
+        ptr = c_loc(n%payload)
+        return
+      end if
+    end if
+    if (tag == GUATIAO_TAG_ABSENT) then
+      ptr = c_loc(null_node)
       return
     end if
+    ptr = c_null_ptr
+    stat = GUATIAO_ERR_NULL
+  end subroutine
+
+  !> A value a remote slot borrows that may be no value at all (`nullable`
+  !> in its description, `Option<&Value>` in Rust): a null `ptr` for
+  !> nothing there (absent, or no tree), else as guatiao_borrow_tree; a
+  !> null value given is the null value.
+  recursive subroutine guatiao_borrow_nullable(v, ptr, stat)
+    type(guatiao_value), intent(in) :: v
+    type(c_ptr), intent(out) :: ptr
+    integer, intent(out) :: stat
+    type(gt_value), pointer :: n
+    ptr = gt_node(v)
+    stat = GUATIAO_OK
+    if (.not. c_associated(ptr)) return
     call c_f_pointer(ptr, n)
-    if (n%tag == GUATIAO_TAG_ABSENT) then
-      ptr = c_null_ptr
-      stat = GUATIAO_ERR_NULL
-      return
-    end if
-    if (tag == GUATIAO_TAG_ABSENT) return
-    if (n%tag /= tag) then
-      ptr = c_null_ptr
-      stat = GUATIAO_ERR_WRONG_KIND
-      return
-    end if
-    ptr = c_loc(n%payload)
+    if (n%tag == GUATIAO_TAG_ABSENT) ptr = c_null_ptr
   end subroutine
 
   !> Moves an answer into this tree's allocator, so it outlives the

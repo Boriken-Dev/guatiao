@@ -917,6 +917,11 @@ contains
       status = guatiao_failed(error, err)
       return
     end if
+    if (.not. c_associated(x2)) then
+      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the value borrowed as v is null')
+      status = guatiao_failed(error, err)
+      return
+    end if
     if (.not. c_associated(x4)) then
       call guatiao_fail(error, GUATIAO_ERR_NULL, 'the list borrowed as l is null')
       status = guatiao_failed(error, err)
@@ -1559,8 +1564,7 @@ contains
       call guatiao_fail(error, gk_ist, 'borrow borrows a value as v')
       return
     end if
-    call guatiao_borrow_tree(n, GUATIAO_TAG_ABSENT, gk_p3, gk_ist)
-    if (gk_ist == GUATIAO_ERR_NULL) gk_ist = GUATIAO_OK
+    call guatiao_borrow_nullable(n, gk_p3, gk_ist)
     if (gk_ist /= GUATIAO_OK) then
       call guatiao_fail(error, gk_ist, 'borrow borrows a value as n')
       return

@@ -1943,12 +1943,12 @@ contains
         call put(o, '    if (status /= GUATIAO_OK) return')
       end if
     end do
-    ! A tree borrowed or lent is never null: refuse it before the method
-    ! reads an absent one.
+    ! A tree borrowed or lent is never null, but for a value that may be
+    ! none: refuse it before the method reads an absent one.
     do m = 1, n
       associate (t => s%args(m))
         if (((t%type == 'map' .or. t%type == 'list') .and. (t%pass == 'borrowed' .or. t%pass == 'lent')) .or. &
-            (t%type == 'value' .and. t%pass == 'lent')) then
+            (t%type == 'value' .and. (t%pass == 'lent' .or. (t%pass == 'borrowed' .and. .not. t%nullable)))) then
           call put(o, '    if (.not. c_associated(x' // itoa(m) // ')) then')
           call put(o, "      call guatiao_fail(error, GUATIAO_ERR_NULL, 'the " // t%type // " " // t%pass // " as " // &
                    t%name // " is null')")
@@ -2217,8 +2217,11 @@ contains
         case ('map', 'list', 'value')
           tag = tag_of(t%type)
           if (t%pass == 'borrowed') then
-            call put(o, '    call guatiao_borrow_tree(' // x // ', ' // tag // ', gk_p' // j // ', gk_ist)')
-            if (t%nullable) call put(o, '    if (gk_ist == GUATIAO_ERR_NULL) gk_ist = GUATIAO_OK')
+            if (t%nullable) then
+              call put(o, '    call guatiao_borrow_nullable(' // x // ', gk_p' // j // ', gk_ist)')
+            else
+              call put(o, '    call guatiao_borrow_tree(' // x // ', ' // tag // ', gk_p' // j // ', gk_ist)')
+            end if
             call put(o, '    if (gk_ist /= GUATIAO_OK) then')
             call put(o, "      call guatiao_fail(error, gk_ist, '" // s%name // " borrows a " // t%type // " as " // x // "')")
             call put(o, '      return')
