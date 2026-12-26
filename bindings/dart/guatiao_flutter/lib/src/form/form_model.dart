@@ -2447,6 +2447,7 @@ class FormFieldSlot {
     required this.problem,
     required this.note,
     required this.sensitive,
+    this.toggle,
   });
 
   final FormModel model;
@@ -2474,6 +2475,11 @@ class FormFieldSlot {
 
   /// Whether it is a secret or holds one, by its schema or its form.
   final bool sensitive;
+
+  /// Turns a yes-or-no field over, as a press on its switch does; `null`
+  /// for any other field and while a person may not. For the label a frame
+  /// draws beside the switch, which people expect to answer a press too.
+  final void Function()? toggle;
 
   /// The `format` it names, or its entries' for a list.
   String? get format =>
@@ -2535,6 +2541,7 @@ FormFieldSlot formFieldSlot({
   required String? problem,
   required String? note,
   required bool sensitive,
+  void Function()? toggle,
 }) => FormFieldSlot._(
   model: model,
   path: path,
@@ -2547,6 +2554,7 @@ FormFieldSlot formFieldSlot({
   problem: problem,
   note: note,
   sensitive: sensitive,
+  toggle: toggle,
 );
 
 /// The member [key] of what [model] holds at [path], whose schema is [at]:

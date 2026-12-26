@@ -99,7 +99,8 @@ false, onSubmitted})` draws a `FormModel`; put it in a scrollable.
   `problem`, `note`, `sensitive`; `format` (its entries' for a list),
   `widget`, `isHeld`, `value` and `text` (`null` when `sensitive`: a secret,
   or a field with one in it, says only that something is held), `setValue`,
-  `setText`, `remove`; `holder` (the object or list the field is in) and
+  `setText`, `remove`, `toggle` (`void Function()?`: turns a yes-or-no field
+  over, for a frame's label; `null` otherwise); `holder` (the object or list the field is in) and
   `root` (the record), read-only views of the value as it stands now, its
   secrets included, not copies. A field held by a host (`held`) is
   `sensitive`, its `isHeld` true.

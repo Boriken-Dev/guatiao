@@ -656,14 +656,9 @@ class _Switch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final held = form.model.read(path);
-    final on = held is bool ? held : schema.defaultValue == true;
+    final on = form.isOn(path, schema);
     final problem = form.problemAt(path);
-    // A held unavailable choice is locked, and an unavailable one is not
-    // newly chosen.
-    final locked =
-        form.choiceReason(path, !on) ??
-        (held is bool ? form.choiceReason(path, held) : null);
+    final locked = form.switchLocked(path, on: on);
     final editable = form.canEdit(path, schema) && locked == null;
     final theme = Theme.of(context);
     final subtitle = problem != null
@@ -678,12 +673,23 @@ class _Switch extends StatelessWidget {
       final Widget bare = checkbox
           ? Checkbox(value: on, onChanged: editable ? set : null)
           : Switch(value: on, onChanged: editable ? set : null);
-      return Align(
+      final toggle = form.toggleOf(path, schema);
+      // The whole place answers a press, as wide as a frame gives it: that
+      // is the place a screen reader is told, whatever the switch draws.
+      return MouseRegion(
         key: form.keyAt('form-field-', path),
-        alignment: AlignmentDirectional.centerStart,
-        child: locked == null
-            ? bare
-            : Tooltip(message: FormProse.plain(locked), child: bare),
+        cursor: toggle == null ? MouseCursor.defer : SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: toggle,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: locked == null
+                ? bare
+                : Tooltip(message: FormProse.plain(locked), child: bare),
+          ),
+        ),
       );
     }
     final Widget tile = checkbox

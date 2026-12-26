@@ -270,6 +270,94 @@ void main() {
     });
   });
 
+  group('a framed switch', () {
+    Widget row(BuildContext context, FormFieldSlot slot, Widget control) => Row(
+      children: [
+        GestureDetector(
+          key: Key('label-${slot.path}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: slot.toggle,
+          child: ExcludeSemantics(child: Text('label of ${slot.path}')),
+        ),
+        SizedBox(width: 280, height: 40, child: control),
+      ],
+    );
+    final schema = obj({
+      'on': {'type': 'boolean'},
+      'usual': {'type': 'boolean', 'default': true},
+      'fixed': {'type': 'boolean', 'readOnly': true},
+      'locked': {'type': 'boolean'},
+      'name': {'type': 'string'},
+    });
+
+    testWidgets('answers in all of the place a screen reader is told', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final m = await show(tester, schema, frame: row, value: {'on': false});
+      final place = tester.getRect(field('on'));
+      expect(place.width, 280);
+      final drawn = tester.getRect(
+        find.descendant(of: field('on'), matching: find.byType(Switch)),
+      );
+      expect(drawn.width, lessThan(100));
+      final told = tester.getSemantics(field('on'));
+      expect(told.rect.width, 280);
+      for (final (at, on) in [
+        (place.center, true),
+        (place.centerRight - const Offset(4, 0), false),
+        (drawn.center, true),
+      ]) {
+        final press = await tester.startGesture(at);
+        await tester.pump(const Duration(milliseconds: 400));
+        await press.up();
+        await tester.pump();
+        expect(m.read('on'), on, reason: '$at');
+      }
+      handle.dispose();
+    });
+
+    testWidgets("its label's press turns it over, from what it shows", (
+      tester,
+    ) async {
+      final m = await show(tester, schema, frame: row);
+      await tester.tap(find.byKey(const Key('label-usual')));
+      await tester.pump();
+      expect(m.read('usual'), false);
+      await tester.tap(find.byKey(const Key('label-on')));
+      await tester.pump();
+      expect(m.read('on'), true);
+    });
+
+    testWidgets('one that may not change answers nowhere', (tester) async {
+      final toggles = <String, bool>{};
+      final m = await show(
+        tester,
+        schema,
+        value: {'fixed': false, 'locked': false},
+        unavailableChoices: {
+          'locked': {true: 'needs a licence'},
+        },
+        frame: (context, slot, control) {
+          toggles[slot.path] = slot.toggle != null;
+          return row(context, slot, control);
+        },
+      );
+      expect(toggles, {
+        'on': true,
+        'usual': true,
+        'fixed': false,
+        'locked': false,
+        'name': false,
+      });
+      for (final path in ['fixed', 'locked']) {
+        await tester.tapAt(tester.getCenter(field(path)));
+        await tester.pump();
+        expect(m.read(path), false, reason: path);
+      }
+    });
+  });
+
   group('secrets and read-only', () {
     testWidgets('a sensitive writable field is obscured', (tester) async {
       await show(

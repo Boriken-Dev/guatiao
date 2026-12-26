@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A switch drawn in a `frame` answers a press anywhere in its place, which is
+  what a screen reader is told; only the drawn switch did.
 - What is in a group marked secret (`x-sensitive` or `writeOnly` on an
   object, a list or a map) is a secret itself: a member with no mark of its
   own was drawn as an ordinary text box, with what it held.
@@ -19,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormFieldSlot.toggle` turns a yes-or-no field over, for the label a frame
+  draws beside its switch; `null` for another field and while it may not change.
 - Code between backticks in a help, a note or a reason is drawn as code, and
   told to a screen reader without them: `FormProse`, or the app's own with
   `IntakeFormView(prose:)`.

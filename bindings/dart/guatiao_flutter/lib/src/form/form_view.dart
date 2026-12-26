@@ -444,6 +444,35 @@ class _FormContext {
   String? choiceReason(String path, Object? value) =>
       value == null ? null : unavailableChoices[path]?[value];
 
+  /// Why the switch at [path], showing [on], may not be turned over: a held
+  /// unavailable choice is locked, and an unavailable one is not newly
+  /// chosen. `null` when it may.
+  String? switchLocked(String path, {required bool on}) {
+    final held = model.read(path);
+    return choiceReason(path, !on) ??
+        (held is bool ? choiceReason(path, held) : null);
+  }
+
+  /// Whether the yes-or-no field at [path] shows as on.
+  bool isOn(String path, FieldSchema schema) {
+    final held = model.read(path);
+    return held is bool ? held : schema.defaultValue == true;
+  }
+
+  /// What turns the yes-or-no field at [path] over, or `null` when it is
+  /// another kind of field, holds what is not shown, or may not change.
+  void Function()? toggleOf(String path, FieldSchema schema) {
+    if (!schema.isBool || schema.arms.isNotEmpty || !canEdit(path, schema)) {
+      return null;
+    }
+    if (isHeldPath(model, path) ||
+        isHeldWhole(model, path) ||
+        switchLocked(path, on: isOn(path, schema)) != null) {
+      return null;
+    }
+    return () => model.setValue(path, !isOn(path, schema));
+  }
+
   /// Whether a person may change [path] now.
   bool canEdit(String path, FieldSchema schema) =>
       enabled && !schema.readOnly && unavailableReason(path) == null;
@@ -684,6 +713,7 @@ class _Control extends StatelessWidget {
       sensitive:
           form.model.holdsSecret(scopePath, relativeKey, schema, scopeSchema) ||
           isHeldPath(form.model, path),
+      toggle: form.toggleOf(path, schema),
     );
     final choices = form.choicesFor?.call(slot);
     final part = partAt(form.model, path);
