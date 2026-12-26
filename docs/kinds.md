@@ -52,6 +52,12 @@ WebAssembly sources) refuse it, and a remote server leaves it out of what
 it serves. `examples/record_kind` is such a kind, served by a library in
 Rust and one in C, and called by a host in each.
 
+**An answer that may be nothing is a value.** A Rust slot answering
+`Result<Option<T>, _>` is described as answering a `value`, and nothing is
+a null value: from C, write a node of tag `GUATIAO_NULL` through `out`
+before returning `GUATIAO_OK`. `out` left as it was found is no answer, and
+the caller refuses it, naming what was needed.
+
 **Where a provider's identity comes from**: Rust's crate name and
 version; C++'s `library(id, version)`; TypeScript's and JavaScript's nearest `package.json`; Dart's
 `pubspec.yaml`, written into the program by `dart run guatiao:kind
