@@ -47,7 +47,9 @@ ABI, whether that is `guatiao` itself or an application that carries it.
   carry a tree exactly as bytes, and `guatiao/wire` announces a schema on
   a channel before its values, with a `Receiver` that checks each one.
 - **Redaction** — a copy of a value with every field its schema marks
-  secret hidden.
+  secret hidden, and `unredact` to put them back into the form that
+  returns, refused (`SecretsRefused`) where the host they are sent to
+  changed.
 - **JSON, TOML and YAML**, and **forms checked against a schema**, are
   the packages [`guatiao-serde`](https://www.npmjs.com/package/guatiao-serde)
   and [`guatiao-intake`](https://www.npmjs.com/package/guatiao-intake),
@@ -229,7 +231,7 @@ PlainDate.parse('2026-01-31').add(Span.parse('1mo')).toString();   // '2026-02-2
 
 | Module | Purpose |
 | --- | --- |
-| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `redact`, `useLibrary`, the errors |
+| `guatiao` | `Value`, `Ref`, `MapRef`, `ListRef`, `Registry`, `Instance`, `redact`, `unredact`, `destinationsChanged`, `useLibrary`, the errors |
 | `guatiao/kinds` | `kindsOf`, `kindOf`: kinds loaded from their description; `Kind`, `slot`: a kind defined as a class; `describeKinds`: a kind's description; `kind`, `t`: the descriptor underneath; `Remote`, `ObjectHandle`; serving a table over an object; `u32`, `i64`, `Taken`, `Lent`, `ObjectKind` and the other types a kind written as an interface is spelled with |
 | `guatiao/describe` | `describeInterfaces`: kinds written as TypeScript interfaces, read into their description |
 | `guatiao-kind` (a command) | writes a module and its `.d.ts` from a kinds description, or from TypeScript interfaces |

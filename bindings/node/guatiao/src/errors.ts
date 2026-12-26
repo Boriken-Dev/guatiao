@@ -33,6 +33,33 @@ export class Unparsed extends BadValue {
   }
 }
 
+/** One secret and the destination that binds it. Both are paths, never a value. */
+export interface Bound {
+  /** The secret's path, `relays[0].key`. */
+  key: string;
+  /**
+   * The path of the destination that changed, `relays[0].url`; left out
+   * where nothing is stored for the placeholder.
+   */
+  by?: string;
+}
+
+/**
+ * The secrets `unredact` would not put back. `refused` holds a `Bound` for
+ * each one to type again, in the document's order.
+ */
+export class SecretsRefused extends BadValue {
+  readonly refused: readonly Bound[];
+
+  constructor(refused: readonly Bound[]) {
+    const listed = refused.map(({ key, by }) =>
+      by === undefined ? `'${key}' (nothing is stored for it)` : `'${key}' ('${by}' changed)`,
+    );
+    super(Status.ERR_BAD_VALUE, `these secrets have to be typed again: ${listed.join(', ')}`);
+    this.refused = refused;
+  }
+}
+
 /** No `basename` library was found by any route. */
 export class LibraryNotFound extends Error {
   readonly basename: string;

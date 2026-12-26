@@ -696,11 +696,38 @@ Local `$ref`s are followed. `WrongKind` for a schema that is not a map.
 `unredact(schema, submitted, stored, placeholder = '[redacted]')` puts them
 back: `submitted` is what a form returned from a `redact`ed `stored`, and the
 copy has every secret position holding `placeholder` replaced by the value
-at the same position in `stored` (positions pair by key, list index and the
-arm a variant selects); a retyped secret is kept, and a value not at a
-secret position is kept as submitted. Redacting then unredacting an
-unchanged form returns `stored`. `BadValue` for a placeholder with nothing
-stored there. A new `Value`; close it.
+at the same position in `stored`; a retyped secret is kept, and a value not
+at a secret position is kept as submitted. Redacting then unredacting an
+unchanged form returns `stored`. Positions pair by key and the arm a variant
+selects, and a list's elements by the field marked `x-identity`, else by
+index (then deleting the first element hands each other one its neighbour's
+secrets). A new `Value`; close it.
+
+**A schema with no `x-destination` protects nothing**: whoever may submit
+the form changes the host beside a password and receives it. Mark what
+decides who receives a secret, in the field's keywords
+(`s.string({ 'x-destination': true })` in a configuration):
+
+| keyword | on |
+| --- | --- |
+| `'x-destination': true` | a host, port, address or certificate authority: any change counts |
+| `'x-destination': 'origin'` | a `format: 'uri'` field: only a change of scheme, user, host or port counts |
+| `'x-identity': true` | the field of a list's element that names it |
+| `'x-secret-name': true` | the name of a secret kept elsewhere |
+
+`unredact` throws `SecretsRefused` (a `BadValue`) for a placeholder bound by
+a destination that changed, appeared or was taken out, and for one nothing
+is stored for. Its `refused` lists **every** secret to type again, in the
+document's order, as `Bound` (`{ key: 'relays[0].key', by: 'relays[0].url' }`,
+`by` left out where nothing is stored). No value is in it or in its message.
+
+`destinationsChanged(schema, submitted, stored, placeholder = '[redacted]')`
+answers the same `Bound[]` and refuses nothing: every secret a changed
+destination binds, typed new or left alone, each `x-secret-name` bound or
+changed, and each placeholder nothing is stored for. Ask it when some people
+may keep a secret on a change, or when secrets are kept apart from the
+settings. When a form can change the provider its settings belong to, refuse
+every placeholder yourself. The rule: `docs/encodings.md`.
 
 **Where a secret lives.** `wipingAlloc()` is the library's wiping
 allocator: every block freed through it is overwritten with zeros first,

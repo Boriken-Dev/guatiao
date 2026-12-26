@@ -15,6 +15,7 @@ export { Status, Tag } from './abi.js';
 export {
   AllocFailed,
   BadValue,
+  type Bound,
   Busy,
   CheckRefused,
   FloorMismatch,
@@ -25,6 +26,7 @@ export {
   MissingSymbol,
   NotFound,
   NullArgument,
+  SecretsRefused,
   Unparsed,
   Unsupported,
   WrongKind,
@@ -38,7 +40,7 @@ export {
   type RegistrableLibrary,
   type ScanOptions,
 } from './registry.js';
-export { redact, unredact } from './schema.js';
+export { destinationsChanged, redact, unredact } from './schema.js';
 export type { Check, Checked, Placement, Role, VerifyOptions, Allowance } from './verify.js';
 export {
   ListRef,

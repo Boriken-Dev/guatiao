@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * What a schema says about a value: here, which parts are secrets.
+ * What a schema says about a value: here, which parts are secrets,
+ * and what decides who receives them.
  *
  * @module
  */
 
-import { SIZE } from './abi.js';
-import { raiseForStatus } from './errors.js';
+import { SIZE, Tag } from './abi.js';
+import { type Bound, SecretsRefused, raiseForStatus } from './errors.js';
 import * as n from './native.js';
 import { type Value, adopt, withNodes } from './value.js';
 
@@ -35,19 +36,38 @@ export function redact(schema: unknown, value: unknown, placeholder = '[redacted
   });
 }
 
+/** The `[{key, by}]` a refusal or a comparison wrote. */
+function bounds(list: Value): Bound[] {
+  return (list.toJS() as Bound[]).map(({ key, by }) => (by === undefined ? { key } : { key, by }));
+}
+
 /**
  * `submitted` with the secrets a form left untouched put back from
- * `stored`: the write-back half of {@link redact}. Every secret position
+ * `stored`, unless a destination that binds one changed.
+ *
+ * **A schema with no `x-destination` protects nothing**: whoever may submit
+ * the form sends the stored password to a host of their choosing. Mark each
+ * host, port and address.
+ *
+ * The write-back half of {@link redact}. Every secret position
  * (exactly those `redact` replaces, what the schema does not describe
  * included) holding `placeholder` takes the value at the same position in
  * `stored`; a secret holding anything else is kept as typed, and
- * everything else is kept as submitted. Positions pair by object key, by
- * list index and by the arm a variant selects. `redact` then `unredact`
+ * everything else is kept as submitted. `redact` then `unredact`
  * with the form unchanged returns `stored`. Local `$ref`s are followed.
+ *
+ * Positions pair by object key and by the arm a variant selects; a list's
+ * elements by the field their schema marks `x-identity`, else by index, so
+ * an element deleted from the front of a list with no such field gives the
+ * others their neighbour's secrets.
+ *
+ * Throws {@link SecretsRefused}, a `BadValue`, naming every placeholder that
+ * is refused: one bound by a field marked `x-destination` that changed,
+ * appeared or was taken out, and one `stored` has nothing for (a key it
+ * lacks, an element that pairs with nothing, another arm). `BadValue` alone
+ * is a tree nested too deep, `WrongKind` a schema that is not a map.
  * `schema`, `submitted` and `stored` are `Ref`s or plain data; the copy is
- * a new `Value` the caller closes. `BadValue` for a placeholder at a secret
- * position `stored` has no value for, `WrongKind` for a schema that is not
- * a map.
+ * a new `Value` the caller closes.
  */
 export function unredact(
   schema: unknown,
@@ -58,15 +78,55 @@ export function unredact(
   return withNodes([schema, submitted, stored], ([s, f, t]) => {
     const lib = n.core();
     const out = n.alloc(SIZE.value);
+    const slot = n.alloc(SIZE.value);
+    const refused = adopt(slot, lib.alloc);
     try {
-      raiseForStatus(
-        lib.fn.guatiao_schema_unredact!(s, f, t, n.str(placeholder), lib.alloc, out),
-      );
+      const status = lib.fn.guatiao_schema_unredact!(s, f, t, n.str(placeholder), lib.alloc, out, slot);
+      if (refused.tag === Tag.LIST) throw new SecretsRefused(bounds(refused));
+      raiseForStatus(status);
     } catch (e) {
       n.freeNode(out);
       n.release(out);
       throw e;
+    } finally {
+      refused.close();
     }
     return adopt(out, lib.alloc);
+  });
+}
+
+/**
+ * Every secret of `submitted` that a changed destination binds, in the
+ * document's order: what {@link unredact} refuses by, refusing nothing.
+ *
+ * For a host that lets some people keep a secret on a change, restores
+ * secrets its own way, or keeps them apart from the settings. Listed are
+ * each secret a changed destination binds, typed new or left as
+ * `placeholder`; each value marked `x-secret-name` one binds, and each such
+ * name that changed itself (its `by` is then its own path); and each
+ * `placeholder` nothing is stored for, with no `by`. An empty list means
+ * `unredact` refuses nothing. Paths only, never a value.
+ *
+ * `schema`, `submitted` and `stored` are `Ref`s or plain data. `WrongKind`
+ * for a schema that is not a map.
+ */
+export function destinationsChanged(
+  schema: unknown,
+  submitted: unknown,
+  stored: unknown,
+  placeholder = '[redacted]',
+): Bound[] {
+  return withNodes([schema, submitted, stored], ([s, f, t]) => {
+    const lib = n.core();
+    const slot = n.alloc(SIZE.value);
+    const changed = adopt(slot, lib.alloc);
+    try {
+      raiseForStatus(
+        lib.fn.guatiao_schema_destinations_changed!(s, f, t, n.str(placeholder), lib.alloc, slot),
+      );
+      return bounds(changed);
+    } finally {
+      changed.close();
+    }
   });
 }
