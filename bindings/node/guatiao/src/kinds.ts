@@ -874,6 +874,8 @@ class Tree extends ShapeImpl {
     readonly tag: number | undefined,
     readonly mode: Mode,
     readonly sensitive = false,
+    /** A borrowed value that may be no value at all: `null` crosses as a null pointer. */
+    readonly nullable = false,
   ) {
     super();
     this.answers = mode === 'answer';
@@ -888,7 +890,8 @@ class Tree extends ShapeImpl {
   override describe(): TypeDescription {
     const type = this.tag === Tag.MAP ? 'map' : this.tag === Tag.LIST ? 'list' : 'value';
     if (this.mode === 'answer') return { type };
-    return { type, pass: this.mode === 'take' ? 'taken' : this.mode === 'lend' ? 'lent' : 'borrowed' };
+    const pass = this.mode === 'take' ? 'taken' : this.mode === 'lend' ? 'lent' : 'borrowed';
+    return this.nullable ? { type, pass, nullable: true } : { type, pass };
   }
 
   /** The struct that crosses inside `node`: the node for a value, its payload for a map or list. */
@@ -919,14 +922,15 @@ class Tree extends ShapeImpl {
 
   override pass(value: unknown, scope: Scope): unknown {
     if (this.mode === 'borrow') {
-      if ((value === null || value === undefined) && this.tag === undefined) return null;
+      // `null` is no value at all where the slot is nullable, and a null value elsewhere.
+      if ((value === null || value === undefined) && this.nullable) return null;
       let ref: Ref;
       if (value instanceof Ref) {
         markBorrowed(value.owner);
         scope.after(() => unmarkBorrowed(value.owner));
         ref = value;
       } else {
-        const built = scope.keep(new Value(value, scope.sensitive ? { alloc: wipingAlloc() } : {}));
+        const built = scope.keep(new Value(value ?? null, scope.sensitive ? { alloc: wipingAlloc() } : {}));
         scope.after(() => built.close());
         ref = built;
       }
@@ -982,7 +986,7 @@ class Tree extends ShapeImpl {
   override receive(arg: unknown, scope: Scope): unknown {
     const ptr = (arg as bigint | null) ?? 0n;
     if (!ptr) {
-      if (this.mode === 'borrow' && this.tag === undefined) return null;
+      if (this.nullable) return null;
       throw new NullArgument(`the ${this.name} argument is null`);
     }
     if (this.mode === 'take') {
@@ -1213,8 +1217,8 @@ export const t = {
   bytesMut: new BytesMutShape() as unknown as Shape<Uint8Array, Uint8Array, never, never>,
   /** Owned text as an answer (`guatiao_string *out`). */
   text: new Text() as unknown as Shape<never, never, string, string>,
-  /** A value: borrowed as an argument (`const guatiao_value *`, null allowed), or an answer. */
-  value: new Tree('value', undefined, 'borrow') as unknown as Shape<Ref | Plain | null, Ref | null, Value, Ref | Plain>,
+  /** A value: borrowed as an argument (`const guatiao_value *`; `null` is a null value), or an answer. */
+  value: new Tree('value', undefined, 'borrow') as unknown as Shape<Ref | Plain | null, Ref, Value, Ref | Plain>,
   /** A map: borrowed as an argument (`const guatiao_map *`), or an answer. */
   map: new Tree('map', Tag.MAP, 'borrow') as unknown as Shape<Ref | MapAnswer, MapRef, Value, MapAnswer>,
   /** A list: borrowed as an argument (`const guatiao_list *`), or an answer. */
@@ -1223,6 +1227,11 @@ export const t = {
   taken,
   /** An argument lent for the call (`&mut`): the callee may change it where it stands. */
   lent,
+  /**
+   * A borrowed value that may be no value at all, `t.nullable(t.value)` (`Option<&Value>` in
+   * Rust): `null` crosses as a null pointer and arrives as `null`; a null value is `Value.null()`.
+   */
+  nullable,
 };
 
 type TreeShape = typeof t.value | typeof t.map | typeof t.list;
@@ -1247,6 +1256,13 @@ function lent(what: TreeShape | ObjectKindLike): Shape<any, any, any, any> {
   const object = objectKind(what);
   if (object !== undefined) return new ObjectShape(object, 'lend') as never;
   throw new TypeError(`t.lent takes t.value, t.map, t.list or an object kind, not ${String(what)}`);
+}
+
+function nullable(what: typeof t.value): Shape<Ref | Plain | null, Ref | null, never, never> {
+  if (what instanceof Tree && what.mode === 'borrow' && what.tag === undefined && !what.sensitive) {
+    return new Tree('nullable(value)', undefined, 'borrow', false, true) as never;
+  }
+  throw new TypeError(`t.nullable takes t.value, not ${String(what)}`);
 }
 
 /** `what` as an object kind, or undefined when it is not one. */
@@ -1700,7 +1716,7 @@ function shapeOf(
       const pass = given.pass ?? 'borrowed';
       if (pass === 'taken') return taken(tree as typeof t.map);
       if (pass === 'lent') return lent(tree as typeof t.map);
-      if (pass === 'borrowed') return tree;
+      if (pass === 'borrowed') return given.nullable ? nullable(tree as typeof t.value) : tree;
       throw new TypeError(`${where}: a ${type} cannot be passed ${String(pass)}`);
     }
     case 'object': {
@@ -1886,8 +1902,8 @@ export function kindOf(description: KindDescription, options: { readonly known?:
  * and `guatiao-kind` and the Dart generator write code from. A kind made by
  * `kind()` or `kindsOf()` or defined as a class is described as it was
  * given; a method's slot name is its snake_case (`greetInto` is
- * `greet_into`), and a borrowed value is described as one that is not
- * null. A kind written as a TypeScript interface is `describeInterfaces`'s.
+ * `greet_into`), and a borrowed value is `nullable` where it was given as
+ * `t.nullable(t.value)`. A kind written as a TypeScript interface is `describeInterfaces`'s.
  */
 export function describeKinds(kinds: Iterable<KindLike>): KindsDocument {
   const queue: KindImpl[] = [];
