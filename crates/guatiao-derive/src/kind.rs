@@ -85,6 +85,17 @@
 //! grows. The trait gains `has_slot`, which asks whether the other side
 //! offers a slot named by `<Trait>Slot`.
 //!
+//! # Wrappers
+//!
+//! `#[guatiao::kind(wrapper)]` moves `has_slot` into `<Trait>Offers`, a
+//! supertrait, so an implementation says which slots it offers by
+//! implementing one more trait, and adds `<Trait>Wrapper` for one passing
+//! calls on to `inner`, with blanket impls of both traits over it. Each slot
+//! of the wrapper trait passes the call on up to the generation its `KNOWS`
+//! names and runs the kind's default body over the wrapper after it, and
+//! `<method>_in` there calls the wrapper's own `<method>`. Rust's side
+//! alone: the table, its hashes and the description are the same without it.
+//!
 //! The signatures are hashed as **spelled**, after one canonical rewrite
 //! (`crate::spelling`): `std`/`core`/`alloc` paths of `Vec`, `String`,
 //! `Option`, `Result` and `Box`, and `guatiao` paths (or the `crate =`
@@ -126,6 +137,22 @@ fn try_expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> 
         &attr.records,
         Roots::new(attr.krate.as_ref()),
     )?;
+    if attr.wrapper
+        && let Some(m) = methods
+            .iter()
+            .find(|m| matches!(m.ident.unraw().to_string().as_str(), "inner" | "inner_mut"))
+    {
+        return Err(syn::Error::new_spanned(
+            &m.ident,
+            format!(
+                "a kind method cannot be named `{}` on a `wrapper` kind: the attribute adds \
+                 `inner` and `inner_mut` to `{}Wrapper`, the implementation calls are passed on \
+                 to; give the method another name",
+                m.ident.unraw(),
+                tr.ident.unraw()
+            ),
+        ));
+    }
     if let Some(unused) = attr.records.iter().find(|r| {
         !methods
             .iter()
@@ -158,6 +185,9 @@ struct KindAttr {
     krate: Option<syn::Path>,
     /// `records(Name = 0x...)`: each record a slot lends, and its layout.
     records: Vec<RecordDecl>,
+    /// `wrapper`: `has_slot` in a trait of its own, and a trait for an
+    /// implementation passing calls on to another.
+    wrapper: bool,
 }
 
 /// One record `records(..)` names: the path as written, its name (the
@@ -168,11 +198,13 @@ struct RecordDecl {
     layout: u32,
 }
 
-/// `#[kind]`, or any of `name = "..."`, `object` and `crate = <path>`.
+/// `#[kind]`, or any of `name = "..."`, `object`, `wrapper`, `crate = <path>` and
+/// `records(..)`.
 /// The name defaults to the trait's ident in snake case.
 fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
     let mut name = None;
     let mut object = false;
+    let mut wrapper = false;
     let mut krate = None;
     let mut records: Vec<RecordDecl> = Vec::new();
     if !attr.is_empty() {
@@ -189,6 +221,12 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
                     return Err(meta.error("`object` takes no value; write `#[kind(object)]`"));
                 }
                 object = true;
+                Ok(())
+            } else if meta.path.is_ident("wrapper") {
+                if !meta.input.is_empty() && !meta.input.peek(syn::Token![,]) {
+                    return Err(meta.error("`wrapper` takes no value; write `#[kind(wrapper)]`"));
+                }
+                wrapper = true;
                 Ok(())
             } else if meta.path.is_ident("crate") {
                 krate = Some(meta.value()?.parse()?);
@@ -215,8 +253,8 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
                 })
             } else {
                 Err(meta.error(
-                    "#[kind] takes only `name = \"...\"`, `object`, `crate = <path>` and \
-                     `records(Name = 0x...)`",
+                    "#[kind] takes only `name = \"...\"`, `object`, `wrapper`, `crate = <path>` \
+                     and `records(Name = 0x...)`",
                 ))
             }
         });
@@ -233,6 +271,7 @@ fn parse_attr(attr: TokenStream, ident: &Ident) -> syn::Result<KindAttr> {
         object,
         krate,
         records,
+        wrapper,
     })
 }
 
@@ -383,6 +422,8 @@ struct ArgPlan {
     ident: Ident,
     kind: ArgKind,
     ty: Type,
+    /// The pattern as declared (`mut spec`), for a copy of the default body.
+    pat: syn::Pat,
 }
 
 struct MethodPlan {
@@ -778,6 +819,7 @@ fn plan_method(
             ident,
             kind,
             ty: (*pat.ty).clone(),
+            pat: (*pat.pat).clone(),
         });
     }
 
@@ -1669,14 +1711,30 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     // last owner. An object kind has no instances.
     let instance_impl = (!object).then(|| {
         let forwards = methods.iter().map(emit_forward);
+        let instance_has_slot = quote! {
+            fn has_slot(&self, slot: #slot_enum) -> bool {
+                (**self).has_slot(slot)
+            }
+        };
+        let (instance_has_slot, instance_offers) = if attr.wrapper {
+            let offers = offers_trait(trait_ident);
+            let offers_impl = quote! {
+                impl #offers for ::guatiao::library::Instance<dyn #trait_ident> {
+                    #instance_has_slot
+                }
+            };
+            (None, Some(offers_impl))
+        } else {
+            (Some(instance_has_slot), None)
+        };
         quote! {
             impl #trait_ident for ::guatiao::library::Instance<dyn #trait_ident> {
                 #(#forwards)*
 
-                fn has_slot(&self, slot: #slot_enum) -> bool {
-                    (**self).has_slot(slot)
-                }
+                #instance_has_slot
             }
+
+            #instance_offers
 
             impl ::core::convert::From<::guatiao::library::Instance<dyn #trait_ident>>
                 for ::guatiao::__private::alloc::boxed::Box<dyn #trait_ident>
@@ -1844,6 +1902,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
     // The trait, with `into_object` appended for an object kind: the way
     // an implementation becomes a handle. `where Self: Sized` keeps it off
     // the trait object, so it is not a slot.
+    let supertraits = tr.supertraits.clone();
     let mut tr = tr.clone();
     for item in &mut tr.items {
         if let TraitItem::Fn(f) = item {
@@ -1922,7 +1981,15 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             true
         }
     };
-    tr.items.push(has_slot);
+    let offers = offers_trait(trait_ident);
+    let offers_item = if attr.wrapper {
+        tr.supertraits.insert(0, syn::parse_quote!(#offers));
+        tr.colon_token.get_or_insert_with(Default::default);
+        Some(emit_offers(trait_ident, vis, &slot_enum))
+    } else {
+        tr.items.push(has_slot);
+        None
+    };
     let variant_docs = methods.iter().map(|m| match m.since {
         0 => format!(" `{}`.", m.ident.unraw()),
         n => format!(" `{}`, of generation {n}.", m.ident.unraw()),
@@ -1933,7 +2000,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         let ident = &m.ident;
         quote!(::core::mem::offset_of!(#table, #ident))
     });
-    let enum_doc = format!(" A slot of the kind `{name}`, as `{trait_ident}::has_slot` names it.");
+    let asked_of = if attr.wrapper { &offers } else { trait_ident };
+    let enum_doc = format!(" A slot of the kind `{name}`, as `{asked_of}::has_slot` names it.");
     let slot_enum_item = quote! {
         #[doc = #enum_doc]
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1969,6 +2037,19 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             })
         }
     };
+    let (proxy_has_slot, proxy_offers) = if attr.wrapper {
+        let offers_impl = quote! {
+            impl #offers for ::guatiao::library::Remote<dyn #trait_ident> {
+                #proxy_has_slot
+            }
+        };
+        (None, Some(offers_impl))
+    } else {
+        (Some(proxy_has_slot), None)
+    };
+    let wrapper_items = attr
+        .wrapper
+        .then(|| emit_wrapper(trait_ident, vis, &supertraits, &slot_enum, methods));
 
     let sensitive_checks = sensitive_checks(methods);
 
@@ -2014,6 +2095,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
 
     quote! {
         #live_static
+
+        #offers_item
 
         #tr
 
@@ -2136,6 +2219,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
             #proxy_has_slot
         }
 
+        #proxy_offers
+
         impl ::core::convert::From<::guatiao::library::Remote<dyn #trait_ident>>
             for ::guatiao::__private::alloc::boxed::Box<dyn #trait_ident>
         {
@@ -2145,6 +2230,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
 
         #instance_impl
+
+        #wrapper_items
     }
 }
 
@@ -3418,6 +3505,253 @@ fn emit_proxy(table: &Ident, trait_ident: &Ident, m: &MethodPlan) -> TokenStream
     }
 }
 
+/// `<Trait>Offers`: the trait `has_slot` leaves the kind's for, on a
+/// `wrapper` kind.
+fn offers_trait(trait_ident: &Ident) -> Ident {
+    format_ident!("{}Offers", trait_ident.unraw())
+}
+
+/// `<Trait>Wrapper`: the trait an implementation passing calls on to
+/// another implements in place of the kind's.
+fn wrapper_trait(trait_ident: &Ident) -> Ident {
+    format_ident!("{}Wrapper", trait_ident.unraw())
+}
+
+/// What the compiler prints for an implementation of a `wrapper` kind that
+/// implements neither `<Trait>Offers` nor `<Trait>Wrapper`. On both traits:
+/// rustc names whichever bound it reports, the blanket impl's included.
+fn unsaid_offers(trait_ident: &Ident) -> TokenStream {
+    let kind = trait_ident.unraw();
+    let message = format!("`{{Self}}` does not say which slots of `{kind}` it offers");
+    let label = format!("does not say which slots of `{kind}` it offers");
+    let note = format!(
+        "one that answers by itself writes `impl {kind}Offers for {{Self}} {{{{}}}}`; one that \
+         passes calls on to another `{kind}` implements `{kind}Wrapper` in place of `{kind}`"
+    );
+    quote! {
+        #[diagnostic::on_unimplemented(message = #message, label = #label, note = #note)]
+    }
+}
+
+/// `<Trait>Offers` and its `has_slot`, a supertrait of a `wrapper` kind's.
+fn emit_offers(trait_ident: &Ident, vis: &syn::Visibility, slot_enum: &Ident) -> TokenStream {
+    let offers = offers_trait(trait_ident);
+    let kind = trait_ident.unraw();
+    let lines = [
+        format!(" Which slots of `{kind}` an implementation offers: a supertrait of `{kind}`."),
+        String::new(),
+        format!(" An implementation answering every slot itself writes `impl {offers} for"),
+        " Mine {}`, keeping the provided `has_slot`. One passing calls on to another".to_string(),
+        format!(" implements `{kind}Wrapper` in place of `{kind}`, which implements this."),
+    ];
+    let unsaid = unsaid_offers(trait_ident);
+    quote! {
+        #(#[doc = #lines])*
+        #unsaid
+        #vis trait #offers {
+            /// Whether the other side offers `slot`. Through a table, whether
+            /// it fills the slot: a table built before the slot's generation,
+            /// or one leaving an optional slot null, does not, and calling the
+            /// method then runs its default body. An implementation in this
+            /// program answers `true`.
+            ///
+            /// Ask before calling a slot whose absence the caller must tell
+            /// from its answer.
+            fn has_slot(&self, slot: #slot_enum) -> bool {
+                let _ = slot;
+                true
+            }
+        }
+    }
+}
+
+/// `<Trait>Wrapper` and the blanket impls making each of its
+/// implementations the kind: every slot passed on to `inner` up to the
+/// generation `KNOWS` names, a later one running the kind's default body.
+fn emit_wrapper(
+    trait_ident: &Ident,
+    vis: &syn::Visibility,
+    supertraits: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>,
+    slot_enum: &Ident,
+    methods: &[MethodPlan],
+) -> TokenStream {
+    let wrapper = wrapper_trait(trait_ident);
+    let offers = offers_trait(trait_ident);
+    let kind = trait_ident.unraw();
+    let receiver = |m: &MethodPlan| {
+        if m.mutable {
+            (quote!(&mut self), quote!(self.inner_mut()), "inner_mut")
+        } else {
+            (quote!(&self), quote!(self.inner()), "inner")
+        }
+    };
+    let typed = |a: &ArgPlan| {
+        let ident = &a.ident;
+        let ty = &a.ty;
+        quote!(#ident: #ty)
+    };
+    let slots = methods.iter().map(|m| {
+        let method = &m.ident;
+        let ret_ty = &m.ret_ty;
+        let (receiver, inner, through) = receiver(m);
+        let names = m.args.iter().map(|a| &a.ident);
+        let passed = quote!(#inner.#method(#(#names),*));
+        if m.since == 0 {
+            let params = m.args.iter().map(typed);
+            let doc = format!(" `{}`, passed on to `{through}`.", method.unraw());
+            return quote! {
+                #[doc = #doc]
+                fn #method(#receiver #(, #params)*) #ret_ty {
+                    #passed
+                }
+            };
+        }
+        // The default body is the kind's, as declared: its own patterns
+        // (`mut spec`) come with it, and `self` is this wrapper.
+        let params = m.args.iter().map(|a| {
+            let pat = &a.pat;
+            let ty = &a.ty;
+            quote!(#pat: #ty)
+        });
+        let default = m
+            .default
+            .as_ref()
+            .expect("a slot of a later generation has a default body");
+        let since = proc_macro2::Literal::u32_unsuffixed(m.since);
+        let lines = [
+            format!(
+                " `{}`, of generation {}: passed on to `{through}` when `KNOWS` is {} or",
+                method.unraw(),
+                m.since,
+                m.since
+            ),
+            " more; else the kind's default body, run over this wrapper.".to_string(),
+        ];
+        quote! {
+            #(#[doc = #lines])*
+            fn #method(#receiver #(, #params)*) #ret_ty {
+                if #since <= Self::KNOWS {
+                    #passed
+                } else #default
+            }
+        }
+    });
+    let ins = methods.iter().filter(|m| m.answers_tree()).map(|m| {
+        let method = &m.ident;
+        let in_method = in_ident(method);
+        let alloc = m.alloc_param();
+        let ret_ty = &m.ret_ty;
+        let (receiver, _, _) = receiver(m);
+        let params = m.args.iter().map(typed);
+        let names = m.args.iter().map(|a| &a.ident);
+        let summary = format!(" `{}`, its answer built through `{alloc}`.", method.unraw());
+        let lines = [
+            format!(
+                " What a call through a table runs: this wrapper's own `{}`, never",
+                method.unraw()
+            ),
+            format!(
+                " `inner`'s `{in_method}`, so a wrapper changing `{}` is",
+                method.unraw()
+            ),
+            " not bypassed. The answer is then copied into `alloc`; write this".to_string(),
+            " method too to build it there.".to_string(),
+        ];
+        quote! {
+            #[doc = #summary]
+            ///
+            #(#[doc = #lines])*
+            #[allow(unused_variables)]
+            fn #in_method(#receiver #(, #params)*, #alloc: ::guatiao::Alloc) #ret_ty {
+                self.#method(#(#names),*)
+            }
+        }
+    });
+    let forwards = methods.iter().map(|m| {
+        let method = &m.ident;
+        let ret_ty = &m.ret_ty;
+        let (receiver, _, _) = receiver(m);
+        let params = m.args.iter().map(typed);
+        let names: Vec<&Ident> = m.args.iter().map(|a| &a.ident).collect();
+        let in_forward = m.answers_tree().then(|| {
+            let in_method = in_ident(method);
+            let alloc = m.alloc_param();
+            let params = m.args.iter().map(typed);
+            quote! {
+                fn #in_method(#receiver #(, #params)*, #alloc: ::guatiao::Alloc) #ret_ty {
+                    <__W as #wrapper>::#in_method(self #(, #names)*, #alloc)
+                }
+            }
+        });
+        quote! {
+            fn #method(#receiver #(, #params)*) #ret_ty {
+                <__W as #wrapper>::#method(self #(, #names)*)
+            }
+
+            #in_forward
+        }
+    });
+    let inner_mut = methods.iter().any(|m| m.mutable).then(|| {
+        quote! {
+            /// The implementation a slot taking `&mut self` is passed on to:
+            /// the one `inner` answers.
+            fn inner_mut(&mut self) -> &mut dyn #trait_ident;
+        }
+    });
+    let lines = [
+        format!(" `{kind}` for an implementation passing calls on to another, `inner`:"),
+        format!(" implement this in place of `{kind}` and `{offers}`, writing only the"),
+        " slots it changes.".to_string(),
+        String::new(),
+        " A slot of a generation after `KNOWS` is not passed on: its method runs the".to_string(),
+        " kind's default body over this wrapper, and `has_slot` says no, so a slot the".to_string(),
+        " kind gains later does not slip past a wrapper written before it. A slot".to_string(),
+        " answering a tree is called through a table as `<slot>_in`, which here calls".to_string(),
+        " this wrapper's `<slot>` and copies the answer.".to_string(),
+    ];
+    let unsaid = unsaid_offers(trait_ident);
+    quote! {
+        #(#[doc = #lines])*
+        #unsaid
+        #vis trait #wrapper: #supertraits {
+            /// The kind's newest generation this wrapper was written against:
+            /// a slot of a later one is not passed on. `u32::MAX` passes on
+            /// every slot, those to come included.
+            const KNOWS: u32;
+
+            /// The slots this wrapper answers by itself, which `has_slot`
+            /// offers whatever `inner` offers.
+            const OWN: &'static [#slot_enum] = &[];
+
+            /// The implementation calls are passed on to.
+            fn inner(&self) -> &dyn #trait_ident;
+
+            #inner_mut
+
+            #(#slots)*
+
+            #(#ins)*
+
+            /// Whether this wrapper offers `slot`: one `OWN` names, or one of a
+            /// generation up to `KNOWS` that `inner` offers.
+            fn has_slot(&self, slot: #slot_enum) -> bool {
+                Self::OWN.contains(&slot)
+                    || (slot.since() <= Self::KNOWS && #offers::has_slot(self.inner(), slot))
+            }
+        }
+
+        impl<__W: #wrapper> #offers for __W {
+            fn has_slot(&self, slot: #slot_enum) -> bool {
+                <__W as #wrapper>::has_slot(self, slot)
+            }
+        }
+
+        impl<__W: #wrapper> #trait_ident for __W {
+            #(#forwards)*
+        }
+    }
+}
+
 /// One method of the trait on an `Instance`: the same call on the proxy
 /// the instance derefs to.
 fn emit_forward(m: &MethodPlan) -> TokenStream {
@@ -4063,7 +4397,12 @@ mod tests {
     /// on a difference, the new one is written beside it as
     /// `<name>.actual.rs`.
     fn matches_snapshot(name: &str, item: &str, expected: &str) {
-        let out = expand_str("", item).expect("expands");
+        matches_snapshot_with(name, "", item, expected);
+    }
+
+    /// [`matches_snapshot`], for `item` under `#[kind(<attr>)]`.
+    fn matches_snapshot_with(name: &str, attr: &str, item: &str, expected: &str) {
+        let out = expand_str(attr, item).expect("expands");
         let file: syn::File = syn::parse_str(&out).unwrap();
         let pretty = prettyplease::unparse(&file);
         if pretty != expected {
@@ -4216,6 +4555,105 @@ mod tests {
     #[test]
     fn a_kind_that_grew_expands_to_its_snapshot() {
         matches_snapshot("grown", PAGES, include_str!("snapshots/grown.expected.rs"));
+    }
+
+    const WRAPPED: &str = r#"
+        pub trait Pages: Send + Sync {
+            fn page(&self, at: u64) -> Result<Value, ProviderError>;
+            fn count(&self) -> u64 { 0 }
+            #[guatiao(since = 1)]
+            fn fresh_page(&self, mut at: u64) -> Result<Value, ProviderError> {
+                at += 0;
+                self.page(at)
+            }
+        }
+    "#;
+
+    /// A `wrapper` kind that grew, with an optional slot and tree answers:
+    /// `has_slot` in `PagesOffers`, the proxy and the instance implementing
+    /// it, and `PagesWrapper` with its blanket impls.
+    #[test]
+    fn a_wrapper_kind_expands_to_its_snapshot() {
+        matches_snapshot_with(
+            "wrapper",
+            "wrapper",
+            WRAPPED,
+            include_str!("snapshots/wrapper.expected.rs"),
+        );
+    }
+
+    /// `wrapper` changes Rust's side alone: the table, the hashes and the
+    /// description are those of the same kind without it.
+    #[test]
+    fn a_wrapper_kind_keeps_its_table_hashes_and_description() {
+        let file = |attr: &str| -> syn::File {
+            syn::parse_str(&expand_str(attr, WRAPPED).expect("expands")).expect("parses")
+        };
+        let plain = file("");
+        let wrapped = file("wrapper");
+        let named = |f: &syn::File, name: &str| -> String {
+            f.items
+                .iter()
+                .find_map(|item| match item {
+                    syn::Item::Struct(s) if s.ident == name => Some(quote!(#s).to_string()),
+                    syn::Item::Impl(i)
+                        if i.trait_.is_none()
+                            && matches!(&*i.self_ty, Type::Path(p) if p.path.is_ident(name)) =>
+                    {
+                        Some(quote!(#i).to_string())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        for name in ["PagesVtable", "PagesSlot"] {
+            assert_eq!(named(&plain, name), named(&wrapped, name), "{name}");
+        }
+        let pages = expand_str("", WRAPPED).unwrap();
+        let wrapped_text = expand_str("wrapper", WRAPPED).unwrap();
+        assert!(!pages.contains("PagesOffers"), "{pages}");
+        assert!(!pages.contains("PagesWrapper"), "{pages}");
+        assert!(
+            wrapped_text.contains("pub trait Pages : PagesOffers + Send + Sync"),
+            "{wrapped_text}"
+        );
+        // The trait itself no longer carries `has_slot`.
+        let kind = wrapped
+            .items
+            .iter()
+            .find_map(|item| match item {
+                syn::Item::Trait(t) if t.ident == "Pages" => Some(t),
+                _ => None,
+            })
+            .expect("the trait");
+        assert!(
+            !kind
+                .items
+                .iter()
+                .any(|i| matches!(i, syn::TraitItem::Fn(f) if f.sig.ident == "has_slot"))
+        );
+        // A later slot's default keeps its patterns; `inner_mut` only where a
+        // slot takes `&mut self`.
+        assert!(wrapped_text.contains("mut at : u64"), "{wrapped_text}");
+        assert!(!wrapped_text.contains("inner_mut"), "{wrapped_text}");
+        let object = expand_str(
+            "object, wrapper",
+            "pub trait Bin: Send { fn put(&mut self, x: i64) -> i64; fn len(&self) -> i64; }",
+        )
+        .expect("expands");
+        assert!(
+            object.contains("fn inner_mut (& mut self) -> & mut dyn Bin ;"),
+            "{object}"
+        );
+        assert!(
+            object
+                .contains("fn put (& mut self , x : i64) -> i64 { self . inner_mut () . put (x) }"),
+            "{object}"
+        );
+        assert!(
+            object.contains("fn len (& self) -> i64 { self . inner () . len () }"),
+            "{object}"
+        );
     }
 
     /// The fields of the table struct `name` in `out`, in order.
@@ -4843,6 +5281,27 @@ mod tests {
                 "nam = \"x\"",
                 "pub trait G: Send + Sync { fn f(&self) -> i64; }",
                 "#[kind] takes only `name = \"...\"`",
+            ),
+            (
+                "wrapper = true",
+                "pub trait G: Send + Sync { fn f(&self) -> i64; }",
+                "`wrapper` takes no value; write `#[kind(wrapper)]`",
+            ),
+            (
+                "wrapper(yes)",
+                "pub trait G: Send + Sync { fn f(&self) -> i64; }",
+                "`wrapper` takes no value; write `#[kind(wrapper)]`",
+            ),
+            (
+                "wrapper",
+                "pub trait G: Send + Sync { fn inner(&self) -> i64; }",
+                "a kind method cannot be named `inner` on a `wrapper` kind: the attribute adds \
+                 `inner` and `inner_mut` to `GWrapper`",
+            ),
+            (
+                "object, wrapper",
+                "pub trait G: Send { fn f(&self) -> i64; fn r#inner_mut(&mut self) -> i64; }",
+                "a kind method cannot be named `inner_mut` on a `wrapper` kind",
             ),
             (
                 "",
