@@ -1231,3 +1231,83 @@ fn a_tuple_flattens_by_position() {
     let gap = store_of(&[("pair[1]", "7")]);
     assert!(flat::unflatten(alloc, pair, &gap).is_none());
 }
+
+/// A store's text is shown or hidden by its key alone, so the key answers
+/// for every field it passes through, by both marks masking honours.
+#[test]
+fn a_key_under_a_secret_is_one_and_so_is_a_member_secret_in_any_arm() {
+    let text = || KindBuilder::string();
+    let s = SchemaBuilder::new()
+        .field(
+            FieldBuilder::new(
+                "login",
+                KindBuilder::map(vec![
+                    FieldBuilder::new("user", text()),
+                    FieldBuilder::new("pins", KindBuilder::list(text())),
+                ]),
+            )
+            .sensitive(),
+        )
+        .field(FieldBuilder::new("pin", text()).write_only())
+        .field(FieldBuilder::new(
+            "auth",
+            KindBuilder::variant(
+                "kind",
+                vec![
+                    ArmBuilder::new("open", "Open").field(FieldBuilder::new("value", text())),
+                    ArmBuilder::new("key", "Key")
+                        .field(FieldBuilder::new("value", text()).sensitive()),
+                ],
+            ),
+        ))
+        .field(FieldBuilder::new(
+            "headers",
+            KindBuilder::list(KindBuilder::map(vec![
+                FieldBuilder::new("name", text()),
+                FieldBuilder::new("value", text()).sensitive(),
+            ])),
+        ))
+        .finish()
+        .unwrap();
+    let s = SchemaRef::new(&s).unwrap();
+
+    for secret in [
+        "login",
+        "login.user",
+        "login.pins[0]",
+        "login.nonesuch",
+        "pin",
+        "auth.value",
+        "headers[3].value",
+    ] {
+        assert!(flat::is_sensitive(s, secret), "{secret}");
+    }
+    for plain in [
+        "auth",
+        "headers",
+        "headers[3]",
+        "headers[3].name",
+        "nonesuch",
+    ] {
+        assert!(!flat::is_sensitive(s, plain), "{plain}");
+    }
+}
+
+/// A part of a value is judged entry by entry, and what is missing from it
+/// is not its fault.
+#[test]
+fn a_part_of_a_store_is_judged_without_what_is_required() {
+    let s = SchemaBuilder::new()
+        .field(FieldBuilder::new("host", KindBuilder::string()).required())
+        .field(FieldBuilder::new("quality", KindBuilder::int_range(0, 9)))
+        .finish()
+        .unwrap();
+    let s = SchemaRef::new(&s).unwrap();
+    let given = |pairs| guatiao_intake::validate_given_texts(s, &store_of(pairs));
+
+    assert!(given(&[("quality", "3")]).is_ok());
+    assert!(guatiao_intake::validate_texts(s, &store_of(&[("quality", "3")])).is_err());
+    let why = given(&[("quality", "10")]).unwrap_err().to_string();
+    assert!(why.contains("quality"), "{why}");
+    assert!(given(&[("qualtiy", "3")]).is_err());
+}

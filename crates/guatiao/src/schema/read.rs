@@ -319,6 +319,18 @@ impl<'a> FieldRef<'a> {
         self.flag(vocab::X_SENSITIVE)
     }
 
+    /// Whether [`redact`](super::redact()) hides the field's value whole:
+    /// the schema sets `x-sensitive` or `writeOnly`, by itself, on what an
+    /// optional wraps (`anyOf: [X, null]`) or on a member of an `allOf`, or
+    /// is a `$ref` not inlined, whose definition may set one.
+    ///
+    /// The question to ask before showing a value;
+    /// [`is_sensitive`](FieldRef::is_sensitive) reads the one mark alone.
+    pub fn is_secret(&self) -> bool {
+        super::redact::marks_secret(self.schema, 0)
+            || matches!(self.kind(), Kind::Unknown(vocab::REF))
+    }
+
     /// JSON Schema's `readOnly`: shown, never edited. Validation does not
     /// refuse a value for it; a renderer disables the control.
     pub fn is_read_only(&self) -> bool {

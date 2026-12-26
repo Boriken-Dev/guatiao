@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **`guatiao_intake::validate_given_texts`**: a store holding a part of
+  what a schema declares (the options of an address, a command line's
+  flags), judged entry by entry with no required field asked for.
+- **`FieldRef::is_secret`**: whether `redact` hides the field's value
+  whole, the question to ask before showing it.
 - **`wire::to_bytes_exact` and `wire::encoded_len`** are public: a value's
   wire bytes in a vector allocated once at their size, so a secret encoded
   for storage and then wiped leaves no earlier block behind.
@@ -3032,6 +3037,10 @@ write now.
 
 ### Fixed
 
+- **`guatiao_intake::is_sensitive` answers by every field a key passes
+  through**, and by both marks `redact` honours: a member of a group
+  marked secret (`login.pin` under `login`), a `writeOnly` field, and a
+  member secret in one arm of several were answered as plain.
 - **Nothing given for a borrowed value argument is a null value.** A
   caller's `None` for a `value` argument that is not `nullable` (an
   `Option<i64>` of a Rust kind, read from a value) is a null value, which

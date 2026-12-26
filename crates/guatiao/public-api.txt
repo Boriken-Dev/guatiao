@@ -3956,6 +3956,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>
@@ -4212,6 +4213,7 @@ pub fn guatiao::schema::read::FieldRef<'a>::is_deprecated(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_nullable(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_read_only(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_required(&self) -> bool
+pub fn guatiao::schema::read::FieldRef<'a>::is_secret(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::is_sensitive(&self) -> bool
 pub fn guatiao::schema::read::FieldRef<'a>::key(&self) -> &'a str
 pub fn guatiao::schema::read::FieldRef<'a>::kind(&self) -> guatiao::schema::read::Kind<'a>

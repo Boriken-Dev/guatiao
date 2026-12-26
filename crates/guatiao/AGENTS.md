@@ -1242,6 +1242,8 @@ SchemaRef::new(&value) -> Option<SchemaRef>
   .as_value()
 FieldRef::new(key, &schema) -> Option<FieldRef>   // answers is_required() false
 FieldRef: .key() .kind() .format() .declared_type() .title() .description() .default() .is_sensitive()
+          .is_secret()   // what `redact` hides whole: x-sensitive or writeOnly, on an optional's inner
+                         // schema or an allOf member too, or a $ref not inlined; ask it before showing
            .is_read_only() .is_deprecated() .examples() -> &[Value]
            .is_required() .is_nullable() .extra(key) .extras()
            // a hint this crate does not name is read with .extra(key),

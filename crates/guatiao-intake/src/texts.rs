@@ -74,15 +74,7 @@ pub fn validate_texts_in(
     values: &BTreeMap<String, String>,
     alloc: Alloc,
 ) -> Result<(), ValidationError> {
-    for (key, text) in values {
-        let field = resolve_in(schema, key, |k| values.get(k).cloned())?;
-        entry(field, text, alloc).map_err(|refusal| match refusal {
-            ValidationError::BadValue {
-                expected, refusal, ..
-            } => bad(key, expected, refusal),
-            other => other,
-        })?;
-    }
+    validate_given_texts_in(schema, values, alloc)?;
     for field in schema.fields() {
         if field.is_required() && !holds(values, &root_path(field.key())) {
             let name = Text::new_in(Alloc::rust(), field.key()).map(Value::from);
@@ -92,6 +84,36 @@ pub fn validate_texts_in(
                 Some(Refusal::new(vocab::REQUIRED, name.ok())),
             ));
         }
+    }
+    Ok(())
+}
+
+/// [`validate_texts`] for a store holding a part of what the schema
+/// declares, such as the options of an address or the flags of a command
+/// line: every entry is judged and a required field that is absent is not
+/// asked for. Whoever puts the parts together judges the whole.
+pub fn validate_given_texts(
+    schema: SchemaRef<'_>,
+    values: &BTreeMap<String, String>,
+) -> Result<(), ValidationError> {
+    validate_given_texts_in(schema, values, Alloc::rust())
+}
+
+/// [`validate_given_texts`], reading each text through `alloc`, as
+/// [`validate_texts_in`] does.
+pub fn validate_given_texts_in(
+    schema: SchemaRef<'_>,
+    values: &BTreeMap<String, String>,
+    alloc: Alloc,
+) -> Result<(), ValidationError> {
+    for (key, text) in values {
+        let field = resolve_in(schema, key, |k| values.get(k).cloned())?;
+        entry(field, text, alloc).map_err(|refusal| match refusal {
+            ValidationError::BadValue {
+                expected, refusal, ..
+            } => bad(key, expected, refusal),
+            other => other,
+        })?;
     }
     Ok(())
 }

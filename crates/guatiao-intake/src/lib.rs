@@ -162,4 +162,4 @@ pub use screen::{PROVIDER_FORM_KEY, Screen};
 pub mod __private {
     pub use guatiao;
 }
-pub use texts::{validate_texts, validate_texts_in};
+pub use texts::{validate_given_texts, validate_given_texts_in, validate_texts, validate_texts_in};

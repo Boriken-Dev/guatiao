@@ -1004,14 +1004,56 @@ pub(crate) fn arms_refusal(kind: Kind<'_>) -> Option<Refusal> {
     ))
 }
 
-/// Whether a flat key names a secret, following the projection.
+/// Whether a flat key names a secret, or lies under one: what a caller
+/// asks before showing the text stored there.
 ///
-/// Worth a named function rather than `resolve(..).is_sensitive()` for one
-/// reason: an unknown key answers **false**, and that is the wrong default
-/// to arrive at by accident. It is stated here once so a caller does not
-/// have to.
+/// Every field the key passes through is asked
+/// ([`FieldRef::is_secret`]), so `auth.token` is a secret when `auth` is,
+/// whether or not `token` is declared. The schema alone does not say which
+/// arm a store selected, so a member of **any** arm, or of any alternative
+/// of a union, marked secret makes it one.
+///
+/// A key that is declared nowhere and lies under no secret answers
+/// **false**: a caller that does not know what a key is and must not show
+/// a secret asks [`resolve`] first.
 pub fn is_sensitive(schema: SchemaRef<'_>, key: &str) -> bool {
-    resolve(schema, key).is_some_and(|o| o.is_sensitive())
+    if let Some(direct) = schema.find(key) {
+        return secret_along(direct, &[]);
+    }
+    let Some(segments) = path::spelled(key, false) else {
+        return false;
+    };
+    let segments: Vec<Segment<'_>> = segments.into_iter().map(|(segment, _)| segment).collect();
+    segments
+        .split_first()
+        .and_then(|(first, rest)| Some(secret_along(root(schema, first)?, rest)))
+        .unwrap_or(false)
+}
+
+/// Whether `at`, or a field reached from it by `rest`, is a secret.
+fn secret_along(at: FieldRef<'_>, rest: &[Segment<'_>]) -> bool {
+    if at.is_secret() {
+        return true;
+    }
+    let Some((segment, rest)) = rest.split_first() else {
+        return match at.kind() {
+            Kind::Union(any_of) => alternatives(any_of).iter().any(FieldRef::is_secret),
+            _ => false,
+        };
+    };
+    let kind = at.kind();
+    match kind {
+        Kind::Variant { .. } => kind
+            .arms()
+            .flat_map(|arm| arm.fields())
+            .filter(|field| field.key() == name_of(segment))
+            .any(|field| secret_along(field, rest)),
+        Kind::Union(any_of) => alternatives(any_of).into_iter().any(|alternative| {
+            alternative.is_secret()
+                || into(alternative, segment).is_some_and(|field| secret_along(field, rest))
+        }),
+        _ => into(at, segment).is_some_and(|field| secret_along(field, rest)),
+    }
 }
 
 /// The error type a caller of [`unflatten`] sees when an allocation fails.

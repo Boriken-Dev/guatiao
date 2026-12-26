@@ -116,7 +116,9 @@ resolve_in(schema, key, selected) -> Result<FieldRef, ValidationError>
 keys(field) -> Vec<String>                       // its own key and its arms' members'; a container
                                                  // member's leaves are below these, not listed
 split(key) -> Option<(&str, Cow<str>)>           // (owner key, last segment's name)
-is_sensitive(schema, key) -> bool
+is_sensitive(schema, key) -> bool                // the field, or any it lies under, in any arm or
+                                                 // alternative, is `FieldRef::is_secret`; an undeclared key
+                                                 // under no secret is false
 clear_under(&mut store, path)                    // everything AT or UNDER it
 wipe(&mut store)                                 // overwrite every key and text, then empty it
                        // (the C exports run it on the store they build when the value or the
@@ -134,6 +136,10 @@ validate_texts(schema, &BTreeMap<String, String>) -> Result<(), ValidationError>
                        // limit, a payload under no chosen arm `x-variant-tag` (the arm names),
                        // a member its arm does not declare `additionalProperties`
 ```
+
+**A store holding a part** (the options of an address, a command line's flags) is judged by
+`validate_given_texts(schema, &store)`: the same check of every entry, with no required field asked
+for. `_in` forms of both take the allocator each text is read through.
 
 **The grammar**: a `.` is a field, `[0]` a list position **or** a map
 key, `[name]` a map key, `["a.b"]` a map key that would otherwise read
