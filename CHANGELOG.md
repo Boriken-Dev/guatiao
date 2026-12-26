@@ -3041,7 +3041,9 @@ write now.
   null pointer for the zero `Ref` and took one for any value: its glue
   reads the flag from a description, or `//guatiao:nullable` on a header's
   kind, and calls `Call.BorrowNullable`/`Served.BorrowedNullable` for it;
-  `Ref.IsZero()` says no value was given.
+  `Ref.IsZero()` says no value was given. C++ sent a null pointer for an
+  empty `view` and took one for any `view`: a slot spells a nullable value
+  `guatiao::nullable_view`, which the kind check reads from the flag.
   `examples/keeper_library` serves both from Rust.
 - **A kind crate without `std` needs no import for the macros.** What
   `#[guatiao::kind]` and the derives write names every trait and type by

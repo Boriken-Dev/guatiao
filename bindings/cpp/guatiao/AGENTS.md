@@ -338,7 +338,8 @@ the C types they stand for:
 | `std::string_view` | `guatiao_str` | UTF-8, else BAD_VALUE when served |
 | `guatiao::bytes_view` / `bytes_mut` | `guatiao_bytes` / `guatiao_bytes_mut` | `bytes_mut` is the caller's memory, written in place |
 | `bool`, integers, `float`, `double` | themselves | |
-| `view`, `map_view`, `list_view` | `const guatiao_value/map/list *` | borrowed, read-only, for the call |
+| `view`, `map_view`, `list_view` | `const guatiao_value/map/list *` | borrowed, read-only, for the call; an empty `view` given is a null value, what an `Option<T>` argument of a Rust kind reads as `None`, and a null pointer served is refused (NULL) |
+| `nullable_view` | `const guatiao_value *` that may be null | a value that may be none (`nullable` in a description, `Option<&Value>` in Rust): an empty one (`nullable_view()`, `nullptr`) is a null pointer and arrives empty (`has_value()`, `*v`); a `view` of `value::null()` is the null value |
 | `node`, `map_ref`, `list_ref` | `guatiao_value/map/list *` | LENT: the caller's tree for the call, changed in place |
 | `value`, `map`, `list` | `guatiao_value/map/list *` | HANDED OVER: the callee owns it, on every path; a C++ method receives it in the default allocator (the whole tree copied when any part is elsewhere), so it may keep it past the caller's library |
 | `guatiao::object<K>` | `guatiao_object` | an object handed over |
@@ -383,7 +384,7 @@ the other sort (object or not), and any slot missing, undescribed,
 required, optional or sensitive against its description, or whose signature is not
 the one the description spells: lent `node`/`map_ref`/`list_ref`/`lent<K>`,
 handed over `value`/`map`/`list`/`object<K>`, borrowed
-`view`/`map_view`/`list_view`, and the scalar types as `std::int64_t`,
+`view`/`map_view`/`list_view` (`nullable_view` for a `nullable` value), and the scalar types as `std::int64_t`,
 `std::size_t` (`usize`), `std::ptrdiff_t` (`isize`), `float`, `double`.
 Namespace qualifiers are ignored; a `_NAMED` kind is looked up by the name
 it gives, and `object<K>`/`lent<K>` of it spelled by its struct. Relative
