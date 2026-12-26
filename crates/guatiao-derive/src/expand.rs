@@ -3428,19 +3428,8 @@ mod tests {
                     continue;
                 }
                 // Spellings this derive has beyond the vectors it shares
-                // with the other one; `an_annotation_key_starts_with_x_and_is_written_once`,
-                // `a_destination_is_any_change_or_the_origin` and
-                // `tests/schema_doc.rs` in the core crate say what they mean.
-                if [
-                    "write_only",
-                    "annotate",
-                    "rest",
-                    "destination",
-                    "identity",
-                    "secret_name",
-                ]
-                .contains(&key)
-                {
+                // with the other one, covered by this derive and the core's schema tests.
+                if ["write_only", "annotate", "rest"].contains(&key) {
                     continue;
                 }
                 assert!(

@@ -19,6 +19,7 @@
 use std::fs;
 use std::path::Path;
 
+use guatiao::schema::Destination;
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
 use guatiao::{Alloc, Schema, Value};
 use serde_json::json;
@@ -252,6 +253,32 @@ fn render() -> String {
                 "        assert_eq!(sensitive(&d), {});\n",
                 strings(list)
             ));
+        }
+        for (key, want) in expect
+            .get("destinations")
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            let mode = match want.as_str().unwrap() {
+                "any" => "Any",
+                "origin" => "Origin",
+                other => panic!("unknown destination mode: {other}"),
+            };
+            out.push_str(&format!(
+                "        assert_eq!(field(&d, {}).destination(), Some(Destination::{mode}));\n",
+                literal(key)
+            ));
+        }
+        for mark in ["identity", "secret_name"] {
+            if let Some(keys) = expect.get(mark) {
+                for key in keys.as_array().unwrap() {
+                    out.push_str(&format!(
+                        "        assert!(field(&d, {}).is_{mark}());\n",
+                        literal(key.as_str().unwrap())
+                    ));
+                }
+            }
         }
         if let Some(list) = expect.get("names") {
             out.push_str(&format!(
@@ -1066,6 +1093,78 @@ mod case_75_default_on_a_struct_takes_absent_fields_from_default {
 #[test]
 fn case_75_default_on_a_struct_takes_absent_fields_from_default() {
     case_75_default_on_a_struct_takes_absent_fields_from_default::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod case_80_a_destination_counts_every_change {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[schema(destination)] host: String }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(field(&d, "host").destination(), Some(Destination::Any));
+    }
+}
+
+#[test]
+fn case_80_a_destination_counts_every_change() {
+    case_80_a_destination_counts_every_change::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod case_81_a_uri_destination_counts_origin_changes {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[schema(destination = "origin", format = "uri")] url: String }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(field(&d, "url").destination(), Some(Destination::Origin));
+    }
+}
+
+#[test]
+fn case_81_a_uri_destination_counts_origin_changes() {
+    case_81_a_uri_destination_counts_origin_changes::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod case_82_an_identity_names_a_list_element {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[schema(identity)] name: String }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert!(field(&d, "name").is_identity());
+    }
+}
+
+#[test]
+fn case_82_an_identity_names_a_list_element() {
+    case_82_an_identity_names_a_list_element::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod case_83_a_secret_name_refers_to_a_stored_secret {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[schema(secret_name)] account: String }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert!(field(&d, "account").is_secret_name());
+    }
+}
+
+#[test]
+fn case_83_a_secret_name_refers_to_a_stored_secret() {
+    case_83_a_secret_name_refers_to_a_stored_secret::check();
 }
 
 // END GENERATED

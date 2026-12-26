@@ -537,6 +537,40 @@
       "item": "{derive} #[map(default, transparent)] struct S { a: u8 }",
       "guatiao": {"refuse": "that is not `#[map(transparent)]`"},
       "coqui_builder": {"refuse": "that is not `#[map(transparent)]`"}
+    },
+    {
+      "name": "a destination counts every change",
+      "item": "{derive} struct S { #[schema(destination)] host: String }",
+      "guatiao": "accept",
+      "coqui_builder": "accept",
+      "expect": {"destinations": {"host": "any"}}
+    },
+    {
+      "name": "a URI destination counts origin changes",
+      "item": "{derive} struct S { #[schema(destination = \"origin\", format = \"uri\")] url: String }",
+      "guatiao": "accept",
+      "coqui_builder": "accept",
+      "expect": {"destinations": {"url": "origin"}}
+    },
+    {
+      "name": "an identity names a list element",
+      "item": "{derive} struct S { #[schema(identity)] name: String }",
+      "guatiao": "accept",
+      "coqui_builder": "accept",
+      "expect": {"identity": ["name"]}
+    },
+    {
+      "name": "a secret name refers to a stored secret",
+      "item": "{derive} struct S { #[schema(secret_name)] account: String }",
+      "guatiao": "accept",
+      "coqui_builder": "accept",
+      "expect": {"secret_name": ["account"]}
+    },
+    {
+      "name": "an unknown destination mode is refused",
+      "item": "{derive} struct S { #[schema(destination = \"path\")] url: String }",
+      "guatiao": {"refuse": "host or port. There is no other."},
+      "coqui_builder": {"refuse": "host or port. There is no other."}
     }
   ]
 }

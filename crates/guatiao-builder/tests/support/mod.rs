@@ -92,6 +92,7 @@ pub enum Credential {
     /// A user and a password.
     #[schema(title = "Password")]
     Password {
+        #[schema(secret_name)]
         user: String,
         #[schema(sensitive)]
         password: String,
@@ -102,10 +103,19 @@ pub enum Credential {
     Anonymous,
 }
 
+#[derive(Describe, ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
+pub struct Relay {
+    #[schema(identity)]
+    pub name: String,
+    #[schema(destination = "origin", format = "uri")]
+    pub endpoint: Option<String>,
+}
+
 /// Every shape the two derives share.
 #[derive(Describe, ToValue, FromValue, Schema, Debug, Clone, PartialEq)]
 pub struct Everything {
     /// Where to connect.
+    #[schema(destination)]
     pub host: String,
     #[map(default = 8080)]
     pub port: u16,
@@ -119,6 +129,7 @@ pub struct Everything {
     pub common: Common,
     #[schema(min_items = 1, max_items = 4)]
     pub ports: Vec<u16>,
+    pub relays: Vec<Relay>,
     pub env: BTreeMap<String, String>,
     #[map(default = Level::Warning)]
     pub level: Level,
@@ -174,6 +185,10 @@ pub fn everything() -> Everything {
             retries: 7,
         },
         ports: vec![80, 443],
+        relays: vec![Relay {
+            name: "primary".into(),
+            endpoint: Some("https://example.org/api".into()),
+        }],
         env: BTreeMap::from([("A".into(), "1".into()), ("B".into(), "2".into())]),
         level: Level::On,
         codec: Codec::Other("vp9".into()),

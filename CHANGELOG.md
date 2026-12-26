@@ -36,6 +36,7 @@ write now.
   has `destinations_changed` spelled its own way.
   `guatiao-source-remote`'s settings mark what decides who receives their
   `key` and `token`.
+  `guatiao-builder` carries the same marks into schemas from coqui-builder descriptions.
 - `Value::same_pairs` and `Map::same_pairs`: whether two hold the same pairs
   whatever order the keys come in, at every depth. `==` counts the order, and
   a trip through JSON, a page or a language with sorted maps may change it.

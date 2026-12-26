@@ -65,10 +65,11 @@ One to one with the description:
 
 A field is `required` as the description says, and its `default` is the default's text through
 `text::to_value_in` (a list's default is its items). Its notes become `title`, `description`,
-`x-sensitive` with `writeOnly`, `readOnly`, `deprecated`, `examples`, `minLength`,
+`x-sensitive` with `writeOnly`, `x-destination` (`true` or `"origin"`), `x-identity`,
+`x-secret-name`, `readOnly`, `deprecated`, `examples`, `minLength`,
 `maxLength`, `minItems`, `maxItems`, `pattern`, `format`, `multipleOf` and `x-section`,
 `x-order`, `x-advanced`. A type's own doc comment is the description of every field of that
-type. A secret by itself (a `Secret`, an item of a list of them) marks its kind.
+type. A standalone description puts its secret and destination marks on the kind.
 
 `schema_in` writes the document as `Schema::schema_in` does for a derived type: the dialect,
 `type: "object"`, the kind's keys, `properties`.

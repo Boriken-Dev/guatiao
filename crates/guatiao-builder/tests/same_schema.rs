@@ -9,6 +9,7 @@
 mod support;
 
 use coqui_builder::Describe;
+use guatiao::schema::{Bound, SchemaRef, UnredactError, unredact};
 use guatiao::{Alloc, Schema, Value};
 use guatiao_builder::{kind_in, schema};
 use support::*;
@@ -56,6 +57,35 @@ fn each_part_alone() {
     same_kind::<Level>("Level");
     same_kind::<Codec>("Codec");
     same_kind::<Name>("Name");
+}
+
+#[test]
+fn a_stored_password_stays_with_its_described_host() {
+    #[derive(Describe)]
+    struct Login {
+        #[schema(destination)]
+        host: String,
+        #[schema(sensitive)]
+        password: String,
+    }
+
+    let document = schema(&Login::description()).unwrap();
+    let schema = SchemaRef::new(&document).unwrap();
+    let stored = parse(r#"{"host":"example.org","password":"stored password"}"#);
+    let changed = parse(r#"{"host":"other.example","password":"****"}"#);
+    let unchanged = parse(r#"{"host":"example.org","password":"****"}"#);
+
+    assert_eq!(
+        unredact(schema, &changed, &stored, "****"),
+        Err(UnredactError::Refused(vec![Bound {
+            key: "password".into(),
+            by: Some("host".into()),
+        }]))
+    );
+    assert_eq!(
+        unredact(schema, &unchanged, &stored, "****").unwrap(),
+        stored
+    );
 }
 
 #[derive(Describe, guatiao::ToValue, guatiao::FromValue, Schema)]

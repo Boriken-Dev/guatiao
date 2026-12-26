@@ -17,7 +17,8 @@
 //!
 //! A field is `required` as the description says, its `default` is the default's text through
 //! [`crate::text::to_value_in`], and its notes become `title`, `description`, `x-sensitive`
-//! and `writeOnly`, `readOnly`, `deprecated`, `examples`, the bounds and
+//! and `writeOnly`, `x-destination`, `x-identity`, `x-secret-name`, `readOnly`,
+//! `deprecated`, `examples`, the bounds and
 //! `x-section`, `x-order` and `x-advanced`.
 
 use alloc::string::ToString;
@@ -26,7 +27,7 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddr
 use std::path::PathBuf;
 
 use coqui_builder::Description;
-use coqui_builder::describe::{Field, Kind, LeafInfo, Notes};
+use coqui_builder::describe::{Destination, Field, Kind, LeafInfo, Notes};
 use guatiao::schema::{ArmBuilder, Extras, FieldBuilder, KindBuilder, vocab};
 use guatiao::{Alloc, Map, Number, Schema, Text, Value, ValueError};
 
@@ -41,15 +42,28 @@ const PROBE: &str = "\u{1}guatiao-builder-probe";
 
 /// The kind a description describes.
 pub fn kind_in(description: &Description, alloc: Alloc) -> KindBuilder {
-    let kind = plain_kind(description, alloc);
+    let mut kind = plain_kind(description, alloc);
+    let notes = description.notes();
     // A secret by itself (a `Secret`, an item of a list of them) marks its own kind; a field
     // marks the field instead.
-    let kind = if description.notes().sensitive {
-        kind.sensitive()
-    } else {
-        kind
+    if notes.sensitive {
+        kind = kind.sensitive();
+    }
+    kind = match notes.destination {
+        Some(Destination::Origin) => kind.extra(
+            vocab::X_DESTINATION,
+            Text::new_in(alloc, vocab::DESTINATION_ORIGIN).map(Value::from),
+        ),
+        Some(_) => kind.option(vocab::X_DESTINATION, true),
+        None => kind,
     };
-    bounded(kind, description.notes())
+    if notes.identity {
+        kind = kind.option(vocab::X_IDENTITY, true);
+    }
+    if notes.secret_name {
+        kind = kind.option(vocab::X_SECRET_NAME, true);
+    }
+    bounded(kind, notes)
 }
 
 /// The kind of a description before its notes' shape keywords are chained on.
@@ -225,6 +239,17 @@ fn field_in(field: &Field, alloc: Alloc) -> FieldBuilder {
     }
     if notes.sensitive {
         built = built.sensitive();
+    }
+    built = match notes.destination {
+        Some(Destination::Origin) => built.destination_origin(),
+        Some(_) => built.destination(),
+        None => built,
+    };
+    if notes.identity {
+        built = built.identity();
+    }
+    if notes.secret_name {
+        built = built.secret_name();
     }
     if notes.read_only {
         built = built.read_only();
