@@ -87,6 +87,9 @@ class FieldSchema {
   /// `readOnly`: shown, never edited.
   bool get readOnly => node['readOnly'] == true;
 
+  /// `deprecated`: shown only while it holds something, and marked.
+  bool get deprecated => node['deprecated'] == true;
+
   Object? get defaultValue => node['default'];
   bool get hasDefault => node.containsKey('default');
 

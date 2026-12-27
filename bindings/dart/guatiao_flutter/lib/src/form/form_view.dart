@@ -521,9 +521,14 @@ class _FormContext {
   /// The words everything is drawn with: the model's.
   FormWords get words => model.words;
 
+  /// What the field at [path] is called over its control: [nameOf], marked
+  /// while it is deprecated.
+  String titleOf(String path, FieldSchema schema) =>
+      titleOfField(words, path, schema);
+
   /// What the field at [path] is called: the app's title for it, else its
   /// schema's.
-  String titleOf(String path, FieldSchema schema) =>
+  String nameOf(String path, FieldSchema schema) =>
       words.textOf(path, schema)?.title ?? schema.title;
 
   /// How the field at [path] is explained: the app's help for it, else

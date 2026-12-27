@@ -58,6 +58,10 @@ class FormWords {
   /// default as the field shows a value.
   String defaultIs(String shown) => 'Default: $shown';
 
+  /// The title of a `deprecated` field.
+  String deprecatedTitle(String title) =>
+      title.isEmpty ? 'Deprecated' : '$title (deprecated)';
+
   /// A boolean default, as [defaultIs] shows it.
   String get switchedOn => 'on';
   String get switchedOff => 'off';

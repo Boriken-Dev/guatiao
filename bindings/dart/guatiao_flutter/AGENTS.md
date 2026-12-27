@@ -183,7 +183,7 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   entry or a member in it), and the library's English sentence, which
   never quotes the value. English answers `Expects <expected>.`, else the
   sentence. `needed(field)` words a required field with no value.
-- The rest: `requiredTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
+- The rest: `requiredTitle`, `deprecatedTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
   `number`, `several`, `notSet`, `trueChoice`, `falseChoice`,
   `notOffered`, `none`, `byDefault`, `custom`, `moreSettings`,
   `secretHeld`, `reveal`, `conceal`, `copy`, `clearSecret`, `keepSecret`,
@@ -387,7 +387,8 @@ another; which settings those are is known once the provider is chosen.
 - `FieldSchema(node)` reads a JSON Schema node: `node`, `isBool`,
   `isInteger`, `isNumber`, `isText`, `isList`, `isObject`, `isBytes`,
   `isAny`, `hasMembers`, `isOpenMap`, `title`, `description`, `format`,
-  `section`, `order`, `advanced`, `sensitive`, `readOnly`, `defaultValue`,
+  `section`, `order`, `advanced`, `sensitive`, `readOnly`, `deprecated`,
+  `defaultValue`,
   `hasDefault`, `minimum` and `maximum` (a `num` or a `BigInt`), `hasRange`,
   `contentEncoding`, `contentMediaType`, `isBase64`, `requiredKeys`,
   `choices`, `suggestions`, `labelOf(value)`, `arms`, `numberArm`,
@@ -410,8 +411,13 @@ another; which settings those are is known once the provider is chosen.
   `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`,
   `minItems`, `maxItems`, `uniqueItems`, `default`, `title`, `description`,
   `required`, `items`, `properties`, `additionalProperties`,
-  `x-sensitive`/`writeOnly`, `readOnly`, `contentEncoding`,
+  `x-sensitive`/`writeOnly`, `readOnly`, `deprecated`, `contentEncoding`,
   `contentMediaType`, `x-section`, `x-order`, `x-advanced`.
+- A `deprecated` field is shown while it holds something other than `null`,
+  is required, is held by a host or was written in this form (emptying it
+  does not take it away under the person's hands), its title marked by
+  `FormWords.deprecatedTitle`; else `isVisible` is `false` for it. A `null`
+  it holds stays in `shownValue()`.
 - From the form: `widget` (`radio`, `checkbox`, `slider`, `textarea`,
   `password`, `dialog`), `placeholder`, `unit`, `visibleWhen`, sections.
 - A sensitive writable field is a password field, never pre-filled, with a

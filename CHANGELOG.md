@@ -14,6 +14,8 @@ write now.
 
 ### Added
 
+- `guatiao_flutter` shows a `deprecated` field only while it holds something,
+  and marks it.
 - A Flutter form opens at a field (`IntakeFormView(initialFocusPath:)`) or
   goes to one later (`FormFocusController.focusField`), opening what is
   folded around it.

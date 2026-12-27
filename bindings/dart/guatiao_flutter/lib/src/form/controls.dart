@@ -2031,7 +2031,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                       },
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: words.addTo(form.titleOf(path, widget.schema)),
+                  labelText: words.addTo(form.nameOf(path, widget.schema)),
                   hintText: form.placeholderOf(path, items, widget.hints),
                   suffixText: isNumber
                       ? form.unitOf(path, items, widget.hints)
@@ -2164,7 +2164,7 @@ class _ListOfGroups extends StatelessWidget {
             owner: path,
             schema: items,
             position: at,
-            title: form.words.entry(form.titleOf(path, schema), at + 1),
+            title: form.words.entry(form.nameOf(path, schema), at + 1),
             lock: form.removeLock(path, at, ids.length),
             onRemove: editable ? () => model.removeFromList(path, at) : null,
             moves: ids.length > 1,
@@ -2187,7 +2187,7 @@ class _ListOfGroups extends StatelessWidget {
                   ? () => model.addToList(path, form.entryBegun(slot))
                   : null,
               icon: const Icon(Icons.add),
-              label: Text(form.words.addTo(form.titleOf(path, schema))),
+              label: Text(form.words.addTo(form.nameOf(path, schema))),
             ),
           ),
         ),
@@ -2485,7 +2485,7 @@ class _MapOfValues extends StatelessWidget {
         _NewKey(
           form: form,
           path: path,
-          label: form.words.newKey(form.titleOf(path, schema)),
+          label: form.words.newKey(form.nameOf(path, schema)),
           onAdd: editable
               ? (path, key) => model.addToMap(path, key, _blank(values))
               : null,
@@ -2627,7 +2627,7 @@ class _MapOfGroups extends StatelessWidget {
         _NewKey(
           form: form,
           path: path,
-          label: form.words.newKey(form.titleOf(path, schema)),
+          label: form.words.newKey(form.nameOf(path, schema)),
           onAdd: editable
               ? (path, key) => model.mapKeys(path).contains(key)
                     ? model.addToMap(path, key)

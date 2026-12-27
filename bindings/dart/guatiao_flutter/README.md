@@ -89,6 +89,8 @@ is shown with, and the value being filled in kept as a guatiao value.
   Suggestions show on OK, an arrow into a list or a map lands in a box or a
   row and not on a button that adds or removes, and Left leaves an empty
   box.
+- **Deprecated**: a field the schema marks `deprecated` is shown only while
+  it holds something, and says so after its title.
 - **What an empty field is called**: `FieldText.unset`, from
   `FormWords.textOf`, names a field holding nothing wherever the form says
   so, its default's text included.

@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A field the schema marks `deprecated` is shown only while it holds
+  something (or is required), with "(deprecated)" after its title
+  (`FormWords.deprecatedTitle`). One emptied in the form stays until the
+  form is opened again. `FieldSchema.deprecated`.
 - `IntakeFormView(initialFocusPath:)` opens a form at a field, and
   `FormFocusController.focusField(path)` goes to one later, as to the field
   an error names: the folds, entries and dialogs around it open, it is

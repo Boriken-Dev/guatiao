@@ -467,7 +467,59 @@ class FormModel extends ChangeNotifier {
   /// Whether [key] of what is at [path] shows now, by what it holds.
   ///
   /// A member of a part standing beside a field is hidden with that field.
-  bool isVisible(String path, String key, [FieldSchema? at]) {
+  /// A `deprecated` field holding nothing is hidden, unless it is required
+  /// or was written since the start: one being emptied stays.
+  bool isVisible(String path, String key, [FieldSchema? at]) =>
+      _shownBy(path, key, at) && !_leftBehind(path, key, at);
+
+  bool _leftBehind(String path, String key, FieldSchema? at) {
+    final (full, declared, required) = _declared(path, key, at);
+    return declared?.deprecated == true &&
+        !required &&
+        _isNothing(_at(full)) &&
+        !_held.any((held) => isAtOrUnder(held, full)) &&
+        !_touched.any((written) => isAtOrUnder(written, full));
+  }
+
+  static bool _isNothing(guatiao.Ref? held) =>
+      held == null ||
+      held.tag == guatiao.Tag.absent ||
+      held.tag == guatiao.Tag.nullValue;
+
+  /// The path of [key] (a member, or `owner.member` for a variant's) of
+  /// what is at [path], its schema and whether it is required.
+  (String, FieldSchema?, bool) _declared(
+    String path,
+    String key,
+    FieldSchema? at,
+  ) {
+    final found = at ?? (path.isEmpty ? schema : field(path));
+    final scope = found?.hasMembers == true ? found : found?.memberArm;
+    if (scope == null) return (_join(path, key), null, false);
+    final member = _memberOf(path, scope, key);
+    if (member != null) {
+      return (memberPath(path, key), member.schema, member.required);
+    }
+    if (parsePath(key) case [
+      KeyStep(key: final owner),
+      KeyStep(key: final member),
+    ]) {
+      final variant = scope.member(owner);
+      final arm = variant?.variantArm(
+        variantName(memberPath(path, owner), variant),
+      );
+      if (arm != null) {
+        return (
+          _join(path, key),
+          arm.schema.member(member),
+          arm.schema.requiredKeys.contains(member),
+        );
+      }
+    }
+    return (_join(path, key), null, false);
+  }
+
+  bool _shownBy(String path, String key, FieldSchema? at) {
     final beside = _beside(path, key);
     if (beside != null) {
       final last = parsePath(beside.$1).last;
@@ -947,7 +999,7 @@ class FormModel extends ChangeNotifier {
       hints: hints(visit.scopePath, visit.relative, visit.scopeSchema),
       required: visit.required,
       enabled: !declared.readOnly,
-      title: text?.title ?? declared.title,
+      title: titleOfField(words, visit.path, declared),
       help: text?.help ?? declared.description,
       problem: _issues[visit.path],
       note: null,
@@ -1878,6 +1930,8 @@ class FormModel extends ChangeNotifier {
       for (final visit in _walk()) {
         if (!visit.hidden) continue;
         hidden.add(visit.path);
+        // Hidden for holding nothing: a null stays as it was written.
+        if (visit.declared.deprecated && _isNothing(_at(visit.path))) continue;
         if (_underHeld(visit.path)) continue;
         if (_prune(copy, visit.path, visit.schema, secret: visit.secret)) {
           continue;
@@ -2806,6 +2860,13 @@ void hearTyping(FormModel model, void Function() heard, void Function() hear) {
 /// show (`held`); for the view, which draws such a field as a secret.
 bool isHeldPath(FormModel model, String path) =>
     model._held.any((held) => isAtOrUnder(held, path));
+
+/// What the field at [path] is called: the app's title for it, else its
+/// schema's, marked while it is deprecated.
+String titleOfField(FormWords words, String path, FieldSchema schema) {
+  final title = words.textOf(path, schema)?.title ?? schema.title;
+  return schema.deprecated ? words.deprecatedTitle(title) : title;
+}
 
 /// Whether a host holds the whole field at [path]: now, and nothing was
 /// written over it.
