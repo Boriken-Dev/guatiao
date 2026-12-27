@@ -19,8 +19,40 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted, initialFocusPath, onInitialFocusResult,
-focusController})` draws a `FormModel`; put it in a scrollable.
+focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
+- `copySecret(context, text)` (`typedef CopySecret = Future<void>
+  Function(BuildContext context, String text)`; `null`, the default, copies
+  a secret as any text is) takes every copy and cut of a secret's box in
+  place of the clipboard:
+  - by the copy button of a read-only secret, shown or hidden (`text` is the
+    whole secret), and, of what is selected while the box shows it, by the
+    copy and cut keys, the menu, a screen reader's copy and cut, and in a
+    browser the input element's `copy` and `cut` events;
+  - in every box holding a secret: a field, shown or read-only, a list's add
+    box, a map's entry, a union's text arm, one with choices or suggestions
+    (never hidden). A hidden box gives nothing to copy; a field that is no
+    secret is untouched.
+  - `context` is the field's. Write the clipboard before awaiting anything: a
+    browser allows it only while it handles the person's action.
+  - A cut takes out what was selected when it began, once the future
+    completes, and nothing where the text up to its end has changed since.
+  - A future that fails leaves the text, writes nothing to the clipboard and
+    goes to `FlutterError.onError` (library `guatiao_flutter`) with the error
+    as thrown: keep the secret out of it.
+  - A secret's menu then has cut, copy, paste and select all and nothing else
+    the system offers (share, search, look up, another app's actions).
+  - In a browser the right-click menu is the browser's own, listing what the
+    browser lists (a search among them), unless the app calls
+    `BrowserContextMenu.disableContextMenu()`; its copy and cut reach the
+    callback either way. A box focused while it is revealed stays a password
+    input there, which raises no event: the keys (Ctrl, or ⌘ on Apple, with
+    C or X) are heard, and the browser's menu offers no copy.
+  - Not reached: what Flutter's engine writes to the clipboard itself, for a
+    soft keyboard's Copy or Cut key on Android and iOS, and for iOS's
+    three-finger gestures.
+- Every box holding a secret has `enableSuggestions: false` and
+  `autocorrect: false`, with or without `copySecret`.
 - `initialFocusPath`: goes to that field or entry, as `focusField` does,
   once, when the view opens on its model; a later value of it moves nothing.
   It takes the focus from no text box. `onInitialFocusResult(bool)` hears
@@ -156,8 +188,9 @@ focusController})` draws a `FormModel`; put it in a scrollable.
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
-- Typedefs `FormProseBuilder`, `ChoicesFor`, `EntryBuilder`, `FieldBuilder`, `FieldFrame`,
-  `FieldSubmitted`, `NewEntry`, `PickBytes`, `SaveBytes`.
+- Typedefs `FormProseBuilder`, `ChoicesFor`, `CopySecret`, `EntryBuilder`,
+  `FieldBuilder`, `FieldFrame`, `FieldSubmitted`, `NewEntry`, `PickBytes`,
+  `SaveBytes`.
 
 ### `FormWords`
 

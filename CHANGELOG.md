@@ -20,6 +20,9 @@ write now.
   path also without list positions and map keys. `FormWords.textOf` takes
   that second path, and `FormModel.words` may be set on an open form. Its
   suggestions are listed by their labels when none has a detail.
+- `guatiao_flutter`'s `IntakeFormView(copySecret:)` lets the application say
+  how a revealed secret is copied: every copy and cut of a secret's box goes
+  to it in place of the clipboard.
 - `guatiao_flutter` offers the names of a map with a fixed set of them
   (`propertyNames`), those not used yet, in place of a box to type one in.
 - `guatiao_flutter` shows a `deprecated` field only while it holds something,

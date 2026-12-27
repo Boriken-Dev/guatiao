@@ -255,6 +255,30 @@ what `newEntry` answers, and a field holding nothing is called what
 `FieldText.unset` says. The package's own `AGENTS.md` lists every
 parameter.
 
+A secret, once revealed, is copied as any text is: it stays in the clipboard's
+history and nothing clears it. An app that would keep it otherwise gives the
+view a `copySecret`, and brings its own clipboard:
+
+```dart
+IntakeFormView(
+  model: model,
+  // Call the clipboard before awaiting anything: a browser allows it only
+  // while it handles the person's action.
+  copySecret: (context, text) => myClipboard.writeSecret(text),
+)
+```
+
+It takes every copy and cut of a secret's box, by the read-only field's copy
+button, the keys, the menu, a screen reader and, in a browser, the input
+element's own events, and a secret's menu then offers cut, copy, paste and
+select all alone. A cut takes the text out once the future completes; when it
+fails, the text stays, nothing reaches the clipboard, and
+`FlutterError.onError` hears the failure, so keep the secret out of the error.
+In a browser the right-click menu is the browser's own unless the app calls
+`BrowserContextMenu.disableContextMenu()`. What Flutter's engine writes to the
+clipboard itself does not pass through the app: a soft keyboard's Copy or Cut
+key on Android and iOS, and iOS's three-finger gestures.
+
 The whole form can be gone through with arrows and OK alone, as with a
 remote: suggestions open on OK, and an arrow into a list or a map lands in
 a box or an entry, not on a button that adds or removes.

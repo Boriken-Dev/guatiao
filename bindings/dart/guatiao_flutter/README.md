@@ -63,6 +63,12 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **Secrets**: a sensitive writable field is a password field with a reveal
   toggle for what is typed in it; a sensitive read-only one is masked, with
   a reveal toggle and a copy action; sensitive lists mask every held entry.
+- **Copying a secret**: a revealed secret is copied as any text is, unless
+  the app gives `IntakeFormView(copySecret:)`, which takes every copy and cut
+  of a secret's box (button, keys, menu, screen reader, browser) in place of
+  the clipboard, so the app may keep it out of the history and clear it. The
+  package brings no clipboard of its own; `AGENTS.md` says what the callback
+  does not reach.
 - **Bytes**: the app supplies `onPickBytes` and `onSaveBytes`; the view
   shows a length and the `contentMediaType`.
 - **Unavailable**: `unavailable` and `unavailableChoices` grey out a field

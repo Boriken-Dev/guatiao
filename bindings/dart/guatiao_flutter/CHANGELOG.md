@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(copySecret:)` (`CopySecret`) takes every copy and cut of a
+  secret's box in place of the clipboard: the read-only secret's button, the
+  keys, the menu, a screen reader's actions and, in a browser, the input
+  element's own events. A secret's menu then offers cut, copy, paste and
+  select all alone. Depends on `cupertino_ui` and `web`.
+- A secret's box with suggestions or choices, or one taking a number or a
+  word, takes no suggestions from the keyboard, as the other secret boxes do.
 - `FormWords.sectionOf`, `choiceOf` and `armOf` word a section's title and
   help, a choice's label and detail wherever it is shown, and a variant's or
   union's arm (`SectionText`, `ChoiceText`); `FieldText.mediaType` words a
