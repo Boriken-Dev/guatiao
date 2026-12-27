@@ -1020,7 +1020,7 @@ class _Control extends StatelessWidget {
           ? _RadioChoice(form, path, schema, required)
           : _Choice(form, path, schema, required);
     } else if (choices != null) {
-      control = _Picker(form, path, schema, choices);
+      control = _Picker(form, path, schema, choices, required);
     } else if (schema.suggestions case final offered?) {
       control = _Picker(
         form,
@@ -1031,6 +1031,7 @@ class _Control extends StatelessWidget {
           open: true,
           labels: {for (final value in offered) value: schema.labelOf(value)},
         ),
+        required,
       );
     } else if (widget == 'slider' &&
         (schema.isInteger || schema.isNumber) &&

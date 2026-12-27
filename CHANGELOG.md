@@ -3113,6 +3113,8 @@ write now.
   placeholder; where nothing stored paired with it (a renamed entry, two
   edited at once) the placeholder was kept as its value. It is refused now,
   as a secret is. A described text equal to the placeholder is still a text.
+- `guatiao_flutter` marks a required field with `choicesFor` or `examples` as
+  required.
 - **A kind's argument may be written `_name`**, as a default body that does
   not use it writes it: `#[guatiao::kind]` generated names rustc warned
   about (`non_snake_case`). Its description says `name`.

@@ -923,12 +923,13 @@ class _RadioChoice extends StatelessWidget {
 /// the schema offers (`examples`): a choice when the list is complete, a
 /// box with suggestions when it cannot be.
 class _Picker extends StatefulWidget {
-  const _Picker(this.form, this.path, this.schema, this.choices);
+  const _Picker(this.form, this.path, this.schema, this.choices, this.required);
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldChoices choices;
+  final bool required;
 
   @override
   State<_Picker> createState() => _PickerState();
@@ -1042,7 +1043,7 @@ class _PickerState extends State<_Picker> {
         key: form.keyAt('form-field-', path),
         isExpanded: true,
         initialValue: stored ?? '',
-        decoration: _decoration(form, path, schema),
+        decoration: _decoration(form, path, schema, required: widget.required),
         selectedItemBuilder: (context) => [
           Text(none, overflow: TextOverflow.ellipsis),
           for (final value in values)
@@ -1124,12 +1125,14 @@ class _PickerState extends State<_Picker> {
                           form,
                           path,
                           schema,
+                          required: widget.required,
                           hint: _defaultHint(form, path, schema),
                         )
                       : _decoration(
                           form,
                           path,
                           schema,
+                          required: widget.required,
                           hint: _defaultHint(form, path, schema),
                         ).copyWith(errorText: refused),
                   // A held unavailable choice is locked, and an unavailable

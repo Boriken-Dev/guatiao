@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A required field whose choices the app gives (`choicesFor`), or with
+  `examples`, says that it is required, as every other text field does.
 - List add boxes and map new-key boxes take their text on leaving the
   field. `FormModel.commitPendingEntries()` takes it on Save and names
   any entries still awaiting correction. The model keeps the text while
