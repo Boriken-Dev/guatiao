@@ -14,6 +14,7 @@
 //! ```
 
 #![cfg(feature = "provider")]
+#![deny(warnings)]
 
 use std::path::PathBuf;
 
@@ -41,8 +42,7 @@ pub trait Desk: Send + Sync {
     fn label(&self) -> String;
     /// Reads with a clerk to ask.
     #[guatiao(since = 1)]
-    fn read(&self, what: Reading, clerk: &dyn Clerk) -> Result<Reading, ProviderError> {
-        let _ = (what, clerk);
+    fn read(&self, _what: Reading, _clerk: &dyn Clerk) -> Result<Reading, ProviderError> {
         Err(ProviderError::new(
             Status::GUATIAO_ERR_UNSUPPORTED,
             "this desk does not read",

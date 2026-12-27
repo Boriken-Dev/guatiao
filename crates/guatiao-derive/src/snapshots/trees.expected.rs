@@ -314,7 +314,7 @@ impl ::guatiao::library::Kind for dyn Trees {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Trees {}
-#[allow(clippy::needless_question_mark, clippy::redundant_closure_call)]
+#[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Trees for ::guatiao::library::Remote<dyn Trees> {
     fn map_in(&self, name: &str, alloc: ::guatiao::Alloc) -> Result<Map, ProviderError> {
         let __alloc = alloc;

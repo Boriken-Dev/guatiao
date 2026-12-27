@@ -252,7 +252,7 @@ impl ::guatiao::library::Kind for dyn Moves {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Moves {}
-#[allow(clippy::needless_question_mark, clippy::redundant_closure_call)]
+#[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Moves for ::guatiao::library::Remote<dyn Moves> {
     fn keep(&self, v: Value, name: &str, m: Map) -> Result<i64, ProviderError> {
         let __f: unsafe extern "C" fn(

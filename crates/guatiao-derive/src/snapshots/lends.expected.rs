@@ -245,7 +245,7 @@ impl ::guatiao::library::Kind for dyn Lends {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Lends {}
-#[allow(clippy::needless_question_mark, clippy::redundant_closure_call)]
+#[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Lends for ::guatiao::library::Remote<dyn Lends> {
     fn check(&self, config: &mut Map) -> Result<bool, ProviderError> {
         let __f: unsafe extern "C" fn(

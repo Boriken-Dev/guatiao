@@ -3080,6 +3080,9 @@ write now.
 
 ### Fixed
 
+- **A kind's argument may be written `_name`**, as a default body that does
+  not use it writes it: `#[guatiao::kind]` generated names rustc warned
+  about (`non_snake_case`). Its description says `name`.
 - Flutter forms take text from list add boxes and map new-key boxes on
   leaving the field. `FormModel.commitPendingEntries()` takes it on Save
   and reports refused entries by path. The text is kept while the box is

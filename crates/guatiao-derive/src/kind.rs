@@ -2212,7 +2212,7 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
 
         #table_for
 
-        #[allow(clippy::needless_question_mark, clippy::redundant_closure_call)]
+        #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
         impl #trait_ident for ::guatiao::library::Remote<dyn #trait_ident> {
             #(#proxies)*
 
@@ -2325,9 +2325,26 @@ fn scalar_name(ty: &Type) -> String {
     last_ident(ty).map_or_else(|| strip(&quote!(#ty)), |i| i.to_string())
 }
 
-fn describe_arg(json: &mut Json, arg: &ArgPlan) {
+/// An argument's name in a description: without the underscores Rust puts
+/// before the name of one a default body does not use, unless another
+/// argument has that name.
+fn described_name(arg: &ArgPlan, args: &[ArgPlan]) -> String {
+    let name = arg.ident.unraw().to_string();
+    let bare = name.trim_start_matches('_');
+    let taken = args.iter().any(|a| {
+        a.ident != arg.ident && a.ident.unraw().to_string().trim_start_matches('_') == bare
+    });
+    let names = bare.starts_with(|c: char| !c.is_ascii_digit());
+    if names && !taken {
+        bare.to_string()
+    } else {
+        name
+    }
+}
+
+fn describe_arg(json: &mut Json, arg: &ArgPlan, args: &[ArgPlan]) {
     json.text("{\"name\":");
-    json.string(&arg.ident.unraw().to_string());
+    json.string(&described_name(arg, args));
     json.text(",\"type\":");
     let tree = |json: &mut Json, ty: &str, pass: &str| {
         json.text(&format!("\"{ty}\",\"pass\":\"{pass}\""));
@@ -2446,7 +2463,7 @@ fn description_fn(
             if j > 0 {
                 json.text(",");
             }
-            describe_arg(&mut json, arg);
+            describe_arg(&mut json, arg, &m.args);
         }
         json.text("]");
         describe_answer(&mut json, &m.ret);
@@ -4723,6 +4740,19 @@ mod tests {
         );
         assert!(!out.contains("GENERATION"), "{out}");
         assert!(!out.contains("generations"), "{out}");
+    }
+
+    /// An argument a default body does not use is described without its
+    /// underscore, and keeps it where another has the name.
+    #[test]
+    fn an_unused_argument_is_described_by_its_name() {
+        let out = expand_str(
+            "",
+            "trait T: Send + Sync { fn a(&self, _x: u64, y: u64); fn b(&self, _x: u64, x: u64); }",
+        )
+        .expect("a kind");
+        let named = |name: &str| out.matches(&format!(r#"\"name\":\"{name}\""#)).count();
+        assert_eq!((named("x"), named("_x"), named("y")), (2, 1, 1), "{out}");
     }
 
     /// `tests/vectors/floor_hash.json`'s kinds that grew: each generation's
