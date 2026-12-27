@@ -449,7 +449,8 @@ the zone it means.
 ## Records and variants
 
 A record with named fields is a map, one key per field; a field that is
-absent is omitted, and its schema leaves it out of `required`. A record
+absent is omitted, and its schema leaves it out of `required` ("A member
+written as null" is the other spelling). A record
 of one field written transparently is that field's value. A record with
 no fields, written as a unit, is `null`.
 
@@ -458,6 +459,26 @@ then its fields: `{"type": "Square", "side": 2}`, described with
 `oneOf` arms and the tag under `x-variant-tag`. A variant holding one
 record writes that record's fields beside the tag:
 `{"type": "Circle", "a": 1}`.
+
+## A member written as null
+
+Some documents need an optional member there even when it holds nothing
+(`#[map(none = null)]` on an `Option<T>`). The key is always written,
+holding `null` or the value. The schema lists it in `required`, and its
+kind takes null: `"type": ["integer", "null"]`, an `anyOf` with
+`{"type": "null"}` for an enumeration or a variant, and `{}` for an open
+value:
+
+```json
+{"type": "object",
+ "properties": {"quota": {"type": ["integer", "null"], "minimum": 0}},
+ "required": ["quota"]}
+```
+
+A reader takes `null` as nothing and refuses a map without the key, as the
+schema does, whatever default the record itself has. A program that edits
+such a value writes `null` to empty the member and does not remove it. A
+flat store writes no null: see "A value in a flat store".
 
 ## Variants told apart by kind
 
@@ -516,7 +537,11 @@ it: `[]` for a list or tuple, `{}` for an object or open map. So an empty list
 and an absent one differ (`Option<Vec<T>>` is `None` or `Some([])`), and
 reading takes `[]` or `{}` there as the empty container; any other text at a
 container's own key is not read. Null is never written: an optional is a key
-that is not there.
+that is not there. A member the schema requires and allows to be null ("A
+member written as null") therefore has no spelling for its null: `flatten`
+writes nothing for it, `unflatten` leaves the member out, and
+`validate_texts` asks a top-level one for a value. A front end reading such a
+record from a store puts the `null` in itself.
 
 **A union** (an enum told apart by kind) keeps the shape of the alternative its
 value is of, so the store's shape names the arm and no discriminant is written:

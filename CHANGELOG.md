@@ -14,6 +14,9 @@ write now.
 
 ### Added
 
+- `#[map(none = null)]` on an `Option` field writes `None` as null instead of
+  leaving the key out. The schema requires the member and lets it be null,
+  and reading refuses a value without it.
 - `guatiao_flutter` asks the app for every text of a form, the schema's
   too: a section's title and help, a choice's label and detail, a variant's
   arm (`FormWords.sectionOf`, `choiceOf`, `armOf`), each given the field's
