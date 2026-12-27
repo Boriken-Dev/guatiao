@@ -1274,7 +1274,11 @@ same FNV-1a input carried on over every slot up to that generation's last,
 joined by `;` as before: it stands for everything before it too.
 `guatiao_kind_generation_hash(kind, n, alloc, &hash, &why)` computes it
 from the kind as JSON, generation 0 being the floor hash; one past the
-last answers `GUATIAO_ERR_NOT_FOUND`. The vectors' `generations` list
+last answers `GUATIAO_ERR_NOT_FOUND`. A kind declared in Rust is hashed as
+its trait spells it, and a description says `value` for a type of the
+kind's own and `lent` for any object: a reader takes a document's
+`floor_hash` and `generations` as they stand and does not compare them with
+hashes computed from its slots. The vectors' `generations` list
 holds kinds that grew (one an object kind), with each generation's input
 (`spelled`) and hash.
 

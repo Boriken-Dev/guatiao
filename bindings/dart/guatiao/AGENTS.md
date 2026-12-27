@@ -513,9 +513,8 @@ a filled slot is refused (`FloorMismatch`, naming the kind, the
 generation and the sizes); a table built before generation `n` answers
 `has` false and `Unsupported` for its slots. `generateKinds` and
 `describeDeclarations` refuse a document whose generations are out of
-order or whose `generations` do not hold one hash per later generation,
-and `checkKinds` compares each with the library's
-(`guatiao_kind_generation_hash`).
+order or whose `generations` do not hold one hash per later generation;
+the hashes themselves are taken from the document, as `floor_hash` is.
 
 **A Dart object as an object of a kind**: any object implementing the
 kind's interface (and the optional ones it serves). Its table is built

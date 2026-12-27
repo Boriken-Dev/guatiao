@@ -79,9 +79,12 @@ List<int> generationHashesOf(bool object, List<Map<String, Object?>> slots) {
 /// Has the library read each kind of [document] (`guatiao_kind_floor_hash`
 /// reads one as its document reader does), so what no kind may declare, such
 /// as `bytes_mut` on a kind that is not an object kind, is refused before
-/// anything is written from it; a kind that grew has its `generations`
-/// checked against its slots and the hashes the library gives them. Loads
-/// the library.
+/// anything is written from it; a kind that grew has the number and order
+/// of its `generations` checked against its slots. The hashes, `floor_hash`
+/// and `generations` alike, are the document's word: a Rust kind's cover its
+/// signatures as the trait spells them, and a description says `value` for a
+/// type of the kind's own and `lent` for any object, so they cannot always be
+/// computed again from it. Loads the library.
 ///
 /// A [FormatException] names the kind and the place.
 void checkKinds(Map<String, Object?> document) {
@@ -95,21 +98,7 @@ void checkKinds(Map<String, Object?> document) {
     } on BadValue catch (e) {
       throw FormatException('kinds[$i]: ${e.message}');
     }
-    final described = (kind! as Map).cast<String, Object?>();
-    final generations = generationsOf(described);
-    final slots = [
-      for (final s in described['slots']! as List)
-        (s! as Map).cast<String, Object?>(),
-    ];
-    final hashes = generationHashesOf(described['object'] == true, slots);
-    for (final (g, hash) in generations.indexed) {
-      if (hash != hashes[g]) {
-        throw FormatException(
-          'kinds[$i]: generation ${g + 1} of `${described['name']}` hashes to '
-          '${hashes[g]}, and the document says $hash',
-        );
-      }
-    }
+    generationsOf((kind! as Map).cast<String, Object?>());
   }
 }
 

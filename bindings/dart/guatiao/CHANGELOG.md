@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`dart run guatiao:kind` takes a Rust kind that grew by a slot with a type
+  of its own or an object** (`fn read(&self, what: Reading, clerk: &dyn
+  Clerk)`): it compared each hash in `generations` with one computed from the
+  description, which does not name those types, and refused the document.
+
 - **On macOS the build hook names the SDK (`SDKROOT`) to cargo**: a crate
   compiling C with a system header failed inside an Xcode build, whose `cc`
   finds none by itself (`'TargetConditionals.h' file not found`).

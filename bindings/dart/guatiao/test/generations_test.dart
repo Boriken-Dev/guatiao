@@ -19,7 +19,7 @@ import 'package:guatiao/guatiao.dart';
 import 'package:guatiao/kind_glue.dart' show SlotCall;
 import 'package:guatiao/kinds.dart';
 import 'package:guatiao/src/kind_describer.dart'
-    show checkKinds, describeDeclarations;
+    show checkKinds, describeDeclarations, generationHashesOf;
 import 'package:guatiao/src/kind_generator.dart'
     show generateKinds, generateRemoteKinds;
 import 'package:test/test.dart';
@@ -155,10 +155,34 @@ void main() {
         );
       }
       expect(
-        () => checkKinds(changed((k) => k['generations'] = [7])),
-        _says<FormatException>('generation 1 of `shelf` hashes to 2999282920'),
+        () => checkKinds(changed((k) => k['generations'] = [1, 2])),
+        _says<FormatException>('and the kind holds 2 generation hashes'),
       );
       checkKinds(_grownDocument());
+    });
+
+    test('keeps the hashes of a Rust kind whose later slot takes a type of its '
+        'own and an object, which its description cannot give again', () {
+      final document = _document([
+        'crates',
+        'guatiao',
+        'tests',
+        'vectors',
+        'typed_generations.kinds.json',
+      ]);
+      final desk = ((document['kinds']! as List).first as Map)
+          .cast<String, Object?>();
+      final hash = (desk['generations']! as List).single;
+      expect(
+        generationHashesOf(false, [
+          for (final s in desk['slots']! as List)
+            (s! as Map).cast<String, Object?>(),
+        ]),
+        isNot([hash]),
+      );
+      checkKinds(document);
+      expect(generateKinds(document), contains('$hash'));
+      expect(generateRemoteKinds(document), contains('read('));
     });
 
     test('a hand-written kind is refused as a document is', () {
