@@ -85,6 +85,10 @@ is shown with, and the value being filled in kept as a guatiao value.
   draws each entry of a list or map of groups from its members' controls
   and buttons, and the entry keeps its controls' state and focus as it
   moves; `newEntry` answers what an added entry begins with.
+- **Arrows and OK alone**: a remote goes through the whole form.
+  Suggestions show on OK, an arrow into a list or a map lands in a box or a
+  row and not on a button that adds or removes, and Left leaves an empty
+  box.
 - **What an empty field is called**: `FieldText.unset`, from
   `FormWords.textOf`, names a field holding nothing wherever the form says
   so, its default's text included.

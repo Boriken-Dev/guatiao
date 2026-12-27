@@ -2349,6 +2349,10 @@ write now.
 
 ### Changed
 
+- `guatiao_flutter`'s forms can be gone through with arrows and OK alone, as
+  with a remote: suggestions show on OK, an arrow into a list or a map lands
+  in a box or a row and not on a button that adds or removes, Left leaves an
+  empty box, and an add box keeps the focus after Done.
 - **guatiao-source-remote: WebSocket and WebTransport run on
   [coqui-transport-web](https://github.com/Boriken-Dev/coqui-transport-web)**,
   the library the entry further down names, under its new name and at a newer

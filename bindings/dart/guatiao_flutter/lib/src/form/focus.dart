@@ -64,6 +64,7 @@ class _FieldFocus extends StatefulWidget {
 class _FieldFocusState extends State<_FieldFocus> {
   final _anchor = _AnchorNode();
   var _focused = false;
+  var _within = false;
 
   @override
   void initState() {
@@ -156,6 +157,12 @@ class _FieldFocusState extends State<_FieldFocus> {
     onFocusChange: (_) {
       final focused = _anchor.hasPrimaryFocus;
       if (_focused != focused) setState(() => _focused = focused);
+      final within = _anchor.hasFocus;
+      if (within == _within) return;
+      _within = within;
+      if (within && _anchor.descendants.any((node) => node is _AsideNode)) {
+        _forgetWay(_anchor);
+      }
     },
     child: Semantics(
       container: _focused,

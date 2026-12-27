@@ -132,6 +132,20 @@ focusController})` draws a `FormModel`; put it in a scrollable.
   disabled while either entry holds something unavailable; every entry of a
   list or map of groups has a remove button (`form-remove-<path>-<i>`,
   `form-remove-<path>-<key>`).
+- Arrows and OK alone (a remote), where the app makes an arrow move the
+  focus: a field with suggestions shows them on OK (`select`,
+  `gameButtonA`), a tap, Tab or typing, not when an arrow or the app brings
+  the focus. While they show, up and down go through them, OK takes the
+  highlighted one, up from the first and Escape close them; the OK that
+  opens them is left to the app too, which may begin typing. An arrow from
+  outside a list, a map or an entry never lands on its buttons that add,
+  move or remove, unless nothing else there takes the focus; from inside,
+  and with Tab, they are reached as any other. An arrow up or down from the
+  button in a row of a map or in an add box leaves from that row's box. Left
+  in an empty text box
+  asks for `DirectionalFocusIntent(left)` from the form's place, on every
+  platform. A box adding an entry keeps the focus after Enter or Done, which closes
+  the on-screen keyboard except in a browser.
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.

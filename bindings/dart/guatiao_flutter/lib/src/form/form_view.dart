@@ -6,7 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import 'paths.dart';
 import 'prose.dart';
 import 'words.dart';
 
+part 'arrows.dart';
 part 'controls.dart';
 part 'focus.dart';
 
@@ -392,28 +394,30 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     listenable: widget.model,
     builder: (context, _) => ValueListenableBuilder(
       valueListenable: _seeking,
-      builder: (context, _, _) => _Fields(
-        form: _FormContext(
-          view: this,
-          model: widget.model,
-          choicesFor: widget.choicesFor,
-          problems: widget.problems,
-          notes: widget.notes,
-          enabled: widget.enabled,
-          unavailable: widget.unavailable,
-          unavailableChoices: widget.unavailableChoices,
-          onPickBytes: widget.onPickBytes,
-          onSaveBytes: widget.onSaveBytes,
-          fieldBuilder: widget.fieldBuilder,
-          entryBuilder: widget.entryBuilder,
-          newEntry: widget.newEntry,
-          frame: widget.frame,
-          unsetChoice: widget.unsetChoice,
-          onSubmitted: widget.onSubmitted,
-          proseBuilder: widget.prose,
+      builder: (context, _, _) => _LeftOut(
+        child: _Fields(
+          form: _FormContext(
+            view: this,
+            model: widget.model,
+            choicesFor: widget.choicesFor,
+            problems: widget.problems,
+            notes: widget.notes,
+            enabled: widget.enabled,
+            unavailable: widget.unavailable,
+            unavailableChoices: widget.unavailableChoices,
+            onPickBytes: widget.onPickBytes,
+            onSaveBytes: widget.onSaveBytes,
+            fieldBuilder: widget.fieldBuilder,
+            entryBuilder: widget.entryBuilder,
+            newEntry: widget.newEntry,
+            frame: widget.frame,
+            unsetChoice: widget.unsetChoice,
+            onSubmitted: widget.onSubmitted,
+            proseBuilder: widget.prose,
+          ),
+          path: '',
+          schema: widget.model.schema,
         ),
-        path: '',
-        schema: widget.model.schema,
       ),
     ),
   );

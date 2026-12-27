@@ -935,7 +935,64 @@ class _Picker extends StatefulWidget {
 }
 
 class _PickerState extends State<_Picker> {
-  _TextSync? _sync;
+  late final _controller = TextEditingController(text: _held());
+  late final _sync = _TextSync(_controller, _held);
+  final _focus = FocusNode();
+  final _offer = _OfferNode();
+
+  /// The suggestions drawn, which of them OK picks, and what picks one.
+  var _offers = const <String>[];
+  var _highlighted = 0;
+  ValueChanged<String>? _pick;
+
+  String _held() => widget.form.model.text(widget.path) ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _offer.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _focusChanged() {
+    // Tab comes to a box to fill it in; an arrow may be on its way past.
+    _offer.open =
+        _focus.hasFocus &&
+        (_offer.open ||
+            HardwareKeyboard.instance.isLogicalKeyPressed(
+              LogicalKeyboardKey.tab,
+            ));
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final ok =
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA;
+    if (!_offer.open || _offers.isEmpty) {
+      // Not taken: OK may begin the typing too.
+      if (ok) _offer.open = true;
+      return KeyEventResult.ignored;
+    }
+    if (ok) {
+      _pick?.call(_offers[_highlighted]);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape ||
+        (key == LogicalKeyboardKey.arrowUp && _highlighted == 0)) {
+      _offer.open = false;
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1007,7 +1064,8 @@ class _PickerState extends State<_Picker> {
     }
     return Autocomplete<String>(
       key: form.keyAt('form-field-', path),
-      initialValue: TextEditingValue(text: stored ?? ''),
+      textEditingController: _controller,
+      focusNode: _offer,
       optionsBuilder: (value) {
         // Nothing is offered where nothing may be picked.
         if (!editable || heldReason != null) return const <String>[];
@@ -1024,76 +1082,76 @@ class _PickerState extends State<_Picker> {
       onSelected: editable && heldReason == null
           ? (value) => form.model.setText(path, value, at: schema)
           : null,
-      optionsViewBuilder: choices.details.isEmpty
-          ? null
-          : (context, onSelected, options) => Align(
-              alignment: AlignmentDirectional.topStart,
-              child: Material(
-                elevation: 4,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 240),
-                  child: ListView(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    children: [
-                      for (final value in options)
-                        ListTile(
-                          dense: true,
-                          title: Text(choices.labels[value] ?? value),
-                          subtitle: choices.details[value] == null
-                              ? null
-                              : Text(choices.details[value]!),
-                          onTap: () => onSelected(value),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-      fieldViewBuilder: (context, controller, focus, onSubmitted) =>
+      optionsViewBuilder: (context, onSelected, options) {
+        void pick(String value) {
+          onSelected(value);
+          _offer.open = false;
+        }
+
+        _offers = options.toList();
+        _highlighted = math.min(
+          AutocompleteHighlightedOption.of(context),
+          math.max(0, _offers.length - 1),
+        );
+        _pick = pick;
+        return _Offers(
+          options: _offers,
+          highlighted: _highlighted,
+          choices: choices,
+          onSelected: pick,
+        );
+      },
+      fieldViewBuilder: (context, controller, _, onSubmitted) =>
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, typed, _) {
               // The box follows a value the app sets, not what is typed.
-              (_sync ??= _TextSync(
-                controller,
-                () => widget.form.model.text(widget.path) ?? '',
-              )).sync();
+              _sync.sync();
               final refused = form.choiceReason(path, typed.text);
-              return TextField(
-                controller: controller,
-                focusNode: focus,
-                enabled: form.enabled && form.unavailableReason(path) == null,
-                readOnly: schema.readOnly || heldReason != null,
-                decoration: refused == null || form.bare
-                    ? _decoration(
-                        form,
-                        path,
-                        schema,
-                        hint: _defaultHint(form, path, schema),
-                      )
-                    : _decoration(
-                        form,
-                        path,
-                        schema,
-                        hint: _defaultHint(form, path, schema),
-                      ).copyWith(errorText: refused),
-                // A held unavailable choice is locked, and an unavailable
-                // one typed in is not taken.
-                onChanged: editable && heldReason == null
-                    ? (text) => _sync?.typed(form.model, () {
-                        final reason = form.choiceReason(path, text);
-                        if (reason == null) {
-                          form.model.setText(path, text, at: schema);
-                        } else {
-                          form.model.refuse(path, text, reason);
+              return Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                includeSemantics: false,
+                onKeyEvent: _onKey,
+                child: TextField(
+                  controller: controller,
+                  focusNode: _focus,
+                  onTap: () => _offer.open = true,
+                  enabled: form.enabled && form.unavailableReason(path) == null,
+                  readOnly: schema.readOnly || heldReason != null,
+                  decoration: refused == null || form.bare
+                      ? _decoration(
+                          form,
+                          path,
+                          schema,
+                          hint: _defaultHint(form, path, schema),
+                        )
+                      : _decoration(
+                          form,
+                          path,
+                          schema,
+                          hint: _defaultHint(form, path, schema),
+                        ).copyWith(errorText: refused),
+                  // A held unavailable choice is locked, and an unavailable
+                  // one typed in is not taken.
+                  onChanged: editable && heldReason == null
+                      ? (text) {
+                          _offer.open = true;
+                          _sync.typed(form.model, () {
+                            final reason = form.choiceReason(path, text);
+                            if (reason == null) {
+                              form.model.setText(path, text, at: schema);
+                            } else {
+                              form.model.refuse(path, text, reason);
+                            }
+                          });
                         }
-                      })
-                    : null,
-                onSubmitted: (text) {
-                  onSubmitted();
-                  form.submitted(path)?.call(text);
-                },
+                      : null,
+                  onSubmitted: (text) {
+                    onSubmitted();
+                    form.submitted(path)?.call(text);
+                  },
+                ),
               );
             },
           ),
@@ -1560,8 +1618,9 @@ class _DialogGroupState extends State<_DialogGroup> {
             listenable: form.model,
             builder: (context, _) => ValueListenableBuilder(
               valueListenable: form.seeking,
-              builder: (context, _, _) =>
-                  _Fields(form: form, path: path, schema: schema),
+              builder: (context, _, _) => _LeftOut(
+                child: _Fields(form: form, path: path, schema: schema),
+              ),
             ),
           ),
         ),
@@ -1895,27 +1954,29 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                 final hidden =
                     secret || isHeldWhole(model, entryPath(path, at));
                 final shown = hidden ? _mask : label(entries[at]);
-                return form.focusAt(
-                  entryPath(path, at),
+                return _Aside(
                   key: form.keyAt('form-focus-', entryPath(path, at)),
-                  entry: true,
-                  withReason(
-                    InputChip(
-                      key: form.keyAt('form-entry-', path, '-$at'),
-                      label: Text(shown),
-                      tooltip: _plain(reason ?? lock),
-                      onDeleted: editable && reason == null && lock == null
-                          ? () => model.removeFromList(
-                              path,
-                              at,
-                              schema: widget.schema,
-                            )
-                          : null,
-                      deleteButtonTooltipMessage: hidden
-                          ? words.removeEntry(at + 1)
-                          : words.remove(shown),
+                  child: form.focusAt(
+                    entryPath(path, at),
+                    entry: true,
+                    withReason(
+                      InputChip(
+                        key: form.keyAt('form-entry-', path, '-$at'),
+                        label: Text(shown),
+                        tooltip: _plain(reason ?? lock),
+                        onDeleted: editable && reason == null && lock == null
+                            ? () => model.removeFromList(
+                                path,
+                                at,
+                                schema: widget.schema,
+                              )
+                            : null,
+                        deleteButtonTooltipMessage: hidden
+                            ? words.removeEntry(at + 1)
+                            : words.remove(shown),
+                      ),
+                      reason,
                     ),
-                    reason,
                   ),
                 );
               }(),
@@ -1949,58 +2010,61 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
         if (_hasAddBox)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: TextField(
-              key: form.keyAt('form-add-', path),
-              controller: _adding,
-              focusNode: _focus,
-              enabled: editable,
-              obscureText: secret && !_revealed,
-              enableSuggestions: !secret,
-              autocorrect: !secret,
-              keyboardType: isNumber
-                  ? const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    )
-                  : switch (items.format) {
-                      'email' => TextInputType.emailAddress,
-                      'uri' || 'url' || 'iri' => TextInputType.url,
-                      _ => TextInputType.text,
-                    },
-              decoration: InputDecoration(
-                isDense: true,
-                labelText: words.addTo(form.titleOf(path, widget.schema)),
-                hintText: form.placeholderOf(path, items, widget.hints),
-                suffixText: isNumber
-                    ? form.unitOf(path, items, widget.hints)
-                    : null,
-                errorText: _refused,
-                suffixIcon: secret
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _RevealButton(
-                            form: form,
-                            path: path,
-                            revealed: _revealed,
-                            onToggle: () =>
-                                setState(() => _revealed = !_revealed),
-                          ),
-                          IconButton(
-                            tooltip: words.add,
-                            icon: const Icon(Icons.add),
-                            onPressed: editable ? _commit : null,
-                          ),
-                        ],
+            child: _Row(
+              child: TextField(
+                key: form.keyAt('form-add-', path),
+                controller: _adding,
+                focusNode: _focus,
+                enabled: editable,
+                obscureText: secret && !_revealed,
+                enableSuggestions: !secret,
+                autocorrect: !secret,
+                keyboardType: isNumber
+                    ? const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
                       )
-                    : IconButton(
-                        tooltip: words.add,
-                        icon: const Icon(Icons.add),
-                        onPressed: editable ? _commit : null,
-                      ),
+                    : switch (items.format) {
+                        'email' => TextInputType.emailAddress,
+                        'uri' || 'url' || 'iri' => TextInputType.url,
+                        _ => TextInputType.text,
+                      },
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: words.addTo(form.titleOf(path, widget.schema)),
+                  hintText: form.placeholderOf(path, items, widget.hints),
+                  suffixText: isNumber
+                      ? form.unitOf(path, items, widget.hints)
+                      : null,
+                  errorText: _refused,
+                  suffixIcon: secret
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _RevealButton(
+                              form: form,
+                              path: path,
+                              revealed: _revealed,
+                              onToggle: () =>
+                                  setState(() => _revealed = !_revealed),
+                            ),
+                            _AsideButton(
+                              tooltip: words.add,
+                              icon: const Icon(Icons.add),
+                              onPressed: editable ? _commit : null,
+                            ),
+                          ],
+                        )
+                      : _AsideButton(
+                          tooltip: words.add,
+                          icon: const Icon(Icons.add),
+                          onPressed: editable ? _commit : null,
+                        ),
+                ),
+                onChanged: _edited,
+                onEditingComplete: () => _stayInBox(_adding),
+                onSubmitted: (_) => _commit(),
               ),
-              onChanged: _edited,
-              onSubmitted: (_) => _commit(),
             ),
           ),
       ],
@@ -2116,13 +2180,15 @@ class _ListOfGroups extends StatelessWidget {
           ),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: form.keyAt('form-add-', path),
-            onPressed: editable
-                ? () => model.addToList(path, form.entryBegun(slot))
-                : null,
-            icon: const Icon(Icons.add),
-            label: Text(form.words.addTo(form.titleOf(path, schema))),
+          child: _Aside(
+            child: TextButton.icon(
+              key: form.keyAt('form-add-', path),
+              onPressed: editable
+                  ? () => model.addToList(path, form.entryBegun(slot))
+                  : null,
+              icon: const Icon(Icons.add),
+              label: Text(form.words.addTo(form.titleOf(path, schema))),
+            ),
           ),
         ),
       ],
@@ -2155,20 +2221,20 @@ Widget _entry(
   final remove = lock == null ? onRemove : null;
   final buttons = <Widget>[
     if (moves) ...[
-      IconButton(
+      _AsideButton(
         key: buttonKey('up'),
         tooltip: words.moveUp(title),
         icon: const Icon(Icons.arrow_upward),
         onPressed: onUp,
       ),
-      IconButton(
+      _AsideButton(
         key: buttonKey('down'),
         tooltip: words.moveDown(title),
         icon: const Icon(Icons.arrow_downward),
         onPressed: onDown,
       ),
     ],
-    IconButton(
+    _AsideButton(
       key: buttonKey('remove'),
       tooltip: _plain(lock) ?? words.remove(title),
       icon: const Icon(Icons.delete_outline),
@@ -2324,23 +2390,26 @@ class _NewKeyState extends _AddEntryState<_NewKey> {
   @override
   Widget build(BuildContext context) {
     drawnAddBox(_adding, take);
-    return TextField(
-      key: widget.form.keyAt('form-add-', widget.path),
-      controller: _adding,
-      focusNode: _focus,
-      enabled: canAdd,
-      decoration: InputDecoration(
-        isDense: true,
-        labelText: widget.label,
-        errorText: _refused,
-        suffixIcon: IconButton(
-          tooltip: widget.form.words.add,
-          icon: const Icon(Icons.add),
-          onPressed: canAdd ? _commit : null,
+    return _Row(
+      child: TextField(
+        key: widget.form.keyAt('form-add-', widget.path),
+        controller: _adding,
+        focusNode: _focus,
+        enabled: canAdd,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: widget.label,
+          errorText: _refused,
+          suffixIcon: _AsideButton(
+            tooltip: widget.form.words.add,
+            icon: const Icon(Icons.add),
+            onPressed: canAdd ? _commit : null,
+          ),
         ),
+        onChanged: _edited,
+        onEditingComplete: () => _stayInBox(_adding),
+        onSubmitted: (_) => _commit(),
       ),
-      onChanged: _edited,
-      onSubmitted: (_) => _commit(),
     );
   }
 }
@@ -2380,33 +2449,37 @@ class _MapOfValues extends StatelessWidget {
           Padding(
             key: form.keyAt('form-entry-', path, '-$key'),
             padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Expanded(child: Text(key, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: _EntryText(
-                    form: form,
-                    path: keyedPath(path, key),
-                    name: key,
-                    schema: values,
-                    editable:
-                        editable && form.canEdit(keyedPath(path, key), values),
-                    reason: form.unavailable[keyedPath(path, key)],
+            child: _Row(
+              child: Row(
+                children: [
+                  Expanded(child: Text(key, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: _EntryText(
+                      form: form,
+                      path: keyedPath(path, key),
+                      name: key,
+                      schema: values,
+                      editable:
+                          editable &&
+                          form.canEdit(keyedPath(path, key), values),
+                      reason: form.unavailable[keyedPath(path, key)],
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip:
-                      _plain(form.lockReason(keyedPath(path, key))) ??
-                      form.words.remove(key),
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed:
-                      editable && form.lockReason(keyedPath(path, key)) == null
-                      ? () => model.removeFromMap(path, key)
-                      : null,
-                ),
-              ],
+                  _AsideButton(
+                    tooltip:
+                        _plain(form.lockReason(keyedPath(path, key))) ??
+                        form.words.remove(key),
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed:
+                        editable &&
+                            form.lockReason(keyedPath(path, key)) == null
+                        ? () => model.removeFromMap(path, key)
+                        : null,
+                  ),
+                ],
+              ),
             ),
           ),
         _NewKey(

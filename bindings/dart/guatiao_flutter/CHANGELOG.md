@@ -52,6 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A form can be gone through with arrows and OK alone, as with a remote. A
+  field with suggestions (`examples`, or open choices) shows them on OK, a
+  tap, Tab or typing, no longer whenever it has the focus, so an arrow
+  passes it by. An arrow into a list or a map lands in its box or its first
+  row, never on the button that adds, moves or removes, unless that is all
+  there is; those are reached from inside. Left leaves an empty text box.
+- An add box keeps the focus after Enter or the keyboard's Done, for the
+  next entry; Done still closes the on-screen keyboard, except in a browser.
 - A typed number past its `minimum` or `maximum` is worded by
   `FormWords.invalid`, with the field and the limit, as every other refusal
   is. `FormWords.atLeast` and `atMost` are gone: word the keywords `minimum`

@@ -250,6 +250,10 @@ what `newEntry` answers, and a field holding nothing is called what
 `FieldText.unset` says. The package's own `AGENTS.md` lists every
 parameter.
 
+The whole form can be gone through with arrows and OK alone, as with a
+remote: suggestions open on OK, and an arrow into a list or a map lands in
+a box or an entry, not on a button that adds or removes.
+
 A field whose schema depends on another, such as a provider's settings by
 the provider chosen, is a part: `FormModel(partFor:)` answers, from the
 field's slot, a `FormPartReady` with the part's schema and form (drawn as
