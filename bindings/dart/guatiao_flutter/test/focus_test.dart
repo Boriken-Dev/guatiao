@@ -15,6 +15,7 @@ import 'harness.dart';
 const target = 'panel.agents[0].name';
 const mapTarget = 'env["a[b]"]';
 
+/// The value is what `panel` has by default, so it begins folded.
 Map<String, Object?> get schema => obj({
   'first': {'type': 'string'},
   for (var at = 0; at < 15; at++) 'extra$at': {'type': 'string'},
@@ -22,8 +23,11 @@ Map<String, Object?> get schema => obj({
     ...obj({
       'agents': {
         'type': 'array',
+        'default': [
+          {'name': 'Agent'},
+        ],
         'items': obj({
-          'name': {'type': 'string', 'x-advanced': true},
+          'name': {'type': 'string', 'default': 'Agent', 'x-advanced': true},
           'code': {'type': 'integer', 'x-advanced': true},
         }),
       },

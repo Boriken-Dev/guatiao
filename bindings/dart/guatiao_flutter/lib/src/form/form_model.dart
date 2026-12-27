@@ -2811,6 +2811,49 @@ bool isHeldPath(FormModel model, String path) =>
 /// written over it.
 bool isHeldWhole(FormModel model, String path) => model._heldNow(path);
 
+/// Whether the field at [path], whose schema is [field], holds something
+/// other than its default. Of a secret it asks only whether it is held.
+bool isSetAt(FormModel model, String path, FieldSchema field) =>
+    model._drafts.keys.any((draft) => isAtOrUnder(draft, path)) ||
+    model._held.any(
+      (held) => isAtOrUnder(held, path) && model._heldNow(held),
+    ) ||
+    _isSet(model._at(path), field);
+
+bool _isSet(guatiao.Ref? held, FieldSchema? field) {
+  if (held == null) return false;
+  switch (held.tag) {
+    case guatiao.Tag.absent:
+    case guatiao.Tag.nullValue:
+      return false;
+    case guatiao.Tag.map when field != null && field.hasMembers:
+      final members = held.asMap();
+      return members.keys.any((key) => _isSet(members[key], field.member(key)));
+    case guatiao.Tag.map when held.asMap().keys.isEmpty:
+    case guatiao.Tag.list when held.asList().length == 0:
+      return false;
+    default:
+      // A key no field declares is not drawn, so it opens nothing.
+      if (field == null) return false;
+      return !field.hasDefault ||
+          FormModel._hasSecret(field.node) ||
+          !_same(held.toDart(), field.defaultValue);
+  }
+}
+
+bool _same(Object? one, Object? other) => switch ((one, other)) {
+  (final List<Object?> one, final List<Object?> other) =>
+    one.length == other.length &&
+        Iterable<int>.generate(one.length)
+            .every((at) => _same(one[at], other[at])),
+  (final Map<Object?, Object?> one, final Map<Object?, Object?> other) =>
+    one.length == other.length &&
+        one.keys.every(
+          (key) => other.containsKey(key) && _same(one[key], other[key]),
+        ),
+  _ => one == other,
+};
+
 /// Whether a host held the whole field at [path] and a person cleared it.
 bool isHeldCleared(FormModel model, String path) =>
     model._held.contains(path) && model._cleared.contains(path);

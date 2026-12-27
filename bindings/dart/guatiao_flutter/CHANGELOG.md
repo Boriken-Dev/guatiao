@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The advanced part of a section starts open when a field in it is set to
+  something other than its default. It is decided once, as the form opens:
+  nothing folds or unfolds while the person types.
 - A form can be gone through with arrows and OK alone, as with a remote. A
   field with suggestions (`examples`, or open choices) shows them on OK, a
   tap, Tab or typing, no longer whenever it has the focus, so an arrow

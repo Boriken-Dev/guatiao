@@ -36,8 +36,11 @@ focusController})` draws a `FormModel`; put it in a scrollable.
   unknown, malformed); also `false` where a later request, typing or a move
   of the focus came first, or an open dialog or the app's own drawing keeps
   it from being shown. One view at a time.
-- The advanced part of a section opens when a problem in it appears and
-  stays open once it is mended.
+- The advanced part of a section starts open when a field in it holds
+  something other than its default (a held secret counts, an empty group or
+  list does not), decided once as it is first drawn or the view is given
+  another model: typing neither folds nor unfolds it. It opens when a
+  problem in it appears and stays open once it is mended.
 - `choicesFor(slot)` answers `FieldChoices?` for the field a `FormFieldSlot`
   describes (its `format`, `widget`, `holder`, `root`), asked for every
   field and again whenever anything in the record changes. A held value

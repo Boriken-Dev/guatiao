@@ -2349,6 +2349,7 @@ write now.
 
 ### Changed
 
+- `guatiao_flutter`'s advanced fields start unfolded where one of them is set.
 - `guatiao_flutter`'s forms can be gone through with arrows and OK alone, as
   with a remote: suggestions show on OK, an arrow into a list or a map lands
   in a box or a row and not on a button that adds or removes, Left leaves an

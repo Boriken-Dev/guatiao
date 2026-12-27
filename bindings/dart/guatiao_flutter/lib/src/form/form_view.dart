@@ -658,14 +658,14 @@ final class _PlaceKey extends LocalKey {
 
 /// The shown members of one section, in order: each control by its key,
 /// and whether it is folded behind "more settings".
-typedef _Members = ({FormGroup group, List<(String, Widget, bool)> members});
+typedef _Members = ({FormGroup group, List<(String, _Control, bool)> members});
 
 /// The sections of what is at [path] with their shown members' controls.
 List<_Members> _membersOf(_FormContext form, String path, FieldSchema schema) {
   final model = form.model;
   final sections = <_Members>[];
   for (final group in model.layout(path, schema)) {
-    final members = <(String, Widget, bool)>[];
+    final members = <(String, _Control, bool)>[];
     for (final key in group.fields) {
       if (!model.isVisible(path, key, schema)) continue;
       final member = memberAt(model, path, schema, key);
@@ -725,11 +725,13 @@ class _Fields extends StatelessWidget {
       final basic = <Widget>[];
       final advanced = <Widget>[];
       final advancedPaths = <String>[];
+      final advancedFields = <(String, FieldSchema)>[];
       var advancedProblem = false;
       for (final (key, control, folded) in members) {
         if (folded) {
           advanced.add(control);
           advancedPaths.add(memberPath(path, key));
+          advancedFields.add((control.path, control.schema));
           advancedProblem =
               advancedProblem || form.hasProblemIn(memberPath(path, key));
         } else {
@@ -748,6 +750,9 @@ class _Fields extends StatelessWidget {
           advanced: advanced,
           advancedPaths: advancedPaths,
           showAdvanced: advancedProblem,
+          advancedSet: () => advancedFields.any(
+            (field) => isSetAt(form.model, field.$1, field.$2),
+          ),
         ),
       );
     }
@@ -770,6 +775,7 @@ class _Section extends StatefulWidget {
     required this.advanced,
     required this.advancedPaths,
     required this.showAdvanced,
+    required this.advancedSet,
     super.key,
   });
 
@@ -784,6 +790,9 @@ class _Section extends StatefulWidget {
   /// Whether what is folded has a problem to show.
   final bool showAdvanced;
 
+  /// Whether what is folded holds something other than its defaults.
+  final bool Function() advancedSet;
+
   @override
   State<_Section> createState() => _SectionState();
 }
@@ -791,9 +800,14 @@ class _Section extends StatefulWidget {
 class _SectionState extends State<_Section> {
   final _expansion = ExpansibleController();
 
+  /// Whether it began open for what is set in it. Asked once: a fold that
+  /// followed the value would move while the person types in it.
+  late bool _begunOpen;
+
   @override
   void initState() {
     super.initState();
+    _begunOpen = widget.advancedSet();
     widget.form.seeking.addListener(_seek);
     _afterBuild(_seek);
   }
@@ -803,7 +817,11 @@ class _SectionState extends State<_Section> {
     super.didUpdateWidget(oldWidget);
     // Opened for a problem as it appears, and left open once it is mended,
     // which is while the person is typing there.
-    if (widget.showAdvanced && !oldWidget.showAdvanced) {
+    // Another model is another value, begun anew.
+    final another = widget.form.model != oldWidget.form.model;
+    if (another) _begunOpen = widget.advancedSet();
+    if ((widget.showAdvanced && !oldWidget.showAdvanced) ||
+        (another && _begunOpen)) {
       _afterBuild(_expansion.expand);
     }
   }
@@ -845,12 +863,13 @@ class _SectionState extends State<_Section> {
       key: ValueKey('form-more-$id'),
       controller: _expansion,
       tilePadding: EdgeInsets.zero,
-      initiallyExpanded: showAdvanced,
+      initiallyExpanded: showAdvanced || _begunOpen,
       title: Text(label),
       subtitle: basic.isEmpty && help.isNotEmpty
           ? form.prose(context, help, null)
           : null,
-      childrenPadding: const EdgeInsets.only(bottom: 8),
+      // The first field's label stands above its box, where the fold clips.
+      childrenPadding: const EdgeInsets.symmetric(vertical: 8),
       children: advanced,
     );
     if (basic.isEmpty) {
