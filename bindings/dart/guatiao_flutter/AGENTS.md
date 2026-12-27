@@ -104,6 +104,10 @@ focusController})` draws a `FormModel`; put it in a scrollable.
   entry on Enter, Add or leaving the box for another part of the app (not
   when the whole app loses the focus). Call `model.commitPendingEntries()`
   when saving, since Save may be pressed while the box still has focus.
+- A dropdown shows a long label (and a choice's detail and reason) whole, on
+  as many lines as it takes, open and closed. Which control a field gets
+  never depends on how long its labels are: ask for radio buttons with
+  `widget: radio`.
 - `unavailable`: path to reason. The field is disabled and greyed with its
   reason, its value kept. Everything under it is disabled too, and an entry
   of a list or map can be named (`tags[1]`, `env[PATH]`). A container whose

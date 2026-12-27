@@ -2353,6 +2353,7 @@ write now.
 
 ### Changed
 
+- `guatiao_flutter`'s dropdowns show a long label whole, on several lines.
 - `guatiao_flutter`'s advanced fields start unfolded where one of them is set.
 - `guatiao_flutter`'s forms can be gone through with arrows and OK alone, as
   with a remote: suggestions show on OK, an arrow into a list or a map lands

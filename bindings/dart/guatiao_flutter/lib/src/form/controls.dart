@@ -215,6 +215,22 @@ class _Greyed extends StatelessWidget {
   }
 }
 
+/// One entry of a dropdown's menu, as high as its text: a menu with an
+/// `itemHeight` of `null` gives an entry no space of its own.
+Widget _inMenu(Widget child) =>
+    Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: child);
+
+/// What a closed dropdown of [entries] shows, for its `selectedItemBuilder`:
+/// the label chosen, on as many lines as it takes. The others are blank,
+/// since the closed box is as high as the highest of them.
+List<Widget> _closedOn<T>(BuildContext context, Map<T, String> entries) {
+  final chosen = context.findAncestorStateOfType<FormFieldState<T>>()?.value;
+  return [
+    for (final MapEntry(:key, :value) in entries.entries)
+      key == chosen ? Text(value) : const SizedBox(height: 24),
+  ];
+}
+
 /// One choice's words, greyed with its reason under them when it may not
 /// be picked.
 Widget _choiceLabel(
@@ -223,7 +239,7 @@ Widget _choiceLabel(
   String label,
   String? reason,
 ) {
-  if (reason == null) return Text(label, overflow: TextOverflow.ellipsis);
+  if (reason == null) return Text(label);
   final theme = Theme.of(context);
   return Tooltip(
     message: FormProse.plain(reason),
@@ -231,16 +247,11 @@ Widget _choiceLabel(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: theme.disabledColor),
-        ),
+        Text(label, style: TextStyle(color: theme.disabledColor)),
         form.prose(
           context,
           reason,
           theme.textTheme.bodySmall?.copyWith(color: theme.disabledColor),
-          overflow: TextOverflow.ellipsis,
         ),
       ],
     ),
@@ -782,21 +793,24 @@ class _Choice extends StatelessWidget {
     final dropdown = DropdownButtonFormField<int>(
       key: form.keyAt('form-field-', path),
       isExpanded: true,
+      isDense: false,
+      itemHeight: null,
       initialValue: current ?? (required ? null : -1),
       decoration: _decoration(form, path, schema, required: required),
-      selectedItemBuilder: (context) => [
-        for (final label in labels)
-          Text(label, overflow: TextOverflow.ellipsis),
-      ],
+      selectedItemBuilder: (context) => _closedOn(context, {
+        if (!required) -1: labels.first,
+        for (var at = 0; at < values.length; at++) at: label(at),
+      }),
       items: [
-        if (!required) DropdownMenuItem(value: -1, child: Text(labels.first)),
+        if (!required)
+          DropdownMenuItem(value: -1, child: _inMenu(Text(labels.first))),
         for (var at = 0; at < values.length; at++)
           () {
             final reason = form.choiceReason(path, values[at]);
             return DropdownMenuItem(
               value: at,
               enabled: reason == null,
-              child: _choiceLabel(form, context, label(at), reason),
+              child: _inMenu(_choiceLabel(form, context, label(at), reason)),
             );
           }(),
       ],
@@ -1022,11 +1036,7 @@ class _PickerState extends State<_Picker> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           main,
-          Text(
-            detail,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          Text(detail, style: Theme.of(context).textTheme.bodySmall),
         ],
       );
     }
@@ -1042,20 +1052,21 @@ class _PickerState extends State<_Picker> {
       return DropdownButtonFormField<String>(
         key: form.keyAt('form-field-', path),
         isExpanded: true,
+        isDense: false,
+        itemHeight: null,
         initialValue: stored ?? '',
         decoration: _decoration(form, path, schema, required: widget.required),
-        selectedItemBuilder: (context) => [
-          Text(none, overflow: TextOverflow.ellipsis),
-          for (final value in values)
-            Text(label(value), overflow: TextOverflow.ellipsis),
-        ],
+        selectedItemBuilder: (context) => _closedOn(context, {
+          '': none,
+          for (final value in values) value: label(value),
+        }),
         items: [
-          DropdownMenuItem(value: '', child: Text(none)),
+          DropdownMenuItem(value: '', child: _inMenu(Text(none))),
           for (final value in values)
             DropdownMenuItem(
               value: value,
               enabled: form.choiceReason(path, value) == null,
-              child: option(value, form.choiceReason(path, value)),
+              child: _inMenu(option(value, form.choiceReason(path, value))),
             ),
         ],
         onChanged: editable && heldReason == null
@@ -1298,30 +1309,37 @@ class _ArmChoice extends StatelessWidget {
         DropdownButtonFormField<String>(
           key: form.keyAt('form-field-', path),
           isExpanded: true,
+          isDense: false,
+          itemHeight: null,
           initialValue: current,
           decoration: _decoration(form, path, schema),
-          selectedItemBuilder: (context) => [
-            Text(unchosen),
-            for (final word in words) Text(label(word)),
-            if (unlisted != null) Text(unlisted),
-            Text(memberLabel),
-          ],
+          selectedItemBuilder: (context) => _closedOn(context, {
+            '': unchosen,
+            for (final word in words) word: label(word),
+            ?unlisted: unlisted,
+            _memberValue: memberLabel,
+          }),
           items: [
-            DropdownMenuItem(value: '', child: Text(unchosen)),
+            DropdownMenuItem(value: '', child: _inMenu(Text(unchosen))),
             for (final word in words)
               DropdownMenuItem(
                 value: word,
                 enabled: form.choiceReason(path, word) == null,
-                child: _choiceLabel(
-                  form,
-                  context,
-                  label(word),
-                  form.choiceReason(path, word),
+                child: _inMenu(
+                  _choiceLabel(
+                    form,
+                    context,
+                    label(word),
+                    form.choiceReason(path, word),
+                  ),
                 ),
               ),
             if (unlisted != null)
-              DropdownMenuItem(value: unlisted, child: Text(unlisted)),
-            DropdownMenuItem(value: _memberValue, child: Text(memberLabel)),
+              DropdownMenuItem(value: unlisted, child: _inMenu(Text(unlisted))),
+            DropdownMenuItem(
+              value: _memberValue,
+              child: _inMenu(Text(memberLabel)),
+            ),
           ],
           onChanged:
               form.canEdit(path, schema) &&
@@ -1372,10 +1390,6 @@ class _VariantChoice extends StatelessWidget {
         : form.choiceReason(path, arms[current].name);
     final editable = form.canEdit(path, schema) && heldReason == null;
     final unchosen = form.unsetOf(path, schema) ?? form.words.notSet;
-    final labels = [
-      if (!control.required) unchosen,
-      for (final arm in arms) arm.label,
-    ];
     // A new arm drops the fields it does not declare, so the choice waits
     // while something under the variant is unavailable.
     final dropsLocked = form.unavailableUnder(path);
@@ -1417,6 +1431,8 @@ class _VariantChoice extends StatelessWidget {
         DropdownButtonFormField<int>(
           key: form.keyAt('form-field-', path),
           isExpanded: true,
+          isDense: false,
+          itemHeight: null,
           initialValue: current ?? (control.required ? null : -1),
           decoration: _decoration(
             form,
@@ -1424,22 +1440,24 @@ class _VariantChoice extends StatelessWidget {
             schema,
             required: control.required,
           ),
-          selectedItemBuilder: (context) => [
-            for (final label in labels)
-              Text(label, overflow: TextOverflow.ellipsis),
-          ],
+          selectedItemBuilder: (context) => _closedOn(context, {
+            if (!control.required) -1: unchosen,
+            for (var i = 0; i < arms.length; i++) i: arms[i].label,
+          }),
           items: [
             if (!control.required)
-              DropdownMenuItem(value: -1, child: Text(unchosen)),
+              DropdownMenuItem(value: -1, child: _inMenu(Text(unchosen))),
             for (var i = 0; i < arms.length; i++)
               DropdownMenuItem(
                 value: i,
                 enabled: form.choiceReason(path, arms[i].name) == null,
-                child: _choiceLabel(
-                  form,
-                  context,
-                  arms[i].label,
-                  form.choiceReason(path, arms[i].name),
+                child: _inMenu(
+                  _choiceLabel(
+                    form,
+                    context,
+                    arms[i].label,
+                    form.choiceReason(path, arms[i].name),
+                  ),
                 ),
               ),
           ],
@@ -2484,12 +2502,14 @@ class _NameChoiceState extends State<_NameChoice> {
     child: DropdownButtonFormField<String>(
       key: _choice,
       isExpanded: true,
+      isDense: false,
+      itemHeight: null,
       decoration: InputDecoration(isDense: true, labelText: widget.label),
       items: [
         for (final name in widget.left)
           DropdownMenuItem(
             value: name,
-            child: Text(widget.names.labelOf(name)),
+            child: _inMenu(Text(widget.names.labelOf(name))),
           ),
       ],
       onChanged: widget.onAdd == null ? null : _picked,

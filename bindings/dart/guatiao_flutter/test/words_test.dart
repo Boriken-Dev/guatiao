@@ -4,6 +4,7 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -357,6 +358,12 @@ Future<Set<String>> drawn(WidgetTester tester, FormWords inWords) async {
     ),
   );
   final texts = shown(tester);
+  // Closed, a choice shows only what is chosen.
+  await tester.tap(find.byKey(const Key('form-field-acceso')));
+  await tester.pumpAndSettle();
+  texts.addAll(shown(tester));
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('form-open-grupo')));
   await tester.pumpAndSettle();
   texts.addAll(shown(tester));
@@ -387,6 +394,7 @@ void main() {
       material.modalBarrierDismissLabel,
       material.alertDialogLabel,
       material.dialogLabel,
+      material.popupMenuLabel,
     ]);
     final english = words(await drawn(tester, const FormWords()))
         .difference(appWords())

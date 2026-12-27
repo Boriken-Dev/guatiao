@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A dropdown's long label is shown whole, on as many lines as it takes, in
+  the menu and in the closed box; it was cut with an ellipsis. The control
+  is a dropdown however long its labels are, and one with short labels is
+  as high as before.
 - The advanced part of a section starts open when a field in it is set to
   something other than its default. It is decided once, as the form opens:
   nothing folds or unfolds while the person types.
