@@ -2349,6 +2349,16 @@ write now.
 
 ### Changed
 
+- **guatiao-source-remote: WebSocket and WebTransport run on
+  [coqui-transport-web](https://github.com/Boriken-Dev/coqui-transport-web)**,
+  the library the entry further down names, under its new name and at a newer
+  revision, and so does `examples/wire_over_webtransport`. The crate's API
+  and the remote protocol are unchanged. What differs: an `https://` client
+  of a peer on this machine given no local address binds loopback, not every
+  interface; a channel holds at most 64 MiB of messages (and one more) ahead
+  of its reader, however many messages it may hold; and rustls is held below
+  0.23.48, which deprecates the ring provider, so a lock file holding a later
+  one moves back.
 - **guatiao-source-remote: a `quic://` client of a peer on this machine binds
   loopback**, not every interface, so a firewall has nothing to ask about.
 - **`schema::unredact` fails with `UnredactError`**, whose `Refused` lists
