@@ -391,7 +391,7 @@ another; which settings those are is known once the provider is chosen.
   `defaultValue`,
   `hasDefault`, `minimum` and `maximum` (a `num` or a `BigInt`), `hasRange`,
   `contentEncoding`, `contentMediaType`, `isBase64`, `requiredKeys`,
-  `choices`, `suggestions`, `labelOf(value)`, `arms`, `numberArm`,
+  `choices`, `propertyNames`, `suggestions`, `labelOf(value)`, `arms`, `numberArm`,
   `wordArm`, `memberArm`, `oneOrManyArm`, `variantTag`, `variantArms`,
   `variantArm(name)`, `member(key)`, `memberKeys`, `items`, `values`.
 - `VariantArm`: `tag`, `name`, `schema`, `label`, `memberKeys`.
@@ -411,6 +411,9 @@ another; which settings those are is known once the provider is chosen.
   `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`,
   `minItems`, `maxItems`, `uniqueItems`, `default`, `title`, `description`,
   `required`, `items`, `properties`, `additionalProperties`,
+  `propertyNames` (an `enum`, a `const` or a `oneOf` of `const`s, with their
+  labels: a map's `form-add-<path>` is then a dropdown of the names not used
+  yet, picking one adds its entry, and it is gone once all are used),
   `x-sensitive`/`writeOnly`, `readOnly`, `deprecated`, `contentEncoding`,
   `contentMediaType`, `x-section`, `x-order`, `x-advanced`.
 - A `deprecated` field is shown while it holds something other than `null`,

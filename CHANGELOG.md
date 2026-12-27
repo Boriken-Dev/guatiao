@@ -14,6 +14,8 @@ write now.
 
 ### Added
 
+- `guatiao_flutter` offers the names of a map with a fixed set of them
+  (`propertyNames`), those not used yet, in place of a box to type one in.
 - `guatiao_flutter` shows a `deprecated` field only while it holds something,
   and marks it.
 - A Flutter form opens at a field (`IntakeFormView(initialFocusPath:)`) or

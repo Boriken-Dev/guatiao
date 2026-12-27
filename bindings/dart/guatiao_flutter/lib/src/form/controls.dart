@@ -2414,6 +2414,90 @@ class _NewKeyState extends _AddEntryState<_NewKey> {
   }
 }
 
+/// What adds an entry to the map at [path]: a choice among the names not
+/// used yet where the schema gives them all (`propertyNames`), else a box.
+Widget _newKey(
+  _FormContext form,
+  String path,
+  FieldSchema schema,
+  String? Function(String path, String key)? onAdd,
+) {
+  final label = form.words.newKey(form.nameOf(path, schema));
+  final names = schema.propertyNames;
+  final all = names?.choices;
+  if (names == null || all == null) {
+    return _NewKey(form: form, path: path, label: label, onAdd: onAdd);
+  }
+  final used = form.model.mapKeys(path).toSet();
+  final left = [
+    for (final name in all)
+      if (name is String && !used.contains(name)) name,
+  ];
+  if (left.isEmpty) return const SizedBox.shrink();
+  return _NameChoice(form, path, names, left, label, onAdd);
+}
+
+class _NameChoice extends StatefulWidget {
+  const _NameChoice(
+    this.form,
+    this.path,
+    this.names,
+    this.left,
+    this.label,
+    this.onAdd,
+  );
+
+  final _FormContext form;
+  final String path;
+  final FieldSchema names;
+
+  /// The names not used yet.
+  final List<String> left;
+  final String label;
+  final String? Function(String path, String key)? onAdd;
+
+  @override
+  State<_NameChoice> createState() => _NameChoiceState();
+}
+
+class _NameChoiceState extends State<_NameChoice> {
+  final _choice = GlobalKey<FormFieldState<String>>();
+
+  void _picked(String? name) {
+    if (name == null) return;
+    final _NameChoice(:form, :path, :left, :onAdd) = widget;
+    onAdd?.call(path, name);
+    // It holds nothing: the next name is picked from the same place.
+    _choice.currentState?.reset();
+    // With the last name this goes away, and the focus with it.
+    if (left.length == 1) {
+      unawaited(form.view._focusField(keyedPath(path, name)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => KeyedSubtree(
+    key: widget.form.keyAt('form-add-', widget.path),
+    child: DropdownButtonFormField<String>(
+      key: _choice,
+      isExpanded: true,
+      decoration: InputDecoration(isDense: true, labelText: widget.label),
+      items: [
+        for (final name in widget.left)
+          DropdownMenuItem(
+            value: name,
+            child: Text(widget.names.labelOf(name)),
+          ),
+      ],
+      onChanged: widget.onAdd == null ? null : _picked,
+    ),
+  );
+}
+
+/// What the entry under [key] of the map [schema] describes is called.
+String _keyLabel(FieldSchema schema, String key) =>
+    schema.propertyNames?.labelOf(key) ?? key;
+
 /// What a new entry of a map of [values] starts as.
 Object? _blank(FieldSchema values) {
   if (values.hasMembers || values.isOpenMap) return <String, Object?>{};
@@ -2452,14 +2536,19 @@ class _MapOfValues extends StatelessWidget {
             child: _Row(
               child: Row(
                 children: [
-                  Expanded(child: Text(key, overflow: TextOverflow.ellipsis)),
+                  Expanded(
+                    child: Text(
+                      _keyLabel(schema, key),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 2,
                     child: _EntryText(
                       form: form,
                       path: keyedPath(path, key),
-                      name: key,
+                      name: _keyLabel(schema, key),
                       schema: values,
                       editable:
                           editable &&
@@ -2470,7 +2559,7 @@ class _MapOfValues extends StatelessWidget {
                   _AsideButton(
                     tooltip:
                         _plain(form.lockReason(keyedPath(path, key))) ??
-                        form.words.remove(key),
+                        form.words.remove(_keyLabel(schema, key)),
                     icon: const Icon(Icons.delete_outline),
                     onPressed:
                         editable &&
@@ -2482,11 +2571,11 @@ class _MapOfValues extends StatelessWidget {
               ),
             ),
           ),
-        _NewKey(
-          form: form,
-          path: path,
-          label: form.words.newKey(form.nameOf(path, schema)),
-          onAdd: editable
+        _newKey(
+          form,
+          path,
+          schema,
+          editable
               ? (path, key) => model.addToMap(path, key, _blank(values))
               : null,
         ),
@@ -2619,16 +2708,16 @@ class _MapOfGroups extends StatelessWidget {
             owner: path,
             schema: values,
             entryKey: key,
-            title: key,
+            title: _keyLabel(schema, key),
             lock: form.lockReason(keyedPath(path, key)),
             onRemove: editable ? () => model.removeFromMap(path, key) : null,
             buttonKey: (name) => form.keyAt('form-$name-', path, '-$key'),
           ),
-        _NewKey(
-          form: form,
-          path: path,
-          label: form.words.newKey(form.nameOf(path, schema)),
-          onAdd: editable
+        _newKey(
+          form,
+          path,
+          schema,
+          editable
               ? (path, key) => model.mapKeys(path).contains(key)
                     ? model.addToMap(path, key)
                     : model.addToMap(path, key, form.entryBegun(slot))

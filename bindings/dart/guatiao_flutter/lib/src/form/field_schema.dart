@@ -164,6 +164,13 @@ class FieldSchema {
     return null;
   }
 
+  /// What it says of an open map's keys, or `null`: with an `enum` there,
+  /// [choices] are the only keys.
+  FieldSchema? get propertyNames {
+    final names = node['propertyNames'];
+    return names is Map ? FieldSchema(names.cast<String, Object?>()) : null;
+  }
+
   /// The texts it offers while accepting others: its `examples`, for text.
   List<String>? get suggestions {
     final values = node['examples'];

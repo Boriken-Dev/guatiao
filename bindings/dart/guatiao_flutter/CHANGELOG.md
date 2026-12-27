@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A map whose keys are a fixed set (`propertyNames` with an `enum`, a
+  `const` or a `oneOf` of `const`s) is added to by choosing among the names
+  not used yet, shown by their labels, in place of typing one.
+  `FieldSchema.propertyNames`.
 - A field the schema marks `deprecated` is shown only while it holds
   something (or is required), with "(deprecated)" after its title
   (`FormWords.deprecatedTitle`). One emptied in the form stays until the
