@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The suggestions under a box are listed by their labels (`x-enum-labels`,
+  `FieldChoices.labels`) when none has a detail, as they are when one has;
+  they showed the values themselves.
 - A required field whose choices the app gives (`choicesFor`), or with
   `examples`, says that it is required, as every other text field does.
 - List add boxes and map new-key boxes take their text on leaving the

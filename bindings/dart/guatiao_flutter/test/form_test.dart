@@ -76,6 +76,22 @@ void main() {
       expect(find.text('Beta'), findsWidgets);
     });
 
+    testWidgets('a suggestion is listed by its label', (tester) async {
+      await show(
+        tester,
+        obj({
+          'host': {
+            'type': 'string',
+            'examples': ['a'],
+            'x-enum-labels': {'a': 'Alpha'},
+          },
+        }),
+      );
+      await tester.tap(textIn('host'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+    });
+
     testWidgets('a list of values adds and removes', (tester) async {
       final m = await show(
         tester,

@@ -273,6 +273,7 @@ class _OffersState extends State<_Offers> {
             itemCount: options.length,
             itemBuilder: (context, at) {
               final value = options[at];
+              final label = choices.labels[value] ?? value;
               final detail = choices.details[value];
               final on = at == highlighted;
               final color = on ? Theme.of(context).focusColor : null;
@@ -284,7 +285,7 @@ class _OffersState extends State<_Offers> {
                     ? ListTile(
                         dense: true,
                         tileColor: color,
-                        title: Text(choices.labels[value] ?? value),
+                        title: Text(label),
                         subtitle: detail == null ? null : Text(detail),
                         onTap: () => onSelected(value),
                       )
@@ -293,7 +294,7 @@ class _OffersState extends State<_Offers> {
                         child: Container(
                           color: color,
                           padding: const EdgeInsets.all(16),
-                          child: Text(value),
+                          child: Text(label),
                         ),
                       ),
               );
