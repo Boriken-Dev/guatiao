@@ -31,6 +31,49 @@ Widget readmeExample(FormModel model) {
   );
 }
 
+// The README's words example, as it is written there.
+class Palabras extends FormWords {
+  const Palabras();
+
+  // The app's own words, by each field's path without list positions and
+  // map keys.
+  static const _fields = {'name': 'Nombre', 'agents.name': 'Nombre'};
+  static const _choices = {'mode=fast': 'Rápido'};
+
+  @override
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) {
+    final title = _fields[fieldPath];
+    return title == null ? null : FieldText(title: title);
+  }
+
+  @override
+  SectionText? sectionOf(String path, String fieldPath, String id) =>
+      id == 'net' ? const SectionText(title: 'Red') : null;
+
+  @override
+  ChoiceText? choiceOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? value,
+  ) {
+    final label = _choices['$fieldPath=$value'];
+    return label == null ? null : ChoiceText(label: label);
+  }
+
+  @override
+  String? armOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? name,
+  ) => fieldPath == 'shape' && name == 'tcp' ? 'Por TCP' : null;
+
+  @override
+  String requiredTitle(String title) => '$title (obligatorio)';
+  // ... every other text
+}
+
 // The README's parts example, as it is written there.
 FormModel readmeParts(
   Map<String, Object?> stored,
@@ -151,6 +194,59 @@ void main() {
     expect(model.check(), isEmpty);
     expect(model.field('settings.url'), isNotNull);
     expect(model.value(), stored);
+  });
+
+  testWidgets('the README words example speaks of each field by its path', (
+    tester,
+  ) async {
+    final model = FormModel(
+      schema: {
+        'type': 'object',
+        'properties': {
+          'mode': {
+            'type': 'string',
+            'x-section': 'net',
+            'enum': ['fast', 'slow'],
+          },
+          'shape': {
+            'x-variant-tag': 'kind',
+            'oneOf': [
+              {
+                'type': 'object',
+                'properties': {
+                  'kind': {'const': 'tcp'},
+                },
+              },
+            ],
+          },
+          'agents': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'name': {'type': 'string', 'title': 'Name'},
+              },
+            },
+          },
+        },
+      },
+      value: {
+        'mode': 'fast',
+        'shape': {'kind': 'tcp'},
+        'agents': [<String, Object?>{}, <String, Object?>{}],
+      },
+      words: const Palabras(),
+    );
+    addTearDown(model.dispose);
+    await tester.pumpWidget(readmeExample(model));
+    expect(find.text('Red'), findsOneWidget);
+    expect(find.text('R\u00e1pido'), findsWidgets);
+    expect(find.text('Por TCP'), findsWidgets);
+    expect(find.text('Nombre'), findsNWidgets(2));
+    model.words = const FormWords();
+    await tester.pump();
+    expect(find.text('Name'), findsNWidgets(2));
+    expect(find.text('fast'), findsWidgets);
   });
 
   testWidgets('the README example draws its three fields', (tester) async {

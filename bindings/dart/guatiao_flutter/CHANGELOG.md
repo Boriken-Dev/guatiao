@@ -29,8 +29,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the model and never the box, which kept what was typed. A number half
   typed still stays as it is, and the caret keeps its place.
 
+### Changed
+
+- `FormWords.textOf` is given the field's path twice: as the field stands and
+  without list positions and map keys. Write
+  `textOf(String path, String fieldPath, FieldSchema field)`.
+- `FormModel.words` is settable: the form is drawn anew in the words given,
+  refusals included, keeping what is typed, folded, focused and held.
+
 ### Added
 
+- `FormWords.sectionOf`, `choiceOf` and `armOf` word a section's title and
+  help, a choice's label and detail wherever it is shown, and a variant's or
+  union's arm (`SectionText`, `ChoiceText`); `FieldText.mediaType` words a
+  bytes field's media type.
 - A map whose keys are a fixed set (`propertyNames` with an `enum`, a
   `const` or a `oneOf` of `const`s) is added to by choosing among the names
   not used yet, shown by their labels, in place of typing one.

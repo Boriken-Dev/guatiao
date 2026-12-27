@@ -238,12 +238,17 @@ reveal toggle and a copy action); a bytes field is filled and saved through
 the `onPickBytes` and `onSaveBytes` callbacks the app supplies;
 `unavailable` and `unavailableChoices` grey a field or a choice out with its
 reason. `model.check()` answers whether the value may be saved, each shown
-field's problem by its path. Every text the form draws or answers comes from
-a `FormWords` an app may subclass (`FormModel(words: ...)`), which words
-what the library refused by the keyword that refused and its limit
-(`FormWords.invalid`, given a `FormRefusal`), and an app draws fields its
-own way with `fieldBuilder` or `frame`, each given a `FormFieldSlot` that
-reads and sets the field's value; `choicesFor` answers a field's choices
+field's problem by its path. Every text the form draws or answers, the
+schema's and the form's among them (a section's title, a choice's label, a
+variant's arm), comes from a `FormWords` an app may subclass
+(`FormModel(words: ...)`): a method answering `null` keeps the schema's
+words, and each one taking a path is given it also without list positions
+and map keys (`agents[1].name` as `agents.name`), one key for every entry.
+`model.words` may be set on an open form, which draws anew and keeps what is
+typed, folded and focused. It words what the library refused by the keyword
+that refused and its limit (`FormWords.invalid`, given a `FormRefusal`). An
+app draws fields its own way with `fieldBuilder` or `frame`, each given a
+`FormFieldSlot` that reads and sets the field's value; `choicesFor` answers a field's choices
 from that slot. An entry of a list or a map of groups is
 drawn by `entryBuilder` from its members' controls and buttons, begun with
 what `newEntry` answers, and a field holding nothing is called what

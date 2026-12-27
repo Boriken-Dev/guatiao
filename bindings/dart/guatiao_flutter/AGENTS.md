@@ -162,13 +162,25 @@ focusController})` draws a `FormModel`; put it in a scrollable.
 ### `FormWords`
 
 Every text the package draws or answers: titles' marks, defaults, buttons,
-tooltips, semantics labels, dialog buttons and the texts of `issues` and
-`check()`. English by default; an app subclasses it and gives it to
-`FormModel(words:)`, which the view reads.
+tooltips, semantics labels, dialog buttons, the texts of `issues` and
+`check()`, and the schema's and the form's own texts. English by default; an
+app subclasses it and gives it to `FormModel(words:)`, which the view reads.
+Setting `model.words` on an open form draws every text anew, refusals
+included (`issues`, the add boxes'), and keeps what is typed, folded,
+focused and held; a reason the app gave (`refuse`, `unavailable`,
+`unavailableChoices`) stays as it gave it, and `partFor` is asked again.
 
-- `textOf(path, field)` answers a `FieldText({title, help, unit,
-  placeholder, unset})` in place of the schema's and the form's, or `null`;
-  it is the one place a field's words are given. `unset` is what the field
+A method taking a path gets two, both in guatiao_intake's grammar: `path`
+as the field stands (`agents[1].name`, `env[PATH]`) and `fieldPath`, the
+same without list positions and map keys (`agents.name`, `env`), one for
+every entry, so an app keys its words by it. A member whose name is not
+bare stays in it, written as the path writes it (`[a.b]`). A method
+answering `null` keeps the schema's and the form's words.
+
+- `textOf(path, fieldPath, field)` answers a `FieldText({title, help, unit,
+  placeholder, unset, mediaType})` in place of the schema's and the form's;
+  it is the one place a field's words are given. `mediaType` is what a bytes
+  field's `contentMediaType` is called. `unset` is what the field
   is called wherever the form says it holds nothing: a choice's and a
   picker's empty entry (`notSet`, `none`, or `defaultIs` with a default),
   an optional boolean drawn as a choice, a union's arm or a variant not
@@ -176,6 +188,21 @@ tooltips, semantics labels, dialog buttons and the texts of `issues` and
   bytes (`empty`), a read-only secret holding nothing, and the hint of an
   empty box with a default, in place of the default's text (`Default: 5`).
   `null` keeps the form's words.
+- `sectionOf(path, fieldPath, id)` answers a `SectionText({title, help})`
+  for the section `id` (`''` for the default one) of what is at `path`
+  (`''` for the record, a group's or an entry's path); `layout` answers these
+  words too.
+- `choiceOf(path, fieldPath, field, value)` answers a `ChoiceText({label,
+  detail})` for a choice: an `enum`'s or a union's word, a suggestion
+  (`examples`), a name of a map with `propertyNames` (`field` the map's), an
+  entry of a list (`field` the list's), a default, a held value no longer
+  offered. `detail` is a second line under the label where the value is
+  offered (a dropdown's entry, a radio button, a suggestion), a chip's or a
+  map key's tooltip. Choices an app gives (`choicesFor`) are its own words
+  (`FieldChoices.labels`, `details`) and are not asked for.
+- `armOf(path, fieldPath, field, name)` answers what a variant's arm is
+  called, `name` being what its tag holds, or a union's arm of fields of its
+  own, `name` being `null` (without an answer, its `title`, else `custom`).
 - `invalid(field, refusal)` words what is refused, by the library or by the
   form's own check of a typed number against `minimum` and `maximum`, given the
   field's schema and a `FormRefusal({keyword, limit, expected,
@@ -238,6 +265,7 @@ configuration.
   out would remove it. Held paths move and go with list entries. An app
   that names none sees no change.
 
+- `words`: the `FormWords` in use; settable (see "`FormWords`").
 - Properties: `schema` (`FieldSchema`), `tree` (the `guatiao.Value` being
   filled in; change it through the model), `form` (plain Dart), `issues`
   (path to text that did not read as its kind or that its schema

@@ -154,18 +154,65 @@ and changes nothing. An `entryBuilder` that folds entries opens the one
 whose `sought` is `true`.
 
 `model.value()` answers the value as plain Dart. Call `model.dispose()`
-when done. To speak Spanish:
+when done.
+
+To speak Spanish, extend `FormWords`: besides the form's own texts it is
+asked for every text of the schema and its form, and a method answering
+`null` keeps theirs. Look words up by `fieldPath`, the field's path without
+list positions and map keys (`agents[1].name` is `agents.name`), so that one
+key serves a field however many entries there are; a choice is also looked
+up by its value and a variant's arm by its name:
 
 ```dart
 class Palabras extends FormWords {
   const Palabras();
+
+  // The app's own words, by each field's path without list positions and
+  // map keys.
+  static const _fields = {'name': 'Nombre', 'agents.name': 'Nombre'};
+  static const _choices = {'mode=fast': 'Rápido'};
+
+  @override
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) {
+    final title = _fields[fieldPath];
+    return title == null ? null : FieldText(title: title);
+  }
+
+  @override
+  SectionText? sectionOf(String path, String fieldPath, String id) =>
+      id == 'net' ? const SectionText(title: 'Red') : null;
+
+  @override
+  ChoiceText? choiceOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? value,
+  ) {
+    final label = _choices['$fieldPath=$value'];
+    return label == null ? null : ChoiceText(label: label);
+  }
+
+  @override
+  String? armOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? name,
+  ) => fieldPath == 'shape' && name == 'tcp' ? 'Por TCP' : null;
+
   @override
   String requiredTitle(String title) => '$title (obligatorio)';
   // ... every other text
 }
 
 final model = FormModel(schema: schema, words: const Palabras());
+// The person picks another language while the form is open:
+model.words = const FormWords();
 ```
+
+Setting `words` draws the labels, refusals and hints anew; what is typed,
+folded, focused and held stays.
 
 Each agent of a list on one line, its members side by side and then its
 buttons, and a new one named after its place:
