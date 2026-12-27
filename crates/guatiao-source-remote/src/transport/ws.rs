@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! WebSocket (RFC 6455), what a browser can open, through coqui-web-channel:
+//! WebSocket (RFC 6455), what a browser can open, through coqui-transport-web:
 //! `ws://` with no TLS, on loopback unless told otherwise, and `wss://`
 //! over a server certificate (feature `tls`). Each frame's body is one binary message,
 //! with no length in front. A listener admits peers by an access control
@@ -10,7 +10,7 @@
 //! the upgrade; a connection upgrades on its first read, on the thread
 //! serving it.
 //!
-//! coqui-web-channel runs the TLS of a `wss://` link itself, from a rustls
+//! coqui-transport-web runs the TLS of a `wss://` link itself, from a rustls
 //! configuration, and reports the certificate each side presented
 //! (`peer_certificates`), by which a link names its peer at mutual TLS.
 //! The handshake of a connection runs on the thread serving it, which is
@@ -28,14 +28,15 @@ use alloc::sync::Arc;
 use core::net::SocketAddr;
 use core::time::Duration;
 use std::io;
+use std::sync::OnceLock;
 
 use coqui_net_acl::{Acl, Outcome};
-use coqui_web_channel::websocket::{Dialer as WsDialer, Frames, Listener};
-use coqui_web_channel::{Channel, Dialer as _, Failure, Kind, Limits};
+use coqui_transport_web::websocket::{Dialer as WsDialer, Frames, Listener, ServerTls};
+use coqui_transport_web::{Channel, Dialer as _, Failure, Kind};
 use url::Url;
 
 use super::tcp::{Accepted, CONNECT_TIMEOUT, bind_address};
-use super::web::{Open, Refused, Shared, connection, io_error, names_local};
+use super::web::{Open, Refused, Shared, connection, io_error, limits, names_local, not_built};
 use super::{Connect, Connection};
 
 /// How often a listener looks up from waiting for a connection to report
@@ -44,17 +45,6 @@ const REPORT_EVERY: Duration = Duration::from_millis(100);
 
 fn invalid(why: impl core::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, why.to_string())
-}
-
-/// The bounds of a link's channel: coqui-web-channel's, with the largest message
-/// the handshake's until the link raises it, so the first message a peer
-/// sends is judged small, as the HELLO is, and one message read ahead until
-/// the link admits the peer (`FrameRead::set_read_ahead`), so a peer not yet
-/// proved makes this side hold one message, not 64.
-fn limits() -> Limits {
-    Limits::default()
-        .with_max_message(crate::protocol::HANDSHAKE_MAX_FRAME)
-        .with_pending(1)
 }
 
 /// Connects to a WebSocket URL: `ws://host:port/path` (loopback unless
@@ -249,27 +239,29 @@ impl WsConnect {
 impl Connect for WsConnect {
     fn connect(&self) -> io::Result<Connection> {
         let url = self.parsed()?;
-        let mut dialer = WsDialer::new()
-            .with_frames(Frames::Binary)
-            .with_limits(limits());
-        if self.beyond_loopback {
-            dialer = dialer.with_plain_beyond_loopback();
-        }
+        let mut dialer = WsDialer::builder()
+            .frames(Frames::Binary)
+            .limits(limits())
+            .plain_beyond_loopback(self.beyond_loopback);
         if let Some(address) = self.local {
-            dialer = dialer.with_local_addr(address);
+            dialer = dialer.local_addr(address);
         }
         #[cfg(feature = "tls")]
-        let watching = self.tls.as_ref().map(|wss| {
-            // One verifier for this connection, so what it saw is this
-            // connection's.
-            let watching = super::web::Watching::new(Arc::clone(&wss.verifier));
-            let mut config = (*wss.config).clone();
-            config.dangerous().set_certificate_verifier(
-                Arc::clone(&watching) as Arc<dyn rustls::client::danger::ServerCertVerifier>
-            );
-            dialer = core::mem::take(&mut dialer).with_tls(Arc::new(config));
-            watching
-        });
+        let watching = match &self.tls {
+            Some(wss) => {
+                // One verifier for this connection, so what it saw is this
+                // connection's.
+                let watching = super::web::Watching::new(Arc::clone(&wss.verifier));
+                let mut config = (*wss.config).clone();
+                config
+                    .dangerous()
+                    .set_certificate_verifier(Arc::clone(&watching)
+                        as Arc<dyn rustls::client::danger::ServerCertVerifier>);
+                dialer = dialer.tls(Arc::new(config));
+                Some(watching)
+            }
+            None => None,
+        };
         #[cfg(feature = "tls")]
         let rejected = || {
             let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
@@ -279,6 +271,8 @@ impl Connect for WsConnect {
         #[cfg(not(feature = "tls"))]
         let rejected = || None;
         let channel = dialer
+            .build()
+            .map_err(io::Error::other)?
             .dial(Kind::WebSocket, &url, self.timeout)
             .map_err(|failure| self.refused(failure, &url, rejected()))?;
         #[cfg(feature = "tls")]
@@ -329,8 +323,8 @@ impl core::fmt::Debug for WsListen {
     }
 }
 
-/// A bind's failure in words: coqui-web-channel refuses a plain listener beyond
-/// loopback.
+/// A bind's failure in words: coqui-transport-web refuses a plain listener
+/// beyond loopback.
 fn bind_failed(failure: Failure, address: SocketAddr, tls: bool) -> io::Error {
     match failure {
         Failure::Permission if !tls => io::Error::new(
@@ -368,20 +362,20 @@ impl WsListen {
 
     fn plain(address: &str, acl: Acl, beyond: bool) -> io::Result<WsListen> {
         let address = bind_address(address)?;
-        let listener = if beyond {
-            Listener::bind_plain(address)
-        } else {
-            Listener::bind(address, None)
-        }
-        .map_err(|f| bind_failed(f, address, false))?;
-        let beyond_loopback = listener.plain_beyond_loopback();
-        let bound = listener.local_addr().map_err(io_error)?;
         let refused = Arc::new(Refused::default());
         let turned = Arc::clone(&refused);
-        let listener = listener
-            .with_frames(Frames::Binary)
-            .with_limits(limits())
-            .with_admission(move |source| {
+        // The list is decided against the address bound, which a port of 0
+        // leaves unknown until the listener is built.
+        let at = Arc::new(OnceLock::<SocketAddr>::new());
+        let bound_to = Arc::clone(&at);
+        let listener = Listener::builder(address, ServerTls::Plain)
+            .frames(Frames::Binary)
+            .limits(limits())
+            .plain_beyond_loopback(beyond)
+            .admission(move |source: SocketAddr| {
+                let Some(&bound) = bound_to.get() else {
+                    return false;
+                };
                 // A peer proving no identity: a rule naming a fingerprint
                 // never matches it. A rule naming the address or port a
                 // packet came to cannot be decided on a wildcard bind,
@@ -393,7 +387,13 @@ impl WsListen {
                     turned.add(source);
                 }
                 permitted
-            });
+            })
+            .build()
+            .map_err(|e| bind_failed(not_built(e), address, false))?;
+        let beyond_loopback = listener.plain_beyond_loopback();
+        let bound = listener.local_addr().map_err(io_error)?;
+        // Nothing is admitted before `accept`, which needs the listener.
+        let _ = at.set(bound);
         Ok(WsListen {
             listener,
             refused,
@@ -417,22 +417,28 @@ impl WsListen {
         // The handshake runs on the thread serving the connection, which
         // is given its addresses: the list stays in the TLS.
         let tls = super::web::server_config(config, super::tls::WEBSOCKET_ALPN, None, true)?;
-        let listener =
-            Listener::bind(address, Some(tls)).map_err(|f| bind_failed(f, address, true))?;
-        let bound = listener.local_addr().map_err(io_error)?;
         let refused = Arc::new(Refused::default());
         let turned = Arc::clone(&refused);
         let config = config.clone();
-        let listener = listener
-            .with_frames(Frames::Binary)
-            .with_limits(limits())
-            .with_admission(move |source| {
+        let at = Arc::new(OnceLock::<SocketAddr>::new());
+        let bound_to = Arc::clone(&at);
+        let listener = Listener::builder(address, tls)
+            .frames(Frames::Binary)
+            .limits(limits())
+            .admission(move |source: SocketAddr| {
+                let Some(&bound) = bound_to.get() else {
+                    return false;
+                };
                 let permitted = super::web::admits(&config, source, bound);
                 if !permitted {
                     turned.add(source);
                 }
                 permitted
-            });
+            })
+            .build()
+            .map_err(|e| bind_failed(not_built(e), address, true))?;
+        let bound = listener.local_addr().map_err(io_error)?;
+        let _ = at.set(bound);
         Ok(WsListen {
             listener,
             refused,

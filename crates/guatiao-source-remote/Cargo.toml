@@ -76,14 +76,14 @@ shm = ["local", "dep:memmap2"]
 # elsewhere than Linux the transport answers `Unsupported`.
 rdma = ["tcp", "dep:libloading", "dep:libc"]
 
-# WebSocket, what a browser can open, through coqui-web-channel: `ws://` on
+# WebSocket, what a browser can open, through coqui-transport-web: `ws://` on
 # loopback with no TLS, `wss://` (with `tls`) with a server certificate.
 # Each frame's body is one binary message.
-ws = ["tcp", "dep:coqui-web-channel", "coqui-web-channel/websocket", "dep:url", "dep:coqui-peer"]
+ws = ["tcp", "dep:coqui-transport-web", "coqui-transport-web/websocket", "dep:coqui-builder", "dep:url", "dep:coqui-peer"]
 
 # WebTransport (HTTP/3 over QUIC), what a browser opens with the server's
-# certificate pinned by its hash, through coqui-web-channel.
-webtransport = ["tls", "dep:coqui-web-channel", "coqui-web-channel/webtransport", "dep:url"]
+# certificate pinned by its hash, through coqui-transport-web.
+webtransport = ["tls", "dep:coqui-transport-web", "coqui-transport-web/webtransport", "dep:coqui-builder", "dep:url"]
 
 [dependencies]
 guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1", features = ["load", "derive"] }
@@ -119,10 +119,12 @@ tokio = { version = "1.47", optional = true, default-features = false, features 
 # The shared rings' file, mapped.
 memmap2 = { version = "0.9", optional = true }
 # WebSocket and WebTransport channels (features `ws`, `webtransport`).
-# A git dependency until coqui-web-channel is released: it keeps this crate from
-# publishing.
-coqui-web-channel = { git = "https://github.com/Boriken-Dev/coqui-web-channel.git", rev = "0b5b05c9af3417f6b13edc0fc7d9c86c02a63eca", optional = true }
-# The URLs coqui-web-channel's dialers take.
+# A git dependency until coqui-transport-web is released: it keeps this crate
+# from publishing.
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "e5d22ca62ff894c3285eb77e388709ac0ca32ab6", optional = true }
+# The error of coqui-transport-web's builders, at the revision it builds with.
+coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63", optional = true }
+# The URLs coqui-transport-web's dialers take.
 url = { version = "2.5", optional = true }
 
 # Named pipes on Windows: overlapped I/O, so one thread reads while

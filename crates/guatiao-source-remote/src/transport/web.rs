@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What the WebSocket and WebTransport transports share: a coqui-web-channel
-//! channel as a link's two halves. A channel carries whole messages, so
-//! a frame crosses as its body with no length in front; the channel
-//! frames its messages itself where its wire needs it (WebTransport's
-//! stream).
+//! What the WebSocket and WebTransport transports share: a channel of
+//! coqui-transport-web as a link's two halves. A channel carries whole
+//! messages, so a frame crosses as its body with no length in front; the
+//! channel frames its messages itself where its wire needs it
+//! (WebTransport's stream).
 //!
 //! A server's channel is made by its first read, on the thread serving
 //! the link, so a peer that connects and stalls holds only that thread;
@@ -20,16 +20,38 @@ use core::time::Duration;
 use std::io;
 use std::sync::{Mutex, OnceLock};
 
-use coqui_web_channel::{Cancel, Channel, Failure};
+use coqui_builder::builder::BuildError;
+use coqui_transport_web::{Cancel, Channel, Failure, Limits};
 
 use super::{Connection, Datagrams, FrameRead, FrameWrite};
 use crate::lock;
 
-/// Opens a server's channel: the handshake coqui-web-channel has not run yet.
+/// Opens a server's channel: the handshake coqui-transport-web has not run yet.
 pub(super) type Open = Box<dyn FnOnce() -> io::Result<Arc<dyn Channel>> + Send>;
 
-/// A coqui-web-channel failure as the error kind a link tells apart. A rejected
-/// certificate is `PermissionDenied`, as a refusal is elsewhere.
+/// The bounds of a link's channel: coqui-transport-web's, with the largest
+/// message the handshake's until the link raises it, so the first message a
+/// peer sends is judged small, as the HELLO is, and one message read ahead
+/// until the link admits the peer (`FrameRead::set_read_ahead`), so a peer not
+/// yet proved makes this side hold one message, not 64.
+pub(super) fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_message = crate::protocol::HANDSHAKE_MAX_FRAME;
+    limits.pending = 1;
+    limits
+}
+
+/// Why a builder built no listener or dialer. Every input is always given, so
+/// none is ever missing.
+pub(super) fn not_built(error: BuildError<Failure>) -> Failure {
+    match error {
+        BuildError::Failed(failure) => failure,
+        _ => Failure::Unsupported,
+    }
+}
+
+/// A coqui-transport-web failure as the error kind a link tells apart. A
+/// rejected certificate is `PermissionDenied`, as a refusal is elsewhere.
 pub(super) fn io_error(failure: Failure) -> io::Error {
     use io::ErrorKind::{
         BrokenPipe, ConnectionReset, Interrupted, InvalidData, PermissionDenied, TimedOut,
@@ -337,7 +359,7 @@ impl Writer {
                 ),
             ));
         }
-        // coqui-web-channel waits for room in its send queue for the link's write
+        // coqui-transport-web waits for room in its send queue for the link's write
         // timeout, as a stream's write waits for the peer.
         channel
             .send_timeout(message, self.timeout)
@@ -395,7 +417,7 @@ struct ChannelDatagrams {
 }
 
 impl ChannelDatagrams {
-    fn inner(&self) -> io::Result<&dyn coqui_web_channel::Datagrams> {
+    fn inner(&self) -> io::Result<&dyn coqui_transport_web::Datagrams> {
         self.shared.channel()?.datagrams().ok_or_else(|| {
             io::Error::new(io::ErrorKind::Unsupported, "the peer takes no datagrams")
         })
@@ -485,7 +507,7 @@ pub(super) fn connection(
     }
 }
 
-/// A refusal queue for a listener whose admission coqui-web-channel applies
+/// A refusal queue for a listener whose admission coqui-transport-web applies
 /// before it hands a connection over: the sources it turned away, for
 /// `Accepted::Refused`.
 #[derive(Default)]
@@ -630,7 +652,7 @@ mod verified {
         }
     }
 
-    /// The server configuration coqui-web-channel's listeners take: `config`'s
+    /// The server configuration coqui-transport-web's listeners take: `config`'s
     /// identity (or `resolver`'s certificates), policy and trust, naming
     /// `alpn`.
     ///
@@ -639,7 +661,7 @@ mod verified {
     /// policy's access control list can stay in the TLS at mutual TLS: a
     /// WebSocket listener. Otherwise the list is left out of it, because
     /// coqui-peer-tls would find no addresses and refuse every client, and
-    /// the listener decides its address rules in coqui-web-channel's admission. A
+    /// the listener decides its address rules in coqui-transport-web's admission. A
     /// WebTransport listener takes a configuration per connection instead
     /// (`ServerConfigs`), and this one only as the fail-closed fallback.
     pub(crate) fn server_config(

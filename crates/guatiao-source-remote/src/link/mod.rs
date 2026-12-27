@@ -568,7 +568,7 @@ fn proves_key(options: &LinkOptions) -> bool {
 }
 
 /// Frames a message transport may read ahead of the link's reader once the
-/// peer is admitted (coqui-web-channel's default); until then its channel holds one.
+/// peer is admitted (coqui-transport-web's default); until then its channel holds one.
 const READ_AHEAD: usize = 64;
 
 /// Raises `reader`'s read-ahead once its peer is admitted. A transport with

@@ -11,8 +11,8 @@
 use core::error::Error;
 use core::time::Duration;
 
-use coqui_web_channel::webtransport::Dialer;
-use coqui_web_channel::{CertificatePin, Channel, Dialer as _, Kind};
+use coqui_transport_web::webtransport::Dialer;
+use coqui_transport_web::{CertificatePin, Channel, Dialer as _, Kind};
 use guatiao::value::read::Dump;
 use guatiao::value::wire::channel::{Received, Receiver};
 use wire_over_webtransport::HELLO;
@@ -29,7 +29,8 @@ fn main() -> Result<(), Failure> {
         .parse()
         .map_err(|_| "a 64-digit hash")?;
 
-    let channel = Dialer::pinned(&[pin])
+    let channel = Dialer::builder(vec![pin])
+        .build()
         .map_err(|e| e.to_string())?
         .dial(Kind::WebTransport, &url.parse()?, Duration::from_secs(10))
         .map_err(|e| format!("cannot connect to {url}: {e}"))?;

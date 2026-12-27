@@ -99,7 +99,13 @@ fn frame(body: &[u8]) -> Vec<u8> {
 /// transport: the client's first frame has run the server's handshake.
 fn pair(server: &TlsConfig, client: &TlsConfig) -> (Connection, Connection) {
     let listener = WtListen::bind("127.0.0.1:0", server).unwrap();
-    let client = WtConnect::new(&url(&listener.local_addr().unwrap().to_string()), client).unwrap();
+    let at = url(&listener.local_addr().unwrap().to_string());
+    linked(&listener, &at, client)
+}
+
+/// [`pair`] over `listener`, the client dialing `at`.
+fn linked(listener: &WtListen, at: &str, client: &TlsConfig) -> (Connection, Connection) {
+    let client = WtConnect::new(at, client).unwrap();
     let dialing = std::thread::spawn(move || {
         let mut c = client.connect().unwrap();
         c.writer.write_frame(&frame(b"start")).unwrap();
@@ -117,6 +123,61 @@ fn pair(server: &TlsConfig, client: &TlsConfig) -> (Connection, Connection) {
     assert_eq!(buf, b"start");
     accepted.reader.set_timeout(None).unwrap();
     (dialing.join().unwrap(), accepted)
+}
+
+/// Whether a UDP socket of this machine takes datagrams at `at`: where none
+/// does, one is answered "port unreachable", which a connected socket reports.
+fn takes_datagrams(at: core::net::SocketAddr) -> bool {
+    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    probe.connect(at).unwrap();
+    probe
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    probe.send(&[0]).unwrap();
+    match probe.recv(&mut [0; 1500]) {
+        Ok(_) => true,
+        Err(e) => matches!(e.kind(), WouldBlock | TimedOut),
+    }
+}
+
+/// A client given no local address, dialing a loopback URL, reaches the
+/// server from loopback and holds no socket on every interface, which would
+/// make a firewall ask about the program.
+#[test]
+fn a_client_dialing_loopback_binds_loopback_alone() {
+    let elsewhere: core::net::IpAddr = "127.0.0.2".parse().unwrap();
+    if std::net::UdpSocket::bind((elsewhere, 0)).is_err() {
+        eprintln!("skipped: this machine does not route 127.0.0.2 on loopback");
+        return;
+    }
+    let server_id = Identity::generate().unwrap();
+    let server = TlsConfig::new(server_id.clone()).server_tls();
+    let client = TlsConfig::without_identity()
+        .unwrap()
+        .pins([server_id.fingerprint()]);
+    // An address, and a name that resolves to loopback.
+    for host in ["127.0.0.1", "localhost"] {
+        let listener = WtListen::bind("127.0.0.1:0", &server).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let at = format!("https://{host}:{port}/remote");
+        let (connection, accepted) = linked(&listener, &at, &client);
+        let source: core::net::SocketAddr = accepted
+            .peer
+            .strip_prefix("https ")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(source.ip().is_loopback(), "{at}: seen at {source}");
+        // The probe finds the client's socket where it is, and nothing at
+        // another address of this machine on the same port.
+        assert!(takes_datagrams(source), "{at}: nothing at {source}");
+        assert!(
+            !takes_datagrams((elsewhere, source.port()).into()),
+            "{at}: bound to more than {source}"
+        );
+        drop(connection);
+    }
 }
 
 #[test]
@@ -168,7 +229,7 @@ enum Reached {
 /// server `pin`, dialling `at`.
 fn raw(id: Option<&Identity>, pin: PeerId, at: &str) -> Reached {
     use coqui_peer_tls::{Pins, Policy, Trust as Pinned};
-    use coqui_web_channel::{Channel, Dialer, Kind};
+    use coqui_transport_web::{Channel, Dialer, Kind};
     let trust = Pinned::Pinned(Pins::fixed([pin]));
     let builder = coqui_peer_tls::ClientBuilder::new()
         .server(trust)
@@ -180,14 +241,15 @@ fn raw(id: Option<&Identity>, pin: PeerId, at: &str) -> Reached {
     }
     .unwrap();
     let mut dialer =
-        coqui_web_channel::webtransport::Dialer::with_tls(alloc::sync::Arc::new(built.config))
+        coqui_transport_web::webtransport::Dialer::builder(alloc::sync::Arc::new(built.config))
+            .build()
             .unwrap();
     let url = url::Url::parse(&url(at)).unwrap();
     match dialer.dial(Kind::WebTransport, &url, Duration::from_secs(5)) {
         // TLS 1.3 lets a client finish before the server has judged its
         // certificate: the refusal then arrives as the first read.
         Ok(channel) => match channel.receive(Some(Duration::from_secs(2))) {
-            Err(coqui_web_channel::Failure::Timeout) => Reached::Held,
+            Err(coqui_transport_web::Failure::Timeout) => Reached::Held,
             _ => Reached::Refused,
         },
         Err(_) => Reached::Refused,
@@ -429,7 +491,7 @@ fn a_resumed_webtransport_session_meets_the_lists_fingerprint_rules() {
     // One client configuration for both dials, so the second can resume
     // the first's session.
     use coqui_peer_tls::{Pins, Trust as Pinned};
-    use coqui_web_channel::{Channel, Dialer as _, Kind};
+    use coqui_transport_web::{Channel, Dialer as _, Kind};
     let built = coqui_peer_tls::ClientBuilder::new()
         .server(Pinned::Pinned(Pins::fixed([server_id.fingerprint()])))
         .identity(&client_id)
@@ -440,9 +502,10 @@ fn a_resumed_webtransport_session_meets_the_lists_fingerprint_rules() {
     let config = Arc::new(built.config);
     let target = url::Url::parse(&url(&at)).unwrap();
     let dial = |from: &str| {
-        coqui_web_channel::webtransport::Dialer::with_tls(Arc::clone(&config))
+        coqui_transport_web::webtransport::Dialer::builder(Arc::clone(&config))
+            .local_addr(from.parse::<core::net::SocketAddr>().unwrap())
+            .build()
             .unwrap()
-            .with_local_addr(from.parse().unwrap())
             .dial(Kind::WebTransport, &target, Duration::from_secs(5))
     };
     let first = dial("127.0.0.1:0").expect("linked from 127.0.0.1");
@@ -794,7 +857,7 @@ fn the_server_binary_serves_webtransport_and_writes_the_hashes_a_page_pins() {
 /// a validity of at most 14 days, ECDSA P-256) reaches a rotating listener.
 #[test]
 fn a_client_pinning_by_hash_as_a_browser_does_reaches_a_rotating_listener() {
-    use coqui_web_channel::{CertificatePin, Dialer as _, Kind};
+    use coqui_transport_web::{CertificatePin, Dialer as _, Kind};
     let config = TlsConfig::new(Identity::generate().unwrap()).server_tls();
     let listener = WtListen::bind("127.0.0.1:0", &config)
         .unwrap()
@@ -809,7 +872,9 @@ fn a_client_pinning_by_hash_as_a_browser_does_reaches_a_rotating_listener() {
         .iter()
         .map(|h| h.canonical().parse().unwrap())
         .collect();
-    let mut dialer = coqui_web_channel::webtransport::Dialer::pinned(&pins).unwrap();
+    let mut dialer = coqui_transport_web::webtransport::Dialer::builder(pins)
+        .build()
+        .unwrap();
     let url = url::Url::parse(&url(&at)).unwrap();
     dialer
         .dial(Kind::WebTransport, &url, Duration::from_secs(10))

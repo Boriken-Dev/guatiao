@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! WebTransport: HTTP/3 over QUIC, what a browser opens with
-//! `new WebTransport("https://host:port/")`, through coqui-web-channel. A link is
+//! `new WebTransport("https://host:port/")`, through coqui-transport-web. A link is
 //! one WebTransport session carrying one bidirectional stream, the frames
 //! on it as on `quic://` (each behind its `u32` length); [`Datagrams`](super::Datagrams)
 //! are the session's own.
@@ -18,9 +18,9 @@
 //!
 //! At mutual TLS a client presents a certificate, which the channel
 //! reports (`peer_certificates`) once the handshake is through: the link
-//! names the peer by it. The handshake of a connection runs on coqui-web-channel's
+//! names the peer by it. The handshake of a connection runs on coqui-transport-web's
 //! threads, so each connection's TLS configuration is built from its
-//! source and local address (`with_tls_per_connection`, through
+//! source and local address (`ServerTls::per_connection`, through
 //! coqui-peer-tls's `ServerConfigs`): the policy's list, with its
 //! fingerprint rules, and a trust store's waiting entries see the
 //! connection's addresses.
@@ -38,13 +38,13 @@ use alloc::sync::Arc;
 use core::net::SocketAddr;
 use core::time::Duration;
 use std::io;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use coqui_net_acl::Acl;
 use coqui_peer_tls::{ConnectionConfig, Identity, KeyAlgorithm, PeerId};
-use coqui_web_channel::webtransport::{Dialer as WtDialer, Listener};
-use coqui_web_channel::{Channel, Dialer as _, Failure, Kind, Limits};
+use coqui_transport_web::webtransport::{Dialer as WtDialer, Listener, ServerTls};
+use coqui_transport_web::{Channel, Dialer as _, Failure, Kind};
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -55,8 +55,8 @@ use super::tls::{
     TlsConfig, host_of, invalid, server_name, unbuilt, untrusted_by_server, untrusted_client, words,
 };
 use super::web::{
-    Open, Refused, Shared, Watching, admits, canonical_list, connection, io_error, list_permits,
-    server_config,
+    Open, Refused, Shared, Watching, admits, canonical_list, connection, io_error, limits,
+    list_permits, not_built, server_config,
 };
 use super::{Connect, Connection};
 use crate::lock;
@@ -348,17 +348,6 @@ fn trusted(acl: Acl) -> io::Result<TlsConfig> {
     Ok(config.policy(policy))
 }
 
-/// The bounds of a link's channel: coqui-web-channel's, with the largest message
-/// the handshake's until the link raises it, so the first message a peer
-/// sends is judged small, as the HELLO is, and one message read ahead until
-/// the link admits the peer (`FrameRead::set_read_ahead`), so a peer not yet
-/// proved makes this side hold one message, not 64.
-fn limits() -> Limits {
-    Limits::default()
-        .with_max_message(crate::protocol::HANDSHAKE_MAX_FRAME)
-        .with_pending(1)
-}
-
 /// A bad `https://` URL: `host:port` of the URL, or why it is not one.
 fn authority(url: &str) -> io::Result<String> {
     let parsed = Url::parse(url).map_err(|_| {
@@ -427,6 +416,7 @@ impl WtConnect {
 
     /// Binds each connection's socket to `address` before connecting, so
     /// the server sees that source (a port of 0 lets the system choose).
+    /// Without it, a server on this machine is dialed from loopback alone.
     /// A clone shares this one's TLS session store, so it can resume
     /// a session from another address.
     #[must_use]
@@ -495,13 +485,13 @@ impl Connect for WtConnect {
         tls.dangerous().set_certificate_verifier(
             Arc::clone(&watching) as Arc<dyn rustls::client::danger::ServerCertVerifier>
         );
-        let mut dialer = WtDialer::with_tls(Arc::new(tls))
-            .map_err(io_error)?
-            .with_limits(limits());
+        let mut dialer = WtDialer::builder(Arc::new(tls)).limits(limits());
         if let Some(address) = self.local {
-            dialer = dialer.with_local_addr(address);
+            dialer = dialer.local_addr(address);
         }
         let channel = dialer
+            .build()
+            .map_err(|e| io_error(not_built(e)))?
             .dial(Kind::WebTransport, &url, self.timeout)
             .map_err(|failure| self.refusal(failure, &watching))?;
         let shared = Shared::new(true, true, self.proves);
@@ -569,11 +559,10 @@ impl WtListen {
         let mut nobody = ServerConfig::clone(&*server_config(config, H3, None, true)?);
         nobody.cert_resolver = Arc::new(Nobody);
         let fallback = Arc::new(nobody);
-        let listener = Listener::bind(address, Arc::clone(&fallback)).map_err(io_error)?;
         let serving = Arc::clone(&presenting);
         let reasons: Reasons = Arc::default();
         let kept = Arc::clone(&reasons);
-        let listener = listener.with_tls_per_connection(move |source, local| {
+        let per_connection = ServerTls::per_connection(move |source, local| {
             match configs.for_connection(source, local) {
                 Ok(connection) => {
                     {
@@ -597,20 +586,31 @@ impl WtListen {
                 Err(_) => Arc::clone(&fallback),
             }
         });
-        let bound = listener.local_addr();
         let refused = Arc::new(Refused::default());
         let turned = Arc::clone(&refused);
         let config = Arc::new(config.clone());
         let judging = Arc::clone(&config);
-        let listener = listener
-            .with_limits(limits())
-            .with_admission(move |source| {
+        // The list is decided against the address bound, which a port of 0
+        // leaves unknown until the listener is built.
+        let at = Arc::new(OnceLock::<SocketAddr>::new());
+        let bound_to = Arc::clone(&at);
+        let listener = Listener::builder(address, per_connection)
+            .limits(limits())
+            .admission(move |source: SocketAddr| {
+                let Some(&bound) = bound_to.get() else {
+                    return false;
+                };
                 let permitted = admits(&judging, source, bound);
                 if !permitted {
                     turned.add(source);
                 }
                 permitted
-            });
+            })
+            .build()
+            .map_err(|e| io_error(not_built(e)))?;
+        let bound = listener.local_addr();
+        // Nothing is admitted before `accept`, which needs the listener.
+        let _ = at.set(bound);
         let list = resuming_list(&config)?;
         Ok(WtListen {
             listener,
