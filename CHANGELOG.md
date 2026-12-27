@@ -3114,6 +3114,8 @@ write now.
 
 ### Fixed
 
+- A `guatiao_flutter` form writes `null` for a required field that may be
+  null and holds nothing, and no longer asks for it.
 - **`unredact` no longer hands a list entry its neighbour's secret when the
   list marks no `x-identity`.** Such a list paired by index, so deleting the
   first of two entries gave the second the first's secret. Its entries now

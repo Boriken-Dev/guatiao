@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   property's name, written for a person (`lend_seconds` as "Lend seconds");
   `FormWords.textOf` still comes first. A `title` is still the better thing
   to give.
+- A required field whose schema takes `null` and gives no `default` is
+  written as `null` by `value()` and `shownValue()` while it holds nothing,
+  is not asked for by `check()`, and is drawn as one that may be left unset.
+  A `null` in a field of a declared kind shows no text, and `holds` answers
+  `false` for it.
 - The suggestions under a box are listed by their labels (`x-enum-labels`,
   `FieldChoices.labels`) when none has a detail, as they are when one has;
   they showed the values themselves.

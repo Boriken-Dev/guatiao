@@ -600,10 +600,10 @@ class FormModel extends ChangeNotifier {
     return at == null ? guatiao.absent : at.toDart(numbers: numbers);
   }
 
-  /// Whether anything is held at [path], typed there, or held by a host
-  /// (`held`).
+  /// Whether anything is held at [path], a `null` aside, typed there, or
+  /// held by a host (`held`).
   bool holds(String path) =>
-      _drafts.containsKey(path) || _at(path) != null || _heldNow(path);
+      _drafts.containsKey(path) || !_isNothing(_at(path)) || _heldNow(path);
 
   /// [path] as the form spells it, by what holds each step: a map's entry
   /// `env[KEY]`, a member `tls.ca`. An app may write either for the other.
@@ -722,11 +722,16 @@ class FormModel extends ChangeNotifier {
 
   /// What a text box shows for [path]: the text as typed when it did not
   /// read as its kind, else the text of what is held, a number as its
-  /// exact text and anything with no one-line spelling as JSON.
+  /// exact text and anything with no one-line spelling as JSON. A `null` is
+  /// no text, except in a field of no declared kind.
   String? text(String path) {
     final draft = _drafts[path];
     if (draft != null) return draft;
-    return _textOf(_at(path));
+    final at = _at(path);
+    if (at?.tag == guatiao.Tag.nullValue && field(path)?.isAny != true) {
+      return null;
+    }
+    return _textOf(at);
   }
 
   static String? _textOf(guatiao.Ref? at) {
@@ -1021,7 +1026,9 @@ class FormModel extends ChangeNotifier {
       path: visit.path,
       schema: declared,
       hints: hints(visit.scopePath, visit.relative, visit.scopeSchema),
-      required: visit.required,
+      required:
+          visit.required &&
+          !_nullWhenUnset(true, visit.node, declared, visit.root),
       enabled: !declared.readOnly,
       title: titleOfField(this, visit.path, declared),
       help: text?.help ?? declared.description,
@@ -1863,6 +1870,9 @@ class FormModel extends ChangeNotifier {
   /// The value entered so far as plain Dart, with [issues] given every
   /// entry of [this.issues].
   ///
+  /// A required field whose schema takes `null` and gives no `default` is
+  /// written as `null` while it holds nothing.
+  ///
   /// [placeholder] is written at every path held by a host (`held`) and left
   /// untouched; with none, such a path throws [StateError] naming it, since
   /// leaving it out would remove it.
@@ -1870,13 +1880,71 @@ class FormModel extends ChangeNotifier {
     Map<String, String>? issues,
     String? placeholder,
   }) {
-    final copy = _withPlaceholders(placeholder);
+    var copy = _withPlaceholders(placeholder);
     issues?.addAll(this.issues);
-    if (copy == null) return (tree.toDart() as Map).cast<String, Object?>();
     try {
-      return (copy.toDart() as Map).cast<String, Object?>();
+      final nulls = _unsetNulls();
+      if (nulls.isNotEmpty) {
+        copy ??= _copyOfTree();
+        for (final path in nulls) {
+          _putIn(copy, path, null);
+        }
+      }
+      return ((copy ?? tree).toDart() as Map).cast<String, Object?>();
     } finally {
-      copy.close();
+      copy?.close();
+    }
+  }
+
+  guatiao.Value _copyOfTree() =>
+      tree.isSensitive ? guatiao.Value.sensitive(tree) : tree.clone();
+
+  /// The paths of the fields to be written as `null`: those
+  /// [_nullWhenUnset] names that hold nothing, in an object the value holds.
+  /// Text typed there that did not read is left out, as [issues] names it.
+  List<String> _unsetNulls({bool shownOnly = false}) => [
+    for (final visit in _walk())
+      if (!(shownOnly && visit.hidden) &&
+          _at(visit.path) == null &&
+          !_drafts.containsKey(visit.path) &&
+          !_underHeld(visit.path) &&
+          _isObjectAt(ownerPath(visit.path)) &&
+          _nullWhenUnset(visit.required, visit.node, visit.schema, visit.root))
+        visit.path,
+  ];
+
+  /// Whether an object is at [path]: a member is written into one, and none
+  /// is made for it.
+  bool _isObjectAt(String path) =>
+      path.isEmpty || _at(path)?.tag == guatiao.Tag.map;
+
+  /// Whether a field its holder [required] is there as `null` while it
+  /// holds nothing: its schema takes `null`, and gives no `default` to
+  /// stand for it.
+  bool _nullWhenUnset(
+    bool required,
+    Map<String, Object?> node,
+    FieldSchema at,
+    Map<String, Object?>? root,
+  ) => required && !at.hasDefault && _takesNull(node, root);
+
+  /// Whether a member described by [node] may be `null`. It is asked as a
+  /// member of an object, since a schema of an object or of no declared
+  /// kind refuses a `null` that is the whole value.
+  bool _takesNull(Map<String, Object?> node, Map<String, Object?>? root) {
+    final holder = <String, Object?>{
+      'type': 'object',
+      'properties': {'member': node},
+      for (final defs in const [r'$defs', 'definitions'])
+        defs: ?(root ?? schema.node)[defs],
+    };
+    final checked = guatiao.Value.fromDart(holder);
+    final nothing = guatiao.Value.fromDart(const {'member': null});
+    try {
+      return guatiao.validate(checked, nothing) == null;
+    } finally {
+      checked.close();
+      nothing.close();
     }
   }
 
@@ -1934,7 +2002,9 @@ class FormModel extends ChangeNotifier {
           (held.tag == guatiao.Tag.nullValue &&
               _refuses(visit.node, held, visit.descends, root: visit.root));
       if (unset) {
-        if (visit.required && !visit.schema.hasDefault) {
+        if (visit.required &&
+            !visit.schema.hasDefault &&
+            !_takesNull(visit.node, visit.root)) {
           found[path] = words.needed(visit.schema);
         }
         continue;
@@ -1959,10 +2029,11 @@ class FormModel extends ChangeNotifier {
     Map<String, String>? issues,
     String? placeholder,
   }) {
-    final copy =
-        _withPlaceholders(placeholder) ??
-        (tree.isSensitive ? guatiao.Value.sensitive(tree) : tree.clone());
+    final copy = _withPlaceholders(placeholder) ?? _copyOfTree();
     try {
+      for (final path in _unsetNulls(shownOnly: true)) {
+        _putIn(copy, path, null);
+      }
       final hidden = <String>[];
       for (final visit in _walk()) {
         if (!visit.hidden) continue;
@@ -2868,8 +2939,9 @@ FormFieldSlot formFieldSlot({
 );
 
 /// The member [key] of what [model] holds at [path], whose schema is [at]:
-/// its schema, whether it is required, and the id of the part beside a
-/// field it belongs to. For the view.
+/// its schema, whether it must hold a value (required, and not written as
+/// `null` while it holds nothing), and the id of the part beside a field it
+/// belongs to. For the view.
 ({FieldSchema schema, bool required, String? partId})? memberAt(
   FormModel model,
   String path,
@@ -2878,7 +2950,15 @@ FormFieldSlot formFieldSlot({
 ) {
   final found = model._memberOf(path, at, key);
   if (found == null) return null;
-  return (schema: found.schema, required: found.required, partId: found.partId);
+  final required =
+      found.required &&
+      !model._nullWhenUnset(
+        true,
+        found.node,
+        found.schema,
+        found.part?.scope.schemaJson,
+      );
+  return (schema: found.schema, required: required, partId: found.partId);
 }
 
 /// The part the field at [path] of [model] has, and its schema while it

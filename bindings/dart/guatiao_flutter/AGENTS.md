@@ -307,21 +307,27 @@ configuration.
 - Checking: `check({placeholder, except = {}})` answers path to problem
   for every shown field, at the paths `issues`, `problems` and
   `fieldNamedIn` use: a draft that did not read, a required field with no
-  value and no default, and the field's own schema through
-  `guatiao.validate`. Hidden fields are not checked (a hidden group's
+  value and no default whose schema does not take `null`, and the field's own
+  schema through `guatiao.validate`. Hidden fields are not checked (a hidden group's
   members neither), nor those in `except` (fields the app fills itself),
   nor keys the form does not draw; a secret holding `placeholder` is held,
   not checked, nor is an entry of a list or map of secrets holding it (what
   is typed beside it is). A `pattern` is checked only by a library built with core's
   `regex` feature; elsewhere it is carried and not checked.
 - Reading: `value({issues, placeholder})` the whole value as plain Dart (a
-  map), hidden fields and keys the form does not draw included;
+  map), hidden fields and keys the form does not draw included. A required
+  field whose schema takes `null` and gives no `default` is written as `null`
+  while it holds nothing, in an object the value holds (none is made for it);
+  text typed there that did not read is left out. The view draws such a field
+  as one that may be left unset, without the required mark (a variant arm's
+  field keeps the mark);
   `shownValue({issues, placeholder})`
   the same without hidden fields at any depth (a hidden secret held since
   the start and untouched stays, as leaving it out would remove it);
   `read(path)`
-  one field as plain Dart, `guatiao.absent` when unset; `holds(path)`;
-  `text(path)` what a text box shows; `copyOf(path)` an independent
+  one field as plain Dart, `guatiao.absent` when unset; `holds(path)`
+  (`false` for a `null`); `text(path)` what a text box shows (`null` for a
+  `null`, but in a field of no declared kind); `copyOf(path)` an independent
   `guatiao.Value` the caller closes (a secret's copy is in the wiping
   allocator); `lengthOf`, `positions`, `entryIds` for lists; `mapKeys` for
   open maps; `usesMemberArm`, `variantName` for unions.
