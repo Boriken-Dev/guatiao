@@ -156,8 +156,9 @@ built by `cargo build -p myapp --target wasm32-unknown-unknown --release`;
 suites start the native `guatiao-remote-server` and `derived_greeter`
 (`cargo build -p guatiao-source-remote -p derived_greeter --features
 guatiao-source-remote/ws,guatiao-source-remote/tls`, or the workspace
-build: `wss://` needs `tls`), on the VM as in a
-browser:
+build: `wss://` needs `tls`), on the VM as in a browser; the page's
+WebTransport suite also needs `cargo build -p guatiao-source-remote
+--features ws,tls,webtransport --example datagram_echo`:
 
 ```bash
 cd bindings/dart/guatiao && dart test -p chrome --compiler dart2js   # or dart2wasm
