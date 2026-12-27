@@ -66,9 +66,14 @@ ignored; a refusal is a \code{guatiao_error} \code{BadValue} naming the path
 retyped is kept. \strong{A schema with no \code{x-destination} protects nothing}: whoever may
 submit the form sends the stored password to a host of their choosing, so mark each host,
 port and address \code{`x-destination` = TRUE} (\code{"origin"} for a URL whose path may
-change). Positions pair by key and by the arm a variant selects; a list's elements by the
-field marked \code{x-identity}, else by index, so an element deleted from the front of a list
-with no such field gives the others their neighbour's secrets.
+change). Positions pair by key and by the arm a variant selects; a list's elements by the field
+marked \code{x-identity}. With no such field they pair by content: an element as redaction
+shows it, so no secret counts, an undeclared key not counting, and a declared key left out,
+null or empty, or holding its default being one and the same. A content one element of each
+list has pairs them wherever they stand; one several have pairs each with its own place,
+only when those places are the same in both lists; then one element left over on each side,
+at one place, pairs. Anything else pairs with nothing and is refused: two entries edited in
+one call, or one moved and edited.
 
 A placeholder bound by a destination that changed, appeared or was taken out, or with
 nothing stored for it, is refused: a \code{guatiao_secrets_refused}, a

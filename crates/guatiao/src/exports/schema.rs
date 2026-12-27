@@ -243,9 +243,16 @@ pub unsafe extern "C" fn guatiao_schema_redact(
 /// Positions pair by object key and by the arm a variant selects. A list's
 /// elements pair by the field their schema marks `x-identity`, wherever
 /// they stand; one with no name, a new one, or one another element has too
-/// pairs with nothing. A list with no such field pairs by index, so an
-/// element deleted from the front gives the others their neighbour's
-/// secrets.
+/// pairs with nothing.
+///
+/// A list with no such field pairs by content: what redaction shows of an
+/// element, without the keys the schema does not declare, a declared key
+/// left out, holding nothing or holding its default being one and the same.
+/// A content one stored and one submitted element have pairs them wherever
+/// they stand; one several have pairs each with its own place, only when
+/// the places are the same in both lists. Then one stored and one submitted
+/// element left over at the same place pair. Anything else pairs with
+/// nothing, so its placeholders are refused.
 ///
 /// A field marked `x-destination` binds the secrets of its entry (the whole
 /// document, a list's element, an open map's value) and of the entries

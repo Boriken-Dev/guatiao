@@ -1399,10 +1399,10 @@ description) holding text equal to the placeholder takes the value at the
 same position in `stored`. Positions pair by object key, by a variant's
 selected arm (a changed discriminant pairs with nothing) and, in a list, by
 the field its elements mark `x-identity` (a missing, doubled or new name
-pairs with nothing), by index when they mark none; a
-union is read from `stored`. Anything else at a secret position was
-retyped and is kept, and so is every value elsewhere, a text equal to the
-placeholder included. `UnredactError::Refused` lists **every** placeholder
+pairs with nothing), or by content, below, when they mark none; a union is
+read from `stored`. Anything else at a secret position was retyped and is
+kept, and so is every value elsewhere, a text equal to the placeholder
+included. `UnredactError::Refused` lists **every** placeholder
 that cannot be put back, in the document's order: `by` the destination that
 changed, or `None` where nothing is stored under it. `redact` then `unredact` with the form unchanged gives `stored`
 exactly. Run `inline_refs` first. `unredact_in` names the allocator. From C,
@@ -1410,6 +1410,21 @@ exactly. Run `inline_refs` first. `unredact_in` names the allocator. From C,
 out_error /* nullable */)` follows local `$ref`s and answers
 `GUATIAO_ERR_BAD_VALUE` for a refusal, `out_error` then the list
 `[{key, by}]` (`by` left out where there is none).
+
+**A list whose elements mark no `x-identity` pairs by content**: an
+element as `redact` shows it (no secret is part of it), without undeclared
+keys, a declared key left out, holding nothing (null, empty text, list,
+map, bytes) or holding its `default` being the same. A content that one
+stored and one submitted element have pairs them wherever they stand; one
+several have pairs each with the element at its own place, only when those
+places are the same in both lists (bare secrets in a list are one content).
+Then exactly one stored and one submitted element left over, at the same
+place, pair. Anything else pairs with nothing: two entries edited in one
+call, or one moved and edited, are asked for again. Not told apart: two
+entries shown alike that changed places, and one replaced at its place with
+the placeholder kept (a destination mark refuses that). `destinations_changed`
+pairs the same way, and nothing about a pairing depends on what a secret
+holds.
 
 **What a destination binds**: the secrets of its entry (the document, a
 list's element, an open map's value) at any depth and of the entries below;

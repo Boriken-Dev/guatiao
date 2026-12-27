@@ -613,12 +613,12 @@ What honours the marks:
   (the ones redaction replaces, hidden-for-lack-of-a-description places
   included) holding the placeholder replaced by the value at the same
   position in the stored one. Positions pair by object key, by the arm a
-  variant selects, and in a list by the element's name or by index
-  ([below](#a-list-entrys-name)). A secret holding anything else was
-  retyped and is kept, and so is any value that is not at a secret
-  position. A placeholder at a position the stored value has nothing for (a
-  missing key, a shorter list, another arm) is refused, since nobody can
-  have meant it literally. Redacting a value and unredacting the
+  variant selects, and in a list by the element's name, or by its content
+  where elements have none ([below](#a-list-entrys-name)). A secret holding
+  anything else was retyped and is kept, and so is any value that is not at
+  a secret position. A placeholder at a position the stored value has nothing
+  for (a missing key, an entry that pairs with none, another arm) is refused,
+  since nobody can have meant it literally. Redacting a value and unredacting the
   unchanged result returns the value. **A schema that marks no destination
   lets a stored secret follow a changed address**: the next section.
 - **A form.** The form a schema implies shows a marked text field with
@@ -705,11 +705,56 @@ whose name is missing or empty, or that another element of its list has too,
 pairs with nothing, and neither does a renamed one: its placeholders are
 refused. A form may keep a row's state by the same mark.
 
-**A list with no such field pairs by index.** Delete the first of three
-relays and the other two stand where another stood: with a destination marked
-their keys are asked for again, with none marked each gets its neighbour's.
-Two entries with one destination that change places keep each other's key,
-and nothing notices.
+**A list with no such field pairs by content.** An entry's *content* is the
+entry as redaction shows it, so no secret is part of it, read this way:
+
+- A declared key left out, one holding nothing (null, or empty text, list,
+  map or bytes) and one holding its schema's `default` are the same, so a
+  form that writes every default back edits nothing.
+- A key the schema does not declare is no part of it. Its value is still a
+  secret of the entry and moves with it.
+
+The entries pair in two passes, and everything that does not pair is a new
+entry, whose placeholders are refused:
+
+1. **By content**, over the whole list. A content that one stored and one
+   submitted entry have pairs those two, wherever they stand. A content that
+   several have pairs each with the entry at its own place, only when the
+   places those entries stand at are the same in both lists; otherwise none
+   of them pairs. A bare secret in a list has no content of its own, so bare
+   secrets pair only while as many stand at the same places.
+2. **By place**, only when exactly one stored and one submitted entry are
+   left over and both stand at the same place: the one entry edited where it
+   is.
+
+With every secret left as the placeholder, and `A1` an entry shown as `A`
+whose secret is `1`:
+
+| stored | submitted | answer |
+| --- | --- | --- |
+| `A1, B2` | `B` | `B` gets 2 |
+| `A1, A2` | `A` | refused |
+| `A1, A2` | `A, A` | 1 and 2 |
+| `X1, Y2` | `Y, Z` | `Y` gets 2, `Z` is refused |
+| `X1, Y2` | `Y', X'`, moved and edited | both refused |
+| `X1, Y2` | `X', Y` | `X'` gets 1, `Y` gets 2 |
+| `A1, A2, B3` | `B, A, A` | `B` gets 3, both `A` are refused |
+
+So a row added anywhere leaves the others' secrets where they are, unless it
+is shown like one of them; and two entries edited in one submission are both
+asked for again. In a list inside another, the outer entries pair first and
+the inner list pairs within the pair. Which entries pair never depends on
+what a secret holds, so no answer tells whether two of them are equal.
+
+Two things this cannot tell: two entries shown alike that changed places
+keep each other's secret, and an entry replaced at its place by a new one
+that kept the placeholder takes the old one's (a destination mark refuses
+that when the destination differs).
+
+The comparison below pairs the same way. An entry that pairs with nothing is
+a new one, so each of its destinations is a change: two entries with no
+secret of their own, edited in one submission, ask again for the secret above
+that they are sent.
 
 #### The refusal, and the comparison alone
 

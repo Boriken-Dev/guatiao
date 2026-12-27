@@ -58,9 +58,14 @@ as submitted. `redact` then `unredact` with the form unchanged returns
 are `Value`s, views, or plain data.
 
 Positions pair by object key and by the arm a variant selects; a list's
-elements by the field their schema marks `x-identity`, else by index, so an
-element deleted from the front of a list with no such field gives the others
-their neighbour's secrets.
+elements by the field their schema marks `x-identity`. With no such field they
+pair by content: an element as redaction shows it, so no secret counts, an
+undeclared key not counting, and a declared key left out, null or empty, or
+holding its default being one and the same. A content one element of each list
+has pairs them wherever they stand; one several have pairs each with its own
+place, only when those places are the same in both lists; then one element
+left over on each side, at one place, pairs. Anything else pairs with nothing
+and is refused: two entries edited in one call, or one moved and edited.
 
 Throws [`SecretsRefused`](@ref), whose `Guatiao.status` is `BadValue`,
 naming every placeholder that is refused: one bound by a field marked

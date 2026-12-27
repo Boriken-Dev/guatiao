@@ -577,7 +577,7 @@ impl FieldBuilder {
 
     /// Names the list element this field belongs to: writes
     /// `x-identity: true`, so [`unredact`](super::unredact) pairs the
-    /// elements of the list by this value and not by index.
+    /// elements of the list by this value and not by what they hold.
     pub fn identity(mut self) -> FieldBuilder {
         put(&mut self.state, vocab::X_IDENTITY, Ok(Value::from(true)));
         self

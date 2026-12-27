@@ -222,9 +222,15 @@ answer has every secret position holding `placeholder` replaced by the value
 at the same position in `stored`; a retyped secret is kept, and a value not
 at a secret position is kept as submitted. Redacting then unredacting an
 unchanged form returns `stored`. Positions pair by key and the arm a variant
-selects, and a list's elements by the field marked `x-identity`, else by
-index (then deleting the first element hands each other one its neighbour's
-secrets). A new `Value`.
+selects, and a list's elements by the field marked `x-identity`. With no
+such field they pair by content: an element as redaction shows it, so no
+secret counts, an undeclared key not counting, and a declared key left out,
+null or empty, or holding its default being one and the same. A content one
+element of each list has pairs them wherever they stand; one several have
+pairs each with its own place, only when those places are the same in both
+lists; then one element left over on each side, at one place, pairs.
+Anything else pairs with nothing and is refused: two entries edited in one
+call, or one moved and edited. A new `Value`.
 
 **A schema with no `x-destination` protects nothing**: whoever may submit
 the form changes the host beside a password and receives it. Mark what

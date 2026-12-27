@@ -24,7 +24,7 @@ write now.
   entry's secrets, and `unredact` refuses to put one back when it changed,
   naming every secret to type again and the destination that caused it.
   `x-identity` (`#[schema(identity)]`) names a list's element, and
-  `unredact` then pairs the list by it and not by index. `x-secret-name`
+  `unredact` then pairs the list by it and not by content. `x-secret-name`
   (`#[schema(secret_name)]`) marks the name of a secret kept elsewhere.
   `schema::destinations_changed` (C `guatiao_schema_destinations_changed`)
   is the comparison alone. The rule is in `docs/encodings.md`, its vectors
@@ -3090,6 +3090,15 @@ write now.
 
 ### Fixed
 
+- **`unredact` no longer hands a list entry its neighbour's secret when the
+  list marks no `x-identity`.** Such a list paired by index, so deleting the
+  first of two entries gave the second the first's secret. Its entries now
+  pair by content (what `redact` shows of them, defaults and empty keys read
+  as left out, undeclared keys and secrets aside), then by place when one is
+  left over on each side; anything else is refused and typed again, which
+  includes two entries edited in one call, or one moved and edited.
+  `destinations_changed` answers from the same pairing. Lists that name
+  their elements are unchanged.
 - **A kind's argument may be written `_name`**, as a default body that does
   not use it writes it: `#[guatiao::kind]` generated names rustc warned
   about (`non_snake_case`). Its description says `name`.

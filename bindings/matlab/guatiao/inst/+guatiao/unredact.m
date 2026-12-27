@@ -18,9 +18,16 @@ function [v, refused] = unredact(schema, submitted, stored, placeholder, varargi
 % whatever the schema does not describe) holding `placeholder` (default
 % '[redacted]') takes the value at the same position in `stored`; a secret
 % holding anything else is kept as typed, and everything else is kept as
-% submitted. Positions pair by key and by the arm a variant selects, a
-% list's elements by the field marked `x-identity`, else by index. Local
-% $refs are followed. Option 'Alloc': an allocator.
+% submitted. Local $refs are followed. Positions pair by key and by the arm
+% a variant selects, a list's elements by the field marked `x-identity`.
+% With no such field they pair by content: an element as redaction shows it,
+% so no secret counts, an undeclared key not counting, and a declared key
+% left out, null or empty, or holding its default being one and the same. A
+% content one element of each list has pairs them wherever they stand; one
+% several have pairs each with its own place, only when those places are the
+% same in both lists; then one element left over on each side, at one place,
+% pairs. Anything else pairs with nothing and is refused: two entries edited
+% in one call, or one moved and edited. Option 'Alloc': an allocator.
 %
 % A placeholder bound by a destination that changed, or with nothing stored
 % for it, raises guatiao:BadValue:secrets, its message naming every secret
