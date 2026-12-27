@@ -130,6 +130,15 @@ hooks:
   NDK are looked for and what cargo runs with (the process's own by
   default). The core package publishes `library` metadata (`guatiao`,
   `app` or `none`) for the hooks of the packages over it.
+- `buildWebModule({required String package, required Uri packageRoot,
+  required String crate, required Directory workDirectory, List<String>
+  features = const [], Uri? source, Uri? appCrate, bool offline = false,
+  Map<String, String>? environment}) -> Future<File>`: the crate as the
+  WebAssembly module a page loads, for a package's own command, since a web
+  build bundles no library. Answers the file cargo wrote under
+  `workDirectory`; `package` and `packageRoot` are the calling package's;
+  the crate is found as `buildLibrary` finds it, or is the application's at
+  `appCrate`. Throws `HookFailure`.
 - `rustTarget(OS, Architecture, {IOSSdk? iOSSdk}) -> String?`: the
   target table above; `null` where there is none.
 - `missingTarget(String triple) -> String`: the sentence a missing target
@@ -141,7 +150,8 @@ hooks:
 The same libraries and API, over one WebAssembly module instead of a
 native library: a conditional import picks it under dart2js and dart2wasm.
 The module is built from guatiao's sources by one command, the core and
-forms in one file:
+forms in one file: `dart run guatiao_intake:web` in an application with
+that package, which writes `web/guatiao_intake.wasm`, or in a checkout
 
 ```bash
 cargo build -p guatiao-intake --target wasm32-unknown-unknown --release

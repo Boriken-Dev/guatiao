@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`buildWebModule`** (`package:guatiao/hook.dart`): builds a crate as the
+  WebAssembly module a page loads, for a package's own command.
 - **A stored secret does not follow a changed destination.** `unredact`
   throws `SecretsRefused`, a `BadValue` whose `refused` lists each secret to
   type again (`Bound`: its `key`, and `by`, the `x-destination` field that

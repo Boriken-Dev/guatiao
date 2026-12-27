@@ -52,6 +52,30 @@ application's own crate built with it, or for forms
 `library()` answers the module (`WasmModule`), and every `alloc:` is an
 `Address` (package:guatiao/wasm.dart) rather than a `Pointer`.
 
+A web build bundles no library and does not miss the module: build it
+before `flutter build web`, in the application's folder:
+
+`dart run guatiao_intake:web [-o PATH] [--crate DIR] [--source DIR] [--offline]`
+
+- writes `web/guatiao_intake.wasm`: values, schemas and forms, a schema's
+  patterns checked, built from source by cargo in release.
+- `-o`: another file, or a folder that is there. Paths are from the
+  application's folder.
+- `--crate`: builds the application's own crate (a `cdylib`) instead; the
+  file takes its name.
+- `--source`: the guatiao checkout to build from; else the one the package
+  sits in, else crates.io at the package's version, as the build hook.
+- `--offline`: cargo fetches nothing.
+- Exits 0; 1 with a sentence on stderr where cargo, the Rust target
+  `wasm32-unknown-unknown` (`rustup target add wasm32-unknown-unknown`), the
+  `web` folder or the source is missing, or the build fails; 64 for other
+  arguments. Nothing is written unless it exits 0.
+- cargo's files are in `.dart_tool/guatiao_intake/web/`, which a second run
+  reuses. `dart run` first runs the application's build hooks, so the first
+  run also builds the native libraries for this machine. With no cargo at
+  all it is a hook that fails: `dart run` exits 255, the same sentence in
+  its output.
+
 ## Forms
 
 ```dart

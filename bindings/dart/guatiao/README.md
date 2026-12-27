@@ -66,9 +66,12 @@ The package asks for Dart 3.10 or newer (Flutter 3.38).
 ## On the web
 
 Build the module from guatiao's sources, serve it with the page, and load
-it once before the first call:
+it once before the first call. With `guatiao_intake` among the
+application's packages, one command builds it into `web/`; from a checkout
+of the repository, cargo does:
 
 ```bash
+dart run guatiao_intake:web
 cargo build -p guatiao-intake --target wasm32-unknown-unknown --release
 ```
 

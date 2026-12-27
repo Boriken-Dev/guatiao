@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`dart run guatiao_intake:web`** builds the WebAssembly module a page
+  loads and writes it to the application's `web/` folder, or says in one
+  sentence what is missing: Rust, its target, the folder. `-o`, `--crate`,
+  `--source` and `--offline`.
 - **`validateTexts(schema, flat)`**: `null` when `unflatten` would read
   every entry of a flat store and each passes its field's constraints, else
   the error map (`key` the store key, `known` or `expected`, `message`).

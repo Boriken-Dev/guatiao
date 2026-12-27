@@ -229,4 +229,6 @@ model.partsChanged();
 Like `guatiao_intake`, the package needs the guatiao library: an
 application's build hook bundles it; for this package's own tests set
 `GUATIAO_LIBRARY` to the library file `cargo build -p guatiao-intake`
-builds.
+builds. On the web nothing bundles it: `dart run guatiao_intake:web` builds
+the module into the application's `web/` folder, to run before `flutter
+build web`, and the page loads it with package:guatiao's `loadModule`.

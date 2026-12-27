@@ -79,15 +79,22 @@ exact only to 2^53, so a larger integer in a value reads back as a
 `BigInt`. The packages' own pages list the rest.
 
 **In a Flutter web app**, the module is a file the app serves with its
-page. Copy the built module into the app's `web/` directory, which
-`flutter build web` copies beside `index.html` as it is:
+page. One command of `guatiao_intake` builds it into the app's `web/`
+directory, which `flutter build web` copies beside `index.html` as it is:
 
 ```bash
-cargo build -p guatiao-intake --target wasm32-unknown-unknown --release
-cp target/wasm32-unknown-unknown/release/guatiao_intake.wasm my_app/web/
+rustup target add wasm32-unknown-unknown   # once
+dart run guatiao_intake:web                # in the app's folder: web/guatiao_intake.wasm
+flutter build web
 ```
 
-and load it before `runApp`, on the web only:
+`flutter build web` succeeds without the module, and the page then has
+nothing to load: run the command first, on a build machine too. It checks a
+schema's patterns, as the native library does, and is about 2 MB for that.
+`--crate DIR` builds the app's own crate instead, for a module carrying more
+surfaces.
+
+Load it before `runApp`, on the web only:
 
 ```dart
 import 'package:flutter/foundation.dart' show kIsWeb;

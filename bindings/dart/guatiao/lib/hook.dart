@@ -10,6 +10,9 @@
 /// code asset, which `openSurface` finds at run time. Nothing is
 /// downloaded but the crates cargo fetches; no binary is.
 ///
+/// A web build bundles no code asset: [buildWebModule] builds the
+/// WebAssembly module a page loads, for a package's command to call.
+///
 /// What an application configures, in its own `pubspec.yaml`:
 ///
 /// ```yaml
@@ -25,4 +28,10 @@
 library;
 
 export 'src/hook/cargo_build.dart'
-    show HookFailure, buildHook, buildLibrary, missingTarget, rustTarget;
+    show
+        HookFailure,
+        buildHook,
+        buildLibrary,
+        buildWebModule,
+        missingTarget,
+        rustTarget;

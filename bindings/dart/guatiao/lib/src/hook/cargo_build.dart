@@ -115,30 +115,165 @@ Future<void> buildLibrary(
   final shared = Directory.fromUri(input.outputDirectoryShared);
   final Directory workDir;
   final List<String> selection;
-  final bool Function(Map<String, Object?> artifact) isOurs;
+  final _Ours isOurs;
   if (appCrate == null) {
-    workDir = _writeWrapper(input, shared, crate, features, checkout, threads);
+    workDir = _writeWrapper(
+      input.packageName,
+      input.packageRoot,
+      shared,
+      crate,
+      features,
+      checkout,
+      threads,
+    );
     selection = <String>['-p', threads ? _wrapperName : crate];
     final libName = (threads ? _wrapperName : crate).replaceAll('-', '_');
-    isOurs = (artifact) =>
-        (artifact['target'] as Map<String, Object?>?)?['name'] == libName;
+    isOurs = _named(libName);
   } else {
     final manifest = _manifestOf(appCrate);
     workDir = manifest.parent;
     selection = <String>['--manifest-path', manifest.path];
-    final wanted = _canonical(manifest.path);
-    isOurs = (artifact) =>
-        artifact['manifest_path'] is String &&
-        _canonical(artifact['manifest_path'] as String) == wanted;
+    isOurs = _builtFrom(manifest);
   }
   host.requireTarget(host.findRustc(cargo), triple, workDir);
 
-  final targetDir = Directory.fromUri(
-    shared.uri.resolve(appCrate == null ? 'target/' : 'app-target/'),
+  final (built, manifests) = await _cargo(
+    host,
+    cargo,
+    workDir,
+    selection: selection,
+    triple: triple,
+    targetDir: Directory.fromUri(
+      shared.uri.resolve(appCrate == null ? 'target/' : 'app-target/'),
+    ),
+    offline: offline == true || offline == 'true',
+    linking: linking,
+    suffix: _dynamicSuffix(code.targetOS),
+    isOurs: isOurs,
+    what: appCrate == null ? crate : appCrate.toFilePath(),
   );
+
+  final bundled = File.fromUri(
+    input.outputDirectory.resolve(File(built).uri.pathSegments.last),
+  );
+  File(built).copySync(bundled.path);
+  output.assets.code.add(
+    CodeAsset(
+      package: package,
+      name: package,
+      linkMode: DynamicLoadingBundled(),
+      file: bundled.uri,
+    ),
+  );
+  output.dependencies.addAll(<Uri>{
+    // A build script's `rerun-if-changed` may name a directory, which the
+    // runner hashes by its listing only when the URI says it is one.
+    for (final source in {..._depInfo(built), ...manifests})
+      Directory(source).existsSync() ? Uri.directory(source) : Uri.file(source),
+    input.packageRoot.resolve('pubspec.yaml'),
+  });
+}
+
+/// The Rust target of a WebAssembly module a page loads.
+const String _webTriple = 'wasm32-unknown-unknown';
+
+/// Builds [crate] as the WebAssembly module a page loads with `loadModule`,
+/// and answers the file cargo wrote, under [workDirectory], which a second
+/// build reuses.
+///
+/// Flutter and Dart bundle no code asset in a web build, so [buildLibrary]
+/// builds nothing for one: a package's command calls this. [package] and
+/// [packageRoot] are the calling package's; the crate's source is found as
+/// [buildLibrary] finds it, [source] being its `source` define. [features]
+/// and [offline] are as there. [appCrate], a path, builds the application's
+/// own crate instead of [crate].
+///
+/// Throws [HookFailure] for a missing prerequisite (cargo, the Rust target)
+/// or a failed build.
+Future<File> buildWebModule({
+  required String package,
+  required Uri packageRoot,
+  required String crate,
+  required Directory workDirectory,
+  List<String> features = const <String>[],
+  Uri? source,
+  Uri? appCrate,
+  bool offline = false,
+  Map<String, String>? environment,
+}) async {
+  final host = _Host(environment ?? Platform.environment);
+  final cargo = host.findCargo();
+  final work = workDirectory.absolute..createSync(recursive: true);
+  final Directory from;
+  final List<String> selection;
+  final _Ours isOurs;
+  if (appCrate == null) {
+    from = _writeWrapper(
+      package,
+      packageRoot,
+      work,
+      crate,
+      features,
+      source,
+      false,
+    );
+    selection = <String>['-p', crate];
+    isOurs = _named(crate.replaceAll('-', '_'));
+  } else {
+    final manifest = _manifestOf(appCrate).absolute;
+    from = manifest.parent;
+    selection = <String>['--manifest-path', manifest.path];
+    isOurs = _builtFrom(manifest);
+  }
+  host.requireTarget(host.findRustc(cargo), _webTriple, from);
+  final (built, _) = await _cargo(
+    host,
+    cargo,
+    from,
+    selection: selection,
+    triple: _webTriple,
+    targetDir: Directory.fromUri(work.uri.resolve('target/')),
+    offline: offline,
+    linking: const <String, String>{},
+    suffix: '.wasm',
+    isOurs: isOurs,
+    what: appCrate == null ? crate : appCrate.toFilePath(),
+  );
+  return File(built);
+}
+
+/// Whether an artifact cargo tells of is the library asked for.
+typedef _Ours = bool Function(Map<String, Object?> artifact);
+
+_Ours _named(String library) =>
+    (artifact) =>
+        (artifact['target'] as Map<String, Object?>?)?['name'] == library;
+
+_Ours _builtFrom(File manifest) {
+  final wanted = _canonical(manifest.path);
+  return (artifact) =>
+      artifact['manifest_path'] is String &&
+      _canonical(artifact['manifest_path'] as String) == wanted;
+}
+
+/// Runs cargo in [workDir] and answers the library it built, ending in
+/// [suffix], with the manifests of the crates it took from a path.
+Future<(String, Set<String>)> _cargo(
+  _Host host,
+  File cargo,
+  Directory workDir, {
+  required List<String> selection,
+  required String triple,
+  required Directory targetDir,
+  required bool offline,
+  required Map<String, String> linking,
+  required String suffix,
+  required _Ours isOurs,
+  required String what,
+}) async {
   final arguments = <String>[
     'build',
-    if (offline == true || offline == 'true') '--offline',
+    if (offline) '--offline',
     '--release',
     '--lib',
     ...selection,
@@ -172,7 +307,6 @@ Future<void> buildLibrary(
         tail.add(line);
         if (tail.length > 40) tail.removeAt(0);
       });
-  final suffix = _dynamicSuffix(code.targetOS);
   String? library;
   final manifests = <String>{};
   await process.stdout
@@ -204,7 +338,6 @@ Future<void> buildLibrary(
         }
       });
   await errors;
-  final what = appCrate == null ? crate : appCrate.toFilePath();
   final exit = await process.exitCode;
   if (exit != 0) {
     throw HookFailure(
@@ -219,26 +352,7 @@ Future<void> buildLibrary(
       'crate-type = ["cdylib"].',
     );
   }
-
-  final bundled = File.fromUri(
-    input.outputDirectory.resolve(File(built).uri.pathSegments.last),
-  );
-  File(built).copySync(bundled.path);
-  output.assets.code.add(
-    CodeAsset(
-      package: package,
-      name: package,
-      linkMode: DynamicLoadingBundled(),
-      file: bundled.uri,
-    ),
-  );
-  output.dependencies.addAll(<Uri>{
-    // A build script's `rerun-if-changed` may name a directory, which the
-    // runner hashes by its listing only when the URI says it is one.
-    for (final source in {..._depInfo(built), ...manifests})
-      Directory(source).existsSync() ? Uri.directory(source) : Uri.file(source),
-    input.packageRoot.resolve('pubspec.yaml'),
-  });
+  return (built, manifests);
 }
 
 /// The Rust target triple for a Dart target, or `null` where guatiao has
@@ -291,7 +405,8 @@ const String _wrapperName = 'guatiao-hook-build';
 /// itself the library, linking [crate] and guatiao-libffi with `gate`, so
 /// that one file exports both.
 Directory _writeWrapper(
-  BuildInput input,
+  String package,
+  Uri packageRoot,
   Directory shared,
   String crate,
   List<String> features,
@@ -303,7 +418,7 @@ Directory _writeWrapper(
   final named = checkout == null
       ? null
       : Uri.directory(checkout.toFilePath(), windows: Platform.isWindows);
-  final repository = named ?? input.packageRoot.resolve('../../../');
+  final repository = named ?? packageRoot.resolve('../../../');
   final inCheckout = File.fromUri(
     repository.resolve('crates/$crate/Cargo.toml'),
   ).existsSync();
@@ -318,7 +433,7 @@ Directory _writeWrapper(
     version = null;
   } else {
     final pubspec = File.fromUri(
-      input.packageRoot.resolve('pubspec.yaml'),
+      packageRoot.resolve('pubspec.yaml'),
     ).readAsStringSync();
     version = RegExp(
       r'^version:\s*(\S+)',
@@ -326,7 +441,7 @@ Directory _writeWrapper(
     ).firstMatch(pubspec)?.group(1);
     if (version == null) {
       throw HookFailure(
-        '${input.packageName} names no version in its pubspec.yaml, so the '
+        '$package names no version in its pubspec.yaml, so the '
         'crate to build from crates.io is unknown.',
       );
     }
@@ -353,7 +468,7 @@ Directory _writeWrapper(
   }
 
   final manifest = StringBuffer()
-    ..writeln("# Written by guatiao's build hook: builds $crate's C library.")
+    ..writeln("# Written by package:guatiao: builds $crate's C library.")
     ..writeln('[package]')
     ..writeln('name = "$_wrapperName"')
     ..writeln('version = "0.0.0"')

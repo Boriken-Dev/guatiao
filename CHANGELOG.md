@@ -41,6 +41,8 @@ write now.
   `guatiao-source-remote`'s settings mark what decides who receives their
   `key` and `token`.
   `guatiao-builder` carries the same marks into schemas from coqui-builder descriptions.
+- `dart run guatiao_intake:web` builds the WebAssembly module a page draws
+  forms with into the application's `web/` folder, or says what is missing.
 - `Value::same_pairs` and `Map::same_pairs`: whether two hold the same pairs
   whatever order the keys come in, at every depth. `==` counts the order, and
   a trip through JSON, a page or a language with sorted maps may change it.

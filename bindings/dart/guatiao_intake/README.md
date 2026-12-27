@@ -97,6 +97,26 @@ library already open is registered with package:guatiao's
 time; the first call throws `LibraryNotFound`, naming every place it
 looked.
 
+### On the web
+
+A web build bundles no library: the page loads a WebAssembly module, and
+`flutter build web` succeeds without it. Build it first, in the
+application's folder:
+
+```bash
+rustup target add wasm32-unknown-unknown   # once
+dart run guatiao_intake:web                # writes web/guatiao_intake.wasm
+flutter build web
+```
+
+```dart
+if (kIsWeb) await loadModule(Uri.parse('guatiao_intake.wasm'));
+```
+
+`-o` names another file or folder, and `--crate DIR` builds the
+application's own crate instead, for a module with more surfaces. The file
+is built, not source: leave it out of version control.
+
 ## Quick start
 
 ```dart
