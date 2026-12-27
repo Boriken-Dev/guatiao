@@ -12,6 +12,7 @@
     "level": {"$ref": "#/$defs/Level"},
     "fallback": {"anyOf": [{"$ref": "#/$defs/Level"}, {"type": "null"}]},
     "nickname": {"type": ["string", "null"]},
+    "quota": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
     "tags": {"type": "array", "items": {"type": "string"}},
     "limits": {
       "type": "object",
@@ -55,7 +56,7 @@
     "steps": {"type": "array", "items": {}},
     "extra": {"description": "Whatever the caller keeps here."}
   },
-  "required": ["host", "level", "auth", "limits", "fallback"],
+  "required": ["host", "level", "auth", "limits", "fallback", "quota"],
   "additionalProperties": false,
   "$defs": {
     "Level": {

@@ -30,6 +30,7 @@ Settings _full() => Settings(
   level: Level.serverTls,
   fallback: null,
   nickname: 'ana',
+  quota: 3,
   tags: const ['a', 'b'],
   limits: const {'cpu': Limit(max: 4), 'mem': Limit(max: 64, softMax: 32)},
   auth: const AuthUserPass(username: 'ana', password: 'hunter2'),
@@ -72,6 +73,7 @@ Map<String, Object?> _minimal() => {
   'auth': {'kind': 'ambient'},
   'limits': <String, Object?>{},
   'fallback': null,
+  'quota': null,
 };
 
 /// The message of the refusal [read] throws.
@@ -160,6 +162,18 @@ void main() {
       expect(settings.nickname, isNull);
       expect(settings.toDart().containsKey('nickname'), isFalse);
       expect(settings.toDart().containsKey('fallback'), isTrue);
+    });
+
+    test('a required nullable field is there, holding null', () {
+      final settings = _read(_minimal());
+      expect(settings.quota, isNull);
+      final written = settings.toDart();
+      expect(written.containsKey('quota'), isTrue);
+      expect(written['quota'], isNull);
+      expect(
+        _refused(() => _read(_minimal()..remove('quota'))),
+        r'$.quota: the field is missing',
+      );
     });
 
     test('the wire keys are kept, the Dart names are camelCase', () {

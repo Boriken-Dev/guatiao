@@ -21,6 +21,7 @@ final class Settings {
     required this.level,
     required this.fallback,
     this.nickname,
+    required this.quota,
     this.tags,
     required this.limits,
     required this.auth,
@@ -61,6 +62,7 @@ final class Settings {
         path,
         g.nullable(g.readString),
       ),
+      quota: g.required(map, 'quota', path, g.nullable(g.readInt)),
       tags: g.optional(map, 'tags', path, g.listOf(g.readString)),
       limits: g.required(map, 'limits', path, g.mapOf(Limit.fromDart)),
       auth: g.required(map, 'auth', path, Auth.fromDart),
@@ -122,6 +124,8 @@ final class Settings {
 
   final String? nickname;
 
+  final int? quota;
+
   final List<String>? tags;
 
   final Map<String, Limit> limits;
@@ -167,8 +171,9 @@ final class Settings {
     'level': level.wire,
     'fallback': g.writeNullable(fallback, (x0) => x0.wire),
     'nickname': ?nickname,
+    'quota': g.writeNullable(quota, (x2) => x2),
     'tags': ?tags,
-    'limits': {for (final e3 in limits.entries) e3.key: e3.value.toDart()},
+    'limits': {for (final e4 in limits.entries) e4.key: e4.value.toDart()},
     'auth': auth.toDart(),
     if (started case final v?) 'started': time.formatTimestamp(v),
     if (day case final v?) 'day': v.toString(),
@@ -200,6 +205,7 @@ final class Settings {
           g.equal(level, other.level) &&
           g.equal(fallback, other.fallback) &&
           g.equal(nickname, other.nickname) &&
+          g.equal(quota, other.quota) &&
           g.equal(tags, other.tags) &&
           g.equal(limits, other.limits) &&
           g.equal(auth, other.auth) &&
@@ -228,6 +234,7 @@ final class Settings {
     level,
     fallback,
     nickname,
+    quota,
     tags,
     limits,
     auth,
@@ -256,6 +263,7 @@ final class Settings {
       'level: $level, '
       'fallback: $fallback, '
       'nickname: $nickname, '
+      'quota: $quota, '
       'tags: $tags, '
       'limits: $limits, '
       'auth: $auth, '
@@ -510,7 +518,7 @@ final class Node {
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'name': name,
-    if (children case final v?) 'children': [for (final x6 in v) x6.toDart()],
+    if (children case final v?) 'children': [for (final x7 in v) x7.toDart()],
     if (parent case final v?) 'parent': v.toDart(),
   };
 
