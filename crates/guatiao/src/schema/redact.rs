@@ -37,7 +37,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use super::destinations::{Bound, changes, entry_at, field_at, has_content, pairs};
+use super::destinations::{Bound, changes, entry_at, field_at, has_content};
+use super::pairing::{names, pairs};
 use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
 use super::validate::{accepts, at_index};
 use super::vocab;
@@ -403,11 +404,28 @@ impl Redactor<'_> {
 /// whose discriminant the person changed pairs with nothing) and, in a
 /// list, by the field its elements mark `x-identity`: an element that moved
 /// keeps its secrets, and one with no name, with a name another element of
-/// either list has too, or with a new name pairs with nothing. **A list whose
-/// elements mark no such field pairs by index**: with the first of three
-/// deleted, the other two take each their neighbour's secret, or are
-/// refused when a destination is marked, and two that change places keep
-/// each other's.
+/// either list has too, or with a new name pairs with nothing.
+///
+/// **A list whose elements mark no such field pairs by content**: what
+/// [`redact`] shows of an element, without the keys the schema does not
+/// declare, and with a declared key that is left out, holds nothing or holds
+/// its default read as one and the same. No secret is part of it.
+///
+/// - A content one stored and one submitted element have pairs those two,
+///   wherever they stand.
+/// - A content several have pairs each with the element at its own place,
+///   only when those places are the same in both lists. A list of bare
+///   secrets is one such content.
+/// - Then, when exactly one stored and one submitted element are left and
+///   both stand at one place, they pair: an entry edited where it is.
+/// - Anything else pairs with nothing, so its placeholders are refused:
+///   among others, two entries edited in one call, and one both moved and
+///   edited.
+///
+/// An entry of a list inside another pairs within the pair of the outer one.
+/// Two cases cannot be told: two elements shown alike that changed places,
+/// and an element replaced at its place by another that kept the
+/// placeholder, which a destination mark refuses.
 ///
 /// A secret holding anything but `placeholder` is kept, since the person
 /// typed a new one; a secret missing from `submitted` stays missing. What
@@ -516,6 +534,9 @@ pub(super) struct Restored {
     pub(super) left: BTreeMap<String, bool>,
     /// Each one nothing is stored for, still in `value`.
     pub(super) unpaired: BTreeSet<String>,
+    /// For each list walked, by its path, the stored element each submitted
+    /// one pairs with.
+    pub(super) pairs: BTreeMap<String, Vec<Option<usize>>>,
 }
 
 /// Puts back every placeholder that pairs, whatever changed around it.
@@ -531,12 +552,14 @@ pub(super) fn restore(
         alloc,
         left: BTreeMap::new(),
         unpaired: BTreeSet::new(),
+        pairs: BTreeMap::new(),
     };
     let value = walk.node(schema, submitted, Some(stored), "", 0)?;
     Ok(Restored {
         value,
         left: walk.left,
         unpaired: walk.unpaired,
+        pairs: walk.pairs,
     })
 }
 
@@ -545,6 +568,7 @@ struct Unredactor<'p> {
     alloc: Alloc,
     left: BTreeMap<String, bool>,
     unpaired: BTreeSet<String>,
+    pairs: BTreeMap<String, Vec<Option<usize>>>,
 }
 
 impl Unredactor<'_> {
@@ -622,15 +646,27 @@ impl Unredactor<'_> {
                     .and_then(TryAsRef::<List>::try_as_ref)
                     .map_or(&[][..], |list| &list[..]);
                 let mut out = List::new_in(self.alloc);
-                let pairs = pairs(items, &elements[..], paired)?;
-                for (i, (element, pair)) in elements.iter().zip(pairs).enumerate() {
+                let pairs = pairs(items, &elements[..], paired, self.placeholder)?;
+                let unnamed = names(items, &elements[..])?.is_none();
+                for (i, (element, pair)) in elements.iter().zip(&pairs).enumerate() {
                     let counterpart = pair.map(|p| &paired[p]);
                     let at = at_index(at, i);
+                    // An entry shown whole as the placeholder is a secret
+                    // position too, though its schema does not say so: with
+                    // nothing paired, the text is no value the schema takes.
+                    if unnamed
+                        && counterpart.is_none()
+                        && TryAsRef::<str>::try_as_ref(element) == Some(self.placeholder)
+                        && !accepts(items, element)
+                    {
+                        self.unpaired.insert(at.clone());
+                    }
                     out.push_in(
                         self.node(items, element, counterpart, &at, depth + 1)?,
                         self.alloc,
                     )?;
                 }
+                self.pairs.insert(at.to_string(), pairs);
                 Ok(out.into())
             }
             Kind::Tuple(owner) => {

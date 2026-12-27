@@ -30,6 +30,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use super::pairing::names;
 use super::read::{Destination, Kind, SchemaRef, is_nullable, peel_once, prefix_items};
 use super::redact::{
     Part, Restored, chosen_arm, declared_part, destination_of, is_container, marks_flag,
@@ -41,7 +42,6 @@ use crate::value::alloc::Alloc;
 use crate::value::convert::{TryAsRef, bracketed};
 use crate::value::error::{MAX_DEPTH, ValueError};
 use crate::value::types::{Buffer, List, Map, Tag, Text, Value};
-use crate::value::wire::to_bytes_exact;
 
 /// A secret a changed destination binds, or one nothing is stored for.
 ///
@@ -138,107 +138,6 @@ pub(super) fn entry_at(at: &str, key: &str) -> String {
     format!("{at}{}", bracketed(key))
 }
 
-// --- naming a list's elements ---------------------------------------------
-
-/// The keys marked `x-identity` on the elements `items` describes; for a
-/// union or a variant, on any of its arms.
-fn identity_keys<'s>(items: &'s Value, depth: u32, out: &mut Vec<&'s str>) {
-    if depth >= MAX_DEPTH {
-        return;
-    }
-    let kind = Kind::read(Some(items));
-    let mut add = |key: &'s str, schema| {
-        if marks_flag(schema, vocab::X_IDENTITY, depth) && !out.contains(&key) {
-            out.push(key);
-        }
-    };
-    match kind {
-        Kind::Map(_) => kind.fields().for_each(|f| add(f.key(), f.as_value())),
-        Kind::Variant { .. } => kind
-            .arms()
-            .flat_map(|arm| arm.fields())
-            .for_each(|f| add(f.key(), f.as_value())),
-        Kind::Union(any_of) => {
-            for arm in arms_of(any_of) {
-                identity_keys(arm, depth + 1, out);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The name of every element of `list` as bytes that are equal exactly when
-/// the names are, `None` for an element with no name or with one another
-/// element has too. `None` for the list when its elements do not name
-/// themselves, and pair by index.
-fn names(items: &Value, list: &[Value]) -> Result<Option<Vec<Option<Vec<u8>>>>, ValueError> {
-    let mut keys = Vec::new();
-    identity_keys(items, 0, &mut keys);
-    if keys.is_empty() {
-        return Ok(None);
-    }
-    // An object declares every key it is named by; an arm or a member of a
-    // union may declare some.
-    let every = matches!(Kind::read(Some(items)), Kind::Map(_));
-    let name = |element: &Value| -> Result<Option<Vec<u8>>, ValueError> {
-        let Some(map) = TryAsRef::<Map>::try_as_ref(element) else {
-            return Ok(None);
-        };
-        let mut name = Vec::new();
-        for (i, key) in keys.iter().enumerate() {
-            match map.get(key).filter(|v| has_content(v)) {
-                Some(value) => {
-                    let bytes = to_bytes_exact(value)?;
-                    name.extend_from_slice(&(i as u64).to_le_bytes());
-                    name.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-                    name.extend_from_slice(&bytes);
-                }
-                None if every => return Ok(None),
-                None => {}
-            }
-        }
-        Ok((!name.is_empty()).then_some(name))
-    };
-    let mut names = list.iter().map(name).collect::<Result<Vec<_>, _>>()?;
-    let mut seen = BTreeSet::new();
-    let twice: BTreeSet<Vec<u8>> = names
-        .iter()
-        .flatten()
-        .filter(|name| !seen.insert(*name))
-        .cloned()
-        .collect();
-    for name in &mut names {
-        if name.as_ref().is_some_and(|n| twice.contains(n)) {
-            *name = None;
-        }
-    }
-    Ok(Some(names))
-}
-
-/// For every element of `submitted`, the index of its counterpart in
-/// `stored`: the element of the same name, or the one at the same index
-/// when the elements do not name themselves.
-pub(super) fn pairs(
-    items: &Value,
-    submitted: &[Value],
-    stored: &[Value],
-) -> Result<Vec<Option<usize>>, ValueError> {
-    let (Some(ours), Some(theirs)) = (names(items, submitted)?, names(items, stored)?) else {
-        return Ok((0..submitted.len())
-            .map(|i| (i < stored.len()).then_some(i))
-            .collect());
-    };
-    let index: BTreeMap<&[u8], usize> = theirs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, name)| name.as_deref().map(|name| (name, i)))
-        .collect();
-    Ok(ours
-        .iter()
-        .map(|name| name.as_deref().and_then(|name| index.get(name).copied()))
-        .collect())
-}
-
 // --- reading a value into entries -----------------------------------------
 
 /// Whether a value is something: not null, and not empty.
@@ -265,12 +164,12 @@ fn is_nothing(value: &Value) -> bool {
     matches!(value.tag(), Ok(Tag::GUATIAO_NULL | Tag::GUATIAO_ABSENT))
 }
 
-fn arms_of(any_of: &Value) -> &[Value] {
+pub(super) fn arms_of(any_of: &Value) -> &[Value] {
     TryAsRef::<List>::try_as_ref(any_of).map_or(&[], |list| &list[..])
 }
 
 /// The schema's `default`, by itself or on what an optional wraps.
-fn default_of(schema: &Value) -> Option<&Value> {
+pub(super) fn default_of(schema: &Value) -> Option<&Value> {
     let mut k = Some(schema);
     while let Some(schema) = k {
         let own = TryAsRef::<Map>::try_as_ref(schema).and_then(|m| m.get(vocab::DEFAULT));
@@ -293,12 +192,13 @@ enum Step {
 /// What an entry is known by among those of one list or map.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Id {
+    /// The place in the stored list: where an element with no `x-identity`
+    /// is, or the one it pairs with.
     Index(usize),
     Key(String),
     Name(Vec<u8>),
-    /// An element of a list whose elements name themselves, without a name
-    /// of its own: it pairs with nothing.
-    Nameless(usize),
+    /// An element that pairs with nothing, by its own place.
+    Unpaired(usize),
 }
 
 /// A place in the value being read.
@@ -671,14 +571,19 @@ impl<'v> Tree<'v> {
     ) -> Result<(), ValueError> {
         let bare = is_bare(items, depth);
         let mut names = names(items, &list[..])?;
+        // What `restore` paired each element of the submitted value with. A
+        // list it did not walk into is one put back whole, or typed where the
+        // schema keeps it secret: its elements are known by their places.
+        let paired = self.restored.and_then(|r| r.pairs.get(&place.at));
         for (i, element) in list.iter().enumerate() {
             let at = at_index(&place.at, i);
             let place = if bare {
                 place.step(Step::Key(i.to_string()), at)
             } else {
-                let id = match &mut names {
-                    None => Id::Index(i),
-                    Some(names) => names[i].take().map_or(Id::Nameless(i), Id::Name),
+                let id = match (&mut names, paired) {
+                    (Some(names), _) => names[i].take().map_or(Id::Unpaired(i), Id::Name),
+                    (None, Some(paired)) => paired[i].map_or(Id::Unpaired(i), Id::Index),
+                    (None, None) => Id::Index(i),
                 };
                 self.below(place, id, at)
             };
@@ -881,12 +786,12 @@ pub(super) fn changes(
     let (now, was) = (&now.entries, &was.entries);
 
     // Each entry's counterpart: below its parent's, under the same key,
-    // name or index.
+    // name or stored place.
     let mut pair: Vec<Option<usize>> = Vec::with_capacity(now.len());
     for entry in now {
         pair.push(match &entry.link {
             None => Some(0),
-            Some((_, Id::Nameless(_))) => None,
+            Some((_, Id::Unpaired(_))) => None,
             Some(link) => pair[entry.parent].and_then(|p| was[p].children.get(link).copied()),
         });
     }

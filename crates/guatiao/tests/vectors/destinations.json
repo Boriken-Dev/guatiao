@@ -1231,7 +1231,7 @@
       }
     },
     {
-      "name": "entries with no name pair by index: the first deleted asks for the others",
+      "name": "no name, by content: the first of three deleted leaves the others their own",
       "schema": {
         "properties": {
           "relays": {
@@ -1254,13 +1254,17 @@
           {"key": "s3cret-c", "url": "https://c.example/"}
         ]
       },
-      "submitted": {"relays": [{"key": "***", "url": "https://b.example/"}, {"key": "***", "url": "https://c.example/"}]},
+      "submitted": {
+        "relays": [{"key": "***", "url": "https://b.example/"}, {"key": "***", "url": "https://c.example/"}]
+      },
       "placeholder": "***",
-      "changed": [{"key": "relays[0].key", "by": "relays[0].url"}, {"key": "relays[1].key", "by": "relays[1].url"}],
-      "refused": [{"key": "relays[0].key", "by": "relays[0].url"}, {"key": "relays[1].key", "by": "relays[1].url"}]
+      "changed": [],
+      "value": {
+        "relays": [{"key": "s3cret-b", "url": "https://b.example/"}, {"key": "s3cret-c", "url": "https://c.example/"}]
+      }
     },
     {
-      "name": "entries with no name pair by index: two with one destination keep each other's",
+      "name": "no name, by content: two that change places take their own",
       "schema": {
         "properties": {
           "relays": {
@@ -1293,8 +1297,8 @@
       "changed": [],
       "value": {
         "relays": [
-          {"key": "s3cret-a", "url": "https://one.example/", "user": "b"},
-          {"key": "s3cret-b", "url": "https://one.example/", "user": "a"}
+          {"key": "s3cret-b", "url": "https://one.example/", "user": "b"},
+          {"key": "s3cret-a", "url": "https://one.example/", "user": "a"}
         ]
       }
     },
@@ -2570,7 +2574,7 @@
       "submitted": {"host": "b", "password": "***", "peers": [{"host": "q", "key": "***"}]},
       "placeholder": "***",
       "changed": [],
-      "value": {"host": "b", "password": "s3cret-1", "peers": [{"host": "q", "key": "s3cret-p"}]}
+      "value": {"host": "b", "password": "s3cret-1", "peers": [{"host": "q", "key": "s3cret-q"}]}
     },
     {
       "name": "a schema with no mark refuses every placeholder nothing is stored for",
@@ -2619,6 +2623,785 @@
       "placeholder": "***",
       "changed": [],
       "value": {"host": "***", "password": "s3cret-1"}
+    },
+    {
+      "name": "no name, by content: the one left keeps its own secret",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "y", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name, by content: one of two shown alike is removed",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "p", "key": "s3cret-1"}, {"host": "p", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "p", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].key"}],
+      "refused": [{"key": "peers[0].key"}]
+    },
+    {
+      "name": "no name, by content: equal secrets are refused as different ones are",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "p", "key": "s3cret-1"}, {"host": "p", "key": "s3cret-1"}]},
+      "submitted": {"peers": [{"host": "p", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].key"}],
+      "refused": [{"key": "peers[0].key"}]
+    },
+    {
+      "name": "no name, by content: two shown alike keep their own at their places",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "p", "key": "s3cret-1"}, {"host": "p", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "p", "key": "***"}, {"host": "p", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "p", "key": "s3cret-1"}, {"host": "p", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name, by content: a row copied elsewhere asks for both",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "x", "key": "***"}, {"host": "y", "key": "***"}, {"host": "x", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].key"}, {"key": "peers[2].key"}],
+      "refused": [{"key": "peers[0].key"}, {"key": "peers[2].key"}]
+    },
+    {
+      "name": "no name: one moved, and a new one at another place pairs with nothing",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y", "key": "***"}, {"host": "z", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[1].key"}],
+      "refused": [{"key": "peers[1].key"}]
+    },
+    {
+      "name": "no name: one moved takes its own secret beside a new one",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y", "key": "***"}, {"host": "z", "key": "s3cret-new"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "y", "key": "s3cret-2"}, {"host": "z", "key": "s3cret-new"}]}
+    },
+    {
+      "name": "no name: two moved and edited pair with nothing",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y2", "key": "***"}, {"host": "x2", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].key"}, {"key": "peers[1].key"}],
+      "refused": [{"key": "peers[0].key"}, {"key": "peers[1].key"}]
+    },
+    {
+      "name": "no name: two edited at their places pair with nothing",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "x2", "key": "***"}, {"host": "y2", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].key"}, {"key": "peers[1].key"}],
+      "refused": [{"key": "peers[0].key"}, {"key": "peers[1].key"}]
+    },
+    {
+      "name": "no name, by place: the one entry edited keeps its secret",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "x2", "key": "***"}, {"host": "y", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "x2", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name, by content: rows added anywhere keep the others' secrets",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {
+        "peers": [
+          {"host": "n", "key": "s3cret-n"},
+          {"host": "x", "key": "***"},
+          {"host": "m", "key": "s3cret-m"},
+          {"host": "y", "key": "***"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "peers": [
+          {"host": "n", "key": "s3cret-n"},
+          {"host": "x", "key": "s3cret-1"},
+          {"host": "m", "key": "s3cret-m"},
+          {"host": "y", "key": "s3cret-2"}
+        ]
+      }
+    },
+    {
+      "name": "no name, by content: one moved with its secret typed anew",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y", "key": "s3cret-new"}, {"host": "x", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "y", "key": "s3cret-new"}, {"host": "x", "key": "s3cret-1"}]}
+    },
+    {
+      "name": "no name: a content several have pairs none unless its places are the same",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "peers": [{"host": "a", "key": "s3cret-1"}, {"host": "a", "key": "s3cret-2"}, {"host": "b", "key": "s3cret-3"}]
+      },
+      "submitted": {"peers": [{"host": "b", "key": "***"}, {"host": "a", "key": "***"}, {"host": "a", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[1].key"}, {"key": "peers[2].key"}],
+      "refused": [{"key": "peers[1].key"}, {"key": "peers[2].key"}]
+    },
+    {
+      "name": "no name: the one content beside them pairs wherever it went",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "peers": [{"host": "a", "key": "s3cret-1"}, {"host": "a", "key": "s3cret-2"}, {"host": "b", "key": "s3cret-3"}]
+      },
+      "submitted": {
+        "peers": [{"host": "b", "key": "***"}, {"host": "a", "key": "s3cret-4"}, {"host": "a", "key": "s3cret-5"}]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "peers": [{"host": "b", "key": "s3cret-3"}, {"host": "a", "key": "s3cret-4"}, {"host": "a", "key": "s3cret-5"}]
+      }
+    },
+    {
+      "name": "bare secrets in a list: with one removed none pairs",
+      "schema": {
+        "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
+        "type": "object"
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"]},
+      "submitted": {"keys": ["***"]},
+      "placeholder": "***",
+      "changed": [{"key": "keys[0]"}],
+      "refused": [{"key": "keys[0]"}]
+    },
+    {
+      "name": "bare secrets in a list: with one added none pairs",
+      "schema": {
+        "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
+        "type": "object"
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"]},
+      "submitted": {"keys": ["***", "***", "s3cret-3"]},
+      "placeholder": "***",
+      "changed": [{"key": "keys[0]"}, {"key": "keys[1]"}],
+      "refused": [{"key": "keys[0]"}, {"key": "keys[1]"}]
+    },
+    {
+      "name": "bare secrets in a list: as many as were stored keep their places",
+      "schema": {
+        "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
+        "type": "object"
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"]},
+      "submitted": {"keys": ["***", "s3cret-3"]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"keys": ["s3cret-1", "s3cret-3"]}
+    },
+    {
+      "name": "no name: what an entry does not declare moves with it",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "peers": [
+          {"extra": "s3cret-x", "host": "p", "key": "s3cret-1"},
+          {"extra": "s3cret-y", "host": "q", "key": "s3cret-2"}
+        ]
+      },
+      "submitted": {"peers": [{"extra": "***", "host": "q", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"extra": "s3cret-y", "host": "q", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name: what an entry does not declare tells no two apart",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "peers": [
+          {"extra": "s3cret-x", "host": "p", "key": "s3cret-1"},
+          {"extra": "s3cret-y", "host": "p", "key": "s3cret-2"}
+        ]
+      },
+      "submitted": {"peers": [{"extra": "***", "host": "p", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[0].extra"}, {"key": "peers[0].key"}],
+      "refused": [{"key": "peers[0].extra"}, {"key": "peers[0].key"}]
+    },
+    {
+      "name": "no name: defaults written back are the content left out",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {
+                "host": {"type": "string"},
+                "key": {"type": "string", "x-sensitive": true},
+                "note": {"type": "string", "default": ""},
+                "port": {"type": "integer", "default": 25},
+                "tags": {"items": {"type": "string"}, "type": "array"},
+                "tls": {"properties": {"on": {"type": "boolean", "default": false}}, "type": "object"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "x", "key": "s3cret-1"}, {"host": "y", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "y", "key": "***", "note": "", "port": 25, "tags": [], "tls": {"on": false}}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "y", "key": "s3cret-2", "note": "", "port": 25, "tags": [], "tls": {"on": false}}]}
+    },
+    {
+      "name": "no name: defaults left out are the content stored",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {
+                "host": {"type": "string"},
+                "key": {"type": "string", "x-sensitive": true},
+                "note": {"type": "string", "default": ""},
+                "port": {"type": "integer", "default": 25},
+                "tags": {"items": {"type": "string"}, "type": "array"},
+                "tls": {"properties": {"on": {"type": "boolean", "default": false}}, "type": "object"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "peers": [
+          {"host": "x", "key": "s3cret-1", "note": null, "port": 25, "tls": {}},
+          {"host": "y", "key": "s3cret-2", "note": "", "port": 25, "tls": {"on": false}}
+        ]
+      },
+      "submitted": {"peers": [{"host": "y", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"peers": [{"host": "y", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name: a value that is not the default is another content",
+      "schema": {
+        "properties": {
+          "peers": {
+            "items": {
+              "properties": {
+                "host": {"type": "string"},
+                "key": {"type": "string", "x-sensitive": true},
+                "note": {"type": "string", "default": ""},
+                "port": {"type": "integer", "default": 25},
+                "tags": {"items": {"type": "string"}, "type": "array"},
+                "tls": {"properties": {"on": {"type": "boolean", "default": false}}, "type": "object"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"peers": [{"host": "p", "key": "s3cret-1", "port": 26}, {"host": "q", "key": "s3cret-2"}]},
+      "submitted": {"peers": [{"host": "q", "key": "***"}, {"host": "p", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "peers[1].key"}],
+      "refused": [{"key": "peers[1].key"}]
+    },
+    {
+      "name": "no name, nested: the outer entry pairs first, moved as it was",
+      "schema": {
+        "properties": {
+          "sites": {
+            "items": {
+              "properties": {
+                "peers": {
+                  "items": {
+                    "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "zone": {"type": "string"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "s3cret-x1"}, {"host": "h2", "key": "s3cret-x2"}], "zone": "x"},
+          {"peers": [{"host": "h1", "key": "s3cret-y1"}], "zone": "y"}
+        ]
+      },
+      "submitted": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "***"}], "zone": "y"},
+          {"peers": [{"host": "h1", "key": "***"}, {"host": "h2", "key": "***"}], "zone": "x"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "s3cret-y1"}], "zone": "y"},
+          {"peers": [{"host": "h1", "key": "s3cret-x1"}, {"host": "h2", "key": "s3cret-x2"}], "zone": "x"}
+        ]
+      }
+    },
+    {
+      "name": "no name, nested: the inner list pairs inside the pair",
+      "schema": {
+        "properties": {
+          "sites": {
+            "items": {
+              "properties": {
+                "peers": {
+                  "items": {
+                    "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "zone": {"type": "string"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "s3cret-x1"}, {"host": "h2", "key": "s3cret-x2"}], "zone": "x"},
+          {"peers": [{"host": "h1", "key": "s3cret-y1"}], "zone": "y"}
+        ]
+      },
+      "submitted": {
+        "sites": [
+          {"peers": [{"host": "h2", "key": "***"}], "zone": "x"},
+          {"peers": [{"host": "h1", "key": "***"}], "zone": "y"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [],
+      "value": {
+        "sites": [
+          {"peers": [{"host": "h2", "key": "s3cret-x2"}], "zone": "x"},
+          {"peers": [{"host": "h1", "key": "s3cret-y1"}], "zone": "y"}
+        ]
+      }
+    },
+    {
+      "name": "no name, nested: an entry moved and edited takes nothing inside it",
+      "schema": {
+        "properties": {
+          "sites": {
+            "items": {
+              "properties": {
+                "peers": {
+                  "items": {
+                    "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "zone": {"type": "string"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "s3cret-x1"}, {"host": "h2", "key": "s3cret-x2"}], "zone": "x"},
+          {"peers": [{"host": "h1", "key": "s3cret-y1"}], "zone": "y"}
+        ]
+      },
+      "submitted": {
+        "sites": [
+          {"peers": [{"host": "h1", "key": "***"}], "zone": "y"},
+          {"peers": [{"host": "h2", "key": "***"}], "zone": "x"}
+        ]
+      },
+      "placeholder": "***",
+      "changed": [{"key": "sites[1].peers[0].key"}],
+      "refused": [{"key": "sites[1].peers[0].key"}]
+    },
+    {
+      "name": "no name: the one entry edited binds its changed destination",
+      "schema": {
+        "properties": {
+          "relays": {
+            "items": {
+              "properties": {
+                "key": {"type": "string", "x-sensitive": true},
+                "note": {"type": "string"},
+                "url": {"type": "string", "x-destination": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {
+        "relays": [{"key": "s3cret-1", "note": "n", "url": "a"}, {"key": "s3cret-2", "note": "n", "url": "b"}]
+      },
+      "submitted": {"relays": [{"key": "***", "note": "n", "url": "c"}, {"key": "***", "note": "n", "url": "b"}]},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": "relays[0].url"}],
+      "refused": [{"key": "relays[0].key", "by": "relays[0].url"}]
+    },
+    {
+      "name": "no name: two edited at their places ask for the secret above again",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "relays": {
+            "items": {
+              "properties": {"note": {"type": "string"}, "url": {"type": "string", "x-destination": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "relays": [{"note": "1", "url": "a"}, {"note": "1", "url": "b"}]},
+      "submitted": {"api_key": "***", "relays": [{"note": "2", "url": "a"}, {"note": "2", "url": "b"}]},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "relays[0].url"}],
+      "refused": [{"key": "api_key", "by": "relays[0].url"}]
+    },
+    {
+      "name": "no name: entries that change places keep the secret above",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "relays": {
+            "items": {
+              "properties": {"note": {"type": "string"}, "url": {"type": "string", "x-destination": true}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-0", "relays": [{"note": "1", "url": "a"}, {"note": "1", "url": "b"}]},
+      "submitted": {"api_key": "***", "relays": [{"note": "1", "url": "b"}, {"note": "1", "url": "a"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"api_key": "s3cret-0", "relays": [{"note": "1", "url": "b"}, {"note": "1", "url": "a"}]}
+    },
+    {
+      "name": "no name: a list under a key of an open map pairs the same",
+      "schema": {
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "properties": {
+                "hosts": {
+                  "items": {
+                    "properties": {
+                      "key": {"type": "string", "x-sensitive": true},
+                      "url": {"type": "string", "x-destination": true}
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"groups": {"a.b": {"hosts": [{"key": "s3cret-1", "url": "a"}, {"key": "s3cret-2", "url": "b"}]}}},
+      "submitted": {"groups": {"a.b": {"hosts": [{"key": "***", "url": "b"}]}}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"groups": {"a.b": {"hosts": [{"key": "s3cret-2", "url": "b"}]}}}
+    },
+    {
+      "name": "no name: an entry hidden whole that pairs with nothing is refused",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "anyOf": [
+                {
+                  "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+                  "type": "object"
+                },
+                {"properties": {"host": {"type": "string"}, "key": {"type": "string"}}, "type": "object"}
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"host": "p", "key": "s3cret-1"}, {"host": "q", "key": "s3cret-2"}]},
+      "submitted": {"rows": ["***"]},
+      "placeholder": "***",
+      "changed": [{"key": "rows[0]"}],
+      "refused": [{"key": "rows[0]"}]
+    },
+    {
+      "name": "no name: entries hidden whole keep their places",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "anyOf": [
+                {
+                  "properties": {"host": {"type": "string"}, "key": {"type": "string", "x-sensitive": true}},
+                  "type": "object"
+                },
+                {"properties": {"host": {"type": "string"}, "key": {"type": "string"}}, "type": "object"}
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"host": "p", "key": "s3cret-1"}, {"host": "q", "key": "s3cret-2"}]},
+      "submitted": {"rows": ["***", "***"]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"rows": [{"host": "p", "key": "s3cret-1"}, {"host": "q", "key": "s3cret-2"}]}
+    },
+    {
+      "name": "no name: an entry given back as shown pairs where no arm takes the placeholder",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "host": {"type": "string"},
+                    "key": {"minLength": 8, "type": "string", "x-sensitive": true}
+                  },
+                  "type": "object",
+                  "required": ["key"]
+                },
+                {"type": "integer"}
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"host": "p", "key": "s3cret-aaaa"}, {"host": "q", "key": "s3cret-bbbb"}]},
+      "submitted": {"rows": [{"host": "q", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"rows": [{"host": "q", "key": "s3cret-bbbb"}]}
     }
   ]
 }

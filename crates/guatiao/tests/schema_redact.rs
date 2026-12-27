@@ -510,11 +510,8 @@ fn a_placeholder_with_nothing_stored_is_refused() {
     assert_eq!(unredacted(&schema, &form, &bare), unpaired(&["password"]));
 
     // A list longer than the stored one: a peer added in the form.
-    let mut peers = Vec::new();
-    for _ in 0..3 {
-        peers.push(map(vec![("host", text("c")), ("secret", text(HIDDEN))]));
-    }
-    let form = map(vec![("peers", list(peers))]);
+    let peer = |host| map(vec![("host", text(host)), ("secret", text(HIDDEN))]);
+    let form = map(vec![("peers", list(vec![peer("a"), peer("b"), peer("c")]))]);
     assert_eq!(
         unredacted(&schema, &form, &stored),
         unpaired(&["peers[2].secret"])
@@ -635,8 +632,8 @@ fn nested_lists_variants_optionals_and_all_of_are_paired() {
     assert!(is_text(at(&form, &["rows", "1", "inner", "pw"]), HIDDEN));
     assert_eq!(unredacted(&schema, &form, &stored).unwrap(), stored);
 
-    // The person drops the first row: the rows shift under their index, so
-    // the second takes the first's counterpart. Index is the pairing.
+    // The person drops the first row: the second is still shown as it was, so
+    // it takes its own secret.
     let shifted = map(vec![(
         "rows",
         list(vec![map(vec![
@@ -645,7 +642,7 @@ fn nested_lists_variants_optionals_and_all_of_are_paired() {
         ])]),
     )]);
     let out = unredacted(&schema, &shifted, &stored).unwrap();
-    assert!(is_text(at(&out, &["rows", "0", "inner", "pw"]), "p1"));
+    assert!(is_text(at(&out, &["rows", "0", "inner", "pw"]), "p2"));
 
     // An optional set in the form but stored null: nothing to put back.
     let unset = map(vec![("nullable", Value::null())]);

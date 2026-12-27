@@ -105,6 +105,7 @@ pub mod doc;
 mod destinations;
 mod differences;
 pub mod merge;
+mod pairing;
 mod pattern;
 pub mod read;
 mod redact;
