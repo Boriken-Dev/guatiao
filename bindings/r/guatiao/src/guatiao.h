@@ -3304,9 +3304,10 @@ guatiao_status guatiao_schema_redact(const struct guatiao_value *schema,
  left out, holding nothing or holding its default being one and the same.
  A content one stored and one submitted element have pairs them wherever
  they stand; one several have pairs each with its own place, only when
- the places are the same in both lists. Then one stored and one submitted
- element left over at the same place pair. Anything else pairs with
- nothing, so its placeholders are refused.
+ the places are the same in both lists, not counting an added one that
+ holds no placeholder. Then one stored and one submitted element left
+ over at the same place pair. Anything else pairs with nothing, so its
+ placeholders are refused.
 
  A field marked `x-destination` binds the secrets of its entry (the whole
  document, a list's element, an open map's value) and of the entries

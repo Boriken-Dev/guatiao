@@ -166,7 +166,8 @@ function redaction()
   more = struct('recovery', {{'[redacted]', '[redacted]', '[redacted]'}});
   e = expect_error(@() guatiao.unredact(s, more, login), 'guatiao:BadValue:secrets');
   expect_equal(e.message, ...
-    'these secrets have to be typed again: ''recovery[2]'' (nothing is stored for it)');
+    ['these secrets have to be typed again: ''recovery[0]'' (nothing is stored for it), ' ...
+     '''recovery[1]'' (nothing is stored for it), ''recovery[2]'' (nothing is stored for it)']);
   expect_error(@() guatiao.unredact({1}, login, login), 'guatiao:WrongKind');
   expect_error(@() guatiao.destinations_changed({1}, login, login), 'guatiao:WrongKind');
   s.close();

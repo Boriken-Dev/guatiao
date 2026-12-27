@@ -146,14 +146,15 @@ contains
   !> counting, and a declared key left out, null or empty, or holding its
   !> default being one and the same. A content one element of each list has
   !> pairs them wherever they stand; one several have pairs each with its
-  !> own place, only when those places are the same in both lists; then one
-  !> element left over on each side, at one place, pairs. Anything else
-  !> pairs with nothing and is refused: two entries edited in one call, or
-  !> one moved and edited. A secret holding anything else is kept as
-  !> typed. A placeholder bound by a destination that changed, or with
-  !> nothing stored for it, is `GUATIAO_ERR_BAD_VALUE`: `refused` is every
-  !> secret to type again (unallocated for any other outcome), and `errmsg`
-  !> names them, never a value.
+  !> own place, only when those places are the same in both lists, not
+  !> counting an added one that holds no placeholder; then one element left
+  !> over on each side, at one place, pairs. Anything else pairs with
+  !> nothing and is refused: two entries edited in one call, or one moved
+  !> and edited. A secret holding anything else is kept as typed. A
+  !> placeholder bound by a destination that changed, or with nothing stored
+  !> for it, is `GUATIAO_ERR_BAD_VALUE`: `refused` is every secret to type
+  !> again (unallocated for any other outcome), and `errmsg` names them,
+  !> never a value.
   recursive subroutine guatiao_unredact(schema, submitted, stored, placeholder, restored, stat, errmsg, refused)
     type(guatiao_value), intent(in) :: schema, submitted, stored
     character(*), intent(in), target :: placeholder

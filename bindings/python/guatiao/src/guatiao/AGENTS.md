@@ -653,19 +653,20 @@ map.
 **Putting secrets back.** `unredact(schema, submitted, stored,
 placeholder="[redacted]")` is the other half: `submitted` is what a form
 returned from a `redact`ed `stored`, and the copy has every secret position
-holding `placeholder` replaced by the value at the same position in
-`stored`; a secret the person retyped is kept, and a value not at a secret
-position is kept as submitted. Redacting then unredacting an unchanged form
-returns `stored`. Positions pair by key and the arm a variant selects, and a
-list's elements by the field marked `x-identity`. With no such field they pair
-by content: an element as redaction shows it, so no secret counts, an
-undeclared key not counting, and a declared key left out, null or empty, or
-holding its default being one and the same. A content one element of each list
-has pairs them wherever they stand; one several have pairs each with its own
-place, only when those places are the same in both lists; then one element
-left over on each side, at one place, pairs. Anything else pairs with nothing
-and is refused: two entries edited in one call, or one moved and edited.
-`WrongKind` for a schema that is not a map. A new `Value`; close it.
+holding `placeholder` replaced by the value at the same position in `stored`;
+a secret the person retyped is kept, and a value not at a secret position is
+kept as submitted. Redacting then unredacting an unchanged form returns
+`stored`. Positions pair by key and the arm a variant selects, and a list's
+elements by the field marked `x-identity`. With no such field they pair by
+content: an element as redaction shows it, so no secret counts, an undeclared
+key not counting, and a declared key left out, null or empty, or holding its
+default being one and the same. A content one element of each list has pairs
+them wherever they stand; one several have pairs each with its own place, only
+when those places are the same in both lists, not counting an added one that
+holds no placeholder; then one element left over on each side, at one place,
+pairs. Anything else pairs with nothing and is refused: two entries edited in
+one call, or one moved and edited. `WrongKind` for a schema that is not a map.
+A new `Value`; close it.
 
 **A schema with no `x-destination` protects nothing**: whoever may submit
 the form changes the host beside a password and receives it. Mark what

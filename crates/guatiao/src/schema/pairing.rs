@@ -19,7 +19,9 @@
 //! 1. A content that one stored and one submitted element have pairs those
 //!    two, wherever they stand. A content that several have pairs each with
 //!    the element at its own place, only when those places are the same in
-//!    both lists; otherwise none of them pairs.
+//!    both lists. When they are not, the submitted ones that hold no
+//!    placeholder are left out, as they ask for nothing stored; when that
+//!    does not make the places the same, none of them pairs.
 //! 2. Then, when exactly one stored and one submitted element are left and
 //!    both stand at one place, they pair.
 //! 3. Everything else pairs with nothing.
@@ -147,6 +149,37 @@ pub(super) fn pairs(
 struct Group {
     stored: Vec<usize>,
     submitted: Vec<usize>,
+    /// Those of `submitted` that hold a placeholder.
+    asking: Vec<usize>,
+}
+
+impl Group {
+    /// The submitted elements that pair, in order, with those stored.
+    fn pairing(&self) -> &[usize] {
+        [&self.submitted, &self.asking]
+            .into_iter()
+            .find(|ours| **ours == self.stored || (ours.len() == 1 && self.stored.len() == 1))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Whether `placeholder` stands anywhere in `value`; a value too deep to
+/// look through is taken to hold one.
+fn asks(value: &Value, placeholder: &str, depth: u32) -> bool {
+    if depth >= MAX_DEPTH {
+        return true;
+    }
+    if let Some(map) = TryAsRef::<Map>::try_as_ref(value) {
+        return map
+            .iter()
+            .any(|entry| asks(entry.value(), placeholder, depth + 1));
+    }
+    if let Some(list) = TryAsRef::<List>::try_as_ref(value) {
+        return list
+            .iter()
+            .any(|element| asks(element, placeholder, depth + 1));
+    }
+    TryAsRef::<str>::try_as_ref(value) == Some(placeholder)
 }
 
 /// [`pairs`] for a list whose elements do not name themselves.
@@ -178,6 +211,9 @@ fn by_content(
         }
         if let Some(group) = groups.get_mut(&key) {
             group.submitted.push(i);
+            if asks(element, placeholder, 0) {
+                group.asking.push(i);
+            }
         }
         key.wipe();
     }
@@ -185,12 +221,9 @@ fn by_content(
     let mut pair = vec![None; submitted.len()];
     let mut taken = vec![false; stored.len()];
     for group in groups.values() {
-        let one = group.stored.len() == 1 && group.submitted.len() == 1;
-        if one || group.stored == group.submitted {
-            for (&ours, &theirs) in group.submitted.iter().zip(&group.stored) {
-                pair[ours] = Some(theirs);
-                taken[theirs] = true;
-            }
+        for (&ours, &theirs) in group.pairing().iter().zip(&group.stored) {
+            pair[ours] = Some(theirs);
+            taken[theirs] = true;
         }
     }
     let mut ours = (0..submitted.len()).filter(|&i| pair[i].is_none());

@@ -2939,7 +2939,7 @@
       "refused": [{"key": "keys[0]"}]
     },
     {
-      "name": "bare secrets in a list: with one added none pairs",
+      "name": "bare secrets in a list: one typed and added leaves the others theirs",
       "schema": {
         "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
         "type": "object"
@@ -2947,8 +2947,55 @@
       "stored": {"keys": ["s3cret-1", "s3cret-2"]},
       "submitted": {"keys": ["***", "***", "s3cret-3"]},
       "placeholder": "***",
-      "changed": [{"key": "keys[0]"}, {"key": "keys[1]"}],
-      "refused": [{"key": "keys[0]"}, {"key": "keys[1]"}]
+      "changed": [],
+      "value": {"keys": ["s3cret-1", "s3cret-2", "s3cret-3"]}
+    },
+    {
+      "name": "bare secrets in a list: one added that is asked for takes none, and none pairs",
+      "schema": {
+        "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
+        "type": "object"
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"]},
+      "submitted": {"keys": ["***", "***", "***"]},
+      "placeholder": "***",
+      "changed": [{"key": "keys[0]"}, {"key": "keys[1]"}, {"key": "keys[2]"}],
+      "refused": [{"key": "keys[0]"}, {"key": "keys[1]"}, {"key": "keys[2]"}]
+    },
+    {
+      "name": "bare secrets in a list: one typed in front moves the others, and none pairs",
+      "schema": {
+        "properties": {"keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"}},
+        "type": "object"
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"]},
+      "submitted": {"keys": ["s3cret-3", "***", "***"]},
+      "placeholder": "***",
+      "changed": [{"key": "keys[1]"}, {"key": "keys[2]"}],
+      "refused": [{"key": "keys[1]"}, {"key": "keys[2]"}]
+    },
+    {
+      "name": "no name: a typed entry shown like the one stored leaves it its secret",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {
+                "host": {"type": "string", "x-destination": true},
+                "key": {"type": "string", "x-sensitive": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"host": "a", "key": "s3cret-1"}]},
+      "submitted": {"rows": [{"host": "a", "key": "s3cret-2"}, {"host": "a", "key": "***"}]},
+      "placeholder": "***",
+      "changed": [{"key": "rows[0].key", "by": "rows[0].host"}],
+      "value": {"rows": [{"host": "a", "key": "s3cret-2"}, {"host": "a", "key": "s3cret-1"}]}
     },
     {
       "name": "bare secrets in a list: as many as were stored keep their places",

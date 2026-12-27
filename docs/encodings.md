@@ -722,9 +722,12 @@ entry, whose placeholders are refused:
 1. **By content**, over the whole list. A content that one stored and one
    submitted entry have pairs those two, wherever they stand. A content that
    several have pairs each with the entry at its own place, only when the
-   places those entries stand at are the same in both lists; otherwise none
+   places those entries stand at are the same in both lists. When they are
+   not, the submitted ones that hold no placeholder are left out, since they
+   ask for nothing stored; when that does not make the places the same, none
    of them pairs. A bare secret in a list has no content of its own, so bare
-   secrets pair only while as many stand at the same places.
+   secrets pair while as many stand at the same places, and one typed at the
+   end leaves the others theirs.
 2. **By place**, only when exactly one stored and one submitted entry are
    left over and both stand at the same place: the one entry edited where it
    is.
@@ -737,16 +740,18 @@ whose secret is `1`:
 | `A1, B2` | `B` | `B` gets 2 |
 | `A1, A2` | `A` | refused |
 | `A1, A2` | `A, A` | 1 and 2 |
+| `A1, A2` | `A, A`, and `A` with a secret typed | 1, 2 and what was typed |
 | `X1, Y2` | `Y, Z` | `Y` gets 2, `Z` is refused |
 | `X1, Y2` | `Y', X'`, moved and edited | both refused |
 | `X1, Y2` | `X', Y` | `X'` gets 1, `Y` gets 2 |
 | `A1, A2, B3` | `B, A, A` | `B` gets 3, both `A` are refused |
 
 So a row added anywhere leaves the others' secrets where they are, unless it
-is shown like one of them; and two entries edited in one submission are both
-asked for again. In a list inside another, the outer entries pair first and
-the inner list pairs within the pair. Which entries pair never depends on
-what a secret holds, so no answer tells whether two of them are equal.
+is shown like one of them and holds a placeholder or stands before them; and
+two entries edited in one submission are both asked for again. In a list
+inside another, the outer entries pair first and the inner list pairs within
+the pair. Which entries pair never depends on what a stored secret holds, so
+no answer tells whether two of them are equal.
 
 Two things this cannot tell: two entries shown alike that changed places
 keep each other's secret, and an entry replaced at its place by a new one

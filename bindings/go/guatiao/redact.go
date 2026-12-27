@@ -222,9 +222,10 @@ func Redact(schema, value any, placeholder string) (*Value, error) {
 // or empty, or holding its default being one and the same. A content one
 // element of each list has pairs them wherever they stand; one several have
 // pairs each with its own place, only when those places are the same in
-// both lists; then one element left over on each side, at one place, pairs.
-// Anything else pairs with nothing and is refused: two entries edited in
-// one call, or one moved and edited.
+// both lists, not counting an added one that holds no placeholder; then one
+// element left over on each side, at one place, pairs. Anything else pairs
+// with nothing and is refused: two entries edited in one call, or one moved
+// and edited.
 //
 // The error is a *SecretsRefused, which errors.Is matches against
 // ErrBadValue, naming every placeholder that is refused: one bound by a

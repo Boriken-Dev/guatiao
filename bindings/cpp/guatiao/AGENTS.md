@@ -196,24 +196,24 @@ receiver keeps. One caller at a time.
 
 ## Schemas, secrets, layering
 
-`validate(schema, config)`: BAD_VALUE with detail `{key, expected or
-known, message}`, a refused value's with `keyword` (the JSON Schema
-keyword that refused) and `limit` (its value in the schema) after
-`expected`, never the refused value. `redact(schema, value,
-placeholder, alloc)`: a copy with every secret (`x-sensitive`,
-`writeOnly`) and everything the schema does not describe replaced.
-`unredact(schema, submitted, stored, placeholder, alloc)` (`try_unredact`):
-`submitted` (what a form returned from the redacted `stored`) with every
-secret position holding `placeholder` replaced by the value at the same
-position in `stored`; a retyped secret is kept, and a value not at a secret
-position is kept as submitted. Positions pair by key and the arm a variant
-selects, and a list's elements by the field marked `x-identity`. With no
-such field they pair by content: an element as redaction shows it, so no
-secret counts, an undeclared key not counting, and a declared key left out,
-null or empty, or holding its default being one and the same. A content one
-element of each list has pairs them wherever they stand; one several have
-pairs each with its own place, only when those places are the same in both
-lists; then one element left over on each side, at one place, pairs.
+`validate(schema, config)`: BAD_VALUE with detail `{key, expected or known,
+message}`, a refused value's with `keyword` (the JSON Schema keyword that
+refused) and `limit` (its value in the schema) after `expected`, never the
+refused value. `redact(schema, value, placeholder, alloc)`: a copy with
+every secret (`x-sensitive`, `writeOnly`) and everything the schema does not
+describe replaced. `unredact(schema, submitted, stored, placeholder, alloc)`
+(`try_unredact`): `submitted` (what a form returned from the redacted
+`stored`) with every secret position holding `placeholder` replaced by the
+value at the same position in `stored`; a retyped secret is kept, and a
+value not at a secret position is kept as submitted. Positions pair by key
+and the arm a variant selects, and a list's elements by the field marked
+`x-identity`. With no such field they pair by content: an element as
+redaction shows it, so no secret counts, an undeclared key not counting, and
+a declared key left out, null or empty, or holding its default being one and
+the same. A content one element of each list has pairs them wherever they
+stand; one several have pairs each with its own place, only when those
+places are the same in both lists, not counting an added one that holds no
+placeholder; then one element left over on each side, at one place, pairs.
 Anything else pairs with nothing and is refused: two entries edited in one
 call, or one moved and edited.
 

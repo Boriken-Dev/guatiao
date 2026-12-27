@@ -63,7 +63,8 @@ function bounds(list: Value): Bound[] {
  * out, null or empty, or holding its default being one and the same. A
  * content one element of each list has pairs them wherever they stand;
  * one several have pairs each with its own place, only when those places
- * are the same in both lists; then one element left over on each side, at
+ * are the same in both lists, not counting an added one that holds no
+ * placeholder; then one element left over on each side, at
  * one place, pairs. Anything else pairs with nothing and is refused: two
  * entries edited in one call, or one moved and edited.
  *

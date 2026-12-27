@@ -414,8 +414,9 @@ impl Redactor<'_> {
 /// - A content one stored and one submitted element have pairs those two,
 ///   wherever they stand.
 /// - A content several have pairs each with the element at its own place,
-///   only when those places are the same in both lists. A list of bare
-///   secrets is one such content.
+///   only when those places are the same in both lists, not counting an
+///   added one that holds no placeholder. A list of bare secrets is one
+///   such content.
 /// - Then, when exactly one stored and one submitted element are left and
 ///   both stand at one place, they pair: an entry edited where it is.
 /// - Anything else pairs with nothing, so its placeholders are refused:

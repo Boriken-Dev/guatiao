@@ -216,29 +216,28 @@ document.
 `call guatiao_decode_config(config, value, stat, errmsg)` checks the value
 against it and calls `decode`.
 
-`call guatiao_validate(schema, value, why, stat, errmsg)`: `GUATIAO_OK`,
-or `GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional):
-`key`, `expected` or `known`, `message`, and for a refused value
-`keyword`, the JSON Schema keyword that refused, and `limit`, its value in
-the schema.
-`call guatiao_redact(schema, value, placeholder, shown, stat, errmsg)`:
-a copy with every field the schema marks (`x-sensitive`, `writeOnly`)
-replaced, local `$ref`s followed, and whatever it does not describe
-hidden too.
-`call guatiao_unredact(schema, submitted, stored, placeholder, restored,
-stat, errmsg, refused)`: `submitted` (what a form returned from the redacted
-`stored`) with every secret position holding `placeholder` replaced by the
-value at the same position in `stored`; a retyped secret is kept, and a
-value not at a secret position is kept as submitted. Positions pair by key
-and the arm a variant selects, and a list's elements by the field marked
-`identity`. With no such field they pair by content: an element as
-redaction shows it, so no secret counts, an undeclared key not counting,
-and a declared key left out, null or empty, or holding its default being
-one and the same. A content one element of each list has pairs them
-wherever they stand; one several have pairs each with its own place, only
-when those places are the same in both lists; then one element left over
-on each side, at one place, pairs. Anything else pairs with nothing and is
-refused: two entries edited in one call, or one moved and edited.
+`call guatiao_validate(schema, value, why, stat, errmsg)`: `GUATIAO_OK`, or
+`GUATIAO_ERR_BAD_VALUE` with `why` the map saying why (`why` optional):
+`key`, `expected` or `known`, `message`, and for a refused value `keyword`,
+the JSON Schema keyword that refused, and `limit`, its value in the schema.
+`call guatiao_redact(schema, value, placeholder, shown, stat, errmsg)`: a
+copy with every field the schema marks (`x-sensitive`, `writeOnly`)
+replaced, local `$ref`s followed, and whatever it does not describe hidden
+too. `call guatiao_unredact(schema, submitted, stored, placeholder,
+restored, stat, errmsg, refused)`: `submitted` (what a form returned from
+the redacted `stored`) with every secret position holding `placeholder`
+replaced by the value at the same position in `stored`; a retyped secret is
+kept, and a value not at a secret position is kept as submitted. Positions
+pair by key and the arm a variant selects, and a list's elements by the
+field marked `identity`. With no such field they pair by content: an element
+as redaction shows it, so no secret counts, an undeclared key not counting,
+and a declared key left out, null or empty, or holding its default being one
+and the same. A content one element of each list has pairs them wherever
+they stand; one several have pairs each with its own place, only when those
+places are the same in both lists, not counting an added one that holds no
+placeholder; then one element left over on each side, at one place, pairs.
+Anything else pairs with nothing and is refused: two entries edited in one
+call, or one moved and edited.
 
 **A schema with no `x-destination` protects nothing**: whoever may submit
 the form changes the host beside a password and receives it. Mark each host,

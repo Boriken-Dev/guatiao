@@ -37,10 +37,11 @@ case("redaction", with_library({
   more <- list(recovery = list("[redacted]", "[redacted]", "[redacted]"))
   e <- expect_error(unredact(s, more, login), "guatiao_secrets_refused")
   expect_true(inherits(e, "guatiao_error"))
-  expect_equal(e$refused$key, "recovery[2]")
-  expect_true(is.na(e$refused$by))
+  expect_equal(e$refused$key, c("recovery[0]", "recovery[1]", "recovery[2]"))
+  expect_true(all(is.na(e$refused$by)))
   expect_equal(conditionMessage(e),
-    "BadValue: these secrets have to be typed again: 'recovery[2]' (nothing is stored for it)")
+    paste0("BadValue: these secrets have to be typed again: 'recovery[0]' (nothing is stored for it), ",
+      "'recovery[1]' (nothing is stored for it), 'recovery[2]' (nothing is stored for it)"))
   expect_error(unredact(list(1), login, login), "guatiao_error")
   close(s)
 }))

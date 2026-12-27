@@ -1417,7 +1417,8 @@ keys, a declared key left out, holding nothing (null, empty text, list,
 map, bytes) or holding its `default` being the same. A content that one
 stored and one submitted element have pairs them wherever they stand; one
 several have pairs each with the element at its own place, only when those
-places are the same in both lists (bare secrets in a list are one content).
+places are the same in both lists (bare secrets in a list are one content),
+not counting an added one that holds no placeholder.
 Then exactly one stored and one submitted element left over, at the same
 place, pair. Anything else pairs with nothing: two entries edited in one
 call, or one moved and edited, are asked for again. Not told apart: two
