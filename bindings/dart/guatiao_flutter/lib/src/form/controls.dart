@@ -443,80 +443,85 @@ class _TextControlState extends State<_TextControl> {
               _defaultHint(widget.form, path, schema);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync();
-    final box = TextField(
-      key: widget.form.keyAt('form-field-', widget.path),
-      controller: _controller,
-      enabled:
-          widget.form.enabled &&
-          widget.form.unavailableReason(widget.path) == null,
-      readOnly: schema.readOnly,
-      obscureText: _sensitive && !_revealed,
-      enableSuggestions: !_sensitive,
-      autocorrect: !_sensitive,
-      minLines: multiline ? 3 : 1,
-      maxLines: multiline ? 8 : 1,
-      keyboardType: isNumber
-          ? const TextInputType.numberWithOptions(decimal: true, signed: true)
-          : multiline
-          ? TextInputType.multiline
-          : switch (schema.format) {
-              'email' => TextInputType.emailAddress,
-              'uri' || 'url' || 'iri' => TextInputType.url,
-              _ => TextInputType.text,
-            },
-      decoration: _decoration(
-        widget.form,
-        widget.path,
-        schema,
-        required: widget.required,
-        hint: hint,
-        held: held,
-        suffix: isNumber
-            ? widget.form.unitOf(path, schema, widget.hints)
-            : null,
-        suffixIcon: _sensitive
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _RevealButton(
-                    form: widget.form,
-                    path: path,
-                    revealed: _revealed,
-                    onToggle: () => setState(() => _revealed = !_revealed),
-                  ),
-                  if (editable && held)
-                    IconButton(
-                      key: widget.form.keyAt('form-clear-', path),
-                      tooltip: words.clearSecret,
-                      icon: const Icon(Icons.backspace_outlined),
-                      onPressed: () => model.clearSecret(path),
-                    )
-                  else if (editable && model.isSecretCleared(path))
-                    IconButton(
-                      key: widget.form.keyAt('form-keep-', path),
-                      tooltip: words.keepSecret,
-                      icon: const Icon(Icons.undo),
-                      onPressed: () {
-                        _controller.clear();
-                        model.keepSecret(path);
-                      },
+    final box = SecretBox(
+      copy: _sensitive ? widget.form.copySecret : null,
+      builder: (menu, controls) => TextField(
+        contextMenuBuilder: menu,
+        selectionControls: controls,
+        key: widget.form.keyAt('form-field-', widget.path),
+        controller: _controller,
+        enabled:
+            widget.form.enabled &&
+            widget.form.unavailableReason(widget.path) == null,
+        readOnly: schema.readOnly,
+        obscureText: _sensitive && !_revealed,
+        enableSuggestions: !_sensitive,
+        autocorrect: !_sensitive,
+        minLines: multiline ? 3 : 1,
+        maxLines: multiline ? 8 : 1,
+        keyboardType: isNumber
+            ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+            : multiline
+            ? TextInputType.multiline
+            : switch (schema.format) {
+                'email' => TextInputType.emailAddress,
+                'uri' || 'url' || 'iri' => TextInputType.url,
+                _ => TextInputType.text,
+              },
+        decoration: _decoration(
+          widget.form,
+          widget.path,
+          schema,
+          required: widget.required,
+          hint: hint,
+          held: held,
+          suffix: isNumber
+              ? widget.form.unitOf(path, schema, widget.hints)
+              : null,
+          suffixIcon: _sensitive
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _RevealButton(
+                      form: widget.form,
+                      path: path,
+                      revealed: _revealed,
+                      onToggle: () => setState(() => _revealed = !_revealed),
                     ),
-                ],
-              )
-            : null,
-      ),
-      onChanged: editable
-          ? (text) => _sync.typed(model, () {
-              if (_sensitive && text.isEmpty) {
-                if (model.isSecretCleared(path) || !model.keepSecret(path)) {
-                  model.remove(path);
+                    if (editable && held)
+                      IconButton(
+                        key: widget.form.keyAt('form-clear-', path),
+                        tooltip: words.clearSecret,
+                        icon: const Icon(Icons.backspace_outlined),
+                        onPressed: () => model.clearSecret(path),
+                      )
+                    else if (editable && model.isSecretCleared(path))
+                      IconButton(
+                        key: widget.form.keyAt('form-keep-', path),
+                        tooltip: words.keepSecret,
+                        icon: const Icon(Icons.undo),
+                        onPressed: () {
+                          _controller.clear();
+                          model.keepSecret(path);
+                        },
+                      ),
+                  ],
+                )
+              : null,
+        ),
+        onChanged: editable
+            ? (text) => _sync.typed(model, () {
+                if (_sensitive && text.isEmpty) {
+                  if (model.isSecretCleared(path) || !model.keepSecret(path)) {
+                    model.remove(path);
+                  }
+                } else {
+                  model.setText(path, text, at: schema);
                 }
-              } else {
-                model.setText(path, text, at: schema);
-              }
-            })
-          : null,
-      onSubmitted: multiline ? null : widget.form.submitted(path),
+              })
+            : null,
+        onSubmitted: multiline ? null : widget.form.submitted(path),
+      ),
     );
     if (!_sensitive) return box;
     return _HeldHeard(
@@ -584,46 +589,56 @@ class _SecretViewState extends State<_SecretView> {
         ? model.text(widget.path) ?? ''
         : _mask;
     if (_controller.text != shown) _controller.text = shown;
-    return TextField(
-      key: widget.form.keyAt('form-field-', widget.path),
-      controller: _controller,
-      readOnly: true,
-      obscureText: !_revealed,
-      enableSuggestions: false,
-      autocorrect: false,
-      decoration: _decoration(
-        widget.form,
-        widget.path,
-        widget.schema,
-        hint: !held
-            ? widget.form.unsetOf(widget.path, widget.schema) ??
-                  widget.form.words.notSet
-            : null,
-        suffixIcon: !held
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    key: widget.form.keyAt('form-reveal-', widget.path),
-                    tooltip: _revealed
-                        ? widget.form.words.conceal
-                        : widget.form.words.reveal,
-                    icon: Icon(
-                      _revealed ? Icons.visibility_off : Icons.visibility,
+    return SecretBox(
+      copy: widget.form.copySecret,
+      builder: (menu, controls) => TextField(
+        contextMenuBuilder: menu,
+        selectionControls: controls,
+        key: widget.form.keyAt('form-field-', widget.path),
+        controller: _controller,
+        readOnly: true,
+        obscureText: !_revealed,
+        enableSuggestions: false,
+        autocorrect: false,
+        decoration: _decoration(
+          widget.form,
+          widget.path,
+          widget.schema,
+          hint: !held
+              ? widget.form.unsetOf(widget.path, widget.schema) ??
+                    widget.form.words.notSet
+              : null,
+          suffixIcon: !held
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: widget.form.keyAt('form-reveal-', widget.path),
+                      tooltip: _revealed
+                          ? widget.form.words.conceal
+                          : widget.form.words.reveal,
+                      icon: Icon(
+                        _revealed ? Icons.visibility_off : Icons.visibility,
+                      ),
+                      onPressed: () => setState(() => _revealed = !_revealed),
                     ),
-                    onPressed: () => setState(() => _revealed = !_revealed),
-                  ),
-                  IconButton(
-                    key: widget.form.keyAt('form-copy-', widget.path),
-                    tooltip: widget.form.words.copy,
-                    icon: const Icon(Icons.copy),
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: model.text(widget.path) ?? ''),
+                    IconButton(
+                      key: widget.form.keyAt('form-copy-', widget.path),
+                      tooltip: widget.form.words.copy,
+                      icon: const Icon(Icons.copy),
+                      onPressed: () {
+                        final text = model.text(widget.path) ?? '';
+                        if (widget.form.copySecret case final copy?) {
+                          unawaited(handOverSecret(copy, this.context, text));
+                        } else {
+                          Clipboard.setData(ClipboardData(text: text));
+                        }
+                      },
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -993,13 +1008,21 @@ class _RadioChoice extends StatelessWidget {
 /// the schema offers (`examples`): a choice when the list is complete, a
 /// box with suggestions when it cannot be.
 class _Picker extends StatefulWidget {
-  const _Picker(this.form, this.path, this.schema, this.choices, this.required);
+  const _Picker(
+    this.form,
+    this.path,
+    this.schema,
+    this.choices,
+    this.required, {
+    required this.secret,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldChoices choices;
   final bool required;
+  final bool secret;
 
   @override
   State<_Picker> createState() => _PickerState();
@@ -1178,46 +1201,54 @@ class _PickerState extends State<_Picker> {
                 skipTraversal: true,
                 includeSemantics: false,
                 onKeyEvent: _onKey,
-                child: TextField(
-                  controller: controller,
-                  focusNode: _focus,
-                  onTap: () => _offer.open = true,
-                  enabled: form.enabled && form.unavailableReason(path) == null,
-                  readOnly: schema.readOnly || heldReason != null,
-                  decoration: refused == null || form.bare
-                      ? _decoration(
-                          form,
-                          path,
-                          schema,
-                          required: widget.required,
-                          hint: _defaultHint(form, path, schema),
-                        )
-                      : _decoration(
-                          form,
-                          path,
-                          schema,
-                          required: widget.required,
-                          hint: _defaultHint(form, path, schema),
-                        ).copyWith(errorText: refused),
-                  // A held unavailable choice is locked, and an unavailable
-                  // one typed in is not taken.
-                  onChanged: editable && heldReason == null
-                      ? (text) {
-                          _offer.open = true;
-                          _sync.typed(form.model, () {
-                            final reason = form.choiceReason(path, text);
-                            if (reason == null) {
-                              form.model.setText(path, text, at: schema);
-                            } else {
-                              form.model.refuse(path, text, reason);
-                            }
-                          });
-                        }
-                      : null,
-                  onSubmitted: (text) {
-                    onSubmitted();
-                    form.submitted(path)?.call(text);
-                  },
+                child: SecretBox(
+                  copy: widget.secret ? form.copySecret : null,
+                  builder: (menu, controls) => TextField(
+                    contextMenuBuilder: menu,
+                    selectionControls: controls,
+                    enableSuggestions: !widget.secret,
+                    autocorrect: !widget.secret,
+                    controller: controller,
+                    focusNode: _focus,
+                    onTap: () => _offer.open = true,
+                    enabled:
+                        form.enabled && form.unavailableReason(path) == null,
+                    readOnly: schema.readOnly || heldReason != null,
+                    decoration: refused == null || form.bare
+                        ? _decoration(
+                            form,
+                            path,
+                            schema,
+                            required: widget.required,
+                            hint: _defaultHint(form, path, schema),
+                          )
+                        : _decoration(
+                            form,
+                            path,
+                            schema,
+                            required: widget.required,
+                            hint: _defaultHint(form, path, schema),
+                          ).copyWith(errorText: refused),
+                    // A held unavailable choice is locked, and an unavailable
+                    // one typed in is not taken.
+                    onChanged: editable && heldReason == null
+                        ? (text) {
+                            _offer.open = true;
+                            _sync.typed(form.model, () {
+                              final reason = form.choiceReason(path, text);
+                              if (reason == null) {
+                                form.model.setText(path, text, at: schema);
+                              } else {
+                                form.model.refuse(path, text, reason);
+                              }
+                            });
+                          }
+                        : null,
+                    onSubmitted: (text) {
+                      onSubmitted();
+                      form.submitted(path)?.call(text);
+                    },
+                  ),
                 ),
               );
             },
@@ -1275,32 +1306,40 @@ class _NumberOrWordState extends State<_NumberOrWord> {
     // locked; unavailable, it is not newly chosen.
     final wordReason = widget.form.choiceReason(widget.path, _word);
     _sync.sync();
+    final secret = schema.sensitive || widget.hints.widget == 'password';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          key: widget.form.keyAt('form-field-', widget.path),
-          controller: _controller,
-          enabled: editable && !lifted,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: _decoration(
-            widget.form,
-            widget.path,
-            schema,
-            hint: _defaultHint(widget.form, widget.path, schema),
-            suffix: widget.form.unitOf(widget.path, schema, widget.hints),
+        SecretBox(
+          copy: secret ? widget.form.copySecret : null,
+          builder: (menu, controls) => TextField(
+            contextMenuBuilder: menu,
+            selectionControls: controls,
+            enableSuggestions: !secret,
+            autocorrect: !secret,
+            key: widget.form.keyAt('form-field-', widget.path),
+            controller: _controller,
+            enabled: editable && !lifted,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: _decoration(
+              widget.form,
+              widget.path,
+              schema,
+              hint: _defaultHint(widget.form, widget.path, schema),
+              suffix: widget.form.unitOf(widget.path, schema, widget.hints),
+            ),
+            onSubmitted: widget.form.submitted(widget.path),
+            onChanged: (text) => _sync.typed(model, () {
+              // A word typed in is the choice it names: one the person lacks
+              // is not taken.
+              final reason = widget.form.choiceReason(widget.path, text.trim());
+              if (reason != null) {
+                model.refuse(widget.path, text, reason);
+              } else {
+                model.setText(widget.path, text, at: schema);
+              }
+            }),
           ),
-          onSubmitted: widget.form.submitted(widget.path),
-          onChanged: (text) => _sync.typed(model, () {
-            // A word typed in is the choice it names: one the person lacks
-            // is not taken.
-            final reason = widget.form.choiceReason(widget.path, text.trim());
-            if (reason != null) {
-              model.refuse(widget.path, text, reason);
-            } else {
-              model.setText(widget.path, text, at: schema);
-            }
-          }),
         ),
         CheckboxListTile(
           key: widget.form.keyAt('form-word-', widget.path),
@@ -2113,59 +2152,64 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: _Row(
-              child: TextField(
-                key: form.keyAt('form-add-', path),
-                controller: _adding,
-                focusNode: _focus,
-                enabled: editable,
-                obscureText: secret && !_revealed,
-                enableSuggestions: !secret,
-                autocorrect: !secret,
-                keyboardType: isNumber
-                    ? const TextInputType.numberWithOptions(
-                        decimal: true,
-                        signed: true,
-                      )
-                    : switch (items.format) {
-                        'email' => TextInputType.emailAddress,
-                        'uri' || 'url' || 'iri' => TextInputType.url,
-                        _ => TextInputType.text,
-                      },
-                decoration: InputDecoration(
-                  isDense: true,
-                  labelText: words.addTo(form.nameOf(path, widget.schema)),
-                  hintText: form.placeholderOf(path, items, widget.hints),
-                  suffixText: isNumber
-                      ? form.unitOf(path, items, widget.hints)
-                      : null,
-                  errorText: _refused,
-                  suffixIcon: secret
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _RevealButton(
-                              form: form,
-                              path: path,
-                              revealed: _revealed,
-                              onToggle: () =>
-                                  setState(() => _revealed = !_revealed),
-                            ),
-                            _AsideButton(
-                              tooltip: words.add,
-                              icon: const Icon(Icons.add),
-                              onPressed: editable ? _commit : null,
-                            ),
-                          ],
+              child: SecretBox(
+                copy: secret ? form.copySecret : null,
+                builder: (menu, controls) => TextField(
+                  contextMenuBuilder: menu,
+                  selectionControls: controls,
+                  key: form.keyAt('form-add-', path),
+                  controller: _adding,
+                  focusNode: _focus,
+                  enabled: editable,
+                  obscureText: secret && !_revealed,
+                  enableSuggestions: !secret,
+                  autocorrect: !secret,
+                  keyboardType: isNumber
+                      ? const TextInputType.numberWithOptions(
+                          decimal: true,
+                          signed: true,
                         )
-                      : _AsideButton(
-                          tooltip: words.add,
-                          icon: const Icon(Icons.add),
-                          onPressed: editable ? _commit : null,
-                        ),
+                      : switch (items.format) {
+                          'email' => TextInputType.emailAddress,
+                          'uri' || 'url' || 'iri' => TextInputType.url,
+                          _ => TextInputType.text,
+                        },
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: words.addTo(form.nameOf(path, widget.schema)),
+                    hintText: form.placeholderOf(path, items, widget.hints),
+                    suffixText: isNumber
+                        ? form.unitOf(path, items, widget.hints)
+                        : null,
+                    errorText: _refused,
+                    suffixIcon: secret
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _RevealButton(
+                                form: form,
+                                path: path,
+                                revealed: _revealed,
+                                onToggle: () =>
+                                    setState(() => _revealed = !_revealed),
+                              ),
+                              _AsideButton(
+                                tooltip: words.add,
+                                icon: const Icon(Icons.add),
+                                onPressed: editable ? _commit : null,
+                              ),
+                            ],
+                          )
+                        : _AsideButton(
+                            tooltip: words.add,
+                            icon: const Icon(Icons.add),
+                            onPressed: editable ? _commit : null,
+                          ),
+                  ),
+                  onChanged: _edited,
+                  onEditingComplete: () => _stayInBox(_adding),
+                  onSubmitted: (_) => _commit(),
                 ),
-                onChanged: _edited,
-                onEditingComplete: () => _stayInBox(_adding),
-                onSubmitted: (_) => _commit(),
               ),
             ),
           ),
@@ -2799,41 +2843,46 @@ class _EntryTextState extends State<_EntryText> {
     final helped = widget.form.drawsProse(widget.reason ?? '');
     final held =
         _secret && _controller.text.isEmpty && model.holds(widget.path);
-    final box = TextField(
-      key: widget.form.keyAt('form-field-', widget.path),
-      controller: _controller,
-      enabled: widget.editable,
-      obscureText: _secret && !_revealed,
-      enableSuggestions: !_secret,
-      autocorrect: !_secret,
-      decoration: InputDecoration(
-        isDense: true,
-        suffixIcon: _secret
-            ? _RevealButton(
-                form: widget.form,
-                path: widget.path,
-                revealed: _revealed,
-                onToggle: () => setState(() => _revealed = !_revealed),
-              )
-            : null,
-        labelText: widget.form.words.valueOf(widget.name),
-        floatingLabelBehavior: _labelOver(held),
-        helperText: helped ? null : widget.reason,
-        helper: helped ? _Helper(widget.form, widget.reason!) : null,
-        hintText: held ? widget.form.words.secretHeld : null,
-        errorText: widget.form.problemAt(widget.path),
+    final box = SecretBox(
+      copy: _secret ? widget.form.copySecret : null,
+      builder: (menu, controls) => TextField(
+        contextMenuBuilder: menu,
+        selectionControls: controls,
+        key: widget.form.keyAt('form-field-', widget.path),
+        controller: _controller,
+        enabled: widget.editable,
+        obscureText: _secret && !_revealed,
+        enableSuggestions: !_secret,
+        autocorrect: !_secret,
+        decoration: InputDecoration(
+          isDense: true,
+          suffixIcon: _secret
+              ? _RevealButton(
+                  form: widget.form,
+                  path: widget.path,
+                  revealed: _revealed,
+                  onToggle: () => setState(() => _revealed = !_revealed),
+                )
+              : null,
+          labelText: widget.form.words.valueOf(widget.name),
+          floatingLabelBehavior: _labelOver(held),
+          helperText: helped ? null : widget.reason,
+          helper: helped ? _Helper(widget.form, widget.reason!) : null,
+          hintText: held ? widget.form.words.secretHeld : null,
+          errorText: widget.form.problemAt(widget.path),
+        ),
+        onSubmitted: widget.form.submitted(widget.path),
+        // An emptied entry is still an entry: it keeps its key.
+        onChanged: (text) => _sync.typed(model, () {
+          if (text.isNotEmpty) {
+            model.setText(widget.path, text, at: widget.schema);
+          } else if (!_secret ||
+              model.isSecretCleared(widget.path) ||
+              !model.keepSecret(widget.path)) {
+            model.setValue(widget.path, _blank(widget.schema));
+          }
+        }),
       ),
-      onSubmitted: widget.form.submitted(widget.path),
-      // An emptied entry is still an entry: it keeps its key.
-      onChanged: (text) => _sync.typed(model, () {
-        if (text.isNotEmpty) {
-          model.setText(widget.path, text, at: widget.schema);
-        } else if (!_secret ||
-            model.isSecretCleared(widget.path) ||
-            !model.keepSecret(widget.path)) {
-          model.setValue(widget.path, _blank(widget.schema));
-        }
-      }),
     );
     return widget.form.focusAt(
       widget.path,

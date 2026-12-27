@@ -91,8 +91,9 @@ List<Literal> literals(String source) {
 /// The quoted texts in [source] that read as words for a person: a text
 /// with a space or a capital at its start, once what it interpolates is
 /// taken out. A key, a schema keyword, a raw string (a regular expression),
-/// what a `RegExp` is built from, the message of what is thrown, what a
-/// `toString` answers and the name of a platform's method are not.
+/// what a `RegExp` is built from, the message of what is thrown or reported
+/// to `FlutterError`, what a `toString` answers and the name of a platform's
+/// method are not.
 List<String> shownTexts(String source) {
   final found = <String>[];
   for (final (:text, :raw, :at) in literals(source)) {
@@ -110,7 +111,8 @@ List<String> shownTexts(String source) {
     if (statement.contains('throw ') ||
         statement.contains('toString()') ||
         statement.contains('.invokeMethod<') ||
-        statement.trimRight().endsWith('RegExp(')) {
+        statement.trimRight().endsWith('RegExp(') ||
+        statement.trimRight().endsWith('ErrorDescription(')) {
       continue;
     }
     found.add(text);
@@ -152,6 +154,7 @@ void main() {
         node['additionalProperties'],
         throw StateError('the model is closed');
         RegExp('(^|[^A-Za-z])'),
+        context: ErrorDescription('while reading'),
         // Text('In a comment'),
       '''),
       ['Add', 'Remove ', 'Add to : name'],

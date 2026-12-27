@@ -15,6 +15,7 @@ import 'field_schema.dart';
 import 'form_model.dart';
 import 'paths.dart';
 import 'prose.dart';
+import 'secret_copy.dart';
 import 'words.dart';
 
 part 'arrows.dart';
@@ -192,6 +193,7 @@ class IntakeFormView extends StatefulWidget {
     this.unavailableChoices = const {},
     this.onPickBytes,
     this.onSaveBytes,
+    this.copySecret,
     this.fieldBuilder,
     this.entryBuilder,
     this.newEntry,
@@ -236,6 +238,14 @@ class IntakeFormView extends StatefulWidget {
 
   /// Hands a bytes field's content out; without it there is no save.
   final SaveBytes? onSaveBytes;
+
+  /// Takes what a person copies or cuts out of a secret's field, in place of
+  /// the clipboard: the copy button of a read-only secret and, while one is
+  /// revealed, the keys, the menu, a screen reader's actions and a browser's
+  /// own events. A cut takes the text out once it completes, and leaves it
+  /// when it fails, which [FlutterError.onError] hears. Without it a secret
+  /// is copied as any text is.
+  final CopySecret? copySecret;
 
   /// Draws each field in the app's way, given the form's own control.
   final FieldBuilder? fieldBuilder;
@@ -406,6 +416,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
             unavailableChoices: widget.unavailableChoices,
             onPickBytes: widget.onPickBytes,
             onSaveBytes: widget.onSaveBytes,
+            copySecret: widget.copySecret,
             fieldBuilder: widget.fieldBuilder,
             entryBuilder: widget.entryBuilder,
             newEntry: widget.newEntry,
@@ -434,6 +445,7 @@ class _FormContext {
     required this.unavailableChoices,
     required this.onPickBytes,
     required this.onSaveBytes,
+    required this.copySecret,
     required this.fieldBuilder,
     required this.entryBuilder,
     required this.newEntry,
@@ -453,6 +465,7 @@ class _FormContext {
   final Map<String, Map<Object, String>> unavailableChoices;
   final PickBytes? onPickBytes;
   final SaveBytes? onSaveBytes;
+  final CopySecret? copySecret;
   final FieldBuilder? fieldBuilder;
   final EntryBuilder? entryBuilder;
   final NewEntry? newEntry;
@@ -1063,7 +1076,14 @@ class _Control extends StatelessWidget {
           ? _RadioChoice(form, path, schema, required)
           : _Choice(form, path, schema, required);
     } else if (choices != null) {
-      control = _Picker(form, path, schema, choices, required);
+      control = _Picker(
+        form,
+        path,
+        schema,
+        choices,
+        required,
+        secret: schema.sensitive || widget == 'password',
+      );
     } else if (schema.suggestions case final offered?) {
       control = _Picker(
         form,
@@ -1082,6 +1102,7 @@ class _Control extends StatelessWidget {
           },
         ),
         required,
+        secret: schema.sensitive || widget == 'password',
       );
     } else if (widget == 'slider' &&
         (schema.isInteger || schema.isNumber) &&

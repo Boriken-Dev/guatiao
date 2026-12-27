@@ -35,6 +35,7 @@ Future<FormModel> show(
   FormProseBuilder? prose,
   Iterable<String> held = const [],
   PartFor? partFor,
+  CopySecret? copySecret,
 }) async {
   final model = FormModel(
     schema: schema,
@@ -68,6 +69,7 @@ Future<FormModel> show(
             unsetChoice: unsetChoice,
             onSubmitted: onSubmitted,
             prose: prose,
+            copySecret: copySecret,
           ),
         ),
       ),

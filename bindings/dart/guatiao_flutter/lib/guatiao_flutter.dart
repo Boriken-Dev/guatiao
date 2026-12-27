@@ -38,5 +38,6 @@ export 'src/form/form_view.dart'
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting;
 export 'src/form/prose.dart' show FormProse, FormProseBuilder;
+export 'src/form/secret_copy.dart' show CopySecret;
 export 'src/form/words.dart'
     show ChoiceText, FieldText, FormRefusal, FormWords, SectionText;
