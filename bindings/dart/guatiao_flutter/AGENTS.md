@@ -192,6 +192,10 @@ a member. `partFor` is under "Parts" below.
 partFor})` takes the form `providerForm` answers for a provider's
 configuration.
 
+- dart2js crashes (Flutter 33d7f282aa, `'HPhi' is not a subtype of type
+  'HLocalValue'`) where a conditional reaches the constructor of a class
+  extending `FormModel`: put `@pragma('dart2js:never-inline')` on the function
+  that makes it.
 - Held: `held` names paths whose values exist (a host keeps them) and may
   not be shown. Each is drawn as a held secret (`FormWords.secretHeld`),
   `holds(path)` is true and `read(path)` absent; it is not checked, takes a

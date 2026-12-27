@@ -182,6 +182,11 @@ Key nothing the builder draws by the entry's path, which changes as the
 entry moves; `entry.advanced` holds the members folded away, which this
 example leaves out.
 
+On the web, dart2js crashes (seen with Flutter 33d7f282aa: `'HPhi' is not a
+subtype of type 'HLocalValue'`) where it inlines the constructor of a class
+extending `FormModel` into a caller that hands it a conditional. Make the
+model in a function of its own marked `@pragma('dart2js:never-inline')`.
+
 A provider's configuration form comes from
 `FormModel.forProvider(schema: ..., meta: ...)`.
 
