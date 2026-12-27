@@ -15,6 +15,7 @@ class FieldText {
     this.unit,
     this.placeholder,
     this.unset,
+    this.mediaType,
   });
 
   final String? title;
@@ -28,11 +29,38 @@ class FieldText {
   /// empty box with a default, in place of the default's text
   /// ([FormWords.defaultIs]).
   final String? unset;
+
+  /// What a bytes field's `contentMediaType` is called.
+  final String? mediaType;
+}
+
+/// What a section is called and how it is explained, in place of its form's
+/// `title` and `description`: a `null` keeps theirs.
+class SectionText {
+  const SectionText({this.title, this.help});
+
+  final String? title;
+  final String? help;
+}
+
+/// What a choice is called, and the line under its label: a `null` label
+/// keeps the schema's, a `null` detail shows none.
+class ChoiceText {
+  const ChoiceText({this.label, this.detail});
+
+  final String? label;
+  final String? detail;
 }
 
 /// Every text a form draws or answers, in English. An app in another
 /// language extends it and overrides what it says; the form asks it for
 /// each text where the text is shown.
+///
+/// Methods taking a path take it twice, in guatiao_intake's grammar: `path`
+/// as the field stands now (`agents[1].name`, `env[PATH]`), and `fieldPath`,
+/// the same without list positions and map keys (`agents.name`, `env`), one
+/// for every entry, which is what an app looks its words up by. A method
+/// answering `null` keeps the schema's and the form's words.
 ///
 /// A [FormModel] answers its issues in these words, and an
 /// [IntakeFormView] draws with the words of the model it shows.
@@ -41,11 +69,37 @@ class FormWords {
 
   // --- fields ---------------------------------------------------------------
 
-  /// A title, a help, a unit, a placeholder and what it is called while
-  /// it holds nothing, for the field at [path], whose schema is [field], in
-  /// place of its schema's, its form's and the form's own words, or `null`
-  /// to keep theirs.
-  FieldText? textOf(String path, FieldSchema field) => null;
+  /// A title, a help, a unit, a placeholder, what it is called while it
+  /// holds nothing and what its media type is called, for the field at
+  /// [path], whose schema is [field], in place of its schema's, its form's
+  /// and the form's own words, or `null` to keep theirs.
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) => null;
+
+  /// The title and help of the section [id] (`''` for the default one) of
+  /// what is at [path] (`''` for the record), in place of its form's.
+  SectionText? sectionOf(String path, String fieldPath, String id) => null;
+
+  /// The label and detail of the choice [value] of the field at [path],
+  /// whose schema is [field]: an `enum`'s or a union's word, a suggestion
+  /// (`examples`), a name a map takes (`propertyNames`, [field] the map's)
+  /// or an entry of a list ([field] the list's). Asked wherever the value is
+  /// shown as a choice, defaults included.
+  ChoiceText? choiceOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? value,
+  ) => null;
+
+  /// What the arm [name] of the variant or union at [path], whose schema is
+  /// [field], is called, in place of its `title`: [name] is what a variant's
+  /// tag holds for it, `null` for a union's arm of fields of its own.
+  String? armOf(
+    String path,
+    String fieldPath,
+    FieldSchema field,
+    Object? name,
+  ) => null;
 
   /// What a field shows while its part is being asked for, and what
   /// `check()` answers for it.
@@ -209,6 +263,10 @@ class FormWords {
         : refusal.message;
   }
 }
+
+/// A refusal, said in the words a model has when it is read, so that it
+/// follows the model's `words`.
+typedef Worded = String Function();
 
 /// Why the library refused what a field holds, as [FormWords.invalid] is
 /// given it.

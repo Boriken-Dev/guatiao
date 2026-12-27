@@ -53,7 +53,8 @@ class Weighed extends FormWords {
   const Weighed();
 
   @override
-  FieldText? textOf(String path, FieldSchema field) => path == 'weight'
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) =>
+      path == 'weight'
       ? const FieldText(unit: 'kg', placeholder: 'How heavy')
       : null;
 }

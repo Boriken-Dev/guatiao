@@ -16,7 +16,8 @@ class Palabras extends FormWords {
   const Palabras();
 
   @override
-  FieldText? textOf(String path, FieldSchema field) => path == 'port'
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) =>
+      path == 'port'
       ? const FieldText(title: 'Puerto', help: 'Donde escucha')
       : null;
   @override

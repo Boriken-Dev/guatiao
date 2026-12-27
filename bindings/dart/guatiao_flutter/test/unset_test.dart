@@ -15,7 +15,7 @@ class Nada extends FormWords {
   const Nada();
 
   @override
-  FieldText? textOf(String path, FieldSchema field) =>
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) =>
       path == 'other' ? null : const FieldText(unset: 'Nada');
 }
 
@@ -24,7 +24,7 @@ class TitlesOnly extends FormWords {
   const TitlesOnly();
 
   @override
-  FieldText? textOf(String path, FieldSchema field) =>
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) =>
       FieldText(title: 'T $path');
 }
 

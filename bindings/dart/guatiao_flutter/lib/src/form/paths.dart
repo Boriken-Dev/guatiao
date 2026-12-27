@@ -82,6 +82,28 @@ final class PositionStep extends Step {
   String get key => '$position';
 }
 
+/// [path] without its list positions and map keys: `agents[1].env[PATH]` as
+/// `agents.env`, the same for every entry. A member is written with brackets
+/// too when its name is not bare, so [isMap] is asked, with the owner's path,
+/// whether such a key is one of a map.
+String fieldPathOf(String path, bool Function(String owner) isMap) {
+  if (!path.contains('[')) return path;
+  final starts = <int>[];
+  final steps = _parse(path, starts);
+  var out = '';
+  for (var at = 0; at < steps.length; at++) {
+    final step = steps[at];
+    if (step is! KeyStep) continue;
+    final start = starts[at];
+    if (path[start] == '[' &&
+        (isBareName(step.key) || isMap(path.substring(0, start)))) {
+      continue;
+    }
+    out = memberPath(out, step.key);
+  }
+  return out;
+}
+
 /// The steps of [path]; throws [FormatException] for text off the grammar.
 List<Step> parsePath(String path) => _parse(path, <int>[]);
 

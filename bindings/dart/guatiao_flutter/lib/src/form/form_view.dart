@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
@@ -463,11 +462,13 @@ class _FormContext {
 
   /// The key named [prefix], [path] and [suffix], matched from one build
   /// to the next by where the field stands rather than by its position, so
-  /// an entry keeps its controls' state and focus when it moves.
-  Key keyAt(String prefix, String path, [String suffix = '']) => _PlaceKey(
-    '$prefix$path$suffix',
-    '$prefix${placeOf(path, model.entryIds)}$suffix',
-  );
+  /// an entry keeps its controls' state and focus when it moves. [same] is
+  /// what is matched in place of a [suffix] that is in the app's words.
+  Key keyAt(String prefix, String path, [String suffix = '', String? same]) =>
+      _PlaceKey(
+        '$prefix$path$suffix',
+        '$prefix${placeOf(path, model.entryIds)}${same ?? suffix}',
+      );
 
   /// What a new entry of the list or map of groups [field] describes
   /// begins with: [newEntry]'s answer, else an empty map.
@@ -521,41 +522,64 @@ class _FormContext {
   /// The words everything is drawn with: the model's.
   FormWords get words => model.words;
 
+  /// What [FormWords] takes as the `fieldPath` of [path].
+  String fieldPath(String path) => fieldPathIn(model, path);
+
+  /// The app's words for the field at [path].
+  FieldText? textOf(String path, FieldSchema schema) =>
+      words.textOf(path, fieldPath(path), schema);
+
+  /// What the choice [value] of the field at [path], whose schema is
+  /// [schema], is called: the app's label, else that of [from], the schema
+  /// listing it where [schema] itself does not.
+  String choiceLabel(
+    String path,
+    FieldSchema schema,
+    Object? value, {
+    FieldSchema? from,
+  }) =>
+      words.choiceOf(path, fieldPath(path), schema, value)?.label ??
+      _schemaLabel(from ?? schema, value);
+
+  /// The app's second line for that choice.
+  String? choiceDetail(String path, FieldSchema schema, Object? value) =>
+      words.choiceOf(path, fieldPath(path), schema, value)?.detail;
+
   /// What the field at [path] is called over its control: [nameOf], marked
   /// while it is deprecated.
   String titleOf(String path, FieldSchema schema) =>
-      titleOfField(words, path, schema);
+      titleOfField(model, path, schema);
 
   /// What the field at [path] is called: the app's title for it, else its
   /// schema's.
   String nameOf(String path, FieldSchema schema) =>
-      words.textOf(path, schema)?.title ?? schema.title;
+      textOf(path, schema)?.title ?? schema.title;
 
   /// How the field at [path] is explained: the app's help for it, else
   /// its schema's `description`.
   String helpOf(String path, FieldSchema schema) =>
-      words.textOf(path, schema)?.help ?? schema.description;
+      textOf(path, schema)?.help ?? schema.description;
 
   /// The unit the field at [path] is in: the app's, else its form's.
   String? unitOf(String path, FieldSchema schema, FieldHints? hints) =>
-      words.textOf(path, schema)?.unit ?? hints?.unit;
+      textOf(path, schema)?.unit ?? hints?.unit;
 
   /// What the empty box of the field at [path] shows: the app's, else its
   /// form's `placeholder`.
   String? placeholderOf(String path, FieldSchema schema, FieldHints? hints) =>
-      words.textOf(path, schema)?.placeholder ?? hints?.placeholder;
+      textOf(path, schema)?.placeholder ?? hints?.placeholder;
 
   /// What the field at [path] is called while it holds nothing, by the app,
   /// or `null` to keep the form's words.
   String? unsetOf(String path, FieldSchema schema) =>
-      words.textOf(path, schema)?.unset;
+      textOf(path, schema)?.unset;
 
   /// The host's problem with [path], else the model's own.
-  String? problemAt(String path) => problems[path] ?? model.issues[path];
+  String? problemAt(String path) => problems[path] ?? issueAt(model, path);
 
   bool hasProblemIn(String path) =>
       problems.keys.any((key) => isAtOrUnder(key, path)) ||
-      model.issues.keys.any((key) => isAtOrUnder(key, path));
+      hasIssueIn(model, path);
 
   /// Why [path] may not be changed: its own entry in [unavailable], else
   /// the nearest field above it that has one.
@@ -633,6 +657,25 @@ class _FormContext {
   /// Whether a person may change [path] now.
   bool canEdit(String path, FieldSchema schema) =>
       enabled && !schema.readOnly && unavailableReason(path) == null;
+}
+
+/// What [schema] calls the choice [value]: a union's word by the arm that
+/// lists it.
+String _schemaLabel(FieldSchema schema, Object? value) {
+  final word = schema.wordArm;
+  if (word != null && word.choices!.contains(value)) return word.labelOf(value);
+  // `labelOf` writes it as JSON, which has no integer past 64 bits.
+  return value is BigInt ? '$value' : schema.labelOf(value);
+}
+
+/// What the entries of a list field are: a list's own, or those of the list
+/// arm of a union.
+FieldSchema? _entriesOf(FieldSchema schema) {
+  if (schema.items case final items?) return items;
+  for (final arm in schema.arms) {
+    if (arm.isList) return arm.items;
+  }
+  return null;
 }
 
 /// A key that a finder matches by [name], the path it is drawn at, and
@@ -1029,7 +1072,14 @@ class _Control extends StatelessWidget {
         FieldChoices(
           offered,
           open: true,
-          labels: {for (final value in offered) value: schema.labelOf(value)},
+          labels: {
+            for (final value in offered)
+              value: form.choiceLabel(path, schema, value),
+          },
+          details: {
+            for (final value in offered)
+              value: ?form.choiceDetail(path, schema, value),
+          },
         ),
         required,
       );

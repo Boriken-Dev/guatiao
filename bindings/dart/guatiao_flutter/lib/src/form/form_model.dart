@@ -118,7 +118,7 @@ class _NumberText {
 /// A text that does not read as its field's kind.
 class _Untaken {
   const _Untaken(this.issue);
-  final String issue;
+  final Worded issue;
 }
 
 /// What a person is filling in: a schema, the form it is shown with, and
@@ -155,10 +155,11 @@ class FormModel extends ChangeNotifier {
     required Map<String, Object?> schema,
     Map<String, Object?>? form,
     Object? value,
-    this.words = const FormWords(),
+    FormWords words = const FormWords(),
     Iterable<String> held = const [],
     PartFor? partFor,
-  }) : _partFor = partFor,
+  }) : _spoken = words,
+       _partFor = partFor,
        _scope = _Scope.of(schema, form) {
     try {
       final problem = intake.check(_scope.schema, _scope.form);
@@ -265,8 +266,20 @@ class FormModel extends ChangeNotifier {
   /// The schema of the whole record.
   late final FieldSchema schema = FieldSchema(_scope.schemaJson);
 
-  /// The words its issues are in, and the view draws with.
-  final FormWords words;
+  /// The words its issues are in, and the view draws with. Others given
+  /// here are drawn at once, over what is typed, folded, focused and held;
+  /// a reason the app gave ([refuse]) stays as it gave it.
+  FormWords get words => _spoken;
+  set words(FormWords words) {
+    if (identical(words, _spoken)) return;
+    _spoken = words;
+    _changed();
+  }
+
+  FormWords _spoken;
+
+  /// The last refusal [addTextToList] or [addToMap] answered.
+  Worded? _answered;
 
   final _Scope _scope;
   final _scopes = <String, _Scope>{};
@@ -279,7 +292,7 @@ class FormModel extends ChangeNotifier {
   Map<String, Object?> get form => _scope.formJson;
 
   final _drafts = <String, String>{};
-  final _issues = <String, String>{};
+  final _issues = <String, Worded>{};
   final _ids = <String, List<int>>{};
   final _oneOrManySchemas = <String, _OneOrManySchemas>{};
   final _fieldSchemas = <String, _HeldSchema>{};
@@ -320,7 +333,9 @@ class FormModel extends ChangeNotifier {
   bool _closed = false;
 
   /// What will not read as its kind, or breaks a bound, by path.
-  Map<String, String> get issues => Map.unmodifiable(_issues);
+  Map<String, String> get issues => Map.unmodifiable({
+    for (final MapEntry(:key, :value) in _issues.entries) key: value(),
+  });
 
   /// Lays out the members of what is at [path] (`''` for the record), in
   /// sections, in order. [at] is that field's schema, when the caller has
@@ -339,15 +354,18 @@ class FormModel extends ChangeNotifier {
       final last = parsePath(place).last;
       if (last is KeyStep) beside[last.key] = _besideOrder(compiled);
     }
+    final fieldPath = fieldPathIn(this, path);
     return [
       for (final group in intake.layout(scope.schema, scope.form))
         () {
           final section = (group['section'] as Map?)?.cast<String, Object?>();
           final fields = (group['fields'] as List).cast<String>();
+          final id = section?['id'] as String? ?? '';
+          final said = words.sectionOf(path, fieldPath, id);
           return FormGroup(
-            id: section?['id'] as String? ?? '',
-            title: section?['title'] as String? ?? '',
-            help: section?['description'] as String? ?? '',
+            id: id,
+            title: said?.title ?? section?['title'] as String? ?? '',
+            help: said?.help ?? section?['description'] as String? ?? '',
             fields: beside.isEmpty
                 ? fields
                 : [
@@ -774,7 +792,7 @@ class FormModel extends ChangeNotifier {
   /// What the schema of a plain text or number field at [path] refuses in
   /// what it holds, bounds and lengths beyond `minimum` and `maximum`
   /// included, or `null`.
-  String? _refusedPlain(String path, FieldSchema at) {
+  Worded? _refusedPlain(String path, FieldSchema at) {
     if (at.arms.isNotEmpty || !(at.isText || at.isInteger || at.isNumber)) {
       return null;
     }
@@ -793,7 +811,7 @@ class FormModel extends ChangeNotifier {
   void refuse(String path, String text, String reason) {
     _touch(path);
     _drafts[path] = text;
-    _issues[path] = reason;
+    _issues[path] = () => reason;
     // An entry of a list or map stays where it is, holding nothing.
     if (path.endsWith(']')) {
       _put(path, null);
@@ -835,18 +853,18 @@ class FormModel extends ChangeNotifier {
     _changed();
   }
 
-  (Object?, String?) _typed(FieldSchema at, String text) {
+  (Object?, Worded?) _typed(FieldSchema at, String text) {
     if (at.isBool) {
       return switch (text.trim()) {
         'true' => (true, null),
         'false' => (false, null),
-        _ => (_Untaken(words.notBoolean), null),
+        _ => (_Untaken(() => words.notBoolean), null),
       };
     }
     if (at.isInteger) {
       final trimmed = text.trim();
       if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(trimmed)) {
-        return (_Untaken(words.notWhole), null);
+        return (_Untaken(() => words.notWhole), null);
       }
       final whole = BigInt.parse(trimmed);
       return (_NumberText(whole.toString()), _outOfBoundsWhole(at, whole));
@@ -862,19 +880,21 @@ class FormModel extends ChangeNotifier {
           ? double.tryParse(trimmed)
           : null;
       if (number == null || !number.isFinite) {
-        return (_Untaken(words.notNumber), null);
+        return (_Untaken(() => words.notNumber), null);
       }
       final spelled = json.hasMatch(trimmed) ? trimmed : '$number';
       return (_NumberText(spelled), _outOfBounds(at, number));
     }
     if (at.isText) {
-      if (at.isBase64 && !_isBase64(text)) return (text, words.notBase64);
+      if (at.isBase64 && !_isBase64(text)) {
+        return (text, () => words.notBase64);
+      }
       return (text, null);
     }
     final arms = at.arms;
     if (arms.isNotEmpty) {
-      final words = at.wordArm?.choices;
-      if (words != null && words.contains(text)) return (text, null);
+      final named = at.wordArm?.choices;
+      if (named != null && named.contains(text)) return (text, null);
       final number = at.numberArm;
       if (number != null) return _typed(number, text);
       return (text, null);
@@ -889,29 +909,29 @@ class FormModel extends ChangeNotifier {
     return (text, null);
   }
 
-  String? _outOfBounds(FieldSchema at, double number) {
+  Worded? _outOfBounds(FieldSchema at, double number) {
     final low = at.minimum;
     final high = at.maximum;
     if (low != null && number < FieldSchema.boundToDouble(low)) {
-      return words.invalid(at, FormRefusal.atLeast(low));
+      return () => words.invalid(at, FormRefusal.atLeast(low));
     }
     if (high != null && number > FieldSchema.boundToDouble(high)) {
-      return words.invalid(at, FormRefusal.atMost(high));
+      return () => words.invalid(at, FormRefusal.atMost(high));
     }
     return null;
   }
 
   /// [_outOfBounds] for an integer, compared exactly however large.
-  String? _outOfBoundsWhole(FieldSchema at, BigInt number) {
+  Worded? _outOfBoundsWhole(FieldSchema at, BigInt number) {
     final low = at.minimum;
     final high = at.maximum;
     final floor = at.minimumWhole;
     final ceiling = at.maximumWhole;
     if (floor != null && number < floor) {
-      return words.invalid(at, FormRefusal.atLeast(low!));
+      return () => words.invalid(at, FormRefusal.atLeast(low!));
     }
     if (ceiling != null && number > ceiling) {
-      return words.invalid(at, FormRefusal.atMost(high!));
+      return () => words.invalid(at, FormRefusal.atMost(high!));
     }
     return null;
   }
@@ -991,7 +1011,11 @@ class FormModel extends ChangeNotifier {
   /// schema.
   FormFieldSlot _slotOf(_Visit visit) {
     final declared = visit.declared;
-    final text = words.textOf(visit.path, declared);
+    final text = words.textOf(
+      visit.path,
+      fieldPathIn(this, visit.path),
+      declared,
+    );
     return FormFieldSlot._(
       model: this,
       path: visit.path,
@@ -999,9 +1023,9 @@ class FormModel extends ChangeNotifier {
       hints: hints(visit.scopePath, visit.relative, visit.scopeSchema),
       required: visit.required,
       enabled: !declared.readOnly,
-      title: titleOfField(words, visit.path, declared),
+      title: titleOfField(this, visit.path, declared),
       help: text?.help ?? declared.description,
-      problem: _issues[visit.path],
+      problem: _issues[visit.path]?.call(),
       note: null,
       sensitive:
           holdsSecret(
@@ -1550,6 +1574,17 @@ class FormModel extends ChangeNotifier {
     FieldSchema? at,
     FieldSchema? schema,
   }) {
+    final refused = _addText(path, text, at: at, schema: schema);
+    _answered = refused;
+    return refused?.call();
+  }
+
+  Worded? _addText(
+    String path,
+    String text, {
+    FieldSchema? at,
+    FieldSchema? schema,
+  }) {
     final owner = schema ?? field(path);
     final oneOrMany = owner?.oneOrManyArm != null;
     final itemSchema =
@@ -1567,7 +1602,7 @@ class FormModel extends ChangeNotifier {
     final sensitive =
         tree.isSensitive || owner.sensitive || itemSchema.sensitive;
     final candidate = _valueOf(typed, sensitive: sensitive);
-    final String? refused;
+    final Worded? refused;
     try {
       refused = _validateAgainst(schemas.items, candidate, itemSchema) ?? issue;
     } finally {
@@ -1678,7 +1713,7 @@ class FormModel extends ChangeNotifier {
 
   /// What [schema], that of [field], refuses in [value], in [words], or
   /// `null`.
-  String? _validateAgainst(
+  Worded? _validateAgainst(
     guatiao.Ref schema,
     guatiao.Ref value,
     FieldSchema field,
@@ -1689,15 +1724,13 @@ class FormModel extends ChangeNotifier {
     // The field's own schema is checked as the root, with an empty key:
     // what it expects is said of the field. A refusal of an entry or a
     // member in it names that one in its message.
-    return words.invalid(
-      field,
-      FormRefusal(
-        keyword: problem['keyword'] as String?,
-        limit: problem['limit'],
-        expected: key.isEmpty ? problem['expected'] as String? : null,
-        message: problem['message'] as String? ?? '',
-      ),
+    final refusal = FormRefusal(
+      keyword: problem['keyword'] as String?,
+      limit: problem['limit'],
+      expected: key.isEmpty ? problem['expected'] as String? : null,
+      message: problem['message'] as String? ?? '',
     );
+    return () => words.invalid(field, refusal);
   }
 
   static guatiao.Value _valueOf(Object? value, {required bool sensitive}) {
@@ -1747,7 +1780,11 @@ class FormModel extends ChangeNotifier {
   /// A key the map holds already is refused, with nothing changed: the
   /// answer says why. `null` once it is added.
   String? addToMap(String path, String key, [Object? value = '']) {
-    if (mapKeys(path).contains(key)) return words.keyTaken(key);
+    if (mapKeys(path).contains(key)) {
+      String taken() => words.keyTaken(key);
+      _answered = taken;
+      return taken();
+    }
     if (_at(path)?.tag != guatiao.Tag.map) _put(path, <String, Object?>{});
     _put(keyedPath(path, key), value);
     _changed();
@@ -1834,7 +1871,7 @@ class FormModel extends ChangeNotifier {
     String? placeholder,
   }) {
     final copy = _withPlaceholders(placeholder);
-    issues?.addAll(_issues);
+    issues?.addAll(this.issues);
     if (copy == null) return (tree.toDart() as Map).cast<String, Object?>();
     try {
       return (copy.toDart() as Map).cast<String, Object?>();
@@ -1885,7 +1922,7 @@ class FormModel extends ChangeNotifier {
       var typed = false;
       for (final MapEntry(:key, :value) in _issues.entries) {
         if (key == path || (!visit.descends && isAtOrUnder(key, path))) {
-          found[key] = value;
+          found[key] = value();
           typed = true;
         }
       }
@@ -1941,7 +1978,7 @@ class FormModel extends ChangeNotifier {
       if (issues != null) {
         for (final MapEntry(:key, :value) in _issues.entries) {
           if (!hidden.any((path) => isAtOrUnder(key, path))) {
-            issues[key] = value;
+            issues[key] = value();
           }
         }
       }
@@ -2219,7 +2256,7 @@ class FormModel extends ChangeNotifier {
     }
     final checked = guatiao.Value.fromDart(own);
     try {
-      return _validateAgainst(checked, held, FieldSchema(node));
+      return _validateAgainst(checked, held, FieldSchema(node))?.call();
     } finally {
       checked.close();
     }
@@ -2565,11 +2602,11 @@ class _AddText extends TextEditingController {
   String path;
 
   /// Why the text was last refused.
-  final refused = ValueNotifier<String?>(null);
+  final refused = ValueNotifier<Worded?>(null);
 
   /// Adds [text] as the box does, answering why it was refused. The box
   /// drawn last gave it, and it is called once that box is gone too.
-  String? Function(String path, String text)? take;
+  Worded? Function(String path, String text)? take;
 
   /// How many boxes draw it now.
   var boxes = 0;
@@ -2616,7 +2653,7 @@ bool isAddBoxOf(FormModel model, TextEditingController box, String path) =>
     (box as _AddText).path == path &&
     (model._closed || model._addBoxes.contains(box));
 
-ValueListenable<String?> addBoxRefusal(TextEditingController box) =>
+ValueListenable<Worded?> addBoxRefusal(TextEditingController box) =>
     (box as _AddText).refused;
 
 /// The person changed the text of [box].
@@ -2626,8 +2663,15 @@ void editedAddBox(TextEditingController box) =>
 /// How the box drawing [box] adds what is typed.
 void drawnAddBox(
   TextEditingController box,
-  String? Function(String path, String text) take,
+  Worded? Function(String path, String text) take,
 ) => (box as _AddText).take = take;
+
+/// [said], which an add to [model] answered, as one that follows the model's
+/// words: the model's own refusal when it says the same, else [said].
+Worded wordedRefusal(FormModel model, String said) {
+  final own = model._answered;
+  return own != null && own() == said ? own : () => said;
+}
 
 /// Adds the text of [box], clearing it, or answers why it was refused.
 String? takeAddBox(FormModel model, TextEditingController box) {
@@ -2635,8 +2679,9 @@ String? takeAddBox(FormModel model, TextEditingController box) {
   final text = box.text.trim();
   final take = box.take;
   if (text.isEmpty || box.taking || take == null) return null;
-  final String? refused;
+  final Worded? refused;
   box.taking = true;
+  model._answered = null;
   try {
     refused = take(box.path, text);
   } finally {
@@ -2647,7 +2692,8 @@ String? takeAddBox(FormModel model, TextEditingController box) {
   } else {
     box.refused.value = refused;
   }
-  return refused;
+  model._answered = null;
+  return refused?.call();
 }
 
 /// Whether a view of [model] draws something at [path], in a part closed or
@@ -2861,12 +2907,28 @@ void hearTyping(FormModel model, void Function() heard, void Function() hear) {
 bool isHeldPath(FormModel model, String path) =>
     model._held.any((held) => isAtOrUnder(held, path));
 
+/// What [FormWords] takes as the `fieldPath` of [path].
+String fieldPathIn(FormModel model, String path) => fieldPathOf(
+  path,
+  (owner) =>
+      (owner.isEmpty ? model.schema : model.field(owner))?.isOpenMap ?? false,
+);
+
 /// What the field at [path] is called: the app's title for it, else its
 /// schema's, marked while it is deprecated.
-String titleOfField(FormWords words, String path, FieldSchema schema) {
-  final title = words.textOf(path, schema)?.title ?? schema.title;
+String titleOfField(FormModel model, String path, FieldSchema schema) {
+  final words = model.words;
+  final said = words.textOf(path, fieldPathIn(model, path), schema);
+  final title = said?.title ?? schema.title;
   return schema.deprecated ? words.deprecatedTitle(title) : title;
 }
+
+/// [FormModel.issues] at [path] alone.
+String? issueAt(FormModel model, String path) => model._issues[path]?.call();
+
+/// Whether [model] has an issue at [path] or under it.
+bool hasIssueIn(FormModel model, String path) =>
+    model._issues.keys.any((key) => isAtOrUnder(key, path));
 
 /// Whether a host holds the whole field at [path]: now, and nothing was
 /// written over it.
@@ -3065,7 +3127,7 @@ class _Compiled {
 class _Stash {
   final values = <String, guatiao.Value>{};
   final drafts = <String, String>{};
-  final issues = <String, String>{};
+  final issues = <String, Worded>{};
   final ids = <String, List<int>>{};
   final original = <String, guatiao.Value?>{};
   final parts = <String, _PartState>{};
