@@ -5,7 +5,8 @@
 //! What each spelling of `#[map(..)]` and `#[schema(..)]` means, rendered from
 //! `crates/guatiao-derive/tests/vectors/attributes.json`: the vectors a second
 //! derive that reads the same attributes is held to as well, so a type can move
-//! between the two. Refusals are held by the derive crate's own tests.
+//! between the two. `attributes_guatiao.json` beside it holds the spellings only
+//! this derive takes. Refusals are held by the derive crate's own tests.
 //!
 //! Between the markers below is generated: `GUATIAO_WRITE_MEANING=1 cargo test
 //! -p guatiao --all-features --test derive_meaning` rewrites it, and
@@ -189,11 +190,23 @@ fn strings(value: &serde_json::Value) -> String {
 }
 
 fn render() -> String {
-    let vectors: serde_json::Value = serde_json::from_str(include_str!(
-        "../../guatiao-derive/tests/vectors/attributes.json"
-    ))
-    .expect("valid JSON");
     let mut out = String::new();
+    render_cases(
+        &mut out,
+        "case",
+        include_str!("../../guatiao-derive/tests/vectors/attributes.json"),
+    );
+    render_cases(
+        &mut out,
+        "own",
+        include_str!("../../guatiao-derive/tests/vectors/attributes_guatiao.json"),
+    );
+    out
+}
+
+/// Renders one vector file's accepted cases, each a module named `prefix_`.
+fn render_cases(out: &mut String, prefix: &str, source: &str) {
+    let vectors: serde_json::Value = serde_json::from_str(source).expect("valid JSON");
     for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
         if case["guatiao"] != "accept" {
             continue;
@@ -213,7 +226,7 @@ fn render() -> String {
             .as_str()
             .unwrap();
         let (ty, generic) = last_item(item);
-        let module = format!("case_{index:02}_{}", slug(name));
+        let module = format!("{prefix}_{index:02}_{}", slug(name));
         let derived = item.replace(
             "{derive}",
             "#[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)]",
@@ -298,6 +311,17 @@ fn render() -> String {
                 strings(list)
             ));
         }
+        for key in expect
+            .get("nullable")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            out.push_str(&format!(
+                "        assert!(field(&d, {}).is_nullable());\n",
+                literal(key.as_str().unwrap())
+            ));
+        }
         if expect.get("deny_unknown_fields") == Some(&json!(true)) {
             out.push_str("        assert!(closed(&d));\n");
         }
@@ -366,7 +390,6 @@ fn render() -> String {
             "#[test]\nfn {module}() {{\n    {module}::check();\n}}\n\n"
         ));
     }
-    out
 }
 
 #[test]
@@ -389,7 +412,7 @@ fn the_rendered_cases_are_current() {
     }
     assert!(
         current == rendered,
-        "tests/derive_meaning.rs is not what attributes.json renders to: run \
+        "tests/derive_meaning.rs is not what the vectors render to: run \
          `GUATIAO_WRITE_MEANING=1 cargo test -p guatiao --all-features --test derive_meaning` \
          and commit the result"
     );
@@ -1165,6 +1188,114 @@ mod case_83_a_secret_name_refers_to_a_stored_secret {
 #[test]
 fn case_83_a_secret_name_refers_to_a_stored_secret() {
     case_83_a_secret_name_refers_to_a_stored_secret::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_00_none_null_is_required_and_nullable {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[map(none = null)] a: Option<u8>, b: Option<u8> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a", "b"]);
+        assert_eq!(required(&d), vec!["a"]);
+        assert!(field(&d, "a").is_nullable());
+        assert!(field(&d, "b").is_nullable());
+    }
+}
+
+#[test]
+fn own_00_none_null_is_required_and_nullable() {
+    own_00_none_null_is_required_and_nullable::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_01_none_null_under_a_rename {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] #[map(rename_all = "kebab-case")] struct S { #[map(none = null)] read_timeout: Option<u32>, #[map(none = null, rename = "at")] started: Option<u64> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["read-timeout", "at"]);
+        assert_eq!(required(&d), vec!["read-timeout", "at"]);
+        assert!(field(&d, "read-timeout").is_nullable());
+        assert!(field(&d, "at").is_nullable());
+    }
+}
+
+#[test]
+fn own_01_none_null_under_a_rename() {
+    own_01_none_null_under_a_rename::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_02_none_null_beside_as_text {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[map(none = null, as_text)] a: Option<std::net::Ipv4Addr>, #[map(as_text, none = null)] b: Option<Vec<std::net::Ipv4Addr>> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a", "b"]);
+        assert_eq!(required(&d), vec!["a", "b"]);
+        assert!(field(&d, "a").is_nullable());
+        assert!(field(&d, "b").is_nullable());
+    }
+}
+
+#[test]
+fn own_02_none_null_beside_as_text() {
+    own_02_none_null_beside_as_text::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_03_none_null_stays_required_under_the_struct_s_default {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] #[derive(Default)] #[map(default)] struct S { #[map(none = null)] a: Option<u8>, b: u8 }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a", "b"]);
+        assert_eq!(required(&d), vec!["a"]);
+        assert!(field(&d, "a").is_nullable());
+    }
+}
+
+#[test]
+fn own_03_none_null_stays_required_under_the_struct_s_default() {
+    own_03_none_null_stays_required_under_the_struct_s_default::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_04_none_null_beside_a_schema_default_an_annotation_only {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[map(none = null)] #[schema(default = Some(3u8))] a: Option<u8> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a"]);
+        assert_eq!(required(&d), vec!["a"]);
+        assert!(default_of(&d, "a") == vectors::to_value(&json!(3)));
+    }
+}
+
+#[test]
+fn own_04_none_null_beside_a_schema_default_an_annotation_only() {
+    own_04_none_null_beside_a_schema_default_an_annotation_only::check();
 }
 
 // END GENERATED

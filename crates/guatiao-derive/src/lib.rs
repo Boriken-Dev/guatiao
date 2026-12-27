@@ -76,6 +76,7 @@
 //! | `#[map(with = path)]` | `path::{to_value_in, from_value, kind}` convert the field |
 //! | `#[map(as_text)]` | the field crosses as its `Display` text, read with `FromStr`, described as a string; on a `Vec<T>` or `Option<Vec<T>>`, per item |
 //! | `#[map(default = <expr>, none = "text")]` | on an `Option<T>`: `None` is written as the text, which reads back as `None`; the schema is `anyOf` the text and `T`'s kind |
+//! | `#[map(none = null)]` | on an `Option<T>`: `None` is written as null and reads back as `None`; an absent key is refused, and the schema requires the field, which takes null |
 //! | `#[map(skip_serializing_if = path)]` | the key is left out when `path(&field)` is true; needs `default` |
 //!
 //! On a struct, `#[map(transparent)]` and `#[map(deny_unknown_fields)]`; and

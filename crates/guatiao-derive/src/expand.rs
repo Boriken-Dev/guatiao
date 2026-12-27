@@ -207,6 +207,7 @@ fn expand_struct(
             }
             let plain = FieldAttrs::read(derive, field)?;
             if plain.rename.is_some()
+                || plain.none_null.is_some()
                 || plain.default.is_some()
                 || plain.flatten
                 || plain.rest
@@ -347,6 +348,9 @@ pub(crate) struct FieldPlan {
     /// `#[map(none = "..")]` on an `Option<T>` with a default: the text
     /// that writes `None`.
     pub(crate) none: Option<String>,
+    /// `#[map(none = null)]` on an `Option<T>`: `None` is written as null,
+    /// and the member is required.
+    pub(crate) none_is_null: bool,
 }
 
 /// `#[map(default)]` or `#[map(default = <expr>)]`.
@@ -408,6 +412,7 @@ impl FieldPlan {
                 None
             },
             none: attrs.none.map(|(text, _)| text),
+            none_is_null: attrs.none_null.is_some(),
             ty: field.ty.clone(),
             ident,
         })
@@ -421,6 +426,12 @@ impl FieldPlan {
 
     pub(crate) fn optional(&self) -> bool {
         self.inner.is_some()
+    }
+
+    /// Whether `None` is written by leaving the key out, and an absent key
+    /// reads as `None`.
+    pub(crate) fn omits_none(&self) -> bool {
+        self.optional() && !self.none_is_null
     }
 
     /// The value an absent key reads as, as an expression of the field's
@@ -460,6 +471,8 @@ pub(crate) struct FieldAttrs {
     skip_if: Option<syn::Path>,
     as_text: bool,
     none: Option<(String, LitStr)>,
+    /// The `null` of `none = null`, for its span.
+    none_null: Option<Ident>,
     /// Everything only the schema reads. Collected for every derive, so a
     /// misspelled `#[schema(...)]` is reported by whichever one the user
     /// wrote rather than silently ignored by two of the three.
@@ -561,9 +574,24 @@ impl FieldAttrs {
                     out.as_text = true;
                     Ok(())
                 } else if meta.path.is_ident("none") {
-                    let literal: LitStr = meta.value()?.parse()?;
-                    out.none = Some((literal.value(), literal));
-                    Ok(())
+                    if out.none.is_some() || out.none_null.is_some() {
+                        return Err(meta.error("`none` is given twice. Keep one."));
+                    }
+                    let value = meta.value()?;
+                    if value.peek(LitStr) {
+                        let literal: LitStr = value.parse()?;
+                        out.none = Some((literal.value(), literal));
+                        return Ok(());
+                    }
+                    match value.parse::<Ident>() {
+                        Ok(word) if word == "null" => {
+                            out.none_null = Some(word);
+                            Ok(())
+                        }
+                        _ => Err(meta.error(
+                            "`none` takes a text, as `none = \"...\"`, or the word `null`.",
+                        )),
+                    }
                 } else if meta.path.is_ident("default") {
                     if out.default.is_some() {
                         return Err(meta.error("`default` is given twice. Keep one."));
@@ -579,7 +607,8 @@ impl FieldAttrs {
                     Err(meta.error(format!(
                         "unrecognised `#[map(...)]` option. {label} knows `rename = \"...\"`, \
                          `skip`, `default` or `default = <expr>`, `flatten`, `rest`, `with = path`, \
-                         `as_text`, `none = \"...\"` and `skip_serializing_if = path`. Not `alias`: a schema refuses \
+                         `as_text`, `none = \"...\"` or `none = null`, and \
+                         `skip_serializing_if = path`. Not `alias`: a schema refuses \
                          every key it does not declare, so an alias would read a value \
                          its own schema refuses."
                     )))
@@ -595,6 +624,7 @@ impl FieldAttrs {
                 || out.with.is_some()
                 || out.as_text
                 || out.none.is_some()
+                || out.none_null.is_some()
                 || out.skip_if.is_some())
         {
             return Err(syn::Error::new_spanned(
@@ -617,6 +647,7 @@ impl FieldAttrs {
                 || out.with.is_some()
                 || out.as_text
                 || out.none.is_some()
+                || out.none_null.is_some()
                 || out.skip_if.is_some())
         {
             return Err(syn::Error::new_spanned(
@@ -668,6 +699,36 @@ impl FieldAttrs {
                     literal,
                     "`none` names a text, not nothing.",
                 ));
+            }
+        }
+        if let Some(word) = &out.none_null {
+            let refusal = if option_inner(&field.ty).is_none() {
+                Some(
+                    "`none = null` writes the `None` of an `Option` field as null: this \
+                     field is not an `Option`.",
+                )
+            } else if out.skip {
+                Some("`none = null` writes the member and `skip` never does. Remove one.")
+            } else if out.skip_if.is_some() {
+                Some(
+                    "`none = null` writes the member whether or not it is `None`, and \
+                     `skip_serializing_if` leaves it out. Remove one.",
+                )
+            } else if default_span.is_some() {
+                Some(
+                    "`none = null` makes the member required, so an absent key is refused \
+                     and a `default` would never be read. Remove one.",
+                )
+            } else if out.with.is_some() {
+                Some(
+                    "`none = null` cannot be combined with `with`, which converts the whole \
+                     field: write the null in the module, on a field of its own type.",
+                )
+            } else {
+                None
+            };
+            if let Some(refusal) = refusal {
+                return Err(syn::Error::new_spanned(word, refusal));
             }
         }
         if out.as_text && out.with.is_some() {
@@ -1023,50 +1084,34 @@ fn set_value(field: &FieldPlan, access: &TokenStream) -> TokenStream {
             )?;
         };
     }
-    if field.as_text && field.items.is_some() {
-        // Each item's `Display` text; `None` omits the key.
-        let set = |value: TokenStream| {
-            quote! {
-                ::guatiao::Map::set_in(
-                    &mut __map,
-                    #key,
-                    ::guatiao::__private::texts_of(#value, __alloc)?,
-                    __alloc,
-                )?;
-            }
-        };
-        return if field.optional() {
-            let set = set(quote! { __value });
-            quote! {
-                if let ::core::option::Option::Some(__value) = #access {
-                    #set
-                }
-            }
-        } else {
-            set(access.clone())
-        };
-    }
     if field.as_text {
-        // Its `Display` text; `None` omits the key, as for any `Option`.
+        // Its `Display` text, or each item's; `None` is as for any `Option`.
+        let of = if field.items.is_some() {
+            quote! { ::guatiao::__private::texts_of }
+        } else {
+            quote! { ::guatiao::__private::text_of }
+        };
         let set = |value: TokenStream| {
             quote! {
-                ::guatiao::Map::set_in(
-                    &mut __map,
-                    #key,
-                    ::guatiao::__private::text_of(#value, __alloc)?,
-                    __alloc,
-                )?;
+                ::guatiao::Map::set_in(&mut __map, #key, #value, __alloc)?;
             }
         };
-        return if field.optional() {
-            let set = set(quote! { __value });
+        return if field.omits_none() {
+            let set = set(quote! { #of(__value, __alloc)? });
             quote! {
                 if let ::core::option::Option::Some(__value) = #access {
                     #set
                 }
             }
+        } else if field.optional() {
+            set(quote! {
+                match #access {
+                    ::core::option::Option::Some(__value) => #of(__value, __alloc)?,
+                    ::core::option::Option::None => ::guatiao::Value::null(),
+                }
+            })
         } else {
-            set(access.clone())
+            set(quote! { #of(#access, __alloc)? })
         };
     }
     // Written as qualified `<Ty as ToValue>::to_value` rather than the
@@ -1075,7 +1120,7 @@ fn set_value(field: &FieldPlan, access: &TokenStream) -> TokenStream {
     // type has no conversion is reported at that field. The unqualified
     // form reports it on the `#[derive(..)]` attribute, which tells the
     // reader that something in the struct is wrong and not which thing.
-    if let Some(inner) = &field.inner {
+    if let Some(inner) = field.inner.as_ref().filter(|_| field.omits_none()) {
         // `None` omits the key entirely rather than storing a null. The
         // contract and its argument live in `guatiao`'s `convert` module;
         // this is the half that implements it.
@@ -1206,14 +1251,17 @@ fn read_keyed(field: &FieldPlan, read: &TokenStream) -> TokenStream {
             }
         };
     }
-    if field.optional() {
-        let read = if let Some(item) = &field.items {
-            quote! { ::guatiao::__private::from_texts_or_null::<#item> }
-        } else if field.as_text {
-            quote! { ::guatiao::__private::from_text_or_null }
-        } else {
-            quote! { <#ty as ::guatiao::FromValue>::from_value }
-        };
+    // An `Option` reads a stored null as `None`.
+    let read = if !field.optional() {
+        read.clone()
+    } else if let Some(item) = &field.items {
+        quote! { ::guatiao::__private::from_texts_or_null::<#item> }
+    } else if field.as_text {
+        quote! { ::guatiao::__private::from_text_or_null }
+    } else {
+        quote! { <#ty as ::guatiao::FromValue>::from_value }
+    };
+    if field.omits_none() {
         quote! {
             match __map.get(#key) {
                 ::core::option::Option::Some(__field) =>
@@ -1400,10 +1448,10 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
             )
         };
     }
-    // Neither an `Option<T>` nor defaulted means the value has to be
+    // Neither left out when `None` nor defaulted means the member has to be
     // there. The declaration already said so; this is only writing it
     // down.
-    if !field.optional() && field.default.is_none() {
+    if !field.omits_none() && field.default.is_none() {
         built = quote! { #built.required() };
     }
     // A default is written the way the field is: through its `with`
@@ -3358,12 +3406,20 @@ mod tests {
         piece.parse().expect("the item is Rust")
     }
 
+    /// `tests/vectors/attributes_guatiao.json`: the spellings only this
+    /// derive takes, in the same form.
+    fn own_vectors() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tests/vectors/attributes_guatiao.json"))
+            .expect("the vectors are JSON")
+    }
+
     #[test]
     fn the_vectors_accept_and_refuse_what_they_say() {
         let doc = vectors();
         let cases = doc["cases"].as_array().expect("cases");
         assert!(cases.len() >= 70, "{} cases", cases.len());
-        for case in cases {
+        let own = own_vectors();
+        for case in cases.iter().chain(own["cases"].as_array().expect("cases")) {
             let name = case["name"].as_str().expect("a name");
             let item = item_of(case);
             let outputs: Vec<String> = [Derive::ToValue, Derive::FromValue, Derive::Schema]

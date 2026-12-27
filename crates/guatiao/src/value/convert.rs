@@ -35,7 +35,8 @@
 //! reading takes either. The asymmetry is what makes the round trip
 //! total. A reader that must tell them apart uses
 //! [`Map::get`](crate::Map::get), which answers `None` only for an absent
-//! key.
+//! key. A derived field marked `#[map(none = null)]` is the exception: its
+//! `None` is written as null and its key is required.
 //!
 //! **`Vec<T>` is a list for every `T`, `Vec<u8>` included**; a field
 //! that must cross as the bytes kind wears [`Bytes`]. Coherence refuses

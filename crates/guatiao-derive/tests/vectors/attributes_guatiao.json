@@ -1,0 +1,106 @@
+{
+  "about": "Spellings guatiao's derive has and coqui-builder's does not yet, in the form of attributes.json, which stays a byte copy of coqui-builder's. The same tests hold these: guatiao-derive's refusals, and the meaning rendered into crates/guatiao/tests/derive_meaning.rs. A case moves to attributes.json once both derives take it. `nullable` in `expect` names the fields whose kind takes null.",
+  "cases": [
+    {
+      "name": "none = null is required and nullable",
+      "item": "{derive} struct S { #[map(none = null)] a: Option<u8>, b: Option<u8> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a", "b"], "required": ["a"], "nullable": ["a", "b"]}
+    },
+    {
+      "name": "none = null under a rename",
+      "item": "{derive} #[map(rename_all = \"kebab-case\")] struct S { #[map(none = null)] read_timeout: Option<u32>, #[map(none = null, rename = \"at\")] started: Option<u64> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["read-timeout", "at"], "required": ["read-timeout", "at"], "nullable": ["read-timeout", "at"]}
+    },
+    {
+      "name": "none = null beside as_text",
+      "item": "{derive} struct S { #[map(none = null, as_text)] a: Option<std::net::Ipv4Addr>, #[map(as_text, none = null)] b: Option<Vec<std::net::Ipv4Addr>> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a", "b"], "required": ["a", "b"], "nullable": ["a", "b"]}
+    },
+    {
+      "name": "none = null stays required under the struct's default",
+      "item": "{derive} #[derive(Default)] #[map(default)] struct S { #[map(none = null)] a: Option<u8>, b: u8 }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a", "b"], "required": ["a"], "nullable": ["a"]}
+    },
+    {
+      "name": "none = null beside a schema default, an annotation only",
+      "item": "{derive} struct S { #[map(none = null)] #[schema(default = Some(3u8))] a: Option<u8> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a"], "required": ["a"], "defaults": {"a": 3}}
+    },
+    {
+      "name": "none = null is for an Option",
+      "item": "{derive} struct S { #[map(none = null)] a: u8 }",
+      "guatiao": {"refuse": "this field is not an `Option`"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null takes no default",
+      "item": "{derive} struct S { #[map(none = null, default)] a: Option<u8> }",
+      "guatiao": {"refuse": "makes the member required"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null takes no written default",
+      "item": "{derive} struct S { #[map(default = Some(1u8), none = null)] a: Option<u8> }",
+      "guatiao": {"refuse": "makes the member required"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside skip",
+      "item": "{derive} struct S { #[map(skip, none = null)] a: Option<u8> }",
+      "guatiao": {"refuse": "`skip` never does"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside skip_serializing_if",
+      "item": "{derive} struct S { #[map(none = null, skip_serializing_if = Option::is_none)] a: Option<u8> }",
+      "guatiao": {"refuse": "and `skip_serializing_if` leaves it out"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside flatten",
+      "item": "{derive} struct S { #[map(flatten, none = null)] a: Inner }",
+      "guatiao": {"refuse": "`flatten` stands alone"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside rest",
+      "item": "{derive} struct S { #[map(rest, none = null)] a: std::collections::BTreeMap<String, u8> }",
+      "guatiao": {"refuse": "`rest` stands alone"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside with",
+      "item": "{derive} struct S { #[map(with = seconds, none = null)] a: Option<std::time::Duration> }",
+      "guatiao": {"refuse": "cannot be combined with `with`, which converts the whole field"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null on a transparent struct's field",
+      "item": "{derive} #[map(transparent)] struct S { #[map(none = null)] a: Option<u8> }",
+      "guatiao": {"refuse": "on a transparent struct's fields"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none is given once",
+      "item": "{derive} struct S { #[map(default = None, none = \"never\", none = null)] a: Option<u8> }",
+      "guatiao": {"refuse": "`none` is given twice"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none takes a text or null",
+      "item": "{derive} struct S { #[map(none = nil)] a: Option<u8> }",
+      "guatiao": {"refuse": "or the word `null`"},
+      "coqui_builder": "pending"
+    }
+  ]
+}

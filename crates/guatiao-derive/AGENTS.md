@@ -41,6 +41,7 @@ cannot describe a value it refuses.
 | `with = path` (or `"path"`) | a module with `to_value_in(&T, Alloc) -> Result<Value, ValueError>`, `from_value(&Value) -> Result<T, MapError>` and `kind(Alloc) -> KindBuilder` converts the field, and writes its default into the schema, in place of `T`'s impls; not on an `Option` |
 | `as_text` | the field crosses as its `Display` text and is read with `FromStr`, a refusal being `MapError::BadValue` under the key with the parse error's words (`T::Err: Display`); described as a string, to which `#[schema(format, pattern, ..)]` add. On `T` or `Option<T>`; a default is written as its text. On a `Vec<T>` or `Option<Vec<T>>` it is per item: a list of strings, each the item's `Display` and read with `FromStr`, a refusal naming the item's index (`Option<Vec<T>>`: `None` omits the key, a null reads `None`); the streaming impls go through the tree. Not beside `with` or `flatten`, nor on a transparent struct's field |
 | `none = "text"` | on an `Option<T>` with `default = <expr>`: `None` is written as the text (the key is always written), the text reads as `None`, any other value as `T`'s; an absent key is the default. The schema is `anyOf` [string `enum` of the text, `T`'s kind] with the default written as `T` writes it (the text for `None`). Refused: without `default = <expr>`, on a type that is not an `Option`, beside `flatten`, `with` or `as_text`, an empty text, and a `T` whose `FromValue::KINDS` holds a string (the text could be one of its values: a `const` check where the kinds are known). The streaming impls go through the tree |
+| `none = null` | on an `Option<T>`: the member is always written, `None` as null, and is required: the schema lists it in `required` and its kind takes null. A null reads `None`; an absent key is refused (`MapError::missing`), by `FromValue` and `FromWalk` alike, a struct's `#[map(default)]` included. Goes with `rename`, `rename_all` and `as_text`; a `#[schema(default = ..)]` stays an annotation. Refused: on a type that is not an `Option`, beside `default`, `skip`, `skip_serializing_if`, `with`, `flatten` or `rest`, on a transparent struct's field, and `none` given twice |
 | `skip_serializing_if = path` (or `"path"`) | the key is not written when `path(&field)` is true; needs `default` (or an `Option` field) so an absent key reads back |
 
 **`with` is the escape hatch for any other shape**, a field described
@@ -58,7 +59,8 @@ absent, and the schema's `default` for it is the same value, so a default has
 one home. A field's own `#[map(default)]` or `#[map(default = <expr>)]` wins,
 and so does a `#[schema(default = ..)]` (the field stays required). Left out:
 an `Option<T>` (absent stays `None`, since `None` is written as an absent
-key), a `skip` and a `flatten` field. Refused on an enum, a tuple or unit
+key; one with `none = null` stays required), a `skip` and a `flatten` field.
+Refused on an enum, a tuple or unit
 struct and a `transparent` one.
 
 On the struct or enum, **`#[map(rename_all = "...")]`** names every field
@@ -114,8 +116,8 @@ key **spelled as a literal** -- so a crate deriving a schema never
 depends on the form crate. That literal is a seam;
 `crates/guatiao-intake/tests/form_derive.rs` is what notices if the two
 sides drift. The field's own name is its key in `properties`, and
-whether it is required — a field that is neither an `Option<T>` nor
-`#[map(default)]` — is a name in the struct's `required` list. Neither is written inside the field.
+whether it is required — a field that is neither `#[map(default)]` nor an
+`Option<T>` without `none = null` — is a name in the struct's `required` list. Neither is written inside the field.
 
 **`crate = <path>`** on the type, for a consumer that reaches `guatiao`
 through a re-export and names no such dependency itself:
@@ -402,6 +404,7 @@ writes the whole library.
   alike; `schema::validate` is what refuses them.
 - **`Option<T>` is omitted when `None`** rather than written as a stored
   null. Both spellings read back as `None`, so the two agree.
+  `#[map(none = null)]` writes the null instead and requires the member.
 - **A defaulted field is always written**, and read as its default only
   when the key is absent: a stored null or a value of another kind is
   refused under the key, as for any field. Refused at compile time:

@@ -198,17 +198,22 @@ fn entry(field: &FieldPlan) -> TokenStream {
             #put
         }
     } else if field.as_text {
-        if field.optional() {
+        if field.omits_none() {
             let put = put(quote! { &::guatiao::__private::AsText(__value) });
             quote! {
                 if let ::core::option::Option::Some(__value) = #access {
                     #put
                 }
             }
+        } else if field.optional() {
+            // `None` walks as null.
+            put(quote! {
+                &::core::option::Option::as_ref(#access).map(::guatiao::__private::AsText)
+            })
         } else {
             put(quote! { &::guatiao::__private::AsText(#access) })
         }
-    } else if let Some(inner) = &field.inner {
+    } else if let Some(inner) = field.inner.as_ref().filter(|_| field.omits_none()) {
         let put = put(walkable(&quote! { __value }, inner));
         quote! {
             if let ::core::option::Option::Some(__value) = #access {
@@ -231,7 +236,7 @@ fn entry(field: &FieldPlan) -> TokenStream {
 /// Whether the field is written, as an expression of `bool`.
 fn present(field: &FieldPlan) -> Option<TokenStream> {
     let ident = &field.ident;
-    let some = field.optional().then(|| quote! { self.#ident.is_some() });
+    let some = field.omits_none().then(|| quote! { self.#ident.is_some() });
     let kept = field
         .skip_if
         .as_ref()
@@ -335,7 +340,7 @@ fn read_map(
                     ::core::option::Option::None => #default,
                 }
             }
-        } else if field.optional() {
+        } else if field.omits_none() {
             quote! {
                 match #slot {
                     ::core::option::Option::Some(__value) => __value,
