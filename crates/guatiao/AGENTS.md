@@ -1402,7 +1402,7 @@ the field its elements mark `x-identity` (a missing, doubled or new name
 pairs with nothing), or by content, below, when they mark none; a union is
 read from `stored`. Anything else at a secret position was retyped and is
 kept, and so is every value elsewhere, a text equal to the placeholder
-included. `UnredactError::Refused` lists **every** placeholder
+included where the schema describes a text there. `UnredactError::Refused` lists **every** placeholder
 that cannot be put back, in the document's order: `by` the destination that
 changed, or `None` where nothing is stored under it. `redact` then `unredact` with the form unchanged gives `stored`
 exactly. Run `inline_refs` first. `unredact_in` names the allocator. From C,

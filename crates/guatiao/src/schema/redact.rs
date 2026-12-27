@@ -38,7 +38,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::destinations::{Bound, changes, entry_at, field_at, has_content};
-use super::pairing::{names, pairs};
+use super::pairing::pairs;
 use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
 use super::validate::{accepts, at_index};
 use super::vocab;
@@ -600,14 +600,24 @@ impl Unredactor<'_> {
     }
 
     /// Where no part of the schema tells what is in the value, [`redact`]
-    /// kept a scalar and hid a container.
+    /// kept a scalar and hid a container. With nothing stored, a placeholder
+    /// is a container's, unless `schema` describes a text that may be it:
+    /// kept, it would stand where the container's data was.
     fn fallback(
         &mut self,
+        schema: Option<&Value>,
         submitted: &Value,
         stored: Option<&Value>,
         at: &str,
     ) -> Result<Value, ValueError> {
-        if is_container(stored.unwrap_or(submitted)) {
+        let hidden = match stored {
+            Some(stored) => is_container(stored),
+            None => !schema.is_some_and(|schema| {
+                !matches!(Kind::read(Some(schema)), Kind::Unknown(_) | Kind::Missing)
+                    && accepts(schema, submitted)
+            }),
+        };
+        if hidden {
             self.resolve(submitted, stored, at)
         } else {
             self.keep(submitted)
@@ -637,7 +647,7 @@ impl Unredactor<'_> {
         match kind {
             Kind::List { items, .. } => {
                 if TryAsRef::<List>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored, at);
+                    return self.fallback(Some(schema), submitted, stored, at);
                 }
                 let Some(elements) = TryAsRef::<List>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -647,20 +657,9 @@ impl Unredactor<'_> {
                     .map_or(&[][..], |list| &list[..]);
                 let mut out = List::new_in(self.alloc);
                 let pairs = pairs(items, &elements[..], paired, self.placeholder)?;
-                let unnamed = names(items, &elements[..])?.is_none();
                 for (i, (element, pair)) in elements.iter().zip(&pairs).enumerate() {
                     let counterpart = pair.map(|p| &paired[p]);
                     let at = at_index(at, i);
-                    // An entry shown whole as the placeholder is a secret
-                    // position too, though its schema does not say so: with
-                    // nothing paired, the text is no value the schema takes.
-                    if unnamed
-                        && counterpart.is_none()
-                        && TryAsRef::<str>::try_as_ref(element) == Some(self.placeholder)
-                        && !accepts(items, element)
-                    {
-                        self.unpaired.insert(at.clone());
-                    }
                     out.push_in(
                         self.node(items, element, counterpart, &at, depth + 1)?,
                         self.alloc,
@@ -671,7 +670,7 @@ impl Unredactor<'_> {
             }
             Kind::Tuple(owner) => {
                 if TryAsRef::<List>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored, at);
+                    return self.fallback(Some(schema), submitted, stored, at);
                 }
                 let Some(elements) = TryAsRef::<List>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -686,7 +685,7 @@ impl Unredactor<'_> {
                         Some(position) => {
                             self.node(position, element, counterpart, &at, depth + 1)?
                         }
-                        None => self.fallback(element, counterpart, &at)?,
+                        None => self.fallback(None, element, counterpart, &at)?,
                     };
                     out.push_in(restored, self.alloc)?;
                 }
@@ -694,7 +693,7 @@ impl Unredactor<'_> {
             }
             Kind::MapOf(owner) | Kind::Map(owner) => {
                 if TryAsRef::<Map>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored, at);
+                    return self.fallback(Some(schema), submitted, stored, at);
                 }
                 let Some(map) = TryAsRef::<Map>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -713,7 +712,7 @@ impl Unredactor<'_> {
             }
             Kind::Variant { tag, .. } => {
                 if TryAsRef::<Map>::try_as_ref(shape).is_none() {
-                    return self.fallback(submitted, stored, at);
+                    return self.fallback(Some(schema), submitted, stored, at);
                 }
                 let Some(map) = TryAsRef::<Map>::try_as_ref(submitted) else {
                     return self.keep(submitted);
@@ -742,7 +741,7 @@ impl Unredactor<'_> {
                     .filter(|arm| accepts(arm, shape))
                     .collect();
                 let Some((first, rest)) = accepting.split_first() else {
-                    return self.fallback(submitted, stored, at);
+                    return self.fallback(Some(schema), submitted, stored, at);
                 };
                 if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
                     return self.resolve(submitted, stored, at);
@@ -765,7 +764,7 @@ impl Unredactor<'_> {
             | Kind::Bytes
             | Kind::Enum(_)
             | Kind::Unknown(_)
-            | Kind::Missing => self.fallback(submitted, stored, at),
+            | Kind::Missing => self.fallback(Some(schema), submitted, stored, at),
         }
     }
 

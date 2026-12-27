@@ -3375,6 +3375,90 @@
       "value": {"rows": [{"host": "p", "key": "s3cret-1"}, {"host": "q", "key": "s3cret-2"}]}
     },
     {
+      "name": "no name: a block hidden in entries that pair with nothing is refused, not kept as the placeholder",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {"extra": {}, "host": {"type": "string"}, "note": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"extra": {"a": 1}, "host": "p"}, {"extra": [2], "host": "q"}]},
+      "submitted": {"rows": [{"extra": "***", "host": "p2"}, {"extra": "***", "host": "q2"}]},
+      "placeholder": "***",
+      "changed": [{"key": "rows[0].extra"}, {"key": "rows[1].extra"}],
+      "refused": [{"key": "rows[0].extra"}, {"key": "rows[1].extra"}]
+    },
+    {
+      "name": "no name: a block hidden in the one entry edited is put back",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {"extra": {}, "host": {"type": "string"}, "note": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"extra": {"a": 1}, "host": "p"}, {"extra": [2], "host": "q"}]},
+      "submitted": {"rows": [{"extra": "***", "host": "p2"}, {"extra": "***", "host": "q"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"rows": [{"extra": {"a": 1}, "host": "p2"}, {"extra": [2], "host": "q"}]}
+    },
+    {
+      "name": "named: a block hidden in a renamed entry is refused",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {
+                "extra": {},
+                "host": {"type": "string", "x-identity": true},
+                "note": {"type": "string"}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"extra": {"a": 1}, "host": "p"}, {"extra": [2], "host": "q"}]},
+      "submitted": {"rows": [{"extra": "***", "host": "p2"}, {"extra": "***", "host": "q"}]},
+      "placeholder": "***",
+      "changed": [{"key": "rows[0].extra"}],
+      "refused": [{"key": "rows[0].extra"}]
+    },
+    {
+      "name": "no name: a described text equal to the placeholder in a new entry is a text",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {"extra": {}, "host": {"type": "string"}, "note": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"extra": {"a": 1}, "host": "p"}, {"extra": [2], "host": "q"}]},
+      "submitted": {"rows": [{"host": "p2", "note": "***"}, {"host": "q2", "note": "***"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"rows": [{"host": "p2", "note": "***"}, {"host": "q2", "note": "***"}]}
+    },
+    {
       "name": "no name: an entry given back as shown pairs where no arm takes the placeholder",
       "schema": {
         "properties": {

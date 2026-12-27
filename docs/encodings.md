@@ -618,7 +618,9 @@ What honours the marks:
   anything else was retyped and is kept, and so is any value that is not at
   a secret position. A placeholder at a position the stored value has nothing
   for (a missing key, an entry that pairs with none, another arm) is refused,
-  since nobody can have meant it literally. Redacting a value and unredacting the
+  since nobody can have meant it literally; so is one standing for a block
+  that was hidden whole, wherever the schema describes no text that may be
+  the placeholder. Redacting a value and unredacting the
   unchanged result returns the value. **A schema that marks no destination
   lets a stored secret follow a changed address**: the next section.
 - **A form.** The form a schema implies shows a marked text field with
