@@ -955,6 +955,9 @@ class _PickerState extends State<_Picker> {
   final _focus = FocusNode();
   final _offer = _OfferNode();
 
+  /// On what draws the suggestions: in the tree while they are on screen.
+  final _drawn = GlobalKey();
+
   /// The suggestions drawn, which of them OK picks, and what picks one.
   var _offers = const <String>[];
   var _highlighted = 0;
@@ -992,7 +995,7 @@ class _PickerState extends State<_Picker> {
     final ok =
         key == LogicalKeyboardKey.select ||
         key == LogicalKeyboardKey.gameButtonA;
-    if (!_offer.open || _offers.isEmpty) {
+    if (!_offer.open || _drawn.currentContext == null) {
       // Not taken: OK may begin the typing too.
       if (ok) _offer.open = true;
       return KeyEventResult.ignored;
@@ -1107,6 +1110,7 @@ class _PickerState extends State<_Picker> {
         );
         _pick = pick;
         return _Offers(
+          key: _drawn,
           options: _offers,
           highlighted: _highlighted,
           choices: choices,

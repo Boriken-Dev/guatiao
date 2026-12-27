@@ -217,6 +217,7 @@ class _Offers extends StatefulWidget {
     required this.highlighted,
     required this.choices,
     required this.onSelected,
+    super.key,
   });
 
   final List<String> options;

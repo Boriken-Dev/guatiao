@@ -148,6 +148,33 @@ void main() {
     expect(find.text('alpha'), findsNothing);
   });
 
+  testWidgets('OK and Up take nothing from suggestions not on screen', (
+    tester,
+  ) async {
+    final model = await remote(
+      tester,
+      obj({
+        'before': text,
+        'host': {
+          'type': 'string',
+          'examples': ['alpha', 'beta'],
+        },
+      }),
+    );
+    await tester.tap(textIn('host'));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget);
+
+    // Nothing offered matches, so OK leaves what was typed.
+    await tester.enterText(textIn('host'), 'other');
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsNothing);
+    await press(tester, ok);
+    expect(model.read('host'), 'other');
+    await press(tester, up);
+    expect(at(), isAt('form-field-before'));
+  });
+
   testWidgets('an arrow into a map lands in a box, not on + or delete', (
     tester,
   ) async {
