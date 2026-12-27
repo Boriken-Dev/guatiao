@@ -2636,12 +2636,13 @@ class _NameChoiceState extends State<_NameChoice> {
 
   void _picked(String? name) {
     if (name == null) return;
-    final _NameChoice(:form, :path, :left, :onAdd) = widget;
-    onAdd?.call(path, name);
+    final _NameChoice(:form, :path, :onAdd) = widget;
+    final refused = onAdd?.call(path, name);
     // It holds nothing: the next name is picked from the same place.
     _choice.currentState?.reset();
-    // With the last name this goes away, and the focus with it.
-    if (left.length == 1) {
+    // What the person does next is in the new entry, and with the last name
+    // this goes away besides.
+    if (refused == null) {
       unawaited(form.view._focusField(keyedPath(path, name)));
     }
   }

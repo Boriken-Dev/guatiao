@@ -84,6 +84,17 @@ Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.pumpAndSettle();
 }
 
+/// Whether what has the focus is drawn inside [finder].
+bool inside(Finder finder) {
+  final target = finder.evaluate().single;
+  var found = false;
+  FocusManager.instance.primaryFocus!.context!.visitAncestorElements((above) {
+    found = above == target;
+    return !found;
+  });
+  return found;
+}
+
 void main() {
   setUpAll(setUpGuatiao);
 
@@ -323,6 +334,81 @@ void main() {
     await press(tester, left);
     expect(beside.hasPrimaryFocus, isTrue);
   });
+
+  for (final (what, values, first) in [
+    ('a text', text, ''),
+    ('a switch', {'type': 'boolean'}, ''),
+    (
+      'a group',
+      obj({
+        'on': {'type': 'boolean'},
+        'rate': {'type': 'integer'},
+      }),
+      '.on',
+    ),
+  ]) {
+    testWidgets('a picked name takes the keys to its entry, $what', (
+      tester,
+    ) async {
+      final model = await remote(
+        tester,
+        obj({
+          'before': text,
+          'levels': {
+            'type': 'object',
+            'propertyNames': {
+              'enum': ['low', 'mid', 'high'],
+            },
+            'additionalProperties': values,
+          },
+          'after': text,
+        }),
+      );
+      final choice = add('levels');
+      Finder entry(String name) => field('levels[$name]$first');
+      boxNode(tester, field('before')).requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, down);
+      expect(inside(choice), isTrue);
+
+      // Two names are left after this one.
+      await press(tester, ok);
+      await press(tester, ok);
+      expect(model.mapKeys('levels'), ['low']);
+      expect(inside(entry('low')), isTrue);
+      await press(tester, up);
+      // A group's own button stands over its first control.
+      if (first.isNotEmpty) {
+        expect(at(), 'Remove low');
+        await press(tester, up);
+      }
+      expect(at(), isAt('form-field-before'));
+
+      // From below, one is left after it: Down from the new entry goes on
+      // to the choice, not back to where the choice was come to from.
+      boxNode(tester, field('after')).requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, up);
+      expect(inside(choice), isTrue);
+      await press(tester, ok);
+      await press(tester, ok);
+      expect(model.mapKeys('levels'), ['low', 'mid']);
+      expect(inside(entry('mid')), isTrue);
+      await press(tester, down);
+      if (first.isNotEmpty) {
+        expect(inside(field('levels[mid].rate')), isTrue);
+        await press(tester, down);
+      }
+      expect(inside(choice), isTrue);
+
+      // The last name takes the choice away.
+      await press(tester, ok);
+      await press(tester, ok);
+      expect(model.mapKeys('levels'), ['low', 'mid', 'high']);
+      expect(choice, findsNothing);
+      expect(inside(entry('high')), isTrue);
+    });
+  }
 
   testWidgets('an add box keeps the focus after Done', (tester) async {
     final model = await remote(
