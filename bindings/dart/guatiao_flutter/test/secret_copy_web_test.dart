@@ -9,6 +9,8 @@
 @TestOn('browser')
 library;
 
+import 'dart:js_interop';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -268,7 +270,38 @@ void main() {
   testWidgets('nothing is heard once the form is gone', (tester) async {
     await _open(tester, copy: _copy);
     await tester.pumpWidget(const SizedBox());
+    // A listener left behind asks a box that is gone, and throws to the page.
+    final thrown = <web.Event>[];
+    final heard = ((web.Event event) {
+      event.preventDefault();
+      thrown.add(event);
+    }).toJS;
+    web.window.addEventListener('error', heard);
+    addTearDown(() => web.window.removeEventListener('error', heard));
     expect(_raise(_input(), 'copy'), isFalse);
+    expect(_press(_input('password'), 'c'), isFalse);
+    expect(thrown, isEmpty);
     expect(_handed, isEmpty);
+  });
+
+  testWidgets('a callback given or taken away later is heeded', (tester) async {
+    final model = await _open(tester);
+    Future<void> draw(CopySecret? copy) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: IntakeFormView(model: model, copySecret: copy),
+          ),
+        ),
+      ),
+    );
+    for (final (copy, taken) in [(_copy, true), (null, false), (_copy, true)]) {
+      _handed.clear();
+      await draw(copy);
+      await tester.showKeyboard(textIn('token'));
+      await _select(tester);
+      expect(_raise(_input(), 'copy'), taken);
+      expect(_handed, taken ? ['test'] : isEmpty);
+    }
   });
 }
