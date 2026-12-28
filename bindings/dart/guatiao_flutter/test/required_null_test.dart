@@ -243,6 +243,105 @@ void main() {
     expect(model.value(), written);
   });
 
+  testWidgets('the library is asked once of each node', (tester) async {
+    final row = {
+      ...obj({
+        'note': {
+          'type': ['string', 'null'],
+        },
+      }),
+      'required': ['note'],
+    };
+    Map<String, Object?> part(String key) => {
+      ...obj({
+        key: {
+          'type': ['string', 'null'],
+        },
+      }),
+      'required': [key],
+    };
+    final model = await show(
+      tester,
+      {
+        ...obj({
+          'name': {
+            'type': ['string', 'null'],
+          },
+          // Not a `Map<String, Object?>`: read through a cast.
+          'odd': <Object?, Object?>{
+            'type': ['string', 'null'],
+          },
+          'rows': {'type': 'array', 'items': row},
+          'auth': {
+            'type': 'object',
+            'x-variant-tag': 'kind',
+            'oneOf': [
+              {
+                ...obj({
+                  'kind': {'const': 'token'},
+                  'mode': mode,
+                }),
+                'required': ['kind', 'mode'],
+              },
+            ],
+          },
+          'proxy': {
+            'anyOf': [
+              {
+                'type': 'string',
+                'enum': ['off'],
+              },
+              row,
+            ],
+          },
+          'pick': {'type': 'string'},
+          'cfg': {'type': 'object'},
+        }),
+        'required': ['name', 'odd'],
+      },
+      value: {
+        'rows': [<String, Object?>{}, <String, Object?>{}],
+        'auth': {'kind': 'token'},
+        'proxy': <String, Object?>{},
+        'pick': 'a',
+        'cfg': <String, Object?>{},
+      },
+      partFor: (slot) {
+        if (slot.path != 'cfg') return null;
+        final id = slot.root.asMap()['pick']!.toDart() as String;
+        return FormPartReady(id, schema: part(id));
+      },
+    );
+
+    void read() {
+      model.value();
+      model.shownValue();
+      model.check();
+    }
+
+    read();
+    final asked = model.debugNullsAsked;
+    expect(asked, greaterThan(0));
+
+    model.setValue('name', 'x');
+    await tester.pump();
+    model.setValue('name', null);
+    await tester.pump();
+    read();
+    expect(model.debugNullsAsked, asked);
+    expect(find.textContaining('(required)'), findsNothing);
+
+    // Another part is another schema, asked of once; the first is known.
+    model.setValue('pick', 'b');
+    await tester.pump();
+    read();
+    expect(model.debugNullsAsked, asked + 1);
+    model.setValue('pick', 'a');
+    await tester.pump();
+    read();
+    expect(model.debugNullsAsked, asked + 1);
+  });
+
   testWidgets('no object is made to hold a null', (tester) async {
     final row = {
       ...obj({

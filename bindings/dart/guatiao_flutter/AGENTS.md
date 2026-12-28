@@ -374,6 +374,8 @@ configuration.
   and under that path (taking one entry out of a list keeps what is typed
   to add to it).
 - `partsChanged()` asks for every shown field's part again.
+- `debugNullsAsked` (`@visibleForTesting`): how often the library was asked
+  whether a node takes `null`; once for each node and schema that holds it.
 - `close()` releases the value, the schemas, and what parts compiled and
   kept (wiping what was typed for an `id` not chosen); `dispose()` closes
   and disposes. A view of the model may leave the tree afterwards.

@@ -400,6 +400,15 @@ class FormModel extends ChangeNotifier {
     return null;
   }
 
+  final _nodes = Expando<Map<String, Object?>>();
+
+  /// [raw] as a schema node: the same one each time it is asked for, so
+  /// that what is kept for a node is found again.
+  Map<String, Object?> _nodeOf(Map<Object?, Object?> raw) =>
+      raw is Map<String, Object?>
+      ? raw
+      : _nodes[raw] ??= raw.cast<String, Object?>();
+
   /// The schema of the member [key] of what is at [path], whose schema is
   /// [at]: its own, or that of a part standing beside a field there, with
   /// whether it is required, its schema as written and the part's id.
@@ -417,7 +426,7 @@ class FormModel extends ChangeNotifier {
     if (own != null && raw is Map) {
       return (
         schema: own,
-        node: raw.cast<String, Object?>(),
+        node: _nodeOf(raw),
         required: at.requiredKeys.contains(key),
         part: null,
         partId: null,
@@ -429,7 +438,7 @@ class FormModel extends ChangeNotifier {
     final node = (compiled.scope.schemaJson['properties'] as Map)[key] as Map;
     return (
       schema: compiled.schema.member(key)!,
-      node: node.cast<String, Object?>(),
+      node: _nodeOf(node),
       required: compiled.schema.requiredKeys.contains(key),
       part: compiled,
       partId: _parts[place]!.id,
@@ -1028,7 +1037,7 @@ class FormModel extends ChangeNotifier {
       hints: hints(visit.scopePath, visit.relative, visit.scopeSchema),
       required:
           visit.required &&
-          !_nullWhenUnset(true, visit.node, declared, visit.root),
+          !_nullWhenUnset(visit.path, true, visit.node, declared),
       enabled: !declared.readOnly,
       title: titleOfField(this, visit.path, declared),
       help: text?.help ?? declared.description,
@@ -1909,7 +1918,7 @@ class FormModel extends ChangeNotifier {
           !_drafts.containsKey(visit.path) &&
           !_underHeld(visit.path) &&
           _isObjectAt(ownerPath(visit.path)) &&
-          _nullWhenUnset(visit.required, visit.node, visit.schema, visit.root))
+          _nullWhenUnset(visit.path, visit.required, visit.node, visit.schema))
         visit.path,
   ];
 
@@ -1918,25 +1927,35 @@ class FormModel extends ChangeNotifier {
   bool _isObjectAt(String path) =>
       path.isEmpty || _at(path)?.tag == guatiao.Tag.map;
 
-  /// Whether a field its holder [required] is there as `null` while it
-  /// holds nothing: its schema takes `null`, and gives no `default` to
-  /// stand for it.
+  /// Whether the field at [path], which its holder [required], is there as
+  /// `null` while it holds nothing: its schema [node] takes `null`, and [at]
+  /// gives no `default` to stand for it.
   bool _nullWhenUnset(
+    String path,
     bool required,
     Map<String, Object?> node,
     FieldSchema at,
-    Map<String, Object?>? root,
-  ) => required && !at.hasDefault && _takesNull(node, root);
+  ) => required && !at.hasDefault && _takesNull(path, node);
 
-  /// Whether a member described by [node] may be `null`. It is asked as a
-  /// member of an object, since a schema of an object or of no declared
-  /// kind refuses a `null` that is the whole value.
-  bool _takesNull(Map<String, Object?> node, Map<String, Object?>? root) {
+  /// How often the library was asked whether a node takes `null`.
+  @visibleForTesting
+  int debugNullsAsked = 0;
+
+  /// Whether the member at [path] described by [node] may be `null`: asked
+  /// once for a node, and kept with the schema that holds it.
+  bool _takesNull(String path, Map<String, Object?> node) {
+    final scope = _rootOf(path).$1;
+    return scope.takesNull[node] ??= _askTakesNull(node, scope.schemaJson);
+  }
+
+  /// Asked as a member of an object, since a schema of an object or of no
+  /// declared kind refuses a `null` that is the whole value.
+  bool _askTakesNull(Map<String, Object?> node, Map<String, Object?> root) {
+    debugNullsAsked++;
     final holder = <String, Object?>{
       'type': 'object',
       'properties': {'member': node},
-      for (final defs in const [r'$defs', 'definitions'])
-        defs: ?(root ?? schema.node)[defs],
+      for (final defs in const [r'$defs', 'definitions']) defs: ?root[defs],
     };
     final checked = guatiao.Value.fromDart(holder);
     final nothing = guatiao.Value.fromDart(const {'member': null});
@@ -2004,7 +2023,7 @@ class FormModel extends ChangeNotifier {
       if (unset) {
         if (visit.required &&
             !visit.schema.hasDefault &&
-            !_takesNull(visit.node, visit.root)) {
+            !_takesNull(visit.path, visit.node)) {
           found[path] = words.needed(visit.schema);
         }
         continue;
@@ -2247,7 +2266,7 @@ class FormModel extends ChangeNotifier {
           final inner = memberPath(relative, key);
           visit(
             memberPath(path, key),
-            raw.cast<String, Object?>(),
+            _nodeOf(raw),
             arm.schema.member(key)!,
             required: arm.schema.requiredKeys.contains(key),
             hidden: !isVisible(scopePath, inner, scopeSchema),
@@ -2950,16 +2969,17 @@ FormFieldSlot formFieldSlot({
 ) {
   final found = model._memberOf(path, at, key);
   if (found == null) return null;
+  final full = memberPath(path, key);
   // A part drawn as the field's value says what the field takes.
-  final state = model._parts[memberPath(path, key)];
+  final state = model._parts[full];
   final part = state == null || state.beside ? null : state.compiled;
   final required =
       found.required &&
       !model._nullWhenUnset(
+        full,
         true,
         part?.scope.schemaJson ?? found.node,
         found.schema,
-        found.part?.scope.schemaJson,
       );
   return (schema: found.schema, required: required, partId: found.partId);
 }
@@ -2970,10 +2990,10 @@ bool armRequiredAt(FormModel model, String path, VariantArm arm, String key) {
   final node = (arm.schema.node['properties'] as Map)[key] as Map;
   return arm.schema.requiredKeys.contains(key) &&
       !model._nullWhenUnset(
+        memberPath(path, key),
         true,
-        node.cast<String, Object?>(),
+        model._nodeOf(node),
         arm.schema.member(key)!,
-        model._rootOf(memberPath(path, key)).$1.schemaJson,
       );
 }
 
@@ -3185,6 +3205,9 @@ class _Scope {
   final Map<String, Object?> formJson;
   final guatiao.Value schema;
   final guatiao.Value form;
+
+  /// Whether a node of the schema takes `null`, once asked.
+  final takesNull = Expando<bool>();
 
   void close() {
     schema.close();
