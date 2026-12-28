@@ -1,0 +1,26 @@
+{
+  // What scripts/web.js compiles: src/tape.ts alone, for a page. No Node types
+  // and no other file, so a name of Node or an import fails to compile.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "dom"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "rootDir": "src",
+    "outDir": "web",
+    "newLine": "lf",
+    "removeComments": false,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "stripInternal": true,
+    "noEmitOnError": true
+  },
+  "files": ["src/tape.ts"]
+}

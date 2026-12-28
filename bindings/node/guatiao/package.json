@@ -47,6 +47,10 @@
     "./ffi": {
       "types": "./dist/ffi.d.ts",
       "import": "./dist/ffi.js"
+    },
+    "./web/wire.mjs": {
+      "types": "./web/wire.d.mts",
+      "import": "./web/wire.mjs"
     }
   },
   "bin": {
@@ -55,6 +59,7 @@
   "files": [
     "dist",
     "!dist/**/*.tsbuildinfo",
+    "web",
     "README.md",
     "AGENTS.md",
     "LICENSE"
@@ -62,6 +67,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "web": "node scripts/web.js",
     "test": "vitest run"
   },
   "engines": {
