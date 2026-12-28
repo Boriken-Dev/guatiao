@@ -18,6 +18,9 @@ const left = LogicalKeyboardKey.arrowLeft;
 const right = LogicalKeyboardKey.arrowRight;
 const ok = LogicalKeyboardKey.select;
 
+/// What opens a dropdown and picks in it: a page has no `select` to Flutter.
+const activate = kIsWeb ? LogicalKeyboardKey.enter : ok;
+
 /// A form on a page where every arrow moves the focus, out of a text box
 /// too, as an app for a remote has it.
 Future<FormModel> remote(
@@ -372,8 +375,8 @@ void main() {
       expect(inside(choice), isTrue);
 
       // Two names are left after this one.
-      await press(tester, ok);
-      await press(tester, ok);
+      await press(tester, activate);
+      await press(tester, activate);
       expect(model.mapKeys('levels'), ['low']);
       expect(inside(entry('low')), isTrue);
       await press(tester, up);
@@ -390,8 +393,8 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, up);
       expect(inside(choice), isTrue);
-      await press(tester, ok);
-      await press(tester, ok);
+      await press(tester, activate);
+      await press(tester, activate);
       expect(model.mapKeys('levels'), ['low', 'mid']);
       expect(inside(entry('mid')), isTrue);
       await press(tester, down);
@@ -402,8 +405,8 @@ void main() {
       expect(inside(choice), isTrue);
 
       // The last name takes the choice away.
-      await press(tester, ok);
-      await press(tester, ok);
+      await press(tester, activate);
+      await press(tester, activate);
       expect(model.mapKeys('levels'), ['low', 'mid', 'high']);
       expect(choice, findsNothing);
       expect(inside(entry('high')), isTrue);
