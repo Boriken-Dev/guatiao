@@ -646,13 +646,17 @@ impl<'a> Kind<'a> {
             Declared::Several => return Kind::Unknown(vocab::TYPE),
             Declared::Absent => {
                 // No `type` is not automatically malformed: `anyOf` alone
-                // is what an untagged union is.
+                // is what an untagged union is, and a tagged `oneOf` a
+                // variant.
                 return if let Some(any_of) = m.get(vocab::ANY_OF) {
                     Kind::Union(any_of)
-                } else if m.get(vocab::ONE_OF).is_some() {
-                    // Arms that are not all constants are a shape this
-                    // build does not read.
-                    Kind::Unknown(vocab::ONE_OF)
+                } else if let Some(arms) = m.get(vocab::ONE_OF) {
+                    match variant_tag(m) {
+                        Some(tag) => Kind::Variant { tag, arms },
+                        // Arms that are not all constants are a shape this
+                        // build does not read.
+                        None => Kind::Unknown(vocab::ONE_OF),
+                    }
                 } else if m.get(vocab::ALL_OF).is_some() {
                     Kind::Unknown(vocab::ALL_OF)
                 } else {
@@ -694,10 +698,7 @@ impl<'a> Kind<'a> {
             // same way an arm with no fields is: it is an object nothing
             // further is declared about. With a tag it is a variant, and a
             // variant with no arms cannot be selected from.
-            vocab::TYPE_OBJECT => match m
-                .get(vocab::X_VARIANT_TAG)
-                .and_then(TryAsRef::<str>::try_as_ref)
-            {
+            vocab::TYPE_OBJECT => match variant_tag(m) {
                 Some(tag) => match m.get(vocab::ONE_OF) {
                     Some(arms) => Kind::Variant { tag, arms },
                     None => Kind::Unknown(ty),
@@ -974,6 +975,12 @@ fn declared_type(k: &Value) -> Declared<'_> {
         None if list.is_empty() => Declared::Several,
         None => Declared::Named(vocab::TYPE_NULL),
     }
+}
+
+/// The key `m` stores a variant's arm under, when it names one.
+fn variant_tag(m: &Map) -> Option<&str> {
+    m.get(vocab::X_VARIANT_TAG)
+        .and_then(TryAsRef::<str>::try_as_ref)
 }
 
 /// Whether `v` is `{"type": "null"}` or `{"const": null}`.

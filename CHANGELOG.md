@@ -3114,6 +3114,10 @@ write now.
 
 ### Fixed
 
+- **A `oneOf` with `x-variant-tag` is a variant without `"type": "object"`
+  too.** It was skipped as a shape not read: validation accepted any value of
+  it, `guatiao_intake` found none of its arms' fields, and a
+  `guatiao_flutter` form threw `NotFound` once an arm with fields was chosen.
 - A `guatiao_flutter` form writes `null` for a required field that may be
   null and holds nothing, and no longer asks for it.
 - **`unredact` no longer hands a list entry its neighbour's secret when the

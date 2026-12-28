@@ -57,6 +57,7 @@
 //!              "propertyNames": schema }                 (keys are data)
 //!          | {}                                          (any value)
 //!          | { "type": "object", "x-variant-tag": key, "oneOf": [arm, …] }
+//!                                          (read without `type` too)
 //!          | { "anyOf": [schema, …] }
 //!          | { "enum": [value, …] }        (any type; also "const", and
 //!                                           a "oneOf" of "const" arms)

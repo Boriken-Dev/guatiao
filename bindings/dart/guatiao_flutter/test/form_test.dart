@@ -200,6 +200,49 @@ void main() {
       );
       expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
     });
+
+    testWidgets('a variant with no type takes an arm with fields', (
+      tester,
+    ) async {
+      final m = await show(
+        tester,
+        obj({
+          'auth': {
+            'x-variant-tag': 'kind',
+            'oneOf': [
+              obj({
+                'kind': {'const': 'none'},
+              }),
+              obj({
+                'kind': {'const': 'token'},
+                'token': {'type': 'string'},
+              }),
+            ],
+          },
+          'note': {'type': 'string'},
+        }),
+        form: {
+          'fields': {
+            'note': {
+              'visibleWhen': {'field': 'auth.token', 'equals': 't'},
+            },
+          },
+        },
+      );
+
+      await tester.tap(field('auth'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('token').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(textIn('auth.token'), 't');
+      await tester.pump();
+
+      expect(field('note'), findsOneWidget);
+      expect(m.value(), {
+        'auth': {'kind': 'token', 'token': 't'},
+      });
+      expect(m.check(), isEmpty);
+    });
   });
 
   group('form', () {

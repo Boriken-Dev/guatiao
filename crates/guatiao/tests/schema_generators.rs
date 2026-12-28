@@ -602,3 +602,35 @@ fn a_reference_inside_an_instance_is_data() {
         Kind::Str { .. }
     ));
 }
+
+#[test]
+fn a_tagged_one_of_is_a_variant_without_a_type() {
+    let arm = |name: &str| {
+        obj(vec![
+            ("type", s("object")),
+            (
+                "properties",
+                obj(vec![("by", obj(vec![("const", s(name))]))]),
+            ),
+            ("required", arr(vec![s("by")])),
+        ])
+    };
+    let variant = obj(vec![
+        ("x-variant-tag", s("by")),
+        ("oneOf", arr(vec![arm("key"), arm("none")])),
+    ]);
+    let schema = obj(vec![
+        ("type", s("object")),
+        ("properties", obj(vec![("auth", variant)])),
+    ]);
+    let read = SchemaRef::new(&schema).unwrap();
+    assert!(matches!(
+        read.find("auth").unwrap().kind(),
+        Kind::Variant { tag: "by", .. }
+    ));
+
+    let holding = |auth: Value| doc(vec![("auth", auth)]);
+    assert!(validate_map(read, &holding(obj(vec![("by", s("key"))]))).is_ok());
+    assert!(validate_map(read, &holding(obj(vec![("by", s("other"))]))).is_err());
+    assert!(validate_map(read, &holding(s("key"))).is_err());
+}

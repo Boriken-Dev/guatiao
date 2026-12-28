@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A variant whose schema gives no `type` threw `NotFound` once an arm with
+  fields was chosen; its library now reads it as a variant.
 - A name picked in a map with fixed names takes the focus to its entry, not
   only the last one; with others left it stayed on the choice.
 - A form may leave the tree after its model was disposed: a list of choices,

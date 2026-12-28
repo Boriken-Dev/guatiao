@@ -1344,3 +1344,34 @@ fn a_created_form_masks_a_secret_typed_as_text() {
     assert_eq!(f.hints("pin").widget(), "");
     check(s, f).expect("what a schema implies fits it");
 }
+
+/// A variant is its `x-variant-tag` and `oneOf`, whether or not its schema
+/// also says `"type": "object"`: an arm's field is shown and hidden the
+/// same way.
+#[test]
+fn a_variant_without_a_type_has_its_arm_fields() {
+    use guatiao::value::convert::TryAsMut;
+
+    let mut schema = schema();
+    let auth = TryAsMut::<Map>::try_as_mut(&mut schema)
+        .and_then(|root| root.get_mut("properties"))
+        .and_then(TryAsMut::<Map>::try_as_mut)
+        .and_then(|fields| fields.get_mut("auth"))
+        .and_then(TryAsMut::<Map>::try_as_mut)
+        .expect("the variant");
+    auth.remove("type").expect("the builder states the type");
+    let form = Form::new()
+        .field("ca", Hints::new().visible_when("auth.username", "root"))
+        .finish()
+        .unwrap();
+    let (s, f) = views(&schema, &form);
+    check(s, f).unwrap();
+
+    let mut userpass = Map::new();
+    userpass.set("auth", "userpass");
+    userpass.set("username", "root");
+    let picked = values(vec![("auth", userpass.into())]);
+    assert!(shown(s, f, "auth.username", &picked));
+    assert!(shown(s, f, "ca", &picked));
+    assert_eq!(is_visible(s, f, "auth.nonesuch", &picked).ok(), None);
+}

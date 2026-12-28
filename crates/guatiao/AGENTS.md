@@ -1240,7 +1240,7 @@ through. `\s`, `\b` and `\p{..}` keep the `regex` crate's Unicode meaning
 | `map_of(values)` | `type: "object"` + `additionalProperties`: the value schema |
 | `enumeration(choices)` | `type: "string"` + `enum` + `x-enum-labels` (a map, keyed by value) |
 | `union(arms)` | `anyOf` — **any** arm accepting is enough, and no `type` |
-| `variant(tag, arms)` | `type: "object"` + `x-variant-tag` + `oneOf`, each arm pinning the tag with `const` and requiring it |
+| `variant(tag, arms)` | `type: "object"` + `x-variant-tag` + `oneOf`, each arm pinning the tag with `const` and requiring it; read as one without `type` too |
 
 `anyOf` for a union and `oneOf` for a variant is not cosmetic: a union
 asks only whether the value is acceptable, so `oneOf` would reject a value

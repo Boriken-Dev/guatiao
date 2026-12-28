@@ -458,7 +458,9 @@ A variant (a tagged enum) is a map holding its name under the tag key,
 then its fields: `{"type": "Square", "side": 2}`, described with
 `oneOf` arms and the tag under `x-variant-tag`. A variant holding one
 record writes that record's fields beside the tag:
-`{"type": "Circle", "a": 1}`.
+`{"type": "Circle", "a": 1}`. The schema may also say `"type": "object"`,
+as the derive does; a reader takes a tagged `oneOf` as a variant either way
+and refuses a value that is not a map.
 
 ## A member written as null
 
