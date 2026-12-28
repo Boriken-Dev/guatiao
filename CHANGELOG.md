@@ -2454,10 +2454,9 @@ write now.
   name and extensions a browser pinning a certificate by its hash needs, and
   the certificate maker of this crate and its `rcgen` dependency are gone.
   The link's TLS configurations and verifiers are built through coqui-peer-tls's
-  builders. Until the coqui crates are released, the build takes coqui-peer,
-  coqui-peer-tls and coqui-net-acl by git revision (`[patch.crates-io]` in the
-  workspace manifest); a project depending on guatiao-source-remote with `tls`
-  needs the same patch.
+  builders. Until the coqui crates are released, guatiao-source-remote names
+  coqui-peer, coqui-peer-tls and coqui-net-acl by git revision; a project
+  depending on it needs no patch.
 - **The pre-shared key's proofs are computed by coqui-peer-psk.** The
   handshake's frames, order and bytes are unchanged and the shared vectors
   hold; a key is held zeroed on drop, and an empty key is no key (the trusted

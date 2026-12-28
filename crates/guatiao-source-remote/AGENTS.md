@@ -9,11 +9,9 @@ listed by `tests/unsafe_stays_in_exports.rs`. Depends on `guatiao`
 (`load`), `guatiao-libffi` (the kind tables' mechanism: libffi built from
 C), `guatiao-bridge` (kind descriptions and configuration files) and `guatiao-serde` (`json`,
 `toml`). The network features depend on coqui-net-acl, coqui-peer and
-coqui-peer-tls: coqui-net-acl at `=0.0.0-alpha.0`, coqui-peer and coqui-peer-tls at
-`=0.0.0-alpha.1`; `tcp` also on coqui-peer-psk, a git dependency. Until the coqui
-crates are released the workspace patches coqui-peer-tls, coqui-peer and
-coqui-net-acl to git revisions (`[patch.crates-io]` in the root `Cargo.toml`);
-a project building with `tls` needs the same patch (README).
+coqui-peer-tls, `tcp` also on coqui-peer-psk: git dependencies until the coqui
+crates are released. A project naming one of them itself names it at the same
+revision.
 
 **Not publishable yet.** `ws` and `webtransport` take their channels from
 [coqui-transport-web](https://github.com/Boriken-Dev/coqui-transport-web), a git dependency

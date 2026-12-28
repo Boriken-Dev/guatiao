@@ -68,18 +68,10 @@ guatiao-source-remote = { version = "=0.0.0-alpha.1", features = ["tcp"] }
 until it is released, which keeps this crate from being published to
 crates.io before then.
 
-Until the coqui crates are released, `tls` (and so `ws`' `wss://` and
-`webtransport`) builds against coqui-peer-tls, coqui-peer and coqui-net-acl
-by git revision, and `tcp` against coqui-peer-psk, which is itself a git
-dependency. A project depending on this crate with `tls` adds the patch the
-workspace manifest holds:
-
-```toml
-[patch.crates-io]
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "427daf8d130e2a55fc9288c7953bab79ab0b13cc" }
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "0af42bb803bf8f8f3e1c3fa96be05e44f8436429" }
-coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "c8e7f7c1c566ba050df36277711c369c40f64514" }
-```
+The network features' coqui-net-acl, coqui-peer, coqui-peer-tls and
+coqui-peer-psk are git dependencies until the coqui crates are released. A
+project that names one of them itself names it at the same revision, or its
+build holds two copies.
 
 Kind tables are built at run time through `guatiao-libffi` (libffi, built
 from C).

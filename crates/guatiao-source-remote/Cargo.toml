@@ -99,17 +99,18 @@ anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037
 # The pre-shared key's proofs, byte for byte this crate's: HMAC-SHA256 over a
 # label and both nonces, compared in constant time. A git dependency until the
 # coqui family is released, which keeps this crate from publishing.
-coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "c1de0dfcaa14955e9fc92cb9ebade417963914bb", optional = true }
+coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "15c3af1e233d332575c43affe25471f91db4b4a6", optional = true }
 # The digest a required token is compared by. RustCrypto, pure Rust.
 sha2 = { version = "0.10", optional = true }
 # The handshake's nonces.
 getrandom = { version = "0.3", optional = true }
-# Admission by ordered permit/deny rules, before anything is read.
-coqui-net-acl = { version = "=0.0.0-alpha.0", optional = true, features = ["serde"] }
+# Admission by ordered permit/deny rules, before anything is read. This one and the two below are git dependencies
+# until the coqui family is released.
+coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "c8e7f7c1c566ba050df36277711c369c40f64514", optional = true, features = ["serde"] }
 # Peer ids, the trust store and the sans-IO handshake driver.
-coqui-peer = { version = "=0.0.0-alpha.1", optional = true }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b", optional = true }
 # Mutual TLS: identities, pinned and stored trust, the TLS policy.
-coqui-peer-tls = { version = "=0.0.0-alpha.1", optional = true, features = ["generate", "serde", "acl"] }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "c3d665a5821a415fb6d83a488282bab2baca1e9a", optional = true, features = ["generate", "serde", "acl"] }
 # The TLS state the link's threads share; coqui-peer-tls's version.
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std"] }
 # QUIC (the `quic` feature): quinn with rustls on ring, and the runtime
@@ -121,7 +122,7 @@ memmap2 = { version = "0.9", optional = true }
 # WebSocket and WebTransport channels (features `ws`, `webtransport`).
 # A git dependency until coqui-transport-web is released: it keeps this crate
 # from publishing.
-coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "171a3ac9d6c680560f0af0082e51e0b2db6741ce", optional = true }
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614", optional = true }
 # The error of coqui-transport-web's builders, at the revision it builds with.
 coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63", optional = true }
 # The URLs coqui-transport-web's dialers take.
@@ -154,8 +155,8 @@ shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 serde_json = "1"
 # The secure level's tests: a client that presents a certificate it holds
 # no key for, written against rustls itself.
-coqui-peer = "=0.0.0-alpha.1"
-coqui-peer-tls = { version = "=0.0.0-alpha.1", features = ["generate"] }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "51447094f485bf2a715939d76c6d8c3d1cddaa9b" }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "c3d665a5821a415fb6d83a488282bab2baca1e9a", features = ["generate"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 # The QUIC tests' own clients (an impostor, a server agreeing no protocol).
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
