@@ -2950,15 +2950,31 @@ FormFieldSlot formFieldSlot({
 ) {
   final found = model._memberOf(path, at, key);
   if (found == null) return null;
+  // A part drawn as the field's value says what the field takes.
+  final state = model._parts[memberPath(path, key)];
+  final part = state == null || state.beside ? null : state.compiled;
   final required =
       found.required &&
       !model._nullWhenUnset(
         true,
-        found.node,
+        part?.scope.schemaJson ?? found.node,
         found.schema,
         found.part?.scope.schemaJson,
       );
   return (schema: found.schema, required: required, partId: found.partId);
+}
+
+/// Whether the field [key] of [arm], the chosen arm of the variant at
+/// [path], must hold a value, as [memberAt] says of a member.
+bool armRequiredAt(FormModel model, String path, VariantArm arm, String key) {
+  final node = (arm.schema.node['properties'] as Map)[key] as Map;
+  return arm.schema.requiredKeys.contains(key) &&
+      !model._nullWhenUnset(
+        true,
+        node.cast<String, Object?>(),
+        arm.schema.member(key)!,
+        model._rootOf(memberPath(path, key)).$1.schemaJson,
+      );
 }
 
 /// The part the field at [path] of [model] has, and its schema while it

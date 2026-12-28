@@ -319,8 +319,7 @@ configuration.
   field whose schema takes `null` and gives no `default` is written as `null`
   while it holds nothing, in an object the value holds (none is made for it);
   text typed there that did not read is left out. The view draws such a field
-  as one that may be left unset, without the required mark (a variant arm's
-  field keeps the mark);
+  as one that may be left unset, without the required mark;
   `shownValue({issues, placeholder})`
   the same without hidden fields at any depth (a hidden secret held since
   the start and untouched stays, as leaving it out would remove it);

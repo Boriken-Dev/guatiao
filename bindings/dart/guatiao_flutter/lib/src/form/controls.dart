@@ -1541,7 +1541,7 @@ class _VariantChoice extends StatelessWidget {
               relative,
               control.scopeSchema,
             ),
-            required: arm.schema.requiredKeys.contains(key),
+            required: armRequiredAt(model, path, arm, key),
           ),
         );
       }

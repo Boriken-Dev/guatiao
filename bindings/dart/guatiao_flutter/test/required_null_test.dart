@@ -3,10 +3,32 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guatiao_flutter/guatiao_flutter.dart';
 
 import 'harness.dart';
 
 const none = {'type': 'null'};
+
+const mode = {
+  'anyOf': [
+    {
+      'type': 'string',
+      'enum': ['a', 'b'],
+    },
+    none,
+  ],
+};
+
+/// What the dropdown at [path] shows chosen.
+Finder shownIn(String path, String text) =>
+    find.descendant(of: field(path), matching: find.text(text));
+
+Future<void> pick(WidgetTester tester, String path, String choice) async {
+  await tester.tap(field(path));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(choice).last);
+  await tester.pumpAndSettle();
+}
 
 /// Fields the schema requires and lets be null, one of each kind.
 final nullable = <String, Map<String, Object?>>{
@@ -146,7 +168,7 @@ void main() {
     });
   });
 
-  testWidgets('a field of a variant arm is written as null', (tester) async {
+  testWidgets('a field of a variant arm may be left unset', (tester) async {
     final model = await show(
       tester,
       obj({
@@ -157,25 +179,68 @@ void main() {
             {
               ...obj({
                 'kind': {'const': 'token'},
+                'id': {'type': 'string'},
                 'note': {
                   'type': ['string', 'null'],
                 },
+                'mode': mode,
               }),
-              'required': ['kind', 'note'],
+              'required': ['kind', 'id', 'note', 'mode'],
             },
           ],
         },
       }),
       value: {
-        'auth': {'kind': 'token'},
+        'auth': {'kind': 'token', 'id': 'i'},
       },
     );
 
     const written = {
-      'auth': {'kind': 'token', 'note': null},
+      'auth': {'kind': 'token', 'id': 'i', 'note': null, 'mode': null},
     };
     expect(model.value(), written);
     expect(model.check(), isEmpty);
+    // `id` takes no null, and is the one field asked for.
+    expect(find.textContaining('(required)'), findsOneWidget);
+    expect(find.text('Id (required)'), findsOneWidget);
+    expect(shownIn('auth.mode', 'Not set'), findsWidgets);
+
+    await pick(tester, 'auth.mode', 'a');
+    expect((model.value()['auth'] as Map)['mode'], 'a');
+    await pick(tester, 'auth.mode', 'Not set');
+    expect(model.value(), written);
+  });
+
+  testWidgets('a field of a union arm may be left unset', (tester) async {
+    final model = await show(
+      tester,
+      obj({
+        'proxy': {
+          'anyOf': [
+            {
+              'type': 'string',
+              'enum': ['off'],
+            },
+            {
+              ...obj({'via': mode}),
+              'required': ['via'],
+            },
+          ],
+        },
+      }),
+      value: {'proxy': <String, Object?>{}},
+    );
+
+    const written = {
+      'proxy': {'via': null},
+    };
+    expect(model.value(), written);
+    expect(find.textContaining('(required)'), findsNothing);
+    expect(shownIn('proxy.via', 'Not set'), findsWidgets);
+
+    await pick(tester, 'proxy.via', 'b');
+    await pick(tester, 'proxy.via', 'Not set');
+    expect(model.value(), written);
   });
 
   testWidgets('no object is made to hold a null', (tester) async {
@@ -258,5 +323,30 @@ void main() {
 
     expect(model.value(), isEmpty);
     expect(model.check().keys, ['plain']);
+  });
+
+  testWidgets('a part says whether its field may be left unset', (
+    tester,
+  ) async {
+    final required = <String, bool>{};
+    final model = await show(
+      tester,
+      {
+        ...obj({
+          'cfg': {
+            'type': ['object', 'null'],
+          },
+        }),
+        'required': ['cfg'],
+      },
+      partFor: (slot) => FormPartReady('p', schema: const {'type': 'object'}),
+      fieldBuilder: (context, slot, standard) {
+        required[slot.path] = slot.required;
+        return standard;
+      },
+    );
+
+    expect(model.check().keys, ['cfg']);
+    expect(required, {'cfg': true});
   });
 }
