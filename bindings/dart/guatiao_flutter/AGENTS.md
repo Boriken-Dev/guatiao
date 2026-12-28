@@ -157,7 +157,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `details` a second line under a value's label (a chip's tooltip in a
   list).
 - `FormFieldSlot`: `model`, `path`, `schema`, `hints`, `required`,
-  `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's),
+  `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's, and
+  for a title the schema does not give, the member's name),
   `problem`, `note`, `sensitive`; `format` (its entries' for a list),
   `widget`, `isHeld`, `value` and `text` (`null` when `sensitive`: a secret,
   or a field with one in it, says only that something is held), `setValue`,
@@ -370,7 +371,7 @@ configuration.
 - `partsChanged()` asks for every shown field's part again.
 - `close()` releases the value, the schemas, and what parts compiled and
   kept (wiping what was typed for an `id` not chosen); `dispose()` closes
-  and disposes.
+  and disposes. A view of the model may leave the tree afterwards.
 
 ### Parts: a field whose schema depends on another
 
@@ -478,9 +479,18 @@ another; which settings those are is known once the provider is chosen.
   `required`, `items`, `properties`, `additionalProperties`,
   `propertyNames` (an `enum`, a `const` or a `oneOf` of `const`s, with their
   labels: a map's `form-add-<path>` is then a dropdown of the names not used
-  yet, picking one adds its entry, and it is gone once all are used),
+  yet, picking one adds its entry and takes the focus to it, at its first
+  control, and the dropdown is gone once all are used),
   `x-sensitive`/`writeOnly`, `readOnly`, `deprecated`, `contentEncoding`,
   `contentMediaType`, `x-section`, `x-order`, `x-advanced`.
+- A member without a `title` is called by its property's name, written for
+  a person (`lend_seconds` and `lendSeconds` as "Lend seconds", `serverURL`
+  as "Server URL"), wherever a title is used: labels, headings, dialogs,
+  semantics, "Add to …", removal and `FormFieldSlot.title`.
+  `FormWords.textOf` comes first, and `FieldSchema.title` stays what the
+  schema says. An entry of a list or a map is no member: it is called by
+  its list and position, or by its key. A `title` is still the better thing
+  to give.
 - A `deprecated` field is shown while it holds something other than `null`,
   is required, is held by a host or was written in this form (emptying it
   does not take it away under the person's hands), its title marked by

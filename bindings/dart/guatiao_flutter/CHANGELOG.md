@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A name picked in a map with fixed names takes the focus to its entry, not
+  only the last one; with others left it stayed on the choice.
+- A form may leave the tree after its model was disposed: a list of choices,
+  which draws no box, threw "the model is closed".
+- A field without a `title` had no label at all. A member is called by its
+  property's name, written for a person (`lend_seconds` as "Lend seconds");
+  `FormWords.textOf` still comes first. A `title` is still the better thing
+  to give.
 - The suggestions under a box are listed by their labels (`x-enum-labels`,
   `FieldChoices.labels`) when none has a detail, as they are when one has;
   they showed the values themselves.

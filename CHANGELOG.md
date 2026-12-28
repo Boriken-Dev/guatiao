@@ -3127,6 +3127,10 @@ write now.
   as a secret is. A described text equal to the placeholder is still a text.
 - `guatiao_flutter` marks a required field with `choicesFor` or `examples` as
   required.
+- `guatiao_flutter` calls a member without a `title` by its property's name,
+  written for a person, where it had no label; takes the focus to the entry
+  of every name picked in a map with fixed names; and no longer throws when
+  a form leaves the tree after its model was disposed.
 - **A kind's argument may be written `_name`**, as a default body that does
   not use it writes it: `#[guatiao::kind]` generated names rustc warned
   about (`non_snake_case`). Its description says `name`.

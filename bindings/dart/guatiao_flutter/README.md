@@ -59,7 +59,8 @@ is shown with, and the value being filled in kept as a guatiao value.
   arm, one-or-many `anyOf` unions drawn as a list control (an edited
   one-entry list becomes the value itself; an untouched held list stays as
   it is), lists and maps of values or of groups, nested groups. A map whose
-  schema names every key (`propertyNames`) offers those not used yet.
+  schema names every key (`propertyNames`) offers those not used yet, and
+  the focus goes to the entry of the one picked.
 - **Secrets**: a sensitive writable field is a password field with a reveal
   toggle for what is typed in it; a sensitive read-only one is masked, with
   a reveal toggle and a copy action; sensitive lists mask every held entry.
@@ -83,6 +84,9 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **The app's words**: every text the form draws or answers comes from a
   `FormWords`, English by default, which an app subclasses for its own
   language and its own titles, help, units and placeholders per field.
+- **Field names**: a field is called by its schema's `title`, and without
+  one by its property's name written for a person (`lend_seconds` as "Lend
+  seconds"). A title is still the better thing to give.
 - **The app's drawing**: `fieldBuilder` wraps or replaces any field's
   control, given a `FormFieldSlot` that reads and sets its value; `frame`
   draws every field's title, help, note and problem around a bare control,
