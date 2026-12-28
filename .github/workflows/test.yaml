@@ -839,9 +839,11 @@ jobs:
               print(p, sorted(files))
               # The entry the manifest names: guatiao-remote's sits under dist/guatiao-remote/src/.
               entry = json.load(open(f"{p}/package.json"))["exports"]["."]
-              for need in ("AGENTS.md", "README.md", "LICENSE", "package.json", entry["import"][2:], entry["types"][2:]):
+              # The module a page loads, committed outside dist/.
+              web = ("web/wire.mjs", "web/wire.d.mts") if p == "guatiao" else ()
+              for need in ("AGENTS.md", "README.md", "LICENSE", "package.json", entry["import"][2:], entry["types"][2:], *web):
                   assert need in files, f"{p}: {need} does not ship"
-              stray = [f for f in files if not (f.startswith("dist/") or f in ("AGENTS.md", "README.md", "LICENSE", "package.json"))]
+              stray = [f for f in files if not (f.startswith("dist/") or f in ("AGENTS.md", "README.md", "LICENSE", "package.json", *web))]
               assert not stray, f"{p} ships what it should not: {stray}"
               assert not any(".local." in f for f in files), f"{p}: a .local file ships"
           EOF
