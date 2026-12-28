@@ -21,8 +21,9 @@ const bool onWeb = true;
 
 /// Serves the module `GUATIAO_WASM` names (default the application
 /// library's release build) at `/module.wasm`, with the header a page on
-/// another port fetches it with; answers each list of path parts sent on
-/// the channel with that repository file's text.
+/// another port fetches it with; `/page.wasm` answers 200 with an HTML
+/// page, `/broken.wasm` 500 and any other path 404. Answers each list of
+/// path parts sent on the channel with that repository file's text.
 const String _machine = r'''
 import 'dart:convert';
 import 'dart:io';
@@ -44,6 +45,11 @@ Future<void> hybridMain(StreamChannel channel) async {
     if (request.uri.path == '/module.wasm' && module.existsSync()) {
       request.response.headers.contentType = ContentType('application', 'wasm');
       request.response.add(module.readAsBytesSync());
+    } else if (request.uri.path == '/page.wasm') {
+      request.response.headers.contentType = ContentType.html;
+      request.response.write('<!DOCTYPE html><title>app</title>');
+    } else if (request.uri.path == '/broken.wasm') {
+      request.response.statusCode = 500;
     } else {
       request.response.statusCode = 404;
     }

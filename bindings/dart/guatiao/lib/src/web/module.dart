@@ -53,6 +53,20 @@ const int allocSize = 4 + 4 * wordSize + 4;
 /// `sizeof(guatiao_str)` and `sizeof(guatiao_bytes)`.
 const int viewSize = 2 * wordSize;
 
+/// Whether [data] starts as every WebAssembly module does, `\0asm`.
+bool _beginsAsModule(Uint8List data) =>
+    data.length >= 4 &&
+    data[0] == 0x00 &&
+    data[1] == 0x61 &&
+    data[2] == 0x73 &&
+    data[3] == 0x6d;
+
+/// How a page comes by its module, told by each error that found none.
+const String _howToGetOne =
+    '`dart run guatiao_intake:web`, run in the folder of an application with '
+    'package:guatiao_intake, writes the module as web/guatiao_intake.wasm; '
+    'an application may also serve a module of its own';
+
 @JS('WebAssembly.instantiate')
 external JSPromise<JSObject> _instantiate(JSUint8Array bytes, JSObject imports);
 
@@ -132,6 +146,19 @@ final class WasmModule {
 
   static Future<WasmModule> fromBytes(List<int> bytes, String source) async {
     final data = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    // Checked here, since the browser's compile error does not say that a
+    // server answered a missing file with a page of its own.
+    if (!_beginsAsModule(data)) {
+      final html = data.isNotEmpty && data.first == 0x3c; // '<'
+      final came = html
+          ? 'it is an HTML page, which some servers answer a missing file with'
+          : 'it does not begin with 00 61 73 6d';
+      throw ArgumentError.value(
+        source,
+        'module',
+        'is not a WebAssembly module: $came. $_howToGetOne',
+      );
+    }
     final JSObject result;
     try {
       result = await _instantiate(data.toJS, JSObject()).toDart;
@@ -165,7 +192,14 @@ final class WasmModule {
     final response = await _fetch(url.toString().toJS).toDart;
     if (!response.getProperty<JSBoolean>('ok'.toJS).toDart) {
       final status = response.getProperty<JSNumber>('status'.toJS).toDartInt;
-      throw ArgumentError.value('$url', 'url', 'answered HTTP $status');
+      throw ArgumentError.value(
+        '$url',
+        'url',
+        status == 404
+            ? 'answered HTTP 404: the module is not at this address. '
+                  '$_howToGetOne'
+            : 'answered HTTP $status',
+      );
     }
     final buffer = await response
         .callMethod<JSPromise<JSArrayBuffer>>('arrayBuffer'.toJS)

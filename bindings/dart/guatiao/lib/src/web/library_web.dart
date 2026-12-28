@@ -34,7 +34,9 @@ const Map<String, String> _probe = <String, String>{
 
 /// Fetches the module at [url] (relative to the page) and makes it the
 /// one every surface uses. Throws [StateError] when one is loaded
-/// already, [ArgumentError] when [url] answers no guatiao module.
+/// already, [ArgumentError] when [url] answers no guatiao module. A 404,
+/// or an answer that is no WebAssembly, is told with the command that
+/// builds the module.
 Future<void> loadModule(Uri url) async {
   _refuseSecond();
   await WasmModule.fromUrl(url);

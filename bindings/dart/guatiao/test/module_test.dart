@@ -85,6 +85,84 @@ void main() {
     expect(fresh.toDart(), {'b': 2});
   });
 
+  group('where there is no module', () {
+    setUp(forgetLibraries);
+    tearDown(() async => loadModule(await moduleUrl()));
+
+    Matcher refusal(Object message) =>
+        isA<ArgumentError>().having((e) => e.message, 'message', message);
+
+    final howToGetOne = allOf(
+      contains('dart run guatiao_intake:web'),
+      contains('web/guatiao_intake.wasm'),
+      contains('a module of its own'),
+    );
+
+    test('a 404 says so and how the module is built', () async {
+      final url = (await moduleUrl()).resolve('missing.wasm');
+      await expectLater(
+        loadModule(url),
+        throwsA(
+          allOf(
+            refusal(
+              allOf(
+                contains('HTTP 404'),
+                contains('not at this address'),
+                howToGetOne,
+              ),
+            ),
+            isA<ArgumentError>().having(
+              (e) => e.invalidValue,
+              'invalidValue',
+              '$url',
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('another status is told by its number alone', () async {
+      await expectLater(
+        loadModule((await moduleUrl()).resolve('broken.wasm')),
+        throwsA(refusal('answered HTTP 500')),
+      );
+    });
+
+    test('a page answered in place of the module is named as HTML', () async {
+      await expectLater(
+        loadModule((await moduleUrl()).resolve('page.wasm')),
+        throwsA(refusal(allOf(contains('an HTML page'), howToGetOne))),
+      );
+    });
+
+    test('bytes that do not begin as a module does are refused', () async {
+      await expectLater(
+        loadModuleBytes('<html></html>'.codeUnits),
+        throwsA(refusal(allOf(contains('an HTML page'), howToGetOne))),
+      );
+      // Nothing, part of the magic number, and another file's start.
+      for (final bytes in const [
+        <int>[],
+        [0, 0x61, 0x73],
+        [0x1f, 0x8b, 8, 0, 0, 0, 0, 0],
+      ]) {
+        await expectLater(
+          loadModuleBytes(bytes),
+          throwsA(
+            refusal(
+              allOf(
+                contains('00 61 73 6d'),
+                isNot(contains('HTML')),
+                howToGetOne,
+              ),
+            ),
+          ),
+          reason: '$bytes',
+        );
+      }
+    });
+  });
+
   test('a module that is no guatiao module is refused', () async {
     forgetLibraries();
     addTearDown(() async => loadModule(await moduleUrl()));
