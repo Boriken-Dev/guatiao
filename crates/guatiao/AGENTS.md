@@ -514,7 +514,9 @@ visible), an absent node `absent`, an unknown tag `<unknown tag N>`, text, a
 number or a map key that is not UTF-8 `<not utf-8>` (a bad key hides only
 itself), a number outside JSON's grammar `<not a number>`, and a node
 `MAX_DEPTH` (128) levels below the root `...`; none fails. Placeholders are
-bare, never quoted. `Debug` stays tag-only. C: `guatiao_value_display(value,
+bare, never quoted. `Debug` stays tag-only, also inside a type that holds a
+value, so a test that searches `{:?}` for a secret always passes: search the
+`Dump` or this text. C: `guatiao_value_display(value,
 alloc, out)` writes a string value; `GUATIAO_ERR_NULL` for a null `value` or
 `out`, `GUATIAO_ERR_ALLOC` for a null or unusable allocator or when it refuses
 the string. The text is in `docs/encodings.md`, "A value's display text".

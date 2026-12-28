@@ -121,6 +121,11 @@ pub union Payload {
 ///
 /// Read the tag first, then the arm it selects. A tag this build does not
 /// recognise means skip this one value and carry on; it never means stop.
+///
+/// `Debug` shows the tag alone, also inside a type that holds a value: a
+/// test that searches `{:?}` for a secret passes whatever the value holds.
+/// [`Dump`](crate::value::Dump) and `Display` show the contents, with `[sensitive]`
+/// for what lives in memory that is wiped.
 #[repr(C)]
 pub struct Value {
     /// One of the `GUATIAO_*` tag constants.
