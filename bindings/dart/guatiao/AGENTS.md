@@ -174,6 +174,12 @@ final v = Value.fromDart({'host': '10.0.0.1'});
   `StateError`, since every value lives in the loaded module's memory.
   `forgetLibraries()` drops it; a value built in it then throws
   `StateError`. A call before any load throws `LibraryNotFound`.
+- A load that finds no module throws `ArgumentError`. A 404 names `dart run
+  guatiao_intake:web`, which writes one; so does (from either function) an
+  answer not beginning `00 61 73 6d`, saying when it is an HTML page, which
+  a server may answer a missing file with. Another HTTP status is told by
+  its number; a module that exports no guatiao surface is refused as that.
+  A web build succeeds without the module: only the load says.
 - `guatiao_serde` and `guatiao_intake` call the same module, so it must
   carry their surfaces: a missing one is `LibraryNotFound`, a format the
   build left out `UnsupportedError` naming its feature.

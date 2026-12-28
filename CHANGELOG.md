@@ -3117,6 +3117,11 @@ write now.
 
 ### Fixed
 
+- **A Dart or Flutter page whose WebAssembly module is missing says how to
+  build it**: on a 404, or bytes that are no WebAssembly (such as the index
+  page a server answers a missing file with), loading it names `dart run
+  guatiao_intake:web` in place of the bare status or the browser's compile
+  error.
 - **A `oneOf` with `x-variant-tag` is a variant without `"type": "object"`
   too.** It was skipped as a shape not read: validation accepted any value of
   it, `guatiao_intake` found none of its arms' fields, and a

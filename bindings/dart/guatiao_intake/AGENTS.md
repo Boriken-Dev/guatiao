@@ -52,8 +52,9 @@ application's own crate built with it, or for forms
 `library()` answers the module (`WasmModule`), and every `alloc:` is an
 `Address` (package:guatiao/wasm.dart) rather than a `Pointer`.
 
-A web build bundles no library and does not miss the module: build it
-before `flutter build web`, in the application's folder:
+A web build bundles no library and does not miss the module (loading it
+then throws package:guatiao's `ArgumentError`, naming this command): build
+it before `flutter build web`, in the application's folder:
 
 `dart run guatiao_intake:web [-o PATH] [--crate DIR] [--source DIR] [--offline]`
 

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A page whose WebAssembly module is missing says how to build it.** On a
+  404 `loadModule` names `dart run guatiao_intake:web`, and so do it and
+  `loadModuleBytes` for bytes that are no WebAssembly, such as the index page
+  a server answers a missing file with, in place of the browser's compile
+  error.
+
 - **`dart run guatiao:kind` takes a Rust kind that grew by a slot with a type
   of its own or an object** (`fn read(&self, what: Reading, clerk: &dyn
   Clerk)`): it compared each hash in `generations` with one computed from the
