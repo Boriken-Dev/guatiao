@@ -2914,13 +2914,48 @@ String fieldPathIn(FormModel model, String path) => fieldPathOf(
       (owner.isEmpty ? model.schema : model.field(owner))?.isOpenMap ?? false,
 );
 
-/// What the field at [path] is called: the app's title for it, else its
-/// schema's, marked while it is deprecated.
+/// What the field at [path], a member, is called: the app's title for it,
+/// else its schema's, else its property's name written for a person.
+String nameOfField(FormModel model, String path, FieldSchema schema) {
+  final said = model.words.textOf(path, fieldPathIn(model, path), schema);
+  if (said?.title case final title?) return title;
+  if (schema.title.isNotEmpty) return schema.title;
+  return switch (parsePath(path).last) {
+    KeyStep(:final key) => _written(key),
+    PositionStep() => '',
+  };
+}
+
+/// Between the words of a property's name: at `_`, `-` and spaces, and where
+/// a capital starts a word (`lendSeconds`, `HTTPServer`).
+final _wordBreak = RegExp(
+  r'[_\-\s]+|(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll}{2})',
+  unicode: true,
+);
+final _lowerCase = RegExp(r'\p{Ll}', unicode: true);
+final _upperCase = RegExp(r'\p{Lu}', unicode: true);
+
+/// [name] as a person writes it: `lend_seconds` and `lendSeconds` as
+/// `Lend seconds`. An initialism keeps its capitals (`serverURL`, `userIDs`).
+String _written(String name) {
+  final text = [
+    for (final word in name.split(_wordBreak))
+      if (word.isNotEmpty)
+        !word.contains(_lowerCase) || _upperCase.allMatches(word).length > 1
+            ? word
+            : word.toLowerCase(),
+  ].join(' ');
+  // A name of separators alone is shown as it is.
+  if (text.isEmpty) return name;
+  final first = String.fromCharCode(text.runes.first);
+  return '${first.toUpperCase()}${text.substring(first.length)}';
+}
+
+/// [nameOfField], marked while the field is deprecated: what stands over its
+/// control.
 String titleOfField(FormModel model, String path, FieldSchema schema) {
-  final words = model.words;
-  final said = words.textOf(path, fieldPathIn(model, path), schema);
-  final title = said?.title ?? schema.title;
-  return schema.deprecated ? words.deprecatedTitle(title) : title;
+  final name = nameOfField(model, path, schema);
+  return schema.deprecated ? model.words.deprecatedTitle(name) : name;
 }
 
 /// [FormModel.issues] at [path] alone.

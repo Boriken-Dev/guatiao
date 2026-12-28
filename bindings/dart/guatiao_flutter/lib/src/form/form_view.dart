@@ -564,9 +564,9 @@ class _FormContext {
       titleOfField(model, path, schema);
 
   /// What the field at [path] is called: the app's title for it, else its
-  /// schema's.
+  /// schema's, else its property's name written for a person.
   String nameOf(String path, FieldSchema schema) =>
-      textOf(path, schema)?.title ?? schema.title;
+      nameOfField(model, path, schema);
 
   /// How the field at [path] is explained: the app's help for it, else
   /// its schema's `description`.
