@@ -349,7 +349,7 @@ pub(crate) struct FieldPlan {
     /// that writes `None`.
     pub(crate) none: Option<String>,
     /// `#[map(none = null)]` on an `Option<T>`: `None` is written as null,
-    /// and the member is required.
+    /// and the member is required unless it has a `default` too.
     pub(crate) none_is_null: bool,
 }
 
@@ -714,10 +714,17 @@ impl FieldAttrs {
                     "`none = null` writes the member whether or not it is `None`, and \
                      `skip_serializing_if` leaves it out. Remove one.",
                 )
-            } else if default_span.is_some() {
+            } else if matches!(out.default, Some(MapDefault::Expr(_))) {
                 Some(
-                    "`none = null` makes the member required, so an absent key is refused \
-                     and a `default` would never be read. Remove one.",
+                    "`none = null` takes only the bare `default`, with which a missing key \
+                     reads as `None`, as a null does: `default = <expr>` would make it \
+                     something else. Write `#[map(none = null, default)]`, or remove the \
+                     default to require the member.",
+                )
+            } else if default_span.is_some() && out.schema.default.is_some() {
+                Some(
+                    "`#[map(none = null, default)]` already makes `None` this field's \
+                     default, so `#[schema(default = ..)]` names a second one. Remove one.",
                 )
             } else if out.with.is_some() {
                 Some(
@@ -775,14 +782,15 @@ impl FieldAttrs {
                      stored always reads as its `Default`. Remove one.",
                 ));
             }
-            if option_inner(&field.ty).is_some() && out.none.is_none() {
+            if option_inner(&field.ty).is_some() && out.none.is_none() && out.none_null.is_none() {
                 return Err(syn::Error::new_spanned(
                     span,
                     "an `Option` field is already optional: an absent key reads as \
                      `None`, and `None` is written as an absent key, so a default \
                      could never be written back. Make the field a plain `T` to \
-                     give it a default, or write the `None` as text with \
-                     `none = \"...\"`.",
+                     give it a default, write the `None` as text with \
+                     `none = \"...\"`, or write the member always with \
+                     `none = null`.",
                 ));
             }
             if out.schema.default.is_some() {
@@ -1238,6 +1246,16 @@ fn read_rest(field: &FieldPlan, plan: &[FieldPlan]) -> TokenStream {
 fn read_keyed(field: &FieldPlan, read: &TokenStream) -> TokenStream {
     let ty = &field.ty;
     let key = &field.key;
+    // An `Option` reads a stored null as `None`; `none = "text"` reads its own way.
+    let read = if !field.optional() || field.none.is_some() {
+        read.clone()
+    } else if let Some(item) = &field.items {
+        quote! { ::guatiao::__private::from_texts_or_null::<#item> }
+    } else if field.as_text {
+        quote! { ::guatiao::__private::from_text_or_null }
+    } else {
+        quote! { <#ty as ::guatiao::FromValue>::from_value }
+    };
     // `under` is what turns a leaf error into a dotted path: the value
     // being read does not know its own key, so the reader that knows it
     // adds it here, on the way out.
@@ -1251,16 +1269,6 @@ fn read_keyed(field: &FieldPlan, read: &TokenStream) -> TokenStream {
             }
         };
     }
-    // An `Option` reads a stored null as `None`.
-    let read = if !field.optional() {
-        read.clone()
-    } else if let Some(item) = &field.items {
-        quote! { ::guatiao::__private::from_texts_or_null::<#item> }
-    } else if field.as_text {
-        quote! { ::guatiao::__private::from_text_or_null }
-    } else {
-        quote! { <#ty as ::guatiao::FromValue>::from_value }
-    };
     if field.omits_none() {
         quote! {
             match __map.get(#key) {
@@ -1473,10 +1481,14 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
     if let Some(default) = field.default_expr() {
         // The value an absent key reads as is the one the schema declares,
         // so a consumer filling a form starts from what the reader uses.
+        // Beside `none = null` it is `None`: null, however a value is written.
+        let value = if field.none_is_null {
+            quote! { ::core::result::Result::Ok(::guatiao::Value::null()) }
+        } else {
+            quote! { #write(&#default, __alloc) }
+        };
         built = quote! {
-            #built.default_checked(
-                #write(&#default, __alloc),
-            )
+            #built.default_checked(#value)
         };
     }
     if let Some(default) = &a.default {

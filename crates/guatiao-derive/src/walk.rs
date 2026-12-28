@@ -286,7 +286,7 @@ fn seed(field: &FieldPlan) -> TokenStream {
         return quote! { ::guatiao::__private::WithSeed(#with::from_value) };
     }
     if field.as_text {
-        if field.default.is_none()
+        if (field.default.is_none() || field.none_is_null)
             && let Some(inner) = &field.inner
         {
             return quote! { <::guatiao::__private::TextOrNullSeed<#inner>>::new() };

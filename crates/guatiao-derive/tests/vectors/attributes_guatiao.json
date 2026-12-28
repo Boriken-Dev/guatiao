@@ -43,16 +43,43 @@
       "coqui_builder": "pending"
     },
     {
-      "name": "none = null takes no default",
-      "item": "{derive} struct S { #[map(none = null, default)] a: Option<u8> }",
-      "guatiao": {"refuse": "makes the member required"},
-      "coqui_builder": "pending"
+      "name": "none = null beside default is nullable and not required",
+      "item": "{derive} struct S { #[map(none = null, default)] a: Option<u8>, #[map(none = null)] b: Option<u8> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a", "b"], "required": ["b"], "nullable": ["a", "b"], "defaults": {"a": null}}
     },
     {
       "name": "none = null takes no written default",
       "item": "{derive} struct S { #[map(default = Some(1u8), none = null)] a: Option<u8> }",
-      "guatiao": {"refuse": "makes the member required"},
+      "guatiao": {"refuse": "takes only the bare `default`"},
       "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null takes no written default of None either",
+      "item": "{derive} struct S { #[map(none = null, default = None)] a: Option<u8> }",
+      "guatiao": {"refuse": "takes only the bare `default`"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null beside default takes no schema default",
+      "item": "{derive} struct S { #[map(none = null, default)] #[schema(default = Some(3u8))] a: Option<u8> }",
+      "guatiao": {"refuse": "names a second one"},
+      "coqui_builder": "pending"
+    },
+    {
+      "name": "none = null and default under a rename and as_text",
+      "item": "{derive} #[map(rename_all = \"kebab-case\")] struct S { #[map(none = null, default)] read_timeout: Option<u32>, #[map(default, none = null, rename = \"at\", as_text)] from: Option<std::net::Ipv4Addr>, #[map(as_text, none = null, default)] peer_list: Option<Vec<std::net::Ipv4Addr>> }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["read-timeout", "at", "peer-list"], "required": [], "nullable": ["read-timeout", "at", "peer-list"], "defaults": {"read-timeout": null, "at": null, "peer-list": null}}
+    },
+    {
+      "name": "none = null and default under the struct's default",
+      "item": "{derive} #[derive(Default)] #[map(default)] struct S { #[map(none = null, default)] a: Option<u8>, b: u8 }",
+      "guatiao": "accept",
+      "coqui_builder": "pending",
+      "expect": {"kind": "group", "keys": ["a", "b"], "required": [], "nullable": ["a"], "defaults": {"a": null, "b": 0}}
     },
     {
       "name": "none = null beside skip",

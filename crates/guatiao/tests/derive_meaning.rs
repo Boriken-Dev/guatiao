@@ -1298,4 +1298,76 @@ fn own_04_none_null_beside_a_schema_default_an_annotation_only() {
     own_04_none_null_beside_a_schema_default_an_annotation_only::check();
 }
 
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_06_none_null_beside_default_is_nullable_and_not_required {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] struct S { #[map(none = null, default)] a: Option<u8>, #[map(none = null)] b: Option<u8> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a", "b"]);
+        assert_eq!(required(&d), vec!["b"]);
+        assert!(field(&d, "a").is_nullable());
+        assert!(field(&d, "b").is_nullable());
+        assert!(default_of(&d, "a") == vectors::to_value(&json!(null)));
+    }
+}
+
+#[test]
+fn own_06_none_null_beside_default_is_nullable_and_not_required() {
+    own_06_none_null_beside_default_is_nullable_and_not_required::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_10_none_null_and_default_under_a_rename_and_as_text {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] #[map(rename_all = "kebab-case")] struct S { #[map(none = null, default)] read_timeout: Option<u32>, #[map(default, none = null, rename = "at", as_text)] from: Option<std::net::Ipv4Addr>, #[map(as_text, none = null, default)] peer_list: Option<Vec<std::net::Ipv4Addr>> }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["read-timeout", "at", "peer-list"]);
+        assert_eq!(required(&d), Vec::<&str>::new());
+        assert!(field(&d, "read-timeout").is_nullable());
+        assert!(field(&d, "at").is_nullable());
+        assert!(field(&d, "peer-list").is_nullable());
+        assert!(default_of(&d, "at") == vectors::to_value(&json!(null)));
+        assert!(default_of(&d, "peer-list") == vectors::to_value(&json!(null)));
+        assert!(default_of(&d, "read-timeout") == vectors::to_value(&json!(null)));
+    }
+}
+
+#[test]
+fn own_10_none_null_and_default_under_a_rename_and_as_text() {
+    own_10_none_null_and_default_under_a_rename_and_as_text::check();
+}
+
+#[rustfmt::skip]
+#[allow(dead_code, unused)]
+mod own_11_none_null_and_default_under_the_struct_s_default {
+    use super::*;
+
+    #[derive(::guatiao::ToValue, ::guatiao::FromValue, ::guatiao::Schema)] #[derive(Default)] #[map(default)] struct S { #[map(none = null, default)] a: Option<u8>, b: u8 }
+
+    pub fn check() {
+        let d = kind_of::<S>();
+        assert_eq!(kind_name(root(&d).kind()), "group");
+        assert_eq!(keys(&d), vec!["a", "b"]);
+        assert_eq!(required(&d), Vec::<&str>::new());
+        assert!(field(&d, "a").is_nullable());
+        assert!(default_of(&d, "a") == vectors::to_value(&json!(null)));
+        assert!(default_of(&d, "b") == vectors::to_value(&json!(0)));
+    }
+}
+
+#[test]
+fn own_11_none_null_and_default_under_the_struct_s_default() {
+    own_11_none_null_and_default_under_the_struct_s_default::check();
+}
+
 // END GENERATED
