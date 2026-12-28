@@ -146,6 +146,38 @@ void main() {
     });
   });
 
+  testWidgets('a field of a variant arm is written as null', (tester) async {
+    final model = await show(
+      tester,
+      obj({
+        'auth': {
+          'type': 'object',
+          'x-variant-tag': 'kind',
+          'oneOf': [
+            {
+              ...obj({
+                'kind': {'const': 'token'},
+                'note': {
+                  'type': ['string', 'null'],
+                },
+              }),
+              'required': ['kind', 'note'],
+            },
+          ],
+        },
+      }),
+      value: {
+        'auth': {'kind': 'token'},
+      },
+    );
+
+    const written = {
+      'auth': {'kind': 'token', 'note': null},
+    };
+    expect(model.value(), written);
+    expect(model.check(), isEmpty);
+  });
+
   testWidgets('no object is made to hold a null', (tester) async {
     final row = {
       ...obj({
