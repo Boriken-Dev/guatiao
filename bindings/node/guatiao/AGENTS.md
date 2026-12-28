@@ -23,6 +23,7 @@ ships no native code of its own.
 | `guatiao/time` | `PlainDate`, `PlainTime`, `PlainDateTime`, `Span`, instants, exact lengths |
 | `guatiao/wire` | `announce`, `send`, `close`, `Receiver`, `Frame`, `Event`, the refusals |
 | `guatiao/ffi` | for a package over another guatiao library: `openSurface`, `Surface`, memory, `adopt`, `borrow`, `nodeOf`, `withNodes`, `wireToJS`, `jsToWire` |
+| `guatiao/web/wire.mjs` | the wire encoding for a page: `wireToJS`, `jsToWire`, `TapeWriter`, `TapeError`, with no native library and no build step |
 
 JSON, TOML and YAML are the package `guatiao-serde`, forms
 `guatiao-intake`: each over its own library, built on `guatiao/ffi`.
@@ -682,6 +683,51 @@ for (const frame of frames) {
   `limit`: the JSON Schema keyword that refused and its value in the
   schema, a number as its text, `undefined` where it has none). It changes nothing
   the receiver keeps and quotes nothing it was given.
+
+## web/wire.mjs: the wire encoding for a page
+
+`guatiao/web/wire.mjs` reads the wire encoding into plain JavaScript data
+and writes it, as one ES module with its types (`wire.d.mts`) beside it:
+it imports nothing, names nothing of Node, needs no native library and no
+build step, so a page loads the file as it is (copied beside the page, or
+served from `node_modules/guatiao/web/`). It needs a runtime with
+`String.prototype.isWellFormed` and `Object.hasOwn`.
+
+- `wireToJS(data: Uint8Array, { numbers?, maps?, strict? }) -> unknown`:
+  absent is `undefined`, a number as `numbers` says (`'auto'`, the
+  default: a `number` for a fraction or an exponent and for a safe
+  integer, else a `bigint`; `'bigint'`: a `bigint` for every integer;
+  `'text'`: the exact text), bytes a `Uint8Array` copy, a map a plain
+  object (`maps: 'map'`: a `Map`), a key named `__proto__` data. `data` is
+  a `Uint8Array`: wrap an `ArrayBuffer` first. It throws `TapeError` for
+  bytes cut short, bytes after the value, an unknown tag, text that is not
+  UTF-8 and nesting past `MAX_DEPTH` (128), and `TypeError` for another
+  `numbers`.
+- `strict: true`, for bytes no library wrote (a server's, a file's), also
+  refuses a length not in its shortest form or past what remains, a number
+  outside the JSON number grammar, a bool byte other than 0 or 1 and a key
+  repeated. Without it those are not checked: what such bytes read as, or
+  throw, is unspecified.
+- A refusal of bytes names the byte (`... at N`); nesting too deep names
+  none. `TapeError` is an `Error` of this module, not a `GuatiaoError`.
+- `jsToWire(value, { embed?, copyAscii? }) -> Uint8Array`: `undefined`,
+  `null`, booleans, finite numbers and bigints (as their text, `-0` kept),
+  strings, `ArrayBuffer`s and views of one (as bytes), arrays, `Map`s with
+  string keys and plain objects. It throws `TypeError` for anything else (a
+  class instance, a cycle, a lone surrogate, a key that is no string),
+  `RangeError` for a number that is not finite and `TapeError` past
+  `MAX_DEPTH`. `embed(object)` is asked for every object first, and what it
+  answers (the wire bytes of one value, not checked) is written in its
+  place; `copyAscii(text, into, at) -> boolean` is a faster copy of long
+  ASCII text, false and nothing written for anything else.
+- `new TapeWriter(options)`, for bytes of a layout of one's own: `byte(b)`,
+  `leb(n)`, `raw(data)`, `bytes(data)` (behind its length), `text(s)`
+  (likewise), `value(v)` (as `jsToWire`), `done()` (a view of what was
+  written).
+- Also `readNumber(text, numbers)`, `numberTextFor(value)`,
+  `isPlainObject(value)`, `asBytes(value)`, `define(target, key, value)`,
+  and the types `ReadOptions`, `TapeReadOptions`, `WriteOptions`,
+  `CopyAscii`.
 
 ## Secrets
 

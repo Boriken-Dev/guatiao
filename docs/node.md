@@ -486,6 +486,32 @@ from Node's thread that waits for such a thread never returns.
   koffi cannot do inside a call a library is making: describe kinds and
   build libraries at module level.
 
+## A page with no build step: values as bytes
+
+A page that is handed a value's bytes (a file, an HTTP response, a
+message) needs neither a native library nor a compiler. The `guatiao`
+package ships `web/wire.mjs`, the reader and writer of the
+[wire encoding](encodings.md#values-on-the-wire) as one ES module that
+imports nothing, with its types in `web/wire.d.mts`. Copy it beside the
+page, or serve it from `node_modules/guatiao/web/`:
+
+```html
+<script type="module">
+  import { wireToJS } from './wire.mjs';
+
+  const response = await fetch('value.bin');
+  const bytes = await response.arrayBuffer();
+  const value = wireToJS(new Uint8Array(bytes), { strict: true });
+  console.log(value);
+</script>
+```
+
+`strict` refuses everything the encoding refuses, which is what bytes from
+a server need; a refusal throws `TapeError`, naming the byte.
+`jsToWire(data)` writes the other way. A module script is loaded over
+HTTP(S), not from a `file:` page, and the server gives `.mjs` a JavaScript
+content type.
+
 ## A page, or Node, as a client of a server
 
 Calling the providers a `guatiao-remote-server` serves over a WebSocket
