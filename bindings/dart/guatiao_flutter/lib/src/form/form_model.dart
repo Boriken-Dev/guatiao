@@ -1945,19 +1945,40 @@ class FormModel extends ChangeNotifier {
   /// once for a node, and kept with the schema that holds it.
   bool _takesNull(String path, Map<String, Object?> node) {
     final scope = _rootOf(path).$1;
-    return scope.takesNull[node] ??= _askTakesNull(node, scope.schemaJson);
+    return scope.takesNull[node] ??= _admitsNull(node, scope.schemaJson, {});
   }
 
-  /// Asked as a member of an object, since a schema of an object or of no
-  /// declared kind refuses a `null` that is the whole value.
-  bool _askTakesNull(Map<String, Object?> node, Map<String, Object?> root) {
+  /// Whether [node], a schema under [root], takes `null`. The library
+  /// accepts any value where it reads no kind, so a list of types, a `$ref`
+  /// and the schemas of `allOf` and `anyOf` are read here first; [seen]
+  /// holds the references followed to [node].
+  bool _admitsNull(Object? node, Map<String, Object?> root, Set<String> seen) {
+    if (node is! Map) return node == true;
+    bool admits(Object? each) => _admitsNull(each, root, seen);
+    if (node['type'] case final List<Object?> types
+        when !types.contains('null')) {
+      return false;
+    }
+    if (node[r'$ref'] case final Object ref) {
+      if (ref is! String ||
+          seen.contains(ref) ||
+          !_admitsNull(_definition(root, ref), root, {...seen, ref})) {
+        return false;
+      }
+    }
+    if (node['allOf'] case final List<Object?> all when !all.every(admits)) {
+      return false;
+    }
+    if (node['anyOf'] case final List<Object?> arms when !arms.any(admits)) {
+      return false;
+    }
+    // Asked as a member of an object, since a schema of an object or of no
+    // declared kind refuses a `null` that is the whole value.
     debugNullsAsked++;
-    final holder = <String, Object?>{
+    final checked = guatiao.Value.fromDart({
       'type': 'object',
       'properties': {'member': node},
-      for (final defs in const [r'$defs', 'definitions']) defs: ?root[defs],
-    };
-    final checked = guatiao.Value.fromDart(holder);
+    });
     final nothing = guatiao.Value.fromDart(const {'member': null});
     try {
       return guatiao.validate(checked, nothing) == null;
@@ -1965,6 +1986,24 @@ class FormModel extends ChangeNotifier {
       checked.close();
       nothing.close();
     }
+  }
+
+  /// What the local reference [ref] names among [root]'s definitions, or
+  /// `null`.
+  static Object? _definition(Map<String, Object?> root, String ref) {
+    for (final under in const [r'$defs', 'definitions']) {
+      final prefix = '#/$under/';
+      if (!ref.startsWith(prefix)) continue;
+      final name = ref
+          .substring(prefix.length)
+          .replaceAll('~1', '/')
+          .replaceAll('~0', '~');
+      return switch (root[under]) {
+        final Map<Object?, Object?> definitions => definitions[name],
+        _ => null,
+      };
+    }
+    return null;
   }
 
   /// What keeps the value from being saved, by the field's path: text that
@@ -2986,16 +3025,14 @@ FormFieldSlot formFieldSlot({
 
 /// Whether the field [key] of [arm], the chosen arm of the variant at
 /// [path], must hold a value, as [memberAt] says of a member.
-bool armRequiredAt(FormModel model, String path, VariantArm arm, String key) {
-  final node = (arm.schema.node['properties'] as Map)[key] as Map;
-  return arm.schema.requiredKeys.contains(key) &&
-      !model._nullWhenUnset(
-        memberPath(path, key),
-        true,
-        model._nodeOf(node),
-        arm.schema.member(key)!,
-      );
-}
+bool armRequiredAt(FormModel model, String path, VariantArm arm, String key) =>
+    arm.schema.requiredKeys.contains(key) &&
+    !model._nullWhenUnset(
+      memberPath(path, key),
+      true,
+      model._nodeOf((arm.schema.node['properties'] as Map)[key] as Map),
+      arm.schema.member(key)!,
+    );
 
 /// The part the field at [path] of [model] has, and its schema while it
 /// is ready; `null` for an ordinary field. For the view.

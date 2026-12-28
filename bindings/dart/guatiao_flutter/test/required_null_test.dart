@@ -243,6 +243,46 @@ void main() {
     expect(model.value(), written);
   });
 
+  testWidgets('a part\'s member finds the part\'s own definitions', (
+    tester,
+  ) async {
+    final model = await show(
+      tester,
+      {
+        ...obj({
+          'cfg': {'type': 'object'},
+        }),
+        // The record's own `how` is another one, taking no `null`.
+        r'$defs': {
+          'how': {'type': 'string'},
+        },
+      },
+      value: {'cfg': <String, Object?>{}},
+      partFor: (slot) => slot.path == 'cfg'
+          ? FormPartReady(
+              'p',
+              schema: {
+                'type': 'object',
+                r'$defs': {
+                  'how': {
+                    'type': ['string', 'null'],
+                  },
+                },
+                'properties': {
+                  'how': {r'$ref': r'#/$defs/how'},
+                },
+                'required': ['how'],
+              },
+            )
+          : null,
+    );
+
+    expect(model.value(), {
+      'cfg': {'how': null},
+    });
+    expect(find.textContaining('(required)'), findsNothing);
+  });
+
   testWidgets('the library is asked once of each node', (tester) async {
     final row = {
       ...obj({
@@ -422,6 +462,52 @@ void main() {
 
     expect(model.value(), isEmpty);
     expect(model.check().keys, ['plain']);
+  });
+
+  // The validator accepts any value of what it reads no kind of.
+  testWidgets('a reference or a list of types takes null only if it says so', (
+    tester,
+  ) async {
+    final properties = {
+      'name': {r'$ref': r'#/$defs/name'},
+      'note': {r'$ref': r'#/definitions/note'},
+      'both': {
+        'allOf': [
+          {r'$ref': r'#/$defs/name'},
+          {'description': 'd'},
+        ],
+      },
+      'one': {
+        'anyOf': [
+          {r'$ref': r'#/$defs/name'},
+          {r'$ref': r'#/$defs/name'},
+        ],
+      },
+      'either': {
+        'type': ['string', 'integer'],
+      },
+      'gone': {r'$ref': r'#/$defs/gone'},
+      'loop': {r'$ref': r'#/$defs/loop'},
+    };
+    final model = await show(tester, {
+      ...obj(properties),
+      'required': properties.keys.toList(),
+      r'$defs': {
+        'name': {'type': 'string'},
+        'loop': {r'$ref': r'#/$defs/loop'},
+      },
+      'definitions': {
+        'note': {
+          'type': ['string', 'null'],
+        },
+      },
+    });
+
+    expect(model.value(), {'note': null});
+    expect(
+      model.check().keys,
+      unorderedEquals(properties.keys.where((key) => key != 'note')),
+    );
   });
 
   testWidgets('a part says whether its field may be left unset', (
