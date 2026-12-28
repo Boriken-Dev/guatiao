@@ -25,10 +25,17 @@ const _secret = {'type': 'string', 'x-sensitive': true};
 /// What the app's callback was handed.
 final _handed = <String>[];
 
-Future<void> _copy(BuildContext context, String text) async =>
-    _handed.add(text);
+Future<bool> _copy(BuildContext context, String text) async {
+  _handed.add(text);
+  return true;
+}
 
-Future<void> _fail(BuildContext context, String text) async {
+Future<bool> _refuse(BuildContext context, String text) async {
+  _handed.add(text);
+  return false;
+}
+
+Future<bool> _fail(BuildContext context, String text) async {
   _handed.add(text);
   throw StateError('no clipboard today');
 }
@@ -154,6 +161,14 @@ void main() {
     await tester.pump();
     expect(_held(tester), '-secret-text');
     expect(model.read('token'), '-secret-text');
+  });
+
+  testWidgets('a cut the app did not copy leaves the text', (tester) async {
+    await _open(tester, copy: _refuse);
+    expect(_raise(_input(), 'cut'), isTrue);
+    await tester.pump();
+    expect(_handed, hasLength(1));
+    expect(_held(tester), _text);
   });
 
   testWidgets('a cut the app fails to copy leaves the text', (tester) async {

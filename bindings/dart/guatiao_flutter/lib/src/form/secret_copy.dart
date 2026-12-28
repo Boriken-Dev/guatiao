@@ -18,20 +18,21 @@ import 'browser_copies_none.dart'
     if (dart.library.js_interop) 'browser_copies_web.dart';
 
 /// Copies [text], which a person copied or cut out of a secret's field, as
-/// the application wants a secret kept. [context] is the field's.
-typedef CopySecret = Future<void> Function(BuildContext context, String text);
+/// the application wants a secret kept, and answers whether it was copied:
+/// a cut takes the text out on `true` alone. [context] is the field's.
+typedef CopySecret = Future<bool> Function(BuildContext context, String text);
 
 /// Calls [copy] with [text] before returning, as a browser allows the
-/// clipboard only while it handles the person's action, and answers whether
-/// it finished. A failure goes to [FlutterError.onError], without [text].
+/// clipboard only while it handles the person's action, and answers what it
+/// does. A failure is `false` and goes to [FlutterError.onError], without
+/// [text].
 Future<bool> handOverSecret(
   CopySecret copy,
   BuildContext context,
   String text,
 ) async {
   try {
-    await copy(context, text);
-    return true;
+    return await copy(context, text);
   } catch (error, stack) {
     FlutterError.reportError(
       FlutterErrorDetails(

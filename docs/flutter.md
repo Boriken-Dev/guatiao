@@ -264,6 +264,7 @@ IntakeFormView(
   model: model,
   // Call the clipboard before awaiting anything: a browser allows it only
   // while it handles the person's action.
+  // It answers whether the text was copied.
   copySecret: (context, text) => myClipboard.writeSecret(text),
 )
 ```
@@ -271,8 +272,9 @@ IntakeFormView(
 It takes every copy and cut of a secret's box, by the read-only field's copy
 button, the keys, the menu, a screen reader and, in a browser, the input
 element's own events, and a secret's menu then offers cut, copy, paste and
-select all alone. A cut takes the text out once the future completes; when it
-fails, the text stays, nothing reaches the clipboard, and
+select all alone. A cut takes the text out once the app answers `true`; on
+`false` the text stays, and telling the person is the app's part. When the
+future fails, the text stays too, nothing reaches the clipboard, and
 `FlutterError.onError` hears the failure, so keep the secret out of the error.
 In a browser the right-click menu is the browser's own unless the app calls
 `BrowserContextMenu.disableContextMenu()`. What Flutter's engine writes to the

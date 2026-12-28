@@ -201,12 +201,13 @@ final _clipboard = <String>[];
 /// What the app's callback was handed.
 final _handed = <String>[];
 
-Future<void> _copy(BuildContext context, String text) async {
+Future<bool> _copy(BuildContext context, String text) async {
   expect(context.mounted, isTrue);
   _handed.add(text);
+  return true;
 }
 
-Future<void> _fail(BuildContext context, String text) async {
+Future<bool> _fail(BuildContext context, String text) async {
   _handed.add(text);
   throw StateError('no clipboard today');
 }
@@ -578,11 +579,11 @@ void main() {
 
   group('a cut', () {
     final box = _boxes.first;
-    late Completer<void> done;
+    late Completer<bool> done;
 
-    Future<void> slow(BuildContext context, String text) {
+    Future<bool> slow(BuildContext context, String text) {
       _handed.add(text);
-      return (done = Completer<void>()).future;
+      return (done = Completer<bool>()).future;
     }
 
     testWidgets('takes the text out once the app has it, and no sooner', (
@@ -593,10 +594,25 @@ void main() {
       await _press(tester, LogicalKeyboardKey.keyX);
       expect(_handed, ['test-']);
       expect(_textIn(tester, box), 'test-secret-text');
-      done.complete();
+      done.complete(true);
       await tester.pump();
       expect(_textIn(tester, box), 'secret-text');
       expect(model.read('token'), 'secret-text');
+    });
+
+    testWidgets('leaves the text the app says it did not copy', (tester) async {
+      final model = await _open(tester, box, copy: slow);
+      await _select(tester, box, 0, 5);
+      final errors = await _heard(() async {
+        await _press(tester, LogicalKeyboardKey.keyX);
+        done.complete(false);
+        await tester.pump();
+      });
+      expect(_handed, ['test-']);
+      expect(errors, isEmpty, reason: 'a refusal is an answer, no fault');
+      expect(_textIn(tester, box), 'test-secret-text');
+      expect(model.read('token'), 'test-secret-text');
+      expect(_clipboard, isEmpty);
     });
 
     testWidgets('takes only what was selected when it began', (tester) async {
@@ -606,7 +622,7 @@ void main() {
       // Typed after it, and another selection made, while the app copies.
       await tester.enterText(_textOf(box), 'test-secret-text and more');
       await _select(tester, box, 12, 16);
-      done.complete();
+      done.complete(true);
       await tester.pump();
       expect(_textIn(tester, box), 'secret-text and more');
       expect(_handed, ['test-']);
@@ -619,18 +635,18 @@ void main() {
       await _select(tester, box, 5, 11);
       await _press(tester, LogicalKeyboardKey.keyX);
       await tester.enterText(_textOf(box), 'my test-secret-text');
-      done.complete();
+      done.complete(true);
       await tester.pump();
       expect(_textIn(tester, box), 'my test-secret-text');
     });
 
     testWidgets('asked twice takes the text out once', (tester) async {
-      final waiting = <Completer<void>>[];
+      final waiting = <Completer<bool>>[];
       await _open(
         tester,
         box,
         copy: (context, text) {
-          waiting.add(Completer<void>());
+          waiting.add(Completer<bool>());
           return waiting.last.future;
         },
       );
@@ -639,7 +655,7 @@ void main() {
       await _press(tester, LogicalKeyboardKey.keyX);
       await _press(tester, LogicalKeyboardKey.keyX);
       for (final each in waiting) {
-        each.complete();
+        each.complete(true);
       }
       await tester.pump();
       expect(waiting, hasLength(2));
@@ -651,7 +667,7 @@ void main() {
       await _select(tester, box);
       await _press(tester, LogicalKeyboardKey.keyX);
       await tester.pumpWidget(const SizedBox());
-      done.complete();
+      done.complete(true);
       await tester.pump();
       expect(tester.takeException(), isNull);
     });

@@ -242,9 +242,9 @@ class IntakeFormView extends StatefulWidget {
   /// Takes what a person copies or cuts out of a secret's field, in place of
   /// the clipboard: the copy button of a read-only secret and, while one is
   /// revealed, the keys, the menu, a screen reader's actions and a browser's
-  /// own events. A cut takes the text out once it completes, and leaves it
-  /// when it fails, which [FlutterError.onError] hears. Without it a secret
-  /// is copied as any text is.
+  /// own events. A cut takes the text out once it answers `true`, and leaves
+  /// it on `false` and when it fails, which [FlutterError.onError] hears.
+  /// Without it a secret is copied as any text is.
   final CopySecret? copySecret;
 
   /// Draws each field in the app's way, given the form's own control.

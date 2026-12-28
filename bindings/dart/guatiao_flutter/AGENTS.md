@@ -21,7 +21,7 @@ onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
-- `copySecret(context, text)` (`typedef CopySecret = Future<void>
+- `copySecret(context, text)` (`typedef CopySecret = Future<bool>
   Function(BuildContext context, String text)`; `null`, the default, copies
   a secret as any text is) takes every copy and cut of a secret's box in
   place of the clipboard:
@@ -35,8 +35,11 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
     secret is untouched.
   - `context` is the field's. Write the clipboard before awaiting anything: a
     browser allows it only while it handles the person's action.
-  - A cut takes out what was selected when it began, once the future
-    completes, and nothing where the text up to its end has changed since.
+  - It answers whether the text was copied. On `true` a cut takes out what was
+    selected when it began, and nothing where the text up to its end has
+    changed since. On `false` the text stays, and nothing else happens: the
+    app tells the person. A clipboard that reports a refusal as a value has it
+    turned into `false` here, or a cut loses the secret.
   - A future that fails leaves the text, writes nothing to the clipboard and
     goes to `FlutterError.onError` (library `guatiao_flutter`) with the error
     as thrown: keep the secret out of it.
