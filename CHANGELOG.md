@@ -16,7 +16,9 @@ write now.
 
 - `#[map(none = null)]` on an `Option` field writes `None` as null instead of
   leaving the key out. The schema requires the member and lets it be null,
-  and reading refuses a value without it.
+  and reading refuses a value without it. Beside `default`
+  (`#[map(none = null, default)]`) the member is written the same way and may
+  be missing: it reads as `None`, and the schema does not require it.
 - The npm package `guatiao` ships the wire encoding's reader and writer as
   a plain ES module a page loads with no build step and no native library,
   `guatiao/web/wire.mjs`, with its types.

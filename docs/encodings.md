@@ -482,6 +482,19 @@ schema does, whatever default the record itself has. A program that edits
 such a value writes `null` to empty the member and does not remove it. A
 flat store writes no null: see "A value in a flat store".
 
+A member that is always written but may be missing when read
+(`#[map(none = null, default)]`) is written the same way. Its schema is not
+in `required`, its kind takes null, and its `default` is `null`:
+
+```json
+{"type": "object",
+ "properties": {"quota": {"type": ["integer", "null"], "minimum": 0,
+                          "default": null}}}
+```
+
+A reader takes both `null` and a map without the key as nothing, as the
+schema accepts both.
+
 ## Variants told apart by kind
 
 A variant can also store no name at all, when every alternative is a
