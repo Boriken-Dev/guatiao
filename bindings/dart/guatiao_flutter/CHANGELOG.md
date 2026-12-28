@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- In a web page with semantics on, pressing a button in or beside a focused
+  secret's box (reveal, copy, clear, keep, add, a map entry's remove) took the
+  browser's focus from it: what was typed next was lost, or the reveal threw
+  "Null check operator used on a null value" from the web engine. A button
+  that assistive technology focuses before clicking it, as Chrome does,
+  still takes the focus: pressing the field again goes on typing.
 - A variant whose schema gives no `type` threw `NotFound` once an arm with
   fields was chosen; its library now reads it as a variant.
 - A name picked in a map with fixed names takes the focus to its entry, not

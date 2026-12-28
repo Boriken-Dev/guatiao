@@ -3116,6 +3116,13 @@ write now.
 
 ### Fixed
 
+- **A secret's buttons in a Flutter web page with semantics on leave the box
+  the focus.** Pressing reveal in a `guatiao_flutter` form, as with a screen
+  reader on, lost what was typed next or threw "Null check operator used on a
+  null value" from the engine; so did the other buttons in or beside the box
+  (copy, clear, keep, add, remove). A button that assistive technology
+  focuses before clicking it, as Chrome does, still takes the focus:
+  pressing the field again goes on typing.
 - **A Dart or Flutter page whose WebAssembly module is missing says how to
   build it**: on a 404, or bytes that are no WebAssembly (such as the index
   page a server answers a missing file with), loading it names `dart run
