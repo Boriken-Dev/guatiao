@@ -452,6 +452,7 @@ class _TextControlState extends State<_TextControl> {
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync();
     final box = SecretBox(
+      secret: _sensitive,
       copy: _sensitive ? widget.form.copySecret : null,
       builder: (menu, controls) => TextField(
         contextMenuBuilder: menu,
@@ -598,6 +599,7 @@ class _SecretViewState extends State<_SecretView> {
         : _mask;
     if (_controller.text != shown) _controller.text = shown;
     return SecretBox(
+      secret: true,
       copy: widget.form.copySecret,
       builder: (menu, controls) => TextField(
         contextMenuBuilder: menu,
@@ -1213,6 +1215,7 @@ class _PickerState extends State<_Picker> {
                 includeSemantics: false,
                 onKeyEvent: _onKey,
                 child: SecretBox(
+                  secret: widget.secret,
                   copy: widget.secret ? form.copySecret : null,
                   builder: (menu, controls) => TextField(
                     contextMenuBuilder: menu,
@@ -1330,6 +1333,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SecretBox(
+          secret: secret,
           copy: secret ? widget.form.copySecret : null,
           builder: (menu, controls) => TextField(
             contextMenuBuilder: menu,
@@ -2172,6 +2176,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
             padding: const EdgeInsets.only(top: 6),
             child: _Row(
               child: SecretBox(
+                secret: secret,
                 copy: secret ? form.copySecret : null,
                 builder: (menu, controls) => TextField(
                   contextMenuBuilder: menu,
@@ -2761,44 +2766,46 @@ class _MapOfValues extends StatelessWidget {
           Padding(
             key: form.keyAt('form-entry-', path, '-$key'),
             padding: const EdgeInsets.only(bottom: 8),
-            child: _Row(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _detailed(
-                      _keyDetail(form, path, schema, key),
-                      Text(
-                        _keyLabel(form, path, schema, key),
-                        overflow: TextOverflow.ellipsis,
+            child: SecretRow(
+              child: _Row(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _detailed(
+                        _keyDetail(form, path, schema, key),
+                        Text(
+                          _keyLabel(form, path, schema, key),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: _EntryText(
-                      form: form,
-                      path: keyedPath(path, key),
-                      name: _keyLabel(form, path, schema, key),
-                      schema: values,
-                      editable:
-                          editable &&
-                          form.canEdit(keyedPath(path, key), values),
-                      reason: form.unavailable[keyedPath(path, key)],
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: _EntryText(
+                        form: form,
+                        path: keyedPath(path, key),
+                        name: _keyLabel(form, path, schema, key),
+                        schema: values,
+                        editable:
+                            editable &&
+                            form.canEdit(keyedPath(path, key), values),
+                        reason: form.unavailable[keyedPath(path, key)],
+                      ),
                     ),
-                  ),
-                  _AsideButton(
-                    tooltip:
-                        _plain(form.lockReason(keyedPath(path, key))) ??
-                        form.words.remove(_keyLabel(form, path, schema, key)),
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed:
-                        editable &&
-                            form.lockReason(keyedPath(path, key)) == null
-                        ? () => model.removeFromMap(path, key)
-                        : null,
-                  ),
-                ],
+                    _AsideButton(
+                      tooltip:
+                          _plain(form.lockReason(keyedPath(path, key))) ??
+                          form.words.remove(_keyLabel(form, path, schema, key)),
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed:
+                          editable &&
+                              form.lockReason(keyedPath(path, key)) == null
+                          ? () => model.removeFromMap(path, key)
+                          : null,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -2872,6 +2879,7 @@ class _EntryTextState extends State<_EntryText> {
     final held =
         _secret && _controller.text.isEmpty && model.holds(widget.path);
     final box = SecretBox(
+      secret: _secret,
       copy: _secret ? widget.form.copySecret : null,
       builder: (menu, controls) => TextField(
         contextMenuBuilder: menu,

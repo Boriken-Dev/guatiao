@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// Where a person copies out of a secret's box: the application's callback
-/// in place of the clipboard.
+/// A secret's box: where a person copies out of it, the application's callback
+/// takes the place of the clipboard, and in a browser its buttons leave it the
+/// focus.
 library;
 
 import 'dart:async';
+import 'dart:ui' show FlutterView;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show
@@ -46,12 +48,31 @@ Future<bool> handOverSecret(
   }
 }
 
-/// The box of a secret, whose copies and cuts go to [copy]: by the keys,
-/// the menu, a screen reader's actions and, in a browser, the input
-/// element's own events. With [copy] null the box is as Flutter makes it.
-class SecretBox extends StatefulWidget {
-  const SecretBox({required this.copy, required this.builder, super.key});
+/// A row holding a box, which may be a secret's, and a button beside it.
+class SecretRow extends StatelessWidget {
+  const SecretRow({required this.child, super.key});
 
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// A text box, a [secret]'s or not. A secret's copies and cuts go to [copy]:
+/// by the keys, the menu, a screen reader's actions and, in a browser, the
+/// input element's own events; there, pressing a button in the box or in its
+/// [SecretRow] leaves the box the focus. Otherwise it is as Flutter makes it.
+class SecretBox extends StatefulWidget {
+  const SecretBox({
+    required this.secret,
+    required this.copy,
+    required this.builder,
+    super.key,
+  });
+
+  final bool secret;
+
+  /// `null` for a box that is no secret's, and where the app takes no copies.
   final CopySecret? copy;
 
   /// Builds the text field, which takes [menu] as its `contextMenuBuilder`
@@ -71,6 +92,10 @@ class _SecretBoxState extends State<SecretBox> {
 
   _Controls? _controls;
   VoidCallback? _stopHearing;
+  VoidCallback? _stopKeeping;
+
+  /// The view [_stopKeeping] was asked for.
+  FlutterView? _keptIn;
 
   /// How many cuts have taken their text out.
   var _cuts = 0;
@@ -82,15 +107,50 @@ class _SecretBoxState extends State<SecretBox> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keep();
+  }
+
+  @override
   void didUpdateWidget(covariant SecretBox oldWidget) {
     super.didUpdateWidget(oldWidget);
     _hear();
+    _keep();
   }
 
   @override
   void dispose() {
     _stopHearing?.call();
+    _stopKeeping?.call();
     super.dispose();
+  }
+
+  void _keep() {
+    final view = widget.secret ? View.of(context) : null;
+    if (view == _keptIn) return;
+    _stopKeeping?.call();
+    _keptIn = view;
+    _stopKeeping = view == null ? null : keepBrowserFocus(view.viewId, _beside);
+  }
+
+  /// Whether [at], a place in the view's physical pixels, is on the box or
+  /// beside it in its [SecretRow], while the box has the focus.
+  bool _beside(Offset at) {
+    final view = _keptIn;
+    if (view == null || _focused == null) return false;
+    var around = context.findRenderObject();
+    context.visitAncestorElements((element) {
+      if (element.widget is! SecretRow) return true;
+      around = element.findRenderObject();
+      return false;
+    });
+    final box = around;
+    if (box is! RenderBox || !box.hasSize) return false;
+    return Rect.fromPoints(
+      box.localToGlobal(Offset.zero),
+      box.localToGlobal(box.size.bottomRight(Offset.zero)),
+    ).contains(at / view.devicePixelRatio);
   }
 
   void _hear() {
