@@ -408,11 +408,9 @@ class _TextControlState extends State<_TextControl> {
       widget.hints.widget == 'password' ||
       isHeldPath(widget.form.model, widget.path);
 
-  // A secret is never put back in a box: an empty one keeps what is held,
-  // which the model keeps until it is cleared.
-  late final _controller = TextEditingController(
-    text: _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
-  );
+  // Made as the control appears: `dispose` may run once the model is closed,
+  // which nothing made only then could read.
+  late final TextEditingController _controller;
   late final _sync = _TextSync(
     _controller,
     () => _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
@@ -421,6 +419,16 @@ class _TextControlState extends State<_TextControl> {
   // Reveals what is typed in this box and nothing else: a held secret is
   // never in the controller, so there is nothing of it to show.
   var _revealed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A secret is never put back in a box: an empty one keeps what is held,
+    // which the model keeps until it is cleared.
+    _controller = TextEditingController(
+      text: _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
+    );
+  }
 
   @override
   void dispose() {
@@ -1029,7 +1037,9 @@ class _Picker extends StatefulWidget {
 }
 
 class _PickerState extends State<_Picker> {
-  late final _controller = TextEditingController(text: _held());
+  // Made as the control appears, box or none: `dispose` may run once the
+  // model is closed, which nothing made only then could read.
+  late final TextEditingController _controller;
   late final _sync = _TextSync(_controller, _held);
   final _focus = FocusNode();
   final _offer = _OfferNode();
@@ -1047,6 +1057,7 @@ class _PickerState extends State<_Picker> {
   @override
   void initState() {
     super.initState();
+    _controller = TextEditingController(text: _held());
     _focus.addListener(_focusChanged);
   }
 
@@ -1272,7 +1283,7 @@ class _NumberOrWord extends StatefulWidget {
 
 class _NumberOrWordState extends State<_NumberOrWord> {
   late final Object? _word = widget.schema.wordArm!.choices!.first;
-  late final _controller = TextEditingController(text: _boxText());
+  late final TextEditingController _controller;
   late final _sync = _TextSync(_controller, _boxText);
 
   /// Whether the field takes the word: it holds it, or holds `null` where
@@ -1288,6 +1299,14 @@ class _NumberOrWordState extends State<_NumberOrWord> {
     final held = widget.form.model.read(widget.path);
     if (held == null || held == _word) return '';
     return widget.form.model.text(widget.path) ?? '';
+  }
+
+  // The box's text is read as the control appears: `dispose` may run once
+  // the model is closed.
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: _boxText());
   }
 
   @override
@@ -2822,14 +2841,22 @@ class _EntryText extends StatefulWidget {
 class _EntryTextState extends State<_EntryText> {
   // A secret is never put back in a box: an empty one keeps what is held.
   late final bool _secret = widget.schema.sensitive;
-  late final _controller = TextEditingController(
-    text: _secret ? '' : widget.form.model.text(widget.path) ?? '',
-  );
+  late final TextEditingController _controller;
   late final _sync = _TextSync(
     _controller,
     () => _secret ? '' : widget.form.model.text(widget.path) ?? '',
   );
   var _revealed = false;
+
+  // The box's text is read as the control appears: `dispose` may run once
+  // the model is closed.
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: _secret ? '' : widget.form.model.text(widget.path) ?? '',
+    );
+  }
 
   @override
   void dispose() {
