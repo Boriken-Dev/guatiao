@@ -10,8 +10,9 @@ listed by `tests/unsafe_stays_in_exports.rs`. Depends on `guatiao`
 C), `guatiao-bridge` (kind descriptions and configuration files) and `guatiao-serde` (`json`,
 `toml`). The network features depend on coqui-net-acl, coqui-peer and
 coqui-peer-tls, `tcp` also on coqui-peer-psk: git dependencies until the coqui
-crates are released. A project naming one of them itself names it at the same
-revision.
+crates are released. `tcp` and `local` also depend on cabuya (the server's
+handshake seats), a git dependency too. A project naming one of them itself
+names it at the same revision.
 
 **Not publishable yet.** `ws` and `webtransport` take their channels from
 [coqui-transport-web](https://github.com/Boriken-Dev/coqui-transport-web), a git dependency
@@ -135,12 +136,18 @@ Binary `guatiao-remote-server` (`--stdio` | `--listen tcp://ADDR | tls://ADDR | 
 `--token-file PATH`, `--state-dir DIR`, `--identity PATH`, `--hashes-file PATH`,
 `--pin FP`..., `--policy PATH`, `--rdma-device NAME`, `--kinds PATH`... (optional), `--load`,
 `--scan`, `--source PATH[=JSON]`, `--import-search library|path`, `--refresh-ms`, `--max-calls`,
-`--max-frame`, `--max-handshakes N`; `--state-dir DIR --waiting | --accept FP` pair clients and exit).
-At most `--max-handshakes` connections (default 64) are in their handshake
-at once; past it a new one is closed unread. A refused source (denied by
-the access control list, or failing its handshake) is reported at most
-once a minute per address, with how often it was held back (past 1024
-addresses in a minute, a new one goes unreported).
+`--max-frame`, `--max-handshakes N`, `--max-handshakes-of-an-address N`;
+`--state-dir DIR --waiting | --accept FP` pair clients and exit).
+Handshakes are seated by source address (IPv4 address, IPv6 `/64`, or a
+source of its own per local or shared-memory connection) through cabuya's
+`places::Lobby`, at most `--max-handshakes` in all (default 64) and
+`--max-handshakes-of-an-address` from one address (default 32, or the total
+when that is less; a larger one named is refused): a newcomer ends the
+oldest waiting connection of its address when that address is full, else of
+a source holding the most when every seat is taken, reported sparingly. A
+refused source (denied by the access control list, or failing its handshake)
+is reported at most once a minute per address, with how often it was held
+back (past 1024 addresses in a minute, a new one goes unreported).
 `--security` is none on `--stdio`, `local://` and `shm://` (the only one
 they run) and mutual-tls on the network transports unless told; `ws://`
 (loopback unless `--plain-beyond-loopback`) and `rdma://` run none alone,

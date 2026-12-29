@@ -2380,6 +2380,15 @@ write now.
 
 ### Changed
 
+- **`guatiao-remote-server` seats waiting handshakes by source address**
+  (IPv4 address, IPv6 `/64`, or a source of its own per local or
+  shared-memory connection), through cabuya's `places::Lobby`, with
+  `--max-handshakes N` (default 64) in all and
+  `--max-handshakes-of-an-address N` (default 32, never above the total)
+  from one address. A newcomer always gets a seat and ends the oldest
+  waiting connection of its address or of a source holding the most,
+  reported sparingly, so silent connections from one address cannot shut
+  other addresses out.
 - `guatiao_flutter`'s dropdowns show a long label whole, on several lines.
 - `guatiao_flutter`'s advanced fields start unfolded where one of them is set.
 - `guatiao_flutter`'s forms can be gone through with arrows and OK alone, as

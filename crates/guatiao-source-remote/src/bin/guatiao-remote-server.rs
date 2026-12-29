@@ -23,6 +23,10 @@ use front::Front;
 /// Connections in their handshake at once, unless `--max-handshakes` says.
 const MAX_HANDSHAKES: usize = 64;
 
+/// Connections from one address in their handshake at once, unless
+/// `--max-handshakes-of-an-address` says.
+const MAX_HANDSHAKES_OF_AN_ADDRESS: usize = 32;
+
 const USAGE: &str = "\
 guatiao-remote-server (--stdio | --listen URL) [options]
 guatiao-remote-server --state-dir DIR (--waiting | --accept FINGERPRINT)
@@ -88,7 +92,12 @@ guatiao-remote-server --state-dir DIR (--waiting | --accept FINGERPRINT)
   --max-calls N         calls one link may have running at once
   --max-frame N         the largest frame read, in bytes
   --max-handshakes N    connections in their handshake at once (default 64);
-                        past it a new connection is closed unread";
+                        when full, a waiting connection gives way to the
+                        newcomer
+  --max-handshakes-of-an-address N
+                        connections from one address (an IPv6 /64) in their
+                        handshake at once (default 32, at most
+                        --max-handshakes)";
 
 struct Args {
     stdio: bool,
@@ -116,10 +125,16 @@ struct Args {
     max_calls: Option<usize>,
     max_frame: Option<usize>,
     max_handshakes: usize,
+    max_handshakes_of_an_address: usize,
 }
 
 fn parse() -> Result<Args, String> {
-    let mut it = std::env::args().skip(1);
+    parse_from(std::env::args().skip(1))
+}
+
+fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut it = args.into_iter();
+    let mut max_handshakes_of_an_address: Option<usize> = None;
     let mut a = Args {
         stdio: false,
         listen: None,
@@ -146,14 +161,19 @@ fn parse() -> Result<Args, String> {
         max_calls: None,
         max_frame: None,
         max_handshakes: MAX_HANDSHAKES,
+        max_handshakes_of_an_address: MAX_HANDSHAKES_OF_AN_ADDRESS,
     };
-    let need = |it: &mut core::iter::Skip<std::env::Args>, flag: &str| {
+    let need = |it: &mut dyn Iterator<Item = String>, flag: &str| {
         it.next()
             .ok_or_else(|| format!("{flag} needs a value\n\n{USAGE}"))
     };
     let num = |v: String, flag: &str| {
         v.parse::<u64>()
             .map_err(|_| format!("{flag} takes a whole number, not `{v}`"))
+    };
+    let positive = |v: String, flag: &str| match num(v, flag)? {
+        0 => Err(format!("{flag} must be at least 1")),
+        n => usize::try_from(n).map_err(|_| format!("{flag} is too large: {n}")),
     };
     while let Some(flag) = it.next() {
         match flag.as_str() {
@@ -199,15 +219,25 @@ fn parse() -> Result<Args, String> {
             "--max-calls" => a.max_calls = Some(num(need(&mut it, &flag)?, &flag)? as usize),
             "--max-frame" => a.max_frame = Some(num(need(&mut it, &flag)?, &flag)? as usize),
             "--max-handshakes" => {
-                a.max_handshakes = match num(need(&mut it, &flag)?, &flag)? {
-                    0 => return Err(format!("{flag} must be at least 1")),
-                    n => n as usize,
-                };
+                a.max_handshakes = positive(need(&mut it, &flag)?, &flag)?;
+            }
+            "--max-handshakes-of-an-address" => {
+                max_handshakes_of_an_address = Some(positive(need(&mut it, &flag)?, &flag)?);
             }
             "-h" | "--help" => return Err(USAGE.to_string()),
             other => return Err(format!("`{other}` is not an option\n\n{USAGE}")),
         }
     }
+    a.max_handshakes_of_an_address = match max_handshakes_of_an_address {
+        Some(n) if n > a.max_handshakes => {
+            return Err(format!(
+                "--max-handshakes-of-an-address ({n}) cannot exceed --max-handshakes ({})",
+                a.max_handshakes
+            ));
+        }
+        Some(n) => n,
+        None => MAX_HANDSHAKES_OF_AN_ADDRESS.min(a.max_handshakes),
+    };
     if a.waiting || a.accept.is_some() {
         if a.state_dir.is_none() {
             return Err(format!(
@@ -511,8 +541,10 @@ fn run() -> Result<(), String> {
         .split_once("://")
         .ok_or_else(|| format!("--listen takes scheme://address, not `{url}`"))?;
     let _ = address;
+    #[cfg(not(any(feature = "tcp", feature = "local")))]
+    let _ = (a.max_handshakes, a.max_handshakes_of_an_address);
     #[cfg(any(feature = "tcp", feature = "local"))]
-    let front = Front::new(server, a.max_handshakes);
+    let front = Front::new(server, a.max_handshakes, a.max_handshakes_of_an_address);
     let tls = security != Security::None;
     #[cfg(not(feature = "tls"))]
     if tls {
@@ -547,18 +579,37 @@ fn run() -> Result<(), String> {
 }
 
 /// Every listener's connections: a bounded number in their handshake,
-/// refusals reported sparingly.
+/// seated by source address, and refusals reported sparingly.
 #[cfg(any(feature = "tcp", feature = "local"))]
 mod front {
     use alloc::sync::Arc;
-    use core::sync::atomic::{AtomicUsize, Ordering};
+    use core::net::IpAddr;
+    use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
     use core::time::Duration;
     use std::collections::HashMap;
     use std::sync::{Mutex, PoisonError};
     use std::time::Instant;
 
+    use cabuya::places::{Lobby, SeatLimits};
     use guatiao_source_remote::Server;
     use guatiao_source_remote::transport::Connection;
+
+    /// Ends a connection from another thread.
+    type Closer = Arc<dyn Fn() + Send + Sync>;
+
+    /// A seated handshake's state: waiting, finished by its own thread, or
+    /// ended for a newcomer.
+    const WAITING: u8 = 0;
+    const DONE: u8 = 1;
+    const ENDED: u8 = 2;
+
+    /// Whom a waiting handshake is counted for: a network source through
+    /// [`SeatLimits::source`], or a number of its own for a local connection.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Source {
+        Address(IpAddr),
+        Own(u64),
+    }
 
     /// How often one source's refusals are reported.
     const REPORT_EVERY: Duration = Duration::from_secs(60);
@@ -644,27 +695,18 @@ mod front {
     }
 
     /// What every listener hands its connections to: a thread each for the
-    /// handshake, at most `max` at once, and refusals reported sparingly.
+    /// handshake, seated by source address, and refusals reported sparingly.
     pub(super) struct Front {
         pub(super) server: Server,
-        max: usize,
-        running: AtomicUsize,
+        lobby: Lobby<Source>,
+        next_own: AtomicU64,
         /// Refused sources, by address.
         said: Mutex<Throttle>,
-        /// Connections past `max`, and threads that would not start: apart,
-        /// so many sources cannot silence them.
+        /// Waiting connections ended for a newcomer, and threads that would
+        /// not start: apart, so many sources cannot silence them.
         crowded: Mutex<Throttle>,
         /// The listener's own failures.
         failing: Mutex<Failing>,
-    }
-
-    /// A handshake's place, given back when its thread is done.
-    struct Slot(Arc<Front>);
-
-    impl Drop for Slot {
-        fn drop(&mut self) {
-            self.0.running.fetch_sub(1, Ordering::AcqRel);
-        }
     }
 
     /// A peer's words with every `host:port` cut to its host: what a
@@ -692,15 +734,27 @@ mod front {
     }
 
     impl Front {
-        pub(super) fn new(server: Server, max: usize) -> Arc<Front> {
+        pub(super) fn new(server: Server, max: usize, max_of_a_source: usize) -> Arc<Front> {
+            let mut limits = SeatLimits::default();
+            limits.total = max;
+            limits.of_a_source = max_of_a_source;
             Arc::new(Front {
                 server,
-                max,
-                running: AtomicUsize::new(0),
+                lobby: Lobby::new(limits),
+                next_own: AtomicU64::new(0),
                 said: Mutex::new(Throttle::new(REPORT_EVERY)),
                 crowded: Mutex::new(Throttle::new(REPORT_EVERY)),
                 failing: Mutex::new(Failing::new(REPORT_EVERY)),
             })
+        }
+
+        /// The lobby source for `address`, or a unique source when there is no
+        /// network address (local and shared-memory connections).
+        fn source(&self, address: Option<IpAddr>) -> Source {
+            match address {
+                Some(ip) => Source::Address(self.lobby.limits().source(ip)),
+                None => Source::Own(self.next_own.fetch_add(1, Ordering::Relaxed)),
+            }
         }
 
         /// After an accept failed: reports it sparingly, then pauses, longer
@@ -736,33 +790,69 @@ mod front {
             }
         }
 
-        /// Serves `conn` on a thread of its own, or closes it unread when
-        /// `max` handshakes are running.
-        pub(super) fn take(self: &Arc<Self>, conn: Connection) {
-            if self.running.fetch_add(1, Ordering::AcqRel) >= self.max {
-                self.running.fetch_sub(1, Ordering::AcqRel);
-                let peer = conn.peer.clone();
-                drop(conn);
-                self.say(&self.crowded, "handshakes", |quiet| {
-                    let max = self.max;
+        /// Seats `conn` in the handshake lobby and serves it on a thread of
+        /// its own; when the lobby or its source is full, a waiting connection
+        /// gives way to it.
+        pub(super) fn take(self: &Arc<Self>, mut conn: Connection, address: Option<IpAddr>) {
+            let peer = conn.peer.clone();
+            let close: Option<Closer> = conn.closer.take().map(Arc::from);
+            if let Some(close) = &close {
+                let shared = Arc::clone(close);
+                conn.closer = Some(Box::new(move || shared()));
+            }
+            let state = Arc::new(AtomicU8::new(WAITING));
+            let ending = Arc::clone(&state);
+            let front = Arc::clone(self);
+            let ended_peer = peer.clone();
+            let seat = self.lobby.enter(self.source(address), move || {
+                if ending
+                    .compare_exchange(WAITING, ENDED, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return;
+                }
+                if let Some(close) = close {
+                    // Some transports' closers (QUIC, WebSocket, WebTransport
+                    // once their stream is open) wait on the peer, and
+                    // `Lobby::enter` requires `end` not to block.
+                    let fallback = Arc::clone(&close);
+                    if std::thread::Builder::new()
+                        .name("guatiao-remote-close".to_string())
+                        .spawn(move || close())
+                        .is_err()
+                    {
+                        fallback();
+                    }
+                }
+                front.say(&front.crowded, "handshakes", |quiet| {
                     format!(
-                        "at most {max} handshakes run at once: closed {peer} unread{}",
+                        "ended waiting handshake from {ended_peer} for a newcomer{}",
                         since(quiet)
                     )
                 });
-                return;
-            }
-            let slot = Slot(Arc::clone(self));
+            });
+            let front = Arc::clone(self);
             let started = std::thread::Builder::new().spawn(move || {
-                let front = Arc::clone(&slot.0);
-                let peer = conn.peer.clone();
+                if state.load(Ordering::Acquire) == ENDED {
+                    drop(conn);
+                    drop(seat);
+                    return;
+                }
                 let served = front.server.serve(conn);
-                // The handshake is over either way: its place is free.
-                drop(slot);
-                if let Err(e) = served {
-                    front.say(&front.said, &without_port(&peer), |quiet| {
-                        format!("a link from {peer} was refused: {e}{}", since(quiet))
-                    });
+                let evicted = state
+                    .compare_exchange(WAITING, DONE, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err();
+                // The handshake is over either way: its seat is free.
+                drop(seat);
+                match served {
+                    Ok(link) if evicted => link.end(),
+                    Ok(_) => {}
+                    Err(e) if !evicted => {
+                        front.say(&front.said, &without_port(&peer), |quiet| {
+                            format!("a link from {peer} was refused: {e}{}", since(quiet))
+                        });
+                    }
+                    Err(_) => {}
                 }
             });
             if let Err(e) = started {
@@ -858,6 +948,58 @@ mod front {
                 "rdma 192.0.2.1 through mlx5_0"
             );
         }
+
+        #[test]
+        fn sources_group_ipv6_by_64_and_keep_local_connections_apart() {
+            let registry = guatiao::library::Registry::new("test", "0.0");
+            let server = Server::new(
+                registry,
+                guatiao_source_remote::Kinds::new(),
+                guatiao_source_remote::LinkOptions::new(guatiao_source_remote::Trust::Local),
+            );
+            let front = Front::new(server, 64, 32);
+            let addr = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+            assert_eq!(
+                front.source(addr("2001:db8:1:2:3::4")),
+                front.source(addr("2001:db8:1:2:ffff::1"))
+            );
+            assert_ne!(
+                front.source(addr("2001:db8:1:2::1")),
+                front.source(addr("2001:db8:1:3::1"))
+            );
+            assert_eq!(
+                front.source(addr("::ffff:192.0.2.1")),
+                front.source(addr("192.0.2.1"))
+            );
+            assert_ne!(front.source(None), front.source(None));
+        }
+
+        #[cfg(feature = "tcp")]
+        #[test]
+        fn peer_address_reads_network_peers_and_leaves_local_alone() {
+            assert_eq!(
+                super::super::peer_address("tcp 127.0.0.1:7000"),
+                Some("127.0.0.1".parse().unwrap())
+            );
+            assert_eq!(
+                super::super::peer_address("tls [2001:db8:1:2::1]:443"),
+                Some("2001:db8:1:2::1".parse().unwrap())
+            );
+            assert_eq!(
+                super::super::peer_address("quic 192.0.2.5:7000"),
+                Some("192.0.2.5".parse().unwrap())
+            );
+            assert_eq!(
+                super::super::peer_address("https [::1]:8443"),
+                Some("::1".parse().unwrap())
+            );
+            assert_eq!(
+                super::super::peer_address("rdma 192.0.2.1:7000 through mlx5_0"),
+                Some("192.0.2.1".parse().unwrap())
+            );
+            assert_eq!(super::super::peer_address("local /run/guatiao.sock"), None);
+            assert_eq!(super::super::peer_address(r"local \\.\pipe\x"), None);
+        }
     }
 }
 
@@ -906,6 +1048,16 @@ fn trusted_acl(
     })
 }
 
+/// The peer's network address from `Connection::peer` (`"<scheme> <addr>..."`),
+/// when it names one.
+#[cfg(feature = "tcp")]
+fn peer_address(peer: &str) -> Option<core::net::IpAddr> {
+    peer.split_whitespace()
+        .nth(1)
+        .and_then(|word| word.parse::<core::net::SocketAddr>().ok())
+        .map(|addr| addr.ip())
+}
+
 /// Hands every connection `accept` admits to `front`.
 #[cfg(feature = "tcp")]
 fn serve_accepted(
@@ -918,7 +1070,10 @@ fn serve_accepted(
             Ok(accepted) => {
                 front.accepted();
                 match accepted {
-                    Accepted::Connection(conn) => front.take(conn),
+                    Accepted::Connection(conn) => {
+                        let address = peer_address(&conn.peer);
+                        front.take(conn, address);
+                    }
                     Accepted::Refused(peer) => front.denied(peer),
                     _ => {}
                 }
@@ -1262,7 +1417,7 @@ fn serve_local(front: &alloc::sync::Arc<Front>, name: &str) -> Result<(), String
         match listener.accept() {
             Ok(conn) => {
                 front.accepted();
-                front.take(conn);
+                front.take(conn, None);
             }
             Err(e) => front.accept_failed(&e),
         }
@@ -1281,7 +1436,7 @@ fn serve_shm(front: &alloc::sync::Arc<Front>, name: &str) -> Result<(), String> 
         match listener.accept() {
             Ok(conn) => {
                 front.accepted();
-                front.take(conn);
+                front.take(conn, None);
             }
             Err(e) => front.accept_failed(&e),
         }
@@ -1295,5 +1450,55 @@ fn main() -> ExitCode {
             eprintln!("guatiao-remote-server: {why}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::{MAX_HANDSHAKES, MAX_HANDSHAKES_OF_AN_ADDRESS, parse_from};
+
+    fn parse(args: &[&str]) -> Result<super::Args, String> {
+        parse_from(args.iter().map(|s| (*s).to_string()))
+    }
+
+    #[test]
+    fn handshake_bounds_follow_the_defaults_and_refuse_invalid_values() {
+        let a = parse(&["--stdio"]).unwrap();
+        assert_eq!(a.max_handshakes, MAX_HANDSHAKES);
+        assert_eq!(a.max_handshakes_of_an_address, MAX_HANDSHAKES_OF_AN_ADDRESS);
+
+        let a = parse(&["--stdio", "--max-handshakes", "10"]).unwrap();
+        assert_eq!(a.max_handshakes, 10);
+        assert_eq!(a.max_handshakes_of_an_address, 10);
+
+        let a = parse(&["--stdio", "--max-handshakes", "100"]).unwrap();
+        assert_eq!(a.max_handshakes, 100);
+        assert_eq!(a.max_handshakes_of_an_address, MAX_HANDSHAKES_OF_AN_ADDRESS);
+
+        let a = parse(&[
+            "--stdio",
+            "--max-handshakes-of-an-address",
+            "80",
+            "--max-handshakes",
+            "100",
+        ])
+        .unwrap();
+        assert_eq!(a.max_handshakes, 100);
+        assert_eq!(a.max_handshakes_of_an_address, 80);
+
+        assert!(parse(&["--stdio", "--max-handshakes", "0"]).is_err());
+        assert!(parse(&["--stdio", "--max-handshakes-of-an-address", "0"]).is_err());
+        assert!(parse(&["--stdio", "--max-handshakes-of-an-address", "abc"]).is_err());
+        assert!(parse(&["--stdio", "--max-handshakes-of-an-address", "65"]).is_err());
+        assert!(
+            parse(&[
+                "--stdio",
+                "--max-handshakes",
+                "10",
+                "--max-handshakes-of-an-address",
+                "11",
+            ])
+            .is_err()
+        );
     }
 }

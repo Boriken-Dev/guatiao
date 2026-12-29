@@ -329,19 +329,26 @@ serve every provider at its own. `--stdio` serves one link on stdin and
 stdout, for a host that starts it as its child. In Rust, `Server::new`
 over a `Registry` does the same.
 
-Each connection's link handshake runs on a thread of its own, at most
-`--max-handshakes` at once (64 unless told); past it, a new connection is
-closed unread. A transport's own set-up (TLS, QUIC, the WebSocket
-upgrade, shared memory's rings, RDMA's queue pairs) runs there too, never
-on the listener's thread, and within the same handshake time limit (10 s
-unless told): a client that connects and stays silent, on any transport,
-gives up its place then, or as soon as the server ends its links
-(`Server::end_links`). A source the access control list denies, or whose
-handshake fails, is reported at most once a minute per address, the next
-report saying how many were held back; past 1024 addresses in one minute,
-a new one goes unreported. A listener whose accepts keep failing (out of
-file descriptors, say) says so once a minute and pauses between attempts,
-from 5 ms up to a second while the failures last.
+Each connection's link handshake runs on a thread of its own, seated by
+source address (an IPv4 address, an IPv6 `/64` network, or a source of its
+own for each local or shared-memory connection), at most `--max-handshakes`
+at once (64 unless told) and at most `--max-handshakes-of-an-address` from
+one address (32 unless told, or the total when that is less; a larger one
+named is refused). A newcomer always gets a seat: when its address holds its
+limit, the oldest waiting connection from that address is ended; else, when
+every seat is taken, the oldest waiting connection of a source holding the
+most seats is. The server reports the ended peer, sparingly. A transport's
+own set-up (TLS, QUIC, the WebSocket upgrade, shared memory's rings, RDMA's
+queue pairs) runs there too, never on the listener's thread, and within the
+same handshake time limit (10 s unless told): a client that connects and
+stays silent, on any transport, gives up its seat then, or as soon as the
+server ends its links (`Server::end_links`). A source the access control list
+denies, or whose handshake fails, is reported at most once a minute per
+address, the next report saying how many were held back; past 1024
+addresses in one minute, a new one goes unreported. A listener whose
+accepts keep failing (out of file descriptors, say) says so once a minute
+and pauses between attempts, from 5 ms up to a second while the failures
+last.
 
 ## Transports
 

@@ -54,11 +54,11 @@ guatiao-source-remote = { version = "=0.0.0-alpha.1", features = ["tcp"] }
 
 | Flag | Adds | Needed for |
 | --- | --- | --- |
-| `tcp` | `coqui-peer-psk`, `sha2`, `getrandom`, `coqui-net-acl`, `windows-sys` (Windows only) | TCP with no TLS |
+| `tcp` | `coqui-peer-psk`, `sha2`, `getrandom`, `coqui-net-acl`, `cabuya`, `windows-sys` (Windows only) | TCP with no TLS |
 | `tls` | `tcp`, `coqui-peer` (with its `folder`), `coqui-peer-tls`, `rustls` (ring) | TLS 1.3, and 1.2 where a policy allows it: server TLS and mutual TLS (over TCP, `wss://` with `ws`, and WebTransport) |
 | `platform-roots` | `tls`, `rustls-platform-verifier` | a server verified by the operating system's certificate authorities (`roots = "platform"`) |
 | `quic` | `tls`, `quinn`, `tokio` | QUIC, with datagrams |
-| `local` | `interprocess`, `windows-sys` (Windows only) | a Unix socket or a named pipe |
+| `local` | `interprocess`, `cabuya`, `windows-sys` (Windows only) | a Unix socket or a named pipe |
 | `shm` | `local`, `memmap2` | shared memory beside a local connection |
 | `ws` | `tcp`, `coqui-transport-web`, `coqui-peer`, `url` | WebSocket: what a browser page connects to; `ws://` on this machine alone unless named, `wss://` with `tls` |
 | `webtransport` | `tls`, `coqui-transport-web`, `url` | WebTransport: HTTP/3 over QUIC, a page's link with the server's certificate pinned by its hash; mutual TLS, server TLS or no security |
@@ -69,7 +69,8 @@ until it is released, which keeps this crate from being published to
 crates.io before then.
 
 The network features' coqui-net-acl, coqui-peer, coqui-peer-tls and
-coqui-peer-psk are git dependencies until the coqui crates are released. A
+coqui-peer-psk are git dependencies until the coqui crates are released, and
+so is cabuya, which seats the server's handshakes (`tcp`, `local`). A
 project that names one of them itself names it at the same revision, or its
 build holds two copies.
 
