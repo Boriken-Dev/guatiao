@@ -60,6 +60,15 @@ Future<void> buildHook(
 /// environment carries no variable of ours. Cargo's target directory lives in
 /// the hook's shared output directory, so a second build reuses it.
 ///
+/// The output depends on what decides what cargo builds, so that a change to
+/// any of it runs the hook again: the sources in cargo's dep-info; the
+/// manifest of each crate from a path and the root `Cargo.toml` of its
+/// workspace; the `Cargo.lock` of the application's workspace or of the
+/// checkout; `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml` and
+/// `rust-toolchain` where cargo runs, above it and in the application's
+/// workspace root; and `pubspec.yaml`. A file that does not exist yet is not
+/// watched, nor is anything the hook writes in its own output folders.
+///
 /// [environment] is where cargo, rustup's toolchains and the Android NDK
 /// are looked for, and what cargo runs with; the process's own by default
 /// (a hook sees PATH, HOME and the Android variables, not the rest).
@@ -111,13 +120,16 @@ Future<void> buildLibrary(
   final host = _Host(environment ?? Platform.environment);
   final cargo = host.findCargo();
   final linking = host.targetEnvironment(code, triple);
+  final cargoEnv = _cargoEnvironment(host, cargo, linking);
 
   final shared = Directory.fromUri(input.outputDirectoryShared);
   final Directory workDir;
   final List<String> selection;
   final _Ours isOurs;
+  File? appManifest;
+  Directory? checkoutRoot;
   if (appCrate == null) {
-    workDir = _writeWrapper(
+    (workDir, checkoutRoot) = _writeWrapper(
       input.packageName,
       input.packageRoot,
       shared,
@@ -131,6 +143,7 @@ Future<void> buildLibrary(
     isOurs = _named(libName);
   } else {
     final manifest = _manifestOf(appCrate);
+    appManifest = manifest;
     workDir = manifest.parent;
     selection = <String>['--manifest-path', manifest.path];
     isOurs = _builtFrom(manifest);
@@ -138,8 +151,8 @@ Future<void> buildLibrary(
   host.requireTarget(host.findRustc(cargo), triple, workDir);
 
   final (built, manifests) = await _cargo(
-    host,
     cargo,
+    cargoEnv,
     workDir,
     selection: selection,
     triple: triple,
@@ -147,7 +160,6 @@ Future<void> buildLibrary(
       shared.uri.resolve(appCrate == null ? 'target/' : 'app-target/'),
     ),
     offline: offline == true || offline == 'true',
-    linking: linking,
     suffix: _dynamicSuffix(code.targetOS),
     isOurs: isOurs,
     what: appCrate == null ? crate : appCrate.toFilePath(),
@@ -165,13 +177,19 @@ Future<void> buildLibrary(
       file: bundled.uri,
     ),
   );
-  output.dependencies.addAll(<Uri>{
-    // A build script's `rerun-if-changed` may name a directory, which the
-    // runner hashes by its listing only when the URI says it is one.
-    for (final source in {..._depInfo(built), ...manifests})
-      Directory(source).existsSync() ? Uri.directory(source) : Uri.file(source),
+  output.dependencies.addAll(<Uri>[
+    ...await _dependencies(
+      cargo: cargo,
+      cargoEnv: cargoEnv,
+      workDir: workDir,
+      built: built,
+      manifests: manifests,
+      appManifest: appManifest,
+      checkoutRoot: checkoutRoot,
+      excluded: <Directory>[shared, Directory.fromUri(input.outputDirectory)],
+    ),
     input.packageRoot.resolve('pubspec.yaml'),
-  });
+  ]);
 }
 
 /// The Rust target of a WebAssembly module a page loads.
@@ -208,7 +226,7 @@ Future<File> buildWebModule({
   final List<String> selection;
   final _Ours isOurs;
   if (appCrate == null) {
-    from = _writeWrapper(
+    (from, _) = _writeWrapper(
       package,
       packageRoot,
       work,
@@ -227,14 +245,13 @@ Future<File> buildWebModule({
   }
   host.requireTarget(host.findRustc(cargo), _webTriple, from);
   final (built, _) = await _cargo(
-    host,
     cargo,
+    _cargoEnvironment(host, cargo, const <String, String>{}),
     from,
     selection: selection,
     triple: _webTriple,
     targetDir: Directory.fromUri(work.uri.resolve('target/')),
     offline: offline,
-    linking: const <String, String>{},
     suffix: '.wasm',
     isOurs: isOurs,
     what: appCrate == null ? crate : appCrate.toFilePath(),
@@ -256,17 +273,27 @@ _Ours _builtFrom(File manifest) {
       _canonical(artifact['manifest_path'] as String) == wanted;
 }
 
+Map<String, String> _cargoEnvironment(
+  _Host host,
+  File cargo,
+  Map<String, String> linking,
+) => <String, String>{
+  ...host.environment,
+  'PATH': host.pathWith(cargo.parent.path),
+  'CARGO_TERM_COLOR': 'never',
+  ...linking,
+};
+
 /// Runs cargo in [workDir] and answers the library it built, ending in
 /// [suffix], with the manifests of the crates it took from a path.
 Future<(String, Set<String>)> _cargo(
-  _Host host,
   File cargo,
+  Map<String, String> cargoEnv,
   Directory workDir, {
   required List<String> selection,
   required String triple,
   required Directory targetDir,
   required bool offline,
-  required Map<String, String> linking,
   required String suffix,
   required _Ours isOurs,
   required String what,
@@ -290,12 +317,7 @@ Future<(String, Set<String>)> _cargo(
     cargo.path,
     arguments,
     workingDirectory: workDir.path,
-    environment: <String, String>{
-      ...host.environment,
-      'PATH': host.pathWith(cargo.parent.path),
-      'CARGO_TERM_COLOR': 'never',
-      ...linking,
-    },
+    environment: cargoEnv,
     includeParentEnvironment: false,
   );
   final tail = <String>[];
@@ -403,8 +425,9 @@ const String _wrapperName = 'guatiao-hook-build';
 /// or from crates.io, so that `cargo build -p` builds the crate's library
 /// outside any workspace the application sits in. With [threads] it is
 /// itself the library, linking [crate] and guatiao-libffi with `gate`, so
-/// that one file exports both.
-Directory _writeWrapper(
+/// that one file exports both. Answers the wrapper directory and, when
+/// building from a checkout, that checkout's root directory.
+(Directory, Directory?) _writeWrapper(
   String package,
   Uri packageRoot,
   Directory shared,
@@ -509,7 +532,7 @@ Directory _writeWrapper(
       lock.readAsStringSync(),
     );
   }
-  return dir;
+  return (dir, inCheckout ? Directory.fromUri(repository) : null);
 }
 
 void _writeIfChanged(File file, String contents) {
@@ -531,8 +554,159 @@ File _manifestOf(Uri crate) {
   );
 }
 
+const List<String> _settingsFiles = <String>[
+  '.cargo/config.toml',
+  '.cargo/config',
+  'rust-toolchain.toml',
+  'rust-toolchain',
+];
+
+/// What decides what cargo built: its dep-info sources, the manifest of each
+/// crate from a path and the root manifest of that crate's workspace, the
+/// build's `Cargo.lock`, and the cargo and rustup files read from where cargo
+/// ran. Nothing inside [excluded], the hook's own output folders, which it
+/// writes during the build.
+Future<List<Uri>> _dependencies({
+  required File cargo,
+  required Map<String, String> cargoEnv,
+  required Directory workDir,
+  required String built,
+  required Set<String> manifests,
+  required File? appManifest,
+  required Directory? checkoutRoot,
+  required List<Directory> excluded,
+}) async {
+  final outputs = <String>[for (final dir in excluded) _canonical(dir.path)];
+  final found = <String, Uri>{};
+
+  void add(String path, {bool directory = false}) {
+    final canonical = _canonical(path);
+    if (outputs.any((output) => _isUnder(canonical, output))) return;
+    final absolute = File(path).absolute.path;
+    found[canonical] = directory ? Uri.directory(absolute) : Uri.file(absolute);
+  }
+
+  void addExisting(String path) {
+    if (File(path).existsSync()) add(path);
+  }
+
+  final roots = <String>{};
+  Future<Directory> addWorkspace(String manifest) async {
+    final root = File(
+      await _locateWorkspace(cargo, cargoEnv, workDir, manifest),
+    );
+    roots.add(_canonical(root.parent.path));
+    addExisting(root.path);
+    return root.parent;
+  }
+
+  // cargo and rustup look for these in the directory cargo runs in and in
+  // every one above it.
+  void addSettings(Directory start) {
+    var dir = start.absolute;
+    while (true) {
+      for (final name in _settingsFiles) {
+        addExisting(dir.uri.resolve(name).toFilePath());
+      }
+      if (dir.parent.path == dir.path) return;
+      dir = dir.parent;
+    }
+  }
+
+  addSettings(workDir);
+  Directory? lockDir = checkoutRoot;
+  if (appManifest != null) {
+    addExisting(appManifest.path);
+    lockDir = await addWorkspace(appManifest.path);
+    addSettings(lockDir);
+  }
+  if (lockDir != null) {
+    addExisting(lockDir.uri.resolve('Cargo.lock').toFilePath());
+  }
+
+  // A build script's `rerun-if-changed` may name a directory, which the
+  // runner hashes by its listing only when the URI says it is one.
+  for (final source in _depInfo(built)) {
+    add(source, directory: Directory(source).existsSync());
+  }
+
+  for (final manifest in manifests) {
+    addExisting(manifest);
+    final canonical = _canonical(manifest);
+    if (outputs.any((output) => _isUnder(canonical, output))) continue;
+    if (!_inKnownWorkspace(canonical, roots)) await addWorkspace(manifest);
+  }
+
+  return found.values.toList();
+}
+
+/// Whether [manifest]'s workspace is one of [roots]: it lies under one with no
+/// other manifest in between, which could be a workspace of its own.
+bool _inKnownWorkspace(String manifest, Set<String> roots) {
+  var dir = File(manifest).parent;
+  while (!roots.contains(_canonical(dir.path))) {
+    if (dir.parent.path == dir.path) return false;
+    dir = dir.parent;
+    if (!roots.contains(_canonical(dir.path)) &&
+        File.fromUri(dir.uri.resolve('Cargo.toml')).existsSync()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+Future<String> _locateWorkspace(
+  File cargo,
+  Map<String, String> cargoEnv,
+  Directory workDir,
+  String manifestPath,
+) async {
+  final ProcessResult result;
+  try {
+    result = await Process.run(
+      cargo.path,
+      <String>[
+        'locate-project',
+        '--workspace',
+        '--message-format',
+        'plain',
+        '--manifest-path',
+        manifestPath,
+      ],
+      workingDirectory: workDir.path,
+      environment: cargoEnv,
+      includeParentEnvironment: false,
+    );
+  } on ProcessException catch (error) {
+    throw HookFailure(
+      'cargo locate-project could not run for $manifestPath: '
+      '${error.message}',
+    );
+  }
+  final root = '${result.stdout}'.trim();
+  if (result.exitCode != 0 || root.isEmpty) {
+    final words = '${result.stderr}'.trim();
+    throw HookFailure(
+      'cargo locate-project failed for $manifestPath '
+      '(exit ${result.exitCode})'
+      '${words.isEmpty ? '' : ': $words'}',
+    );
+  }
+  return root;
+}
+
+bool _isUnder(String path, String dir) =>
+    path == dir || path.startsWith('$dir${Platform.pathSeparator}');
+
+/// One spelling per file, to compare paths by: cargo may name a file through
+/// a link's target where the hook was given the link.
 String _canonical(String path) {
-  final resolved = File(path).absolute.path;
+  var resolved = File(path).absolute.path;
+  try {
+    resolved = File(resolved).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    // Not there: the path as written.
+  }
   return Platform.isWindows
       ? resolved.replaceAll('/', '\\').toLowerCase()
       : resolved;
