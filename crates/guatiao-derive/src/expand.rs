@@ -240,15 +240,7 @@ fn expand_struct(
                 )?);
             }
             reject_duplicate_keys(&plan)?;
-            if let Some(second) = plan.iter().filter(|f| f.rest).nth(1) {
-                return Err(syn::Error::new(
-                    second.ident.span(),
-                    format!(
-                        "{label} takes one `#[map(rest)]` field in a struct: two would both \
-                         claim the keys no field declares."
-                    ),
-                ));
-            }
+            reject_second_rest(derive, &plan)?;
             if container.deny_unknown_fields
                 && let Some(rest) = plan.iter().find(|f| f.rest)
             {
@@ -1158,8 +1150,51 @@ fn set_value(field: &FieldPlan, access: &TokenStream) -> TokenStream {
     }
 }
 
-/// Reads one field out of the map `__value`, as a struct-literal member.
-pub(crate) fn read_field(field: &FieldPlan) -> TokenStream {
+/// `__beside`: the keys of `__value` that are not the flattened member
+/// `but`'s, nor the rest field's when `but` is it. That is what `__claimed`
+/// holds (the keys claimed around this whole value), this level's own keys,
+/// and those of every other flattened member of `level`.
+fn beside_level(level: &[FieldPlan], but: &FieldPlan) -> TokenStream {
+    let keys = level
+        .iter()
+        .filter(|f| !f.skip && !f.flatten && !f.rest)
+        .map(|f| &f.key);
+    let others = level
+        .iter()
+        .filter(|f| f.flatten && f.ident != but.ident)
+        .map(|f| {
+            let ty = &f.ty;
+            quote! {
+                <#ty as ::guatiao::FromValue>::declared_keys(__value, __beside.to_mut());
+            }
+        });
+    quote! {
+        #[allow(unused_mut)]
+        let mut __beside = ::guatiao::__private::beside(__claimed, &[#(#keys),*]);
+        #(#others)*
+    }
+}
+
+/// The reader of the keys a level declares, for its `declared_keys`: its
+/// own, then each flattened member's.
+pub(crate) fn declare_level(level: &[FieldPlan]) -> TokenStream {
+    let keys = level
+        .iter()
+        .filter(|f| !f.skip && !f.flatten && !f.rest)
+        .map(|f| &f.key);
+    let members = level.iter().filter(|f| f.flatten).map(|f| {
+        let ty = &f.ty;
+        quote! { <#ty as ::guatiao::FromValue>::declared_keys(__value, __keys); }
+    });
+    quote! {
+        #(__keys.push(#keys);)*
+        #(#members)*
+    }
+}
+
+/// Reads one field of `level` out of the map `__value`, as a struct-literal
+/// member. A flattened one needs `__claimed` in scope.
+pub(crate) fn read_field(field: &FieldPlan, level: &[FieldPlan]) -> TokenStream {
     let ident = &field.ident;
     let ty = &field.ty;
     if field.skip {
@@ -1170,7 +1205,13 @@ pub(crate) fn read_field(field: &FieldPlan) -> TokenStream {
     }
     if field.flatten {
         // The whole map: a flattened member's keys are this one's.
-        return quote! { #ident: <#ty as ::guatiao::FromValue>::from_value(__value)?, };
+        let beside = beside_level(level, field);
+        return quote! {
+            #ident: {
+                #beside
+                <#ty as ::guatiao::FromValue>::from_value_beside(__value, &__beside)?
+            },
+        };
     }
     let read = match &field.with {
         Some(with) => quote! { #with::from_value },
@@ -1223,21 +1264,22 @@ pub(crate) fn read_field(field: &FieldPlan) -> TokenStream {
     quote! { #ident: #rest, }
 }
 
-/// The rest field: what is left of the map once every declared key, and
-/// every key a flattened member declares, is taken out.
+/// The rest field: what is left of the map once every declared key, every
+/// key a flattened member declares and every key claimed from outside is
+/// taken out.
 fn read_rest(field: &FieldPlan, plan: &[FieldPlan]) -> TokenStream {
     let ident = &field.ident;
     let ty = &field.ty;
-    let keys = plan
-        .iter()
-        .filter(|f| !f.skip && !f.flatten && !f.rest)
-        .map(|f| &f.key);
     let members = plan.iter().filter(|f| f.flatten).map(|f| {
         let ty = &f.ty;
         quote! { <#ty as ::guatiao::Schema>::kind }
     });
+    let beside = beside_level(plan, field);
     quote! {
-        #ident: ::guatiao::__private::rest_from::<#ty>(__map, &[#(#keys),*], &[#(#members),*])?,
+        #ident: {
+            #beside
+            ::guatiao::__private::rest_from::<#ty>(__map, &__beside, &[#(#members),*])?
+        },
     }
 }
 
@@ -1507,16 +1549,48 @@ pub(crate) fn field_builder(field: &FieldPlan) -> TokenStream {
 
 // --- structs -----------------------------------------------------------
 
-fn emit_to(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
-    // The rest field's keys follow every declared one.
-    let sets = plan
-        .iter()
+/// The fields of a level that are written, in the order they are: the rest
+/// field's keys follow every declared one.
+pub(crate) fn written(plan: &[FieldPlan]) -> impl Iterator<Item = &FieldPlan> {
+    plan.iter()
         .filter(|f| !f.skip && !f.rest)
         .chain(plan.iter().filter(|f| f.rest))
-        .map(|field| {
-            let ident = &field.ident;
-            set_field(field, &quote! { &self.#ident })
-        });
+}
+
+/// Whether a level takes keys it did not name, or hands the map on, so
+/// that it reads differently beside other keys.
+pub(crate) fn takes_others(plan: &[FieldPlan]) -> bool {
+    plan.iter().any(|f| f.flatten || f.rest)
+}
+
+/// Reads one field of `level`, the rest field included.
+pub(crate) fn read_member(field: &FieldPlan, level: &[FieldPlan]) -> TokenStream {
+    if field.rest {
+        read_rest(field, level)
+    } else {
+        read_field(field, level)
+    }
+}
+
+fn reject_second_rest(derive: Derive, plan: &[FieldPlan]) -> syn::Result<()> {
+    let label = derive.spelled();
+    match plan.iter().filter(|f| f.rest).nth(1) {
+        Some(second) => Err(syn::Error::new(
+            second.ident.span(),
+            format!(
+                "{label} takes one `#[map(rest)]` field among a struct's or a variant's: two \
+                 would both claim the keys no field declares."
+            ),
+        )),
+        None => Ok(()),
+    }
+}
+
+fn emit_to(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
+    let sets = written(plan).map(|field| {
+        let ident = &field.ident;
+        set_field(field, &quote! { &self.#ident })
+    });
 
     quote! {
         #head {
@@ -1541,19 +1615,14 @@ fn emit_from(
     plan: &[FieldPlan],
     deny_unknown: bool,
 ) -> TokenStream {
-    let reads = plan.iter().map(|field| {
-        if field.rest {
-            read_rest(field, plan)
-        } else {
-            read_field(field)
-        }
-    });
-    // `deny_unknown_fields`: every key is one a field declares.
+    let reads = plan.iter().map(|field| read_member(field, plan));
+    // `deny_unknown_fields`: every key is one a field declares, or one
+    // claimed from outside.
     let strict = deny_unknown.then(|| {
         let keys = plan.iter().filter(|f| !f.skip).map(|f| &f.key);
         quote! {
             for __entry in __map {
-                if ![#(#keys),*].contains(&__entry.key()) {
+                if ![#(#keys),*].contains(&__entry.key()) && !__claimed.contains(&__entry.key()) {
                     return ::core::result::Result::Err(::guatiao::MapError::under(
                         ::guatiao::MapError::bad_value("a declared field"),
                         __entry.key(),
@@ -1562,70 +1631,119 @@ fn emit_from(
             }
         }
     });
+    let body = quote! {
+        // First, so handing this a string reports THAT rather than
+        // reporting every field missing. The error names no key; whoever
+        // recursed adds one.
+        let __map = <&::guatiao::Map as ::core::convert::TryFrom<
+            &::guatiao::Value,
+        >>::try_from(__value)?;
+        #strict
+        ::core::result::Result::Ok(#name {
+            #(#reads)*
+        })
+    };
+    let read = reader(deny_unknown || takes_others(plan), &body);
+    let declared = declare_level(plan);
 
     quote! {
         #head {
             const KINDS: ::guatiao::Kinds = ::guatiao::Kinds::MAP;
 
+            #read
+
+            fn declared_keys(
+                __value: &::guatiao::Value,
+                __keys: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
+            ) {
+                let _ = (__value, &__keys);
+                #declared
+            }
+        }
+    }
+}
+
+/// `from_value` running `body`; with `beside`, `from_value_beside` runs it
+/// with the keys claimed around the value in `__claimed`.
+pub(crate) fn reader(beside: bool, body: &TokenStream) -> TokenStream {
+    if !beside {
+        return quote! {
             fn from_value(
                 __value: &::guatiao::Value,
             ) -> ::core::result::Result<Self, ::guatiao::MapError> {
-                // First, so handing this a string reports THAT rather
-                // than reporting every field missing. The error names no
-                // key; whoever recursed adds one.
-                let __map = <&::guatiao::Map as ::core::convert::TryFrom<
-                    &::guatiao::Value,
-                >>::try_from(__value)?;
-                #strict
-                ::core::result::Result::Ok(#name {
-                    #(#reads)*
-                })
+                #body
             }
+        };
+    }
+    quote! {
+        fn from_value(
+            __value: &::guatiao::Value,
+        ) -> ::core::result::Result<Self, ::guatiao::MapError> {
+            <Self as ::guatiao::FromValue>::from_value_beside(__value, &[])
+        }
+
+        fn from_value_beside(
+            __value: &::guatiao::Value,
+            __claimed: &[&'static str],
+        ) -> ::core::result::Result<Self, ::guatiao::MapError> {
+            #body
         }
     }
 }
 
 /// The schema, as builder calls.
 fn emit_schema(head: &TokenStream, plan: &[FieldPlan]) -> TokenStream {
-    let fields = plan.iter().filter(|f| !f.skip && !f.rest).map(|field| {
-        if field.flatten {
-            let ty = &field.ty;
-            return quote! {
-                __fields.extend(::guatiao::__private::fields_of(
-                    <#ty as ::guatiao::Schema>::kind(__alloc),
-                ));
-            };
-        }
-        let built = field_builder(field);
-        quote! { __fields.push(#built); }
-    });
-    // The rest field's values are what the struct allows beside its own keys.
-    let kind = match plan.iter().find(|f| f.rest) {
-        Some(rest) => {
-            let ty = &rest.ty;
-            quote! {
-                ::guatiao::__private::with_rest::<#ty>(
-                    ::guatiao::schema::KindBuilder::map_in(__alloc, __fields),
-                    __alloc,
-                )
-            }
-        }
-        None => quote! { ::guatiao::schema::KindBuilder::map_in(__alloc, __fields) },
-    };
-
+    let body = object_kind(plan);
     quote! {
         #head {
             fn kind(
                 __alloc: ::guatiao::Alloc,
             ) -> ::guatiao::schema::KindBuilder {
-                // A plain `Vec` rather than `vec![]`: every path the
-                // expansion emits is rooted, and a macro invocation is one
-                // more name that has to resolve at the call site.
-                let mut __fields = ::guatiao::__private::alloc::vec::Vec::new();
-                #(#fields)*
-                #kind
+                #body
             }
         }
+    }
+}
+
+/// The object kind of a level of named fields: a struct, or the record arm
+/// of an untagged enum.
+pub(crate) fn object_kind(plan: &[FieldPlan]) -> TokenStream {
+    let fields = plan.iter().filter(|f| !f.skip && !f.rest).map(|field| {
+        if field.flatten {
+            let ty = &field.ty;
+            return quote! {
+                let (__member, __beyond) = ::guatiao::__private::flattened(
+                    <#ty as ::guatiao::Schema>::kind(__alloc),
+                );
+                __fields.extend(__member);
+                __open = __open.or(__beyond);
+            };
+        }
+        let built = field_builder(field);
+        quote! { __fields.push(#built); }
+    });
+    let kind = quote! { ::guatiao::schema::KindBuilder::map_in(__alloc, __fields) };
+    // What the object allows beside its own keys: the rest field's values,
+    // or else what an open flattened member allows.
+    let flattens = plan.iter().any(|f| f.flatten);
+    let open = flattens.then(|| quote! { let mut __open = ::core::option::Option::None; });
+    let kind = match plan.iter().find(|f| f.rest) {
+        Some(rest) => {
+            let ty = &rest.ty;
+            quote! { ::guatiao::__private::with_rest::<#ty>(#kind, __alloc) }
+        }
+        None if flattens => quote! { ::guatiao::__private::opened(#kind, __open) },
+        None => kind,
+    };
+
+    quote! {
+        // A plain `Vec` rather than `vec![]`: every path the expansion
+        // emits is rooted, and a macro invocation is one more name that has
+        // to resolve at the call site.
+        let mut __fields = ::guatiao::__private::alloc::vec::Vec::new();
+        #open
+        #(#fields)*
+        #kind
     }
 }
 
@@ -1894,17 +2012,8 @@ impl VariantPlan {
                 for field in &named.named {
                     plan.push(FieldPlan::read(derive, field, None, None)?);
                 }
-                if let Some(rest) = plan.iter().find(|f| f.rest) {
-                    return Err(syn::Error::new(
-                        rest.ident.span(),
-                        format!(
-                            "{label} takes `#[map(rest)]` on a struct's field only: a variant's \
-                             fields are stored beside its tag, which a map of unknown keys would \
-                             blur."
-                        ),
-                    ));
-                }
                 reject_duplicate_keys(&plan)?;
+                reject_second_rest(derive, &plan)?;
                 plan
             }
             Fields::Unnamed(unnamed) => {
@@ -2224,10 +2333,7 @@ fn emit_arm_to(head: &TokenStream, tag: &str, variants: &[VariantPlan]) -> Token
         // field called `__map` or `__alloc` would otherwise shadow the
         // expansion's own locals. A struct never has this problem, because
         // it reaches its fields through `self.`.
-        let bound: Vec<(&FieldPlan, Ident)> = v
-            .fields
-            .iter()
-            .filter(|f| !f.skip)
+        let bound: Vec<(&FieldPlan, Ident)> = written(&v.fields)
             .enumerate()
             .map(|(i, f)| (f, format_ident!("__f{i}")))
             .collect();
@@ -2299,58 +2405,107 @@ fn emit_arm_from(head: &TokenStream, tag: &str, variants: &[VariantPlan]) -> Tok
         let ident = &v.ident;
         let stored = &v.stored;
         if let Some(ty) = &v.newtype {
+            // The payload's keys are beside the tag, which is not one.
             quote! {
                 #stored => ::core::result::Result::Ok(Self::#ident(
-                    <#ty as ::guatiao::FromValue>::from_value(__value)?,
+                    <#ty as ::guatiao::FromValue>::from_value_beside(
+                        __value,
+                        &::guatiao::__private::beside(__claimed, &[#tag]),
+                    )?,
                 )),
             }
         } else if v.unit {
             quote! { #stored => ::core::result::Result::Ok(Self::#ident), }
         } else {
-            let reads = v.fields.iter().map(read_field);
-            quote! { #stored => ::core::result::Result::Ok(Self::#ident { #(#reads)* }), }
+            let tagged = takes_others(&v.fields).then(|| {
+                quote! {
+                    let __claimed = &::guatiao::__private::beside(__claimed, &[#tag]);
+                }
+            });
+            let reads = v.fields.iter().map(|f| read_member(f, &v.fields));
+            quote! {
+                #stored => {
+                    #tagged
+                    ::core::result::Result::Ok(Self::#ident { #(#reads)* })
+                }
+            }
         }
     });
+    let declared = variants.iter().map(|v| {
+        let stored = &v.stored;
+        let keys = match &v.newtype {
+            Some(ty) => quote! {
+                <#ty as ::guatiao::FromValue>::declared_keys(__value, __keys);
+            },
+            None => declare_level(&v.fields),
+        };
+        quote! { ::core::option::Option::Some(#stored) => { #keys } }
+    });
     let expected = one_of(variants);
+    let body = quote! {
+        let __map = <&::guatiao::Map as ::core::convert::TryFrom<
+            &::guatiao::Value,
+        >>::try_from(__value)?;
+        let __tag = <&str as ::core::convert::TryFrom<&::guatiao::Value>>::try_from(
+            ::guatiao::Map::required(__map, #tag)?,
+        )
+        .map_err(|__e| ::guatiao::MapError::under(__e, #tag))?;
+        // A key the chosen variant does not declare is not refused here,
+        // exactly as a struct's reader does not refuse one: reading is
+        // lenient and `schema::validate` is the strict check.
+        match __tag {
+            #(#arms)*
+            _ => ::core::result::Result::Err(::guatiao::MapError::under(
+                ::guatiao::MapError::bad_value(#expected),
+                #tag,
+            )),
+        }
+    };
+    let hands_on = variants
+        .iter()
+        .any(|v| v.newtype.is_some() || takes_others(&v.fields));
+    let read = reader(hands_on, &body);
     quote! {
         #head {
             const KINDS: ::guatiao::Kinds = ::guatiao::Kinds::MAP;
 
-            fn from_value(
+            #read
+
+            fn declared_keys(
                 __value: &::guatiao::Value,
-            ) -> ::core::result::Result<Self, ::guatiao::MapError> {
-                let __map = <&::guatiao::Map as ::core::convert::TryFrom<
-                    &::guatiao::Value,
-                >>::try_from(__value)?;
-                let __tag = <&str as ::core::convert::TryFrom<&::guatiao::Value>>::try_from(
-                    ::guatiao::Map::required(__map, #tag)?,
+                __keys: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
+            ) {
+                __keys.push(#tag);
+                let __tag = <&::guatiao::Map as ::core::convert::TryFrom<&::guatiao::Value>>::try_from(
+                    __value,
                 )
-                .map_err(|__e| ::guatiao::MapError::under(__e, #tag))?;
-                // A key the chosen variant does not declare is not refused
-                // here, exactly as a struct's reader does not refuse one:
-                // reading is lenient and `schema::validate` is the strict
-                // check.
+                .ok()
+                .and_then(|__map| ::guatiao::Map::get(__map, #tag))
+                .and_then(|__name| {
+                    <&str as ::core::convert::TryFrom<&::guatiao::Value>>::try_from(__name).ok()
+                });
                 match __tag {
-                    #(#arms)*
-                    _ => ::core::result::Result::Err(::guatiao::MapError::under(
-                        ::guatiao::MapError::bad_value(#expected),
-                        #tag,
-                    )),
+                    #(#declared)*
+                    _ => {}
                 }
             }
         }
     }
 }
 
-/// An arm with every field `ty`'s kind declares added to it.
+/// An arm with every field `ty`'s kind declares added to it, as open as
+/// that kind.
 fn flattened_into_arm(arm: &TokenStream, ty: &Type) -> TokenStream {
     quote! {
         {
             let mut __arm = #arm;
-            for __field in ::guatiao::__private::fields_of(<#ty as ::guatiao::Schema>::kind(__alloc)) {
+            let (__member, __beyond) = ::guatiao::__private::flattened(
+                <#ty as ::guatiao::Schema>::kind(__alloc),
+            );
+            for __field in __member {
                 __arm = __arm.field(__field);
             }
-            __arm
+            ::guatiao::__private::opened_arm(__arm, __beyond)
         }
     }
 }
@@ -2370,7 +2525,17 @@ fn emit_arm_schema(head: &TokenStream, tag: &str, variants: &[VariantPlan]) -> T
         // The same builder a struct's fields go through, so `#[map]` and
         // `#[schema]` on a variant's field mean what they mean on a
         // struct's.
-        for field in v.fields.iter().filter(|f| !f.skip) {
+        // First, so the arm's rest field wins over an open flattened one.
+        if let Some(rest) = v.fields.iter().find(|f| f.rest) {
+            let ty = &rest.ty;
+            built = quote! {
+                ::guatiao::__private::opened_arm(
+                    #built,
+                    ::core::option::Option::Some(::guatiao::__private::rest_values::<#ty>(__alloc)),
+                )
+            };
+        }
+        for field in v.fields.iter().filter(|f| !f.skip && !f.rest) {
             if field.flatten {
                 built = flattened_into_arm(&built, &field.ty);
                 continue;
@@ -2723,8 +2888,8 @@ mod tests {
                 "an `Option` writes a null",
             ),
             (
-                quote! { #[map(tag = "t")] enum E { V { #[map(rest)] a: M } } },
-                "a struct's field only",
+                quote! { #[map(tag = "t")] enum E { V { #[map(rest)] a: M, #[map(rest)] b: M } } },
+                "takes one `#[map(rest)]` field",
             ),
             (
                 quote! { struct S(#[map(rest)] M, u8); },
@@ -3118,9 +3283,9 @@ mod tests {
         assert!(to(flat.clone()).contains("__private :: flatten_into"));
         assert!(
             from(flat.clone())
-                .contains("inner : < Inner as :: guatiao :: FromValue > :: from_value (__value)")
+                .contains("< Inner as :: guatiao :: FromValue > :: from_value_beside (__value")
         );
-        assert!(schema(flat).contains("__private :: fields_of"));
+        assert!(schema(flat).contains("__private :: flattened"));
 
         for (decl, expected) in [
             (

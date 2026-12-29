@@ -15,7 +15,7 @@ use crate::value::error::ValueError;
 use crate::value::types::{Buffer, List, Map, Number, Tag, Text, Value};
 
 macro_rules! own_container {
-    ($($ty:ident => $tag:ident),* $(,)?) => {$(
+    ($($ty:ident => $tag:ident $({ $($more:item)* })?),* $(,)?) => {$(
         impl ToValue for $ty {
             fn to_value_in(&self, alloc: Alloc) -> Result<Value, ValueError> {
                 Ok(self.clone_in(alloc)?.into())
@@ -31,12 +31,22 @@ macro_rules! own_container {
                     .ok_or_else(|| MapError::refused(Tag::$tag, value))?;
                 copied(found.clone_in(Alloc::rust()))
             }
+
+            $($($more)*)?
         }
     )*};
 }
 
 own_container!(
-    Map => GUATIAO_MAP,
+    Map => GUATIAO_MAP {
+        fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Map, MapError> {
+            let mut map = Self::from_value(value)?;
+            for key in claimed {
+                map.remove(key);
+            }
+            Ok(map)
+        }
+    },
     List => GUATIAO_LIST,
     Text => GUATIAO_STRING,
     Number => GUATIAO_NUMBER,

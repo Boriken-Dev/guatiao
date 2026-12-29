@@ -197,7 +197,8 @@ pub(super) fn chosen_arm<'s>(kind: Kind<'s>, tag: &str, map: &Map) -> Option<Arm
 /// How an entry of a variant's map is described, given the arm its
 /// discriminant chose: the discriminant is kept when it is text (anything
 /// else under the tag's key is data nothing describes), the arm's fields
-/// are described, every other key is not.
+/// are described, and every other key by what the arm gives undeclared
+/// keys, if anything.
 pub(super) fn variant_part<'s>(
     tag: &str,
     arm: Option<ArmRef<'s>>,
@@ -211,9 +212,12 @@ pub(super) fn variant_part<'s>(
             Part::Hide
         };
     }
-    match arm.and_then(|a| a.fields().find(|f| f.key() == key)) {
+    let Some(arm) = arm else {
+        return Part::Hide;
+    };
+    match arm.fields().find(|f| f.key() == key) {
         Some(field) => Part::Described(field.as_value()),
-        None => Part::Hide,
+        None => undeclared(arm.schema()).map_or(Part::Hide, Part::Described),
     }
 }
 

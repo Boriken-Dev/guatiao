@@ -148,7 +148,7 @@ pub mod __private {
 
     pub use crate::library::kind::layout as record;
 
-    use crate::schema::{FieldBuilder, KindBuilder};
+    use crate::schema::{ArmBuilder, FieldBuilder, KindBuilder};
     use crate::value::{Alloc, Map, Value, ValueError};
 
     pub use crate::value::visit::glue::{
@@ -215,19 +215,58 @@ pub mod __private {
     /// `kind`, an object, now allowing the keys it does not declare with
     /// the values `T` describes (`T` an open map's type).
     pub fn with_rest<T: crate::Schema>(kind: KindBuilder, alloc: Alloc) -> KindBuilder {
-        let values = T::kind(alloc).finish().and_then(|v| {
+        opened(kind, Some(rest_values::<T>(alloc)))
+    }
+
+    /// The value schema of `T`, an open map's type.
+    pub fn rest_values<T: crate::Schema>(alloc: Alloc) -> Result<Value, ValueError> {
+        T::kind(alloc).finish().and_then(|v| {
             <&Map>::try_from(&v)
                 .ok()
                 .and_then(|m| m.get(crate::schema::vocab::ADDITIONAL_PROPERTIES))
                 .ok_or(ValueError::WrongKind)
                 .and_then(|v| v.clone_in(alloc))
-        });
-        kind.keyword(crate::schema::vocab::ADDITIONAL_PROPERTIES, values)
+        })
     }
 
-    /// The fields an object kind declares, to be declared on another.
-    pub fn fields_of(kind: KindBuilder) -> alloc::vec::Vec<FieldBuilder> {
-        kind.into_fields()
+    /// What a flattened member, or a tagged enum's newtype arm, gives the
+    /// object holding it: the fields its kind declares and, when that kind
+    /// is open, what it allows beside them.
+    pub fn flattened(
+        kind: KindBuilder,
+    ) -> (
+        alloc::vec::Vec<FieldBuilder>,
+        Option<Result<Value, ValueError>>,
+    ) {
+        let open = kind.open_values();
+        (kind.into_fields(), open)
+    }
+
+    /// `kind`, an object, allowing what a flattened member allows.
+    pub fn opened(kind: KindBuilder, open: Option<Result<Value, ValueError>>) -> KindBuilder {
+        match open {
+            Some(values) => kind.keyword(crate::schema::vocab::ADDITIONAL_PROPERTIES, values),
+            None => kind,
+        }
+    }
+
+    /// The same, for an enum's arm.
+    pub fn opened_arm(arm: ArmBuilder, open: Option<Result<Value, ValueError>>) -> ArmBuilder {
+        arm.open(open)
+    }
+
+    /// `claimed` and `more`: the keys a value read beside others leaves
+    /// alone.
+    pub fn beside<'a>(
+        claimed: &'a [&'static str],
+        more: &'a [&'static str],
+    ) -> alloc::borrow::Cow<'a, [&'static str]> {
+        use alloc::borrow::Cow;
+        match (claimed, more) {
+            ([], more) => Cow::Borrowed(more),
+            (claimed, []) => Cow::Borrowed(claimed),
+            (claimed, more) => Cow::Owned([claimed, more].concat()),
+        }
     }
 
     /// The kind of a value, for an enum told apart by kind; an unknown

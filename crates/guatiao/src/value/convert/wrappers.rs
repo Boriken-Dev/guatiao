@@ -33,6 +33,17 @@ macro_rules! pointer {
             fn from_value(value: &Value) -> Result<$p<T>, MapError> {
                 T::from_value(value).map($p::new)
             }
+
+            fn from_value_beside(
+                value: &Value,
+                claimed: &[&'static str],
+            ) -> Result<$p<T>, MapError> {
+                T::from_value_beside(value, claimed).map($p::new)
+            }
+
+            fn declared_keys(value: &Value, keys: &mut Vec<&'static str>) {
+                T::declared_keys(value, keys);
+            }
         }
 
         impl FromValue for $p<str> {
@@ -69,6 +80,14 @@ where
     fn from_value(value: &Value) -> Result<Self, MapError> {
         T::Owned::from_value(value).map(Cow::Owned)
     }
+
+    fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Self, MapError> {
+        T::Owned::from_value_beside(value, claimed).map(Cow::Owned)
+    }
+
+    fn declared_keys(value: &Value, keys: &mut Vec<&'static str>) {
+        T::Owned::declared_keys(value, keys);
+    }
 }
 
 /// The value it holds, as `T` writes it.
@@ -82,6 +101,14 @@ impl<T: FromValue + Wipe> FromValue for Secret<T> {
     const KINDS: Kinds = T::KINDS;
     fn from_value(value: &Value) -> Result<Secret<T>, MapError> {
         T::from_value(value).map(Secret::new)
+    }
+
+    fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Secret<T>, MapError> {
+        T::from_value_beside(value, claimed).map(Secret::new)
+    }
+
+    fn declared_keys(value: &Value, keys: &mut Vec<&'static str>) {
+        T::declared_keys(value, keys);
     }
 }
 

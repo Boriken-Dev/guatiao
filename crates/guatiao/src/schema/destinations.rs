@@ -526,6 +526,16 @@ impl<'v> Tree<'v> {
                     let inside = place.arm(arm.map_or("", |arm| arm.value()));
                     for entry in map {
                         let (key, value) = (entry.key(), entry.value());
+                        // An open arm's other keys are keyed entries, as an
+                        // open object's are.
+                        let extra = arm
+                            .filter(|a| key != tag && a.fields().all(|f| f.key() != key))
+                            .and_then(|a| undeclared(a.schema()));
+                        if let Some(s) = extra {
+                            let at = field_at(&inside.at, key);
+                            self.keyed(s, key, value, &inside, at, reading, depth)?;
+                            continue;
+                        }
                         let place = inside.field(key);
                         match variant_part(tag, arm, key, value) {
                             Part::Keep => {}

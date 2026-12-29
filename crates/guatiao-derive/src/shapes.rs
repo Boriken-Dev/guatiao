@@ -66,17 +66,21 @@ pub(crate) fn emit_transparent(
         },
         Derive::FromValue => {
             let skipped = &shape.skipped;
-            let built = match member {
-                Member::Unnamed(_) => quote! {
-                    Self(<#ty as ::guatiao::FromValue>::from_value(__value)?)
-                },
+            // The field's value is the struct's, so whatever surrounds one
+            // surrounds the other.
+            let build = |read: TokenStream| match member {
+                Member::Unnamed(_) => quote! { Self(#read) },
                 Member::Named(name) => quote! {
                     Self {
-                        #name: <#ty as ::guatiao::FromValue>::from_value(__value)?,
+                        #name: #read,
                         #( #skipped: ::core::default::Default::default(), )*
                     }
                 },
             };
+            let built = build(quote! { <#ty as ::guatiao::FromValue>::from_value(__value)? });
+            let beside = build(quote! {
+                <#ty as ::guatiao::FromValue>::from_value_beside(__value, __claimed)?
+            });
             quote! {
                 #head {
                     const KINDS: ::guatiao::Kinds = <#ty as ::guatiao::FromValue>::KINDS;
@@ -85,6 +89,20 @@ pub(crate) fn emit_transparent(
                         __value: &::guatiao::Value,
                     ) -> ::core::result::Result<Self, ::guatiao::MapError> {
                         ::core::result::Result::Ok(#built)
+                    }
+
+                    fn from_value_beside(
+                        __value: &::guatiao::Value,
+                        __claimed: &[&'static str],
+                    ) -> ::core::result::Result<Self, ::guatiao::MapError> {
+                        ::core::result::Result::Ok(#beside)
+                    }
+
+                    fn declared_keys(
+                        __value: &::guatiao::Value,
+                        __keys: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
+                    ) {
+                        <#ty as ::guatiao::FromValue>::declared_keys(__value, __keys);
                     }
                 }
             }

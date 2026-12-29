@@ -12,8 +12,11 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 
 use guatiao::schema::KindBuilder;
-use guatiao::schema::read::SchemaRef;
-use guatiao::schema::validate::validate_map;
+use guatiao::schema::read::{FieldRef, SchemaRef};
+use guatiao::schema::validate::{validate_map, validate_value};
+use guatiao::schema::{differences, redact, unredact};
+use guatiao::value::convert::TryAsMut;
+use guatiao::value::secret::Secret;
 use guatiao::value::wire::{decode_as, to_bytes, to_bytes_of};
 use guatiao::{
     Alloc, FromValue, FromWalk, Map, MapError, Schema, ToValue, Value, ValueError, Walk,
@@ -187,6 +190,7 @@ where
     assert_eq!(to_bytes_of(value).unwrap(), bytes, "walked: {value:?}");
     assert_eq!(&decode_as::<T>(&bytes).unwrap(), value, "read from bytes");
     assert_eq!(&T::from_walk(&tree).unwrap(), value, "read from a tree");
+    assert_eq!(&T::from_value(&tree).unwrap(), value, "read as a value");
 }
 
 #[test]
@@ -263,4 +267,373 @@ fn a_map_type_with_no_kind_of_its_own_is_refused_by_the_schema() {
         rest: Value,
     }
     assert_eq!(Any::schema(), Err(ValueError::WrongKind));
+}
+
+// --- beside an enum's tag, and below a flattened member ------------------
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Done {
+    ticket: String,
+    #[map(rest)]
+    more: BTreeMap<String, Value>,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Tail {
+    #[map(rest)]
+    more: BTreeMap<String, u32>,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Wrapped {
+    ticket: String,
+    #[map(flatten)]
+    tail: Tail,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+#[map(tag = "kind")]
+enum Event {
+    #[map(rename = "done")]
+    Done(Done),
+    #[map(rename = "wrapped")]
+    Wrapped(Wrapped),
+}
+
+fn done() -> Event {
+    Event::Done(Done {
+        ticket: "t".into(),
+        more: BTreeMap::from([("extra".into(), Value::from("x"))]),
+    })
+}
+
+fn wrapped() -> Event {
+    Event::Wrapped(Wrapped {
+        ticket: "t".into(),
+        tail: Tail {
+            more: BTreeMap::from([("extra".into(), 3)]),
+        },
+    })
+}
+
+#[test]
+fn a_variants_tag_is_never_given_to_a_rest_field() {
+    for event in [done(), wrapped()] {
+        round_trips(&event);
+    }
+}
+
+#[test]
+fn a_variants_schema_is_as_open_as_its_structs() {
+    let schema = Event::schema().unwrap();
+    let s = SchemaRef::new(&schema).unwrap();
+    for event in [done(), wrapped()] {
+        validate_map(s, &event.to_value().unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn an_arms_schema_and_reader_refuse_a_key_of_another_kind() {
+    let mut value = wrapped().to_value().unwrap();
+    let map: &mut Map = value.try_as_mut().unwrap();
+    map.set("extra", "two");
+
+    let schema = Event::schema().unwrap();
+    let refused = validate_map(SchemaRef::new(&schema).unwrap(), &value);
+    assert!(refused.is_err(), "{refused:?}");
+    let refused = Event::from_value(&value).unwrap_err();
+    assert_eq!(refused.key(), "extra");
+}
+
+// --- wherever else a value is read beside keys that are not its own -----
+
+/// Holds its rest field and its flattened one in the arm itself.
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+#[map(tag = "kind")]
+enum Direct {
+    Open {
+        id: String,
+        #[map(rest)]
+        more: BTreeMap<String, u32>,
+    },
+    Nested {
+        id: String,
+        #[map(flatten)]
+        tail: Tail,
+    },
+}
+
+fn tail() -> Tail {
+    Tail {
+        more: BTreeMap::from([("extra".into(), 7)]),
+    }
+}
+
+#[test]
+fn a_struct_variants_own_rest_field_and_flattened_one_leave_the_tag() {
+    let open = Direct::Open {
+        id: "i".into(),
+        more: tail().more,
+    };
+    let nested = Direct::Nested {
+        id: "i".into(),
+        tail: tail(),
+    };
+    let schema = Direct::schema().unwrap();
+    let schema = SchemaRef::new(&schema).unwrap();
+    for value in [open, nested] {
+        round_trips(&value);
+        validate_map(schema, &value.to_value().unwrap()).unwrap();
+    }
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Holder {
+    name: String,
+    #[map(flatten)]
+    tail: Tail,
+}
+
+#[test]
+fn a_flattened_members_rest_leaves_its_siblings_keys() {
+    let holder = Holder {
+        name: "n".into(),
+        tail: tail(),
+    };
+    round_trips(&holder);
+    let schema = Holder::schema().unwrap();
+    validate_map(
+        SchemaRef::new(&schema).unwrap(),
+        &holder.to_value().unwrap(),
+    )
+    .unwrap();
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+struct Two {
+    #[map(flatten)]
+    open: BTreeMap<String, Value>,
+    #[map(flatten)]
+    common: Common,
+}
+
+#[test]
+fn a_flattened_map_leaves_the_other_members_keys() {
+    round_trips(&Two {
+        open: BTreeMap::from([("extra".into(), Value::from(true))]),
+        common: Common { id: 7 },
+    });
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+struct Strict {
+    #[map(rename = "id")]
+    ident: String,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+#[map(deny_unknown_fields)]
+struct Stricter {
+    id: String,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+struct Newtype(Done);
+
+/// Every payload that takes keys it did not name, or hands the map on.
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+#[map(tag = "kind")]
+enum Payload {
+    Sorted(BTreeMap<String, u32>),
+    Ordered(Map),
+    Any(Value),
+    Boxed(Box<Done>),
+    Wrapper(Newtype),
+    Stricter(Stricter),
+    Strict(Strict),
+}
+
+fn inner() -> Done {
+    Done {
+        ticket: "t".into(),
+        more: BTreeMap::from([("extra".into(), Value::from(true))]),
+    }
+}
+
+#[test]
+fn no_payload_is_given_the_tag() {
+    let mut ordered = Map::new();
+    ordered.set("extra", 1i64);
+    let mut any = Map::new();
+    any.set("extra", 1i64);
+    for payload in [
+        Payload::Sorted(tail().more),
+        Payload::Ordered(ordered),
+        Payload::Any(any.into()),
+        Payload::Boxed(Box::new(inner())),
+        Payload::Wrapper(Newtype(inner())),
+        Payload::Stricter(Stricter { id: "i".into() }),
+        Payload::Strict(Strict { ident: "i".into() }),
+    ] {
+        round_trips(&payload);
+    }
+
+    let mut value = Payload::Stricter(Stricter { id: "i".into() })
+        .to_value()
+        .unwrap();
+    let map: &mut Map = value.try_as_mut().unwrap();
+    map.set("unknown", 1i64);
+    assert_eq!(Payload::from_value(&value).unwrap_err().key(), "unknown");
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+#[map(tag = "shell")]
+enum Shell {
+    Wrapping(Event),
+}
+
+#[test]
+fn a_tagged_enum_inside_another_is_given_neither_tag() {
+    round_trips(&Shell::Wrapping(done()));
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+struct Beside {
+    at: u32,
+    #[map(flatten)]
+    event: Event,
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+#[map(tag = "kind")]
+enum Plain {
+    A { x: u32 },
+    B(Common),
+}
+
+// The rest field asks each flattened member for its kind, so this enum
+// describes itself.
+impl Schema for Plain {
+    fn kind(alloc: Alloc) -> KindBuilder {
+        KindBuilder::variant_in(alloc, "kind", Vec::new())
+    }
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue)]
+struct Envelope {
+    #[map(flatten)]
+    event: Plain,
+    #[map(rest)]
+    more: BTreeMap<String, u32>,
+}
+
+#[test]
+fn a_flattened_enum_and_the_keys_beside_it_stay_apart() {
+    round_trips(&Beside {
+        at: 1,
+        event: done(),
+    });
+    for event in [Plain::A { x: 1 }, Plain::B(Common { id: 2 })] {
+        round_trips(&Envelope {
+            event,
+            more: tail().more,
+        });
+    }
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+#[map(untagged)]
+enum Loose {
+    Name(String),
+    Record {
+        id: String,
+        #[map(flatten)]
+        tail: Tail,
+    },
+}
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+#[map(untagged)]
+enum Held {
+    Name(String),
+    Done(Done),
+}
+
+#[test]
+fn an_untagged_enums_record_keeps_its_members_keys_apart() {
+    let record = Loose::Record {
+        id: "i".into(),
+        tail: tail(),
+    };
+    round_trips(&record);
+    let schema = Loose::schema().unwrap();
+    let field = FieldRef::new("loose", &schema).unwrap();
+    validate_value(field, &record.to_value().unwrap()).unwrap();
+    round_trips(&Held::Done(inner()));
+}
+
+// --- what else reads an arm's schema ------------------------------------
+
+#[derive(ToValue, FromValue, Schema)]
+struct Login {
+    password: Secret<String>,
+    #[map(rest)]
+    more: BTreeMap<String, String>,
+}
+
+#[derive(ToValue, FromValue, Schema)]
+#[map(tag = "kind")]
+enum Account {
+    Login(Login),
+}
+
+#[derive(ToValue, FromValue, Schema)]
+struct Accounts {
+    list: Vec<Account>,
+}
+
+fn accounts(entries: &[(&str, &str)]) -> Value {
+    let account = |&(host, password): &(&str, &str)| {
+        Account::Login(Login {
+            password: Secret::new(password.to_string()),
+            more: BTreeMap::from([("host".to_string(), host.to_string())]),
+        })
+    };
+    Accounts {
+        list: entries.iter().map(account).collect(),
+    }
+    .to_value()
+    .unwrap()
+}
+
+#[test]
+fn an_open_arms_other_keys_are_shown_and_name_their_element() {
+    let schema = Accounts::schema().unwrap();
+    let s = SchemaRef::new(&schema).unwrap();
+    let stored = accounts(&[("a", "1"), ("b", "2")]);
+    assert_eq!(
+        redact(s, &stored, "*").unwrap(),
+        accounts(&[("a", "*"), ("b", "*")])
+    );
+    // Told apart by an open key alone, each secret follows its element.
+    let reordered = accounts(&[("b", "*"), ("a", "*")]);
+    assert_eq!(
+        unredact(s, &reordered, &stored, "*").unwrap(),
+        accounts(&[("b", "2"), ("a", "1")])
+    );
+}
+
+#[test]
+fn an_open_arms_other_keys_differ_as_described_values() {
+    let schema = Event::schema().unwrap();
+    let s = SchemaRef::new(&schema).unwrap();
+    let before = wrapped().to_value().unwrap();
+    let mut after = before.clone();
+    let map: &mut Map = after.try_as_mut().unwrap();
+    map.set("extra", 4);
+    let found = differences(s, &after, Some(&before), "*").unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].path, ["extra"]);
+    assert_eq!(found[0].value, Some(Value::from(4)));
+    assert_eq!(found[0].baseline, Some(Value::from(3)));
 }

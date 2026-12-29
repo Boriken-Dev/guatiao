@@ -232,7 +232,8 @@ impl Walk<'_> {
                     }
                     match left.fields().find(|f| f.key() == key) {
                         Some(f) => Part::Field(f.as_value(), f.default()),
-                        None => Part::Undescribed,
+                        None => undeclared(left.schema())
+                            .map_or(Part::Undescribed, |s| Part::Field(s, None)),
                     }
                 })?;
             }

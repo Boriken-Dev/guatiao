@@ -25,7 +25,8 @@ use syn::ext::IdentExt;
 use syn::{DataEnum, Fields, Ident, Type};
 
 use crate::expand::{
-    Derive, FieldPlan, VariantPlan, field_builder, read_field, says_other, set_field,
+    Derive, FieldPlan, VariantPlan, declare_level, object_kind, read_member, reader, says_other,
+    set_field, takes_others, written,
 };
 use crate::rename::RenameRule;
 
@@ -179,10 +180,7 @@ fn emit_to(head: &TokenStream, plans: &[VariantPlan]) -> TokenStream {
         }
         // Generated names, never the user's: a field called `__map` would
         // otherwise shadow the expansion's own local.
-        let bound: Vec<(&FieldPlan, Ident)> = v
-            .fields
-            .iter()
-            .filter(|f| !f.skip)
+        let bound: Vec<(&FieldPlan, Ident)> = written(&v.fields)
             .enumerate()
             .map(|(i, f)| (f, format_ident!("__f{i}")))
             .collect();
@@ -281,7 +279,7 @@ fn emit_from(name: &Ident, head: &TokenStream, arms: &[Arm<'_>], generic: bool) 
             }
             Arm::Record(v) => {
                 let ident = &v.ident;
-                let reads = v.fields.iter().map(read_field);
+                let reads = v.fields.iter().map(|f| read_member(f, &v.fields));
                 quote! {
                     {
                         let __map = <&::guatiao::Map as ::core::convert::TryFrom<
@@ -294,7 +292,8 @@ fn emit_from(name: &Ident, head: &TokenStream, arms: &[Arm<'_>], generic: bool) 
             Arm::Holds(v, ty) => {
                 let ident = &v.ident;
                 quote! {
-                    <#ty as ::guatiao::FromValue>::from_value(__value).map(Self::#ident)
+                    <#ty as ::guatiao::FromValue>::from_value_beside(__value, __claimed)
+                        .map(Self::#ident)
                 }
             }
         };
@@ -304,19 +303,47 @@ fn emit_from(name: &Ident, head: &TokenStream, arms: &[Arm<'_>], generic: bool) 
             }
         }
     });
+    let hands_on = arms.iter().any(|arm| match arm {
+        Arm::Names(_) => false,
+        Arm::Record(v) => takes_others(&v.fields),
+        Arm::Holds(..) => true,
+    });
+    let body = quote! {
+        #inside
+        let __found = ::guatiao::__private::kinds_of(__value);
+        #(#tries)*
+        ::core::result::Result::Err(::guatiao::__private::untagged_refused(
+            <Self as ::guatiao::FromValue>::KINDS,
+        ))
+    };
+    let read = reader(hands_on, &body);
+    let declared = arms.iter().filter_map(|arm| {
+        let keys = match arm {
+            Arm::Names(_) => return None,
+            Arm::Record(v) => declare_level(&v.fields),
+            Arm::Holds(_, ty) => quote! {
+                <#ty as ::guatiao::FromValue>::declared_keys(__value, __keys);
+            },
+        };
+        let kinds = arm.kinds();
+        Some(quote! {
+            if ::guatiao::Kinds::intersects(#kinds, ::guatiao::__private::kinds_of(__value)) {
+                #keys
+            }
+        })
+    });
     quote! {
         #head {
             const KINDS: ::guatiao::Kinds = ::guatiao::Kinds::NONE #(.union(#kinds))*;
 
-            fn from_value(
+            #read
+
+            fn declared_keys(
                 __value: &::guatiao::Value,
-            ) -> ::core::result::Result<Self, ::guatiao::MapError> {
-                #inside
-                let __found = ::guatiao::__private::kinds_of(__value);
-                #(#tries)*
-                ::core::result::Result::Err(::guatiao::__private::untagged_refused(
-                    <Self as ::guatiao::FromValue>::KINDS,
-                ))
+                __keys: &mut ::guatiao::__private::alloc::vec::Vec<&'static str>,
+            ) {
+                let _ = (__value, &__keys);
+                #(#declared)*
             }
         }
         #outside
@@ -340,26 +367,8 @@ fn emit_schema(head: &TokenStream, arms: &[Arm<'_>]) -> TokenStream {
                 return quote! { __arms.push(#built); };
             }
             Arm::Record(v) => {
-                let fields = v.fields.iter().filter(|f| !f.skip).map(|field| {
-                    if field.flatten {
-                        let ty = &field.ty;
-                        return quote! {
-                            __fields.extend(::guatiao::__private::fields_of(
-                                <#ty as ::guatiao::Schema>::kind(__alloc),
-                            ));
-                        };
-                    }
-                    let built = field_builder(field);
-                    quote! { __fields.push(#built); }
-                });
-                let built = quote! {
-                    {
-                        let mut __fields = ::guatiao::__private::alloc::vec::Vec::new();
-                        #(#fields)*
-                        ::guatiao::schema::KindBuilder::map_in(__alloc, __fields)
-                    }
-                };
-                (built, *v)
+                let body = object_kind(&v.fields);
+                (quote! { { #body } }, *v)
             }
             Arm::Holds(v, ty) => (quote! { <#ty as ::guatiao::Schema>::kind(__alloc) }, *v),
         };

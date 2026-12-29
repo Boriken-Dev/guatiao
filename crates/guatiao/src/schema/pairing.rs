@@ -301,8 +301,13 @@ impl Content<'_> {
                     if key == tag {
                         return Entry::Tag;
                     }
-                    arm.and_then(|a| a.fields().find(|f| f.key() == key))
-                        .map_or(Entry::Undeclared, |f| Entry::Field(f.as_value()))
+                    let Some(arm) = arm else {
+                        return Entry::Undeclared;
+                    };
+                    match arm.fields().find(|f| f.key() == key) {
+                        Some(field) => Entry::Field(field.as_value()),
+                        None => undeclared(arm.schema()).map_or(Entry::Undeclared, Entry::Data),
+                    }
                 })
             }
             Kind::Union(any_of) => match arms_of(any_of).iter().find(|a| accepts(a, shown)) {

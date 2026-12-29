@@ -114,6 +114,8 @@ pub struct ArmBuilder {
     /// The discriminant's text, which the variant compares across arms.
     value: String,
     fields: Vec<FieldBuilder>,
+    /// The values of the keys no field declares, for an arm that is open.
+    open: Option<Result<Value, ValueError>>,
 }
 
 impl core::fmt::Debug for SchemaBuilder {
@@ -1140,6 +1142,9 @@ impl KindBuilder {
                 Some((tag, arm.discriminant)),
                 arm.fields,
             );
+            if let Some(values) = arm.open {
+                put(&mut state, vocab::ADDITIONAL_PROPERTIES, values);
+            }
             push(&mut k.state, vocab::ONE_OF, state);
         }
         k
@@ -1148,6 +1153,14 @@ impl KindBuilder {
     /// The kind, or the first error that stopped it.
     pub fn finish(self) -> Result<Value, ValueError> {
         self.state
+    }
+
+    /// `additionalProperties` of an object kind that leaves its keys open,
+    /// copied; `None` for a closed one.
+    pub(crate) fn open_values(&self) -> Option<Result<Value, ValueError>> {
+        let kind = self.state.as_ref().ok()?;
+        let values = TryAsRef::<Map>::try_as_ref(kind)?.get(vocab::ADDITIONAL_PROPERTIES)?;
+        (bool::try_from(values) != Ok(false)).then(|| values.clone_in(self.alloc))
     }
 
     /// The fields an object kind declares, each with its requiredness, to
@@ -1343,7 +1356,15 @@ impl ArmBuilder {
             discriminant,
             value: value.to_string(),
             fields: Vec::new(),
+            open: None,
         }
+    }
+
+    /// Allows keys the arm does not declare, their values as `values`
+    /// says: what a newtype variant over an open struct describes.
+    pub(crate) fn open(mut self, values: Option<Result<Value, ValueError>>) -> ArmBuilder {
+        self.open = self.open.or(values);
+        self
     }
 
     /// A field this arm adds when selected.

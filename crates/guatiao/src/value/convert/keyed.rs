@@ -164,13 +164,18 @@ fn entries_to_value<'a, K: MapKey + 'a, V: ToValue + 'a>(
     Ok(out.into_map().into())
 }
 
-/// Reads every entry of an object, calling `insert` with each key and
-/// value read; `insert` answers `false` for a key already read.
+/// Reads every entry of an object but the `claimed` ones, calling `insert`
+/// with each key and value read; `insert` answers `false` for a key already
+/// read.
 fn entries_from_value<K: MapKey, V: FromValue>(
     value: &Value,
+    claimed: &[&str],
     mut insert: impl FnMut(K, V) -> bool,
 ) -> Result<(), MapError> {
     for entry in <&Map>::try_from(value)? {
+        if claimed.contains(&entry.key()) {
+            continue;
+        }
         let at = |e: MapError| e.at_key(entry.key());
         let key = K::from_key(entry.key()).map_err(at)?;
         let read = V::from_value(entry.value()).map_err(at)?;
@@ -206,8 +211,15 @@ impl<K: MapKey, V: ToValue, S> ToValue for HashMap<K, V, S> {
 impl<K: MapKey + Ord, V: FromValue> FromValue for BTreeMap<K, V> {
     const KINDS: Kinds = Kinds::MAP;
     fn from_value(value: &Value) -> Result<BTreeMap<K, V>, MapError> {
+        Self::from_value_beside(value, &[])
+    }
+
+    fn from_value_beside(
+        value: &Value,
+        claimed: &[&'static str],
+    ) -> Result<BTreeMap<K, V>, MapError> {
         let mut out = BTreeMap::new();
-        entries_from_value(value, |k, v| out.insert(k, v).is_none())?;
+        entries_from_value(value, claimed, |k, v| out.insert(k, v).is_none())?;
         Ok(out)
     }
 }
@@ -216,8 +228,15 @@ impl<K: MapKey + Ord, V: FromValue> FromValue for BTreeMap<K, V> {
 impl<K: MapKey + Eq + Hash, V: FromValue, S: BuildHasher + Default> FromValue for HashMap<K, V, S> {
     const KINDS: Kinds = Kinds::MAP;
     fn from_value(value: &Value) -> Result<HashMap<K, V, S>, MapError> {
+        Self::from_value_beside(value, &[])
+    }
+
+    fn from_value_beside(
+        value: &Value,
+        claimed: &[&'static str],
+    ) -> Result<HashMap<K, V, S>, MapError> {
         let mut out = HashMap::with_hasher(S::default());
-        entries_from_value(value, |k, v| out.insert(k, v).is_none())?;
+        entries_from_value(value, claimed, |k, v| out.insert(k, v).is_none())?;
         Ok(out)
     }
 }

@@ -451,6 +451,22 @@ pub trait FromValue: Sized {
     /// it was stored under. Whoever recursed adds that, with
     /// [`MapError::under`] or [`MapError::at`].
     fn from_value(value: &Value) -> Result<Self, MapError>;
+
+    /// [`from_value`](FromValue::from_value) for a `Self` written beside
+    /// keys that are not its own: an enum's tag, or the fields of the
+    /// struct it is flattened into. Whatever takes every key it does not
+    /// know leaves the `claimed` ones alone.
+    #[doc(hidden)]
+    fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Self, MapError> {
+        let _ = claimed;
+        Self::from_value(value)
+    }
+
+    /// The keys `Self` reads by name out of `value`, added to `keys`.
+    #[doc(hidden)]
+    fn declared_keys(value: &Value, keys: &mut alloc::vec::Vec<&'static str>) {
+        let _ = (value, keys);
+    }
 }
 
 // --- ToValue ----------------------------------------------------------
@@ -724,6 +740,15 @@ impl FromValue for Value {
     fn from_value(value: &Value) -> Result<Value, MapError> {
         copied(value.clone_in(Alloc::rust()))
     }
+
+    fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Value, MapError> {
+        match TryAsRef::<Map>::try_as_ref(value) {
+            Some(map) if claimed.iter().any(|key| map.contains_key(key)) => {
+                Ok(Map::from_value_beside(value, claimed)?.into())
+            }
+            _ => Self::from_value(value),
+        }
+    }
 }
 
 /// A copy made for a reader: an allocation failure aborts, as `clone`
@@ -746,5 +771,16 @@ impl<T: FromValue> FromValue for Option<T> {
             return Ok(None);
         }
         Ok(Some(T::from_value(value)?))
+    }
+
+    fn from_value_beside(value: &Value, claimed: &[&'static str]) -> Result<Option<T>, MapError> {
+        if value.tag() == Ok(Tag::GUATIAO_NULL) {
+            return Ok(None);
+        }
+        Ok(Some(T::from_value_beside(value, claimed)?))
+    }
+
+    fn declared_keys(value: &Value, keys: &mut alloc::vec::Vec<&'static str>) {
+        T::declared_keys(value, keys);
     }
 }
