@@ -284,15 +284,16 @@ write now.
   free. A signature is written in letters (`u(p{pz}p)`); a malformed one
   is refused with NULL. `myapp` carries it with its `gate` feature.
 - **`#[map(rest)]`: one field takes the keys no other field declares.** On a
-  struct's field of a string-keyed map type (`guatiao::Map`, `BTreeMap<String, T>`), the
-  derives read it from the keys left once every declared key and every
-  `flatten` member's keys are taken out (a `Map` keeps their order), write its keys
-  after the declared ones (a clash is `ValueError::DuplicateKey`), and make
-  the struct's `additionalProperties` the map's value kind; an error inside
-  one of its entries names the key itself. Refused beside
+  struct's or an enum variant's field of a string-keyed map type
+  (`guatiao::Map`, `BTreeMap<String, T>`), the derives read it from the keys
+  left once every declared key, every `flatten` member's keys and the enum's
+  tag are taken out (a `Map` keeps their order), write its keys after the
+  declared ones (a clash is `ValueError::DuplicateKey`), and make the
+  struct's or the arm's `additionalProperties` the map's value kind; an error
+  inside one of its entries names the key itself. Refused beside
   `deny_unknown_fields`, `rename`, `default`, `skip`, `with`, `flatten`,
-  `as_text`, `none` and `skip_serializing_if`, on an `Option`, an enum
-  variant, a tuple or a `transparent` struct, and twice in one struct.
+  `as_text`, `none` and `skip_serializing_if`, on an `Option`, a tuple or a
+  `transparent` struct, and twice in one struct or variant.
 - **Fortran kind modules carry a `value` lent or handed over.**
   `guatiao-kind` no longer refuses a slot taking a whole `guatiao_value *`
   that is lent (`"pass": "lent"`) or handed over (`"pass": "taken"`): a
@@ -3135,6 +3136,17 @@ write now.
   must live beside its source is `v.clone_in(v.alloc()?)`.
 
 ### Fixed
+
+- **A value read beside an enum's tag or another struct's fields leaves their
+  keys alone.** A tagged newtype variant, a `#[map(flatten)]` member and an
+  untagged enum's record read the whole map, so an open map in one (a
+  `#[map(rest)]` field, a `BTreeMap`, a `Map` or a `Value`) took the tag and
+  the sibling keys and writing the value again failed with
+  `ValueError::DuplicateKey`, and a `deny_unknown_fields` payload refused the
+  tag. The derived schema of a struct or a variant arm holding an open member
+  now allows the open keys, and `redact`, `unredact`, `differences` and
+  `destinations_changed` read an arm's other keys by its
+  `additionalProperties`, as an open object's, where they hid or left them out.
 
 - **The Dart packages' build hook runs again when a workspace's `Cargo.toml`
   or `Cargo.lock` changes.** An application's crate is usually a member of a

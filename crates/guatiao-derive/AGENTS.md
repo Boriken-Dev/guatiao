@@ -36,8 +36,8 @@ cannot describe a value it refuses.
 | `skip` | the field does not cross; `FromValue` fills it from `Default` |
 | `default` | an absent key reads as the field type's `Default`; the field leaves the schema's `required` and the schema's `default` is that value |
 | `default = <expr>` | the same, with an expression of the field's type |
-| `flatten` | the field's own map is written beside the other keys and read from the whole map; its schema's fields join this one's. Stands alone (no `rename`, `skip`, `default`, `with`); not on an `Option` |
-| `rest` | on one field of a struct with named fields, whose type reads and writes a string-keyed map (`guatiao::Map`, which keeps the document's order and any value, `BTreeMap<String, T>`, `HashMap`, any type with the three impls): it reads exactly the keys no other field declares (after `rename`/`rename_all`) and no `flatten` member's `Schema` declares, in the document's order, each as the map's value type; it writes its keys after the declared ones, a key already written being `ValueError::DuplicateKey`; the struct's `additionalProperties` is the map type's value kind (`WrongKind` when the type is no open map) and the field is no property and not `required`. A refusal inside an entry is reported under the key itself (`x`, not `rest.x`). Stands alone (no `rename`, `skip`, `default`, `with`, `flatten`, `as_text`, `none`, `skip_serializing_if`); not on an `Option`, a variant's field, a tuple or a `transparent` struct, nor twice in a struct, nor beside `deny_unknown_fields`. The streaming impls go through the tree. A `flatten` member beside it needs `Schema` too |
+| `flatten` | the field's own map is written beside the other keys and read from the whole map, whose other keys an open member leaves alone ("Keys beside a value"); its schema's fields join this one's, with its `additionalProperties` when it is open and the holder has no `rest`. Stands alone (no `rename`, `skip`, `default`, `with`); not on an `Option` |
+| `rest` | on one field of a struct with named fields, or of an enum variant with named fields, whose type reads and writes a string-keyed map (`guatiao::Map`, which keeps the document's order and any value, `BTreeMap<String, T>`, `HashMap`, any type with the three impls): it reads exactly the keys no other field declares (after `rename`/`rename_all`) and no `flatten` member's `Schema` declares, in the document's order, each as the map's value type; it writes its keys after the declared ones, a key already written being `ValueError::DuplicateKey`; the struct's or arm's `additionalProperties` is the map type's value kind (`WrongKind` when the type is no open map) and the field is no property and not `required`. A refusal inside an entry is reported under the key itself (`x`, not `rest.x`). Stands alone (no `rename`, `skip`, `default`, `with`, `flatten`, `as_text`, `none`, `skip_serializing_if`); not on an `Option`, a tuple or a `transparent` struct, nor twice in a struct or variant, nor beside `deny_unknown_fields`. The streaming impls go through the tree. A `flatten` member beside it needs `Schema` too |
 | `with = path` (or `"path"`) | a module with `to_value_in(&T, Alloc) -> Result<Value, ValueError>`, `from_value(&Value) -> Result<T, MapError>` and `kind(Alloc) -> KindBuilder` converts the field, and writes its default into the schema, in place of `T`'s impls; not on an `Option` |
 | `as_text` | the field crosses as its `Display` text and is read with `FromStr`, a refusal being `MapError::BadValue` under the key with the parse error's words (`T::Err: Display`); described as a string, to which `#[schema(format, pattern, ..)]` add. On `T` or `Option<T>`; a default is written as its text. On a `Vec<T>` or `Option<Vec<T>>` it is per item: a list of strings, each the item's `Display` and read with `FromStr`, a refusal naming the item's index (`Option<Vec<T>>`: `None` omits the key, a null reads `None`); the streaming impls go through the tree. Not beside `with` or `flatten`, nor on a transparent struct's field |
 | `none = "text"` | on an `Option<T>` with `default = <expr>`: `None` is written as the text (the key is always written), the text reads as `None`, any other value as `T`'s; an absent key is the default. The schema is `anyOf` [string `enum` of the text, `T`'s kind] with the default written as `T` writes it (the text for `None`). Refused: without `default = <expr>`, on a type that is not an `Option`, beside `flatten`, `with` or `as_text`, an empty text, and a `T` whose `FromValue::KINDS` holds a string (the text could be one of its values: a `const` check where the kinds are known). The streaming impls go through the tree |
@@ -63,6 +63,18 @@ an `Option<T>` (absent stays `None`, since `None` is written as an absent
 key; one with `none = null` alone stays required), a `skip` and a `flatten` field.
 Refused on an enum, a tuple or unit
 struct and a `transparent` one.
+
+**Keys beside a value.** A newtype variant's `T` is read beside the tag,
+and a `flatten` member beside the tag, the other fields and the other
+members. A derived `T`, `BTreeMap`, `HashMap`, `guatiao::Map`, `Value`,
+`Option`, `Box`, `Rc`, `Arc`, `Cow` or `Secret` of one, leaves those keys
+alone: they are never open keys, and `deny_unknown_fields` does not refuse
+them. A hand-written `FromValue` is handed the whole map and must ignore
+what is not its own. Two open members at one level (a `rest` beside a
+`flatten` member that has one of its own) both claim the unknown keys, so
+such a value does not write back. A `Schema` of a struct or an arm takes a
+member's `additionalProperties` when it is open and the holder has no
+`rest`.
 
 On the struct or enum, **`#[map(rename_all = "...")]`** names every field
 of a struct, or every variant of an enum (its fields are left alone), by
@@ -147,7 +159,7 @@ a consumer of the form derive needs no `guatiao` dependency of its own.
 | unit variants only | the variant's name, as a string | `type: "string"` + `enum` + `x-enum-labels` |
 | unit variants and one `#[map(other)]` | the name, or the text the catch-all holds | `type: "string"` + `examples` + `x-enum-labels`: any text is accepted, the known names are offered |
 | `#[map(tag = "k")]` on the enum | a map: name under `k` first, then the variant's fields | `type: "object"` + `x-variant-tag` + `oneOf` |
-| a tagged variant `Name(T)` | the name under the tag, then `T`'s map beside it (serde's internally tagged newtype) | the arm declares `T`'s fields. A `T` that writes no map is refused when written (`ValueError::WrongKind`) and its schema fails to build, as serde's does at run time |
+| a tagged variant `Name(T)` | the name under the tag, then `T`'s map beside it (serde's internally tagged newtype) | the arm declares `T`'s fields, and is as open as `T` is. A `T` that writes no map is refused when written (`ValueError::WrongKind`) and its schema fails to build, as serde's does at run time |
 | `#[map(untagged)]` on the enum | what the variant writes: a unit variant its name, named fields a map, `Name(T)` `T`'s value | `anyOf` of the arms: the unit variants one string `enum` + `x-enum-labels`, the record an object, `T`'s kind |
 
 | on | attribute | effect |

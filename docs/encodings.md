@@ -462,6 +462,25 @@ record writes that record's fields beside the tag:
 as the derive does; a reader takes a tagged `oneOf` as a variant either way
 and refuses a value that is not a map.
 
+A record may be **open**: it keeps the keys it declares no name for, and
+its schema gives their values' kind in `additionalProperties`. Written
+beside a tag, or among the fields of another record, it stays open: the
+arm or the outer record says the same `additionalProperties`, and the tag
+and the declared keys beside them are never open keys, whatever the open
+record holds:
+
+```json
+{"type": "object", "x-variant-tag": "kind", "oneOf": [
+  {"properties": {"kind": {"const": "done"}, "ticket": {"type": "string"}},
+   "required": ["kind", "ticket"],
+   "additionalProperties": {"type": "integer"}}]}
+```
+
+`{"kind": "done", "ticket": "t", "retries": 2}` answers to it: `retries`
+is an open key, `kind` is the tag, and a value of another kind under an
+open key is refused. A writer refuses an open key that names the tag or a
+declared key.
+
 ## A member written as null
 
 Some documents need an optional member there even when it holds nothing
@@ -954,7 +973,8 @@ place, in the order of the path segments compared as text:
   no baseline is given). Left out when it holds nothing.
 
 **What is one place.** An object's declared fields, an open map's keys
-and a variant's fields (when both sides name the same arm) are walked.
+and a variant's fields (when both sides name the same arm) are walked, as
+are the open keys of an object or an arm.
 Everything else is one place, compared whole: a scalar, a **list**
 (reported whole, never as `x[0]`), a tuple (an exact length is one), an
 enumeration, an untagged union, a variant that changed arm, and a

@@ -1456,7 +1456,7 @@ is compared whole and shown as the placeholder).
 
 - **What is one place (the leaf rule).** An object's declared fields, an
   open map's keys and a variant's fields (when both sides name the same
-  arm) are walked. Everything else is one place, compared whole with `==`:
+  arm) are walked, as are the open keys of an object or an arm. Everything else is one place, compared whole with `==`:
   a scalar, a **list** (never `x[0]`), a **tuple** (a `Duration` is one),
   an enum, an untagged union, a variant that changed arm, and a container
   that one side lacks. Order: by path segments, compared as text.
