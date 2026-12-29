@@ -249,12 +249,13 @@ acl::{Acl { rules, default }, Rule::new(Action::Permit, "10.0.0.0/8".parse()?), 
 tcp::{TcpConnect::new("host:port").timeout(d), TcpListen::bind(addr, Acl)?, listen.acl()}   // tcp
 tcp::TcpListen::accept() -> io::Result<Accepted::{Connection, Refused(SocketAddr)}>
 tcp::{TcpListen::from_listener(TcpListener, Acl), from_stream(TcpStream)?}   // sockets the caller set up
-tls::TlsConfig::{new(Identity), open(dir)?}.pins(ids).store(TrustStore).roots(Roots).policy(Policy)   // tls
+tls::TlsConfig::{new(Identity), open(impl Storage + 'static)?}.pins(ids).store(TrustStore).roots(Roots).policy(Policy)   // tls
 tls::{TlsConfig::fingerprint(), tls_differences(), identity(), trust_store()}
 tls::TlsConfig::{server_tls(self), is_mutual(), without_identity()?}   // server TLS: the client presents no certificate
 tls::{TlsConnect::new("host:port", &TlsConfig)?.timeout(d), TlsListen::bind(addr, &TlsConfig)?, TlsListen::from_listener(TcpListener, &TlsConfig)?}
 tls::TlsListen::accept() -> io::Result<tcp::Accepted>      // the handshake runs on the first read
 tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry, IDENTITY_FILE}   // coqui-peer-tls's
+tls::storage::{Storage, Access, Memory, Folder::{at(dir), of_file(path)?}}   // coqui-peer's; `tls` turns on its `folder`
 tls::Roots::{bundle_file(path), bundle_pem(text), platform()}   // platform() with `platform-roots`
 quic::{QuicConnect::new("host:port", &TlsConfig)?.timeout(d), QuicListen::bind(addr, &TlsConfig)?, QuicListen::from_socket(UdpSocket, &TlsConfig)?}   // quic
 quic::{QuicConnect::trusted("host:port")?, QuicListen::bind_trusted(addr, Acl)?, QuicListen::from_socket_trusted(UdpSocket, Acl)?}   // quic, no security
@@ -308,7 +309,7 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   refuses it, unless the access control list would deny that fingerprint
   from that source (then it is refused as it presents its certificate and
   not recorded); the waiting caps count an IPv6 source by its /64
-  (`TrustStore::with_ipv6_prefix`). Session resumption is off at both
+  (`TrustStore::builder().ipv6_prefix(bits)`). Session resumption is off at both
   ends unless the policy sets `allow_resumption`, so a peer
   removed from the store is refused at its next link; a resumed session
   (a mutual `wss://` too) runs no verifier, so the store and the list's
@@ -326,6 +327,13 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   never `GONE`. An identity file may hold the certificate's chain after
   it (`Identity::open_or_create` reads it), and every listener presents
   the whole chain.
+  `TlsConfig::open(storage)` keeps the identity in the record
+  `IDENTITY_FILE` and the trust store in the same storage (`accepted/`,
+  `waiting/`); a storage's own error is returned unchanged. A `state_dir`
+  is laid out otherwise: the identity in `Folder::at(dir)`, the trust store
+  in `Folder::at(dir.join("peers"))`, so `TlsConfig::open(Folder::at(dir))`
+  finds its identity and none of its accepted peers. Open the two parts:
+  `TlsConfig::new(identity).store(TrustStore::open(Folder::at(peers)))`.
   A client may also trust a server by the web PKI (`roots(Roots)`,
   coqui-peer-tls's `Trust::Roots`, or `PinnedOrRoots` beside pins or a
   store): the chain to one of the roots, the dates and the name dialled

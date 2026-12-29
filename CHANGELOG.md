@@ -2447,6 +2447,22 @@ write now.
   keeping a copy; both constructor forms, `(message)` and `(status,
   message)`, work in both.
 
+- **Breaking: `TlsConfig::open` takes the application's storage, not a
+  directory.** It takes any `tls::storage::Storage` (coqui-peer's, exported
+  as `transport::tls::storage`, with `Memory` and `Folder`), keeps the
+  identity in its record `identity.pem` and the trust store beside it, and
+  returns the storage's own error unchanged. `Identity::open_or_create` and
+  `Identity::read` take a storage and a record's name, `TrustStore::open` a
+  storage and returns no `Result`, `TrustStore::remove` the fingerprints it
+  removed, and `TrustStore::with_ipv6_prefix` is the builder's
+  `ipv6_prefix`. The settings `state_dir` and `identity_file` and the
+  server's `--state-dir` and `--identity` still name files, and files already
+  written keep working. A program that opened such a directory with
+  `TlsConfig::open(dir)` finds its accepted peers under `peers/`:
+  `TlsConfig::new(Identity::open_or_create(&Folder::at(dir), IDENTITY_FILE)?)`
+  `.store(TrustStore::open(Folder::at(dir.join("peers"))))`.
+- `guatiao-remote-server --waiting` and `--accept` work on a state directory
+  no client has reached yet: `peers/` is made for the first one.
 - **Breaking: a TLS policy's flat waiting caps are the table `waiting`.**
   `waiting_per_source`, `waiting_total` and `waiting_rerecord_secs` in a
   `policy` map, a manifest's `[policy]` table or the server's `--policy` file

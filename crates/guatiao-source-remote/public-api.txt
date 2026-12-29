@@ -675,13 +675,14 @@ pub use guatiao_source_remote::transport::tls::Policy
 pub use guatiao_source_remote::transport::tls::Roots
 pub use guatiao_source_remote::transport::tls::TrustStore
 pub use guatiao_source_remote::transport::tls::WaitingEntry
+pub use guatiao_source_remote::transport::tls::storage
 pub struct guatiao_source_remote::transport::tls::TlsConfig
 impl guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::fingerprint(&self) -> coqui_peer::id::PeerId
 pub fn guatiao_source_remote::transport::tls::TlsConfig::identity(&self) -> &coqui_peer_tls::identity::Identity
 pub fn guatiao_source_remote::transport::tls::TlsConfig::is_mutual(&self) -> bool
 pub fn guatiao_source_remote::transport::tls::TlsConfig::new(coqui_peer_tls::identity::Identity) -> guatiao_source_remote::transport::tls::TlsConfig
-pub fn guatiao_source_remote::transport::tls::TlsConfig::open(&std::path::Path) -> core::io::error::Result<guatiao_source_remote::transport::tls::TlsConfig>
+pub fn guatiao_source_remote::transport::tls::TlsConfig::open(impl coqui_peer::storage::Storage + 'static) -> core::io::error::Result<guatiao_source_remote::transport::tls::TlsConfig>
 pub fn guatiao_source_remote::transport::tls::TlsConfig::pins(self, impl core::iter::traits::collect::IntoIterator<Item = coqui_peer::id::PeerId>) -> guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::policy(self, coqui_peer_tls::policy::Policy) -> guatiao_source_remote::transport::tls::TlsConfig
 pub fn guatiao_source_remote::transport::tls::TlsConfig::roots(self, coqui_peer_tls::roots::Roots) -> guatiao_source_remote::transport::tls::TlsConfig

@@ -597,16 +597,17 @@ handshake, where the certificate decides.
 ### Mutual TLS
 
 ```rust
+use guatiao_source_remote::transport::tls::storage::Folder;
 use guatiao_source_remote::transport::tls::{TlsConfig, TlsConnect, TlsListen};
 use guatiao_source_remote::transport::ws::{WsConnect, WsListen};
 
-// A device: its identity and trust store in one directory.
-let device = TlsConfig::open(Path::new("/var/lib/guatiao-remote"))?;
+// A device: its identity and trust store in one storage, here a folder.
+let device = TlsConfig::open(Folder::at("/var/lib/guatiao-remote"))?;
 let listener = TlsListen::bind("0.0.0.0:7000", &device)?;
 println!("pin {}", device.fingerprint());
 
 // A host: its own identity, pinning the device.
-let host = TlsConfig::open(Path::new("state"))?.pins([device_fingerprint]);
+let host = TlsConfig::open(Folder::at("state"))?.pins([device_fingerprint]);
 let source = RemoteSource::new(
     Box::new(TlsConnect::new("192.0.2.21:7000", &host)?),
     LinkOptions::new(Trust::Secure),
@@ -619,7 +620,21 @@ let listener = WsListen::bind_tls("0.0.0.0:7443", &device)?;
 let connect = WsConnect::new("wss://192.0.2.21:7443/").tls(&host)?;
 ```
 
-- **Identity.** A PEM file holding a certificate and its PKCS#8 key
+- **Where they are kept.** The settings `state_dir` and `identity_file`,
+  and the server's `--state-dir` and `--identity`, name files. A Rust
+  application may keep both elsewhere: `TlsConfig::open` takes any
+  `tls::storage::Storage` (a table, a key store; `Memory` keeps nothing
+  past the process, `Folder` keeps files) and puts the identity in the
+  record `identity.pem` and the trust store beside it, in `accepted/` and
+  `waiting/`. A `state_dir` has its trust store under `peers/`, so a
+  program sharing one opens its two parts:
+
+  ```rust
+  let identity = Identity::open_or_create(&Folder::at(dir), IDENTITY_FILE)?;
+  let store = TrustStore::open(Folder::at(dir.join("peers")));
+  let config = TlsConfig::new(identity).store(store);
+  ```
+- **Identity.** A PEM record holding a certificate and its PKCS#8 key
   (`identity.pem` under a state directory, made on first use with an
   ECDSA key, readable by its owner alone on Unix), and the
   certificate's chain after it when one was issued (the fingerprint is
@@ -637,8 +652,8 @@ let connect = WsConnect::new("wss://192.0.2.21:7443/").tls(&host)?;
   fingerprint; its next link goes through. Waiting entries are capped per
   source and in all; a source is an IPv4 address, or an IPv6 /64, so the
   holder of one subnet cannot fill the queue from many addresses (in
-  Rust, `TrustStore::with_ipv6_prefix(bits)` on the store handed to
-  `TlsConfig::store` groups by another prefix). A client the access
+  Rust, `ipv6_prefix(bits)` on the `TrustStore::builder()` of the store
+  handed to `TlsConfig::store` groups by another prefix). A client the access
   control list will not admit from where it came (its address passes only
   to a rule naming another fingerprint) is refused as it presents its
   certificate and never recorded: accepting it could not let it in.
