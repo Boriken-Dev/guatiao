@@ -51,10 +51,17 @@ code. It never downloads a binary.
   dependency: `crates/` three directories up), else the crate on
   crates.io at the package's own version (`=x.y.z`).
 - **Cache**: cargo's target directory is in the hook's shared output
-  directory (`.dart_tool/hooks_runner/shared/<package>/`); the hook
-  declares every source in cargo's dep-info and each path crate's
-  manifest, so an unchanged build is skipped (`Skipping build for
-  guatiao`) and an edited crate rebuilds.
+  directory (`.dart_tool/hooks_runner/shared/<package>/`). An unchanged
+  build is skipped (`Skipping build for guatiao`); a change to a file the
+  hook declares runs it again: the sources in cargo's dep-info; each path
+  crate's manifest and the root `Cargo.toml` of its workspace; the
+  `Cargo.lock` of the application's workspace or of the checkout;
+  `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml` and
+  `rust-toolchain` where cargo runs, above it and in the application's
+  workspace root; and `pubspec.yaml`. A file that does not exist yet is
+  not watched, so adding one runs nothing by itself. A `Cargo.lock` that
+  cargo writes during a build makes the next build run the hook once
+  more.
 - **Log**: the cargo command, in the hook's `stdout.txt` beside its
   `output.json`; cargo's own output on its stderr.
 - **Targets**: Android `aarch64-linux-android`, `armv7-linux-androideabi`

@@ -3120,6 +3120,12 @@ write now.
 
 ### Fixed
 
+- **The Dart packages' build hook runs again when a workspace's `Cargo.toml`
+  or `Cargo.lock` changes.** An application's crate is usually a member of a
+  workspace whose root manifest names the revisions; moving one left the old
+  library in the next Dart or Flutter build, with no word said. The hook now
+  watches the root manifest of each workspace, the lock file, and the cargo
+  and rustup settings files that exist.
 - **A secret's buttons in a Flutter web page with semantics on leave the box
   the focus.** Pressing reveal in a `guatiao_flutter` form, as with a screen
   reader on, lost what was typed next or threw "Null check operator used on a

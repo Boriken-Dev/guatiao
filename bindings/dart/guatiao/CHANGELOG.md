@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The build hook runs again when a workspace's `Cargo.toml` or
+  `Cargo.lock` changes.** It watched the crates' own manifests and sources
+  alone, so a dependency revision moved in the workspace left the old library
+  in the build. It now watches the root manifest of each workspace, the lock
+  file, and the cargo and rustup settings files that exist.
+
 - **A page whose WebAssembly module is missing says how to build it.** On a
   404 `loadModule` names `dart run guatiao_intake:web`, and so do it and
   `loadModuleBytes` for bytes that are no WebAssembly, such as the index page
