@@ -39,8 +39,9 @@ hints    := { "widget": text, "placeholder": text, "unit": text,
   `x-section` reads as. A field naming a section the form does not declare
   joins it too.
 - **Widget names are an open set.** Suggestions in `vocab::widget`
-  (`text`, `textarea`, `password`, `number`, `slider`, `checkbox`,
-  `toggle`, `select`, `radio`); a renderer shows an unknown one as its
+  (`text`, `textarea`, `password`, `new_password`, `file`, `new_file`,
+  `folder`, `number`, `slider`, `checkbox`, `toggle`, `select`, `radio`);
+  a renderer shows an unknown one as its
   default for the kind.
 - **A field with members may carry a form of its own**, under `form`,
   and it is a complete form document — the same shape as the top level.
@@ -68,10 +69,15 @@ hints    := { "widget": text, "placeholder": text, "unit": text,
   section per distinct `x-section`, in first-appearance order, ids
   only** — what a section is *called* is a form's business and a schema
   has no opinion — plus each member's own created form where there is
-  something in it. It says nothing about widgets, with one exception: a
-  text field the schema marks a secret (`x-sensitive` or `writeOnly`)
-  gets `widget: "password"`, since the schema has said it is one; any
-  other widget would be this crate guessing. For a schema that
+  something in it. It says nothing about widgets but what the schema says
+  of a text field: a secret (`x-sensitive` or `writeOnly`) gets
+  `widget: "password"`; `format: "new-password"` gets `new_password`,
+  marked or not (mark it too: only the mark redacts it), and `file-path`,
+  `new-file-path` and `folder-path` get `file`, `new_file` and `folder`,
+  a secret staying `password` (`vocab::format`). A form that is written
+  replaces this one whole, so there `format` says nothing and the form
+  names the widget. A list's elements get none. Any other widget would be
+  this crate guessing. For a schema that
   groups nothing the answer is `{}`, which is a complete form and
   exactly as informative as the schema was.
 - Anything else is an **annotation**: carried, never interpreted.
@@ -307,8 +313,10 @@ vocab::{SECTIONS, FIELDS}                         // the form
 vocab::{ID, TITLE, DESCRIPTION, DEFAULT_SECTION}  // a section; DEFAULT_SECTION is ""
 vocab::{WIDGET, PLACEHOLDER, UNIT, VISIBLE_WHEN}        // a field's hints
 vocab::{FIELD, EQUALS, IN}                        // a condition
-vocab::widget::{TEXT, TEXTAREA, PASSWORD, NUMBER, SLIDER,
+vocab::widget::{TEXT, TEXTAREA, PASSWORD, NEW_PASSWORD,
+                FILE, NEW_FILE, FOLDER, NUMBER, SLIDER,
                 CHECKBOX, TOGGLE, SELECT, RADIO}  // suggestions, an open set
+vocab::format::{NEW_PASSWORD, FILE_PATH, NEW_FILE_PATH, FOLDER_PATH}  // a schema's `format` a created form reads
 ```
 
 **`is_visible` answers a `Result`**: a path the schema does not declare —

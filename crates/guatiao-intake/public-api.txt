@@ -255,10 +255,19 @@ pub fn guatiao_intake::prelude::check(guatiao::schema::read::SchemaRef<'_>, guat
 pub fn guatiao_intake::prelude::is_visible(guatiao::schema::read::SchemaRef<'_>, guatiao_intake::FormRef<'_>, &str, &guatiao::value::value::Value) -> core::result::Result<bool, guatiao_intake::FormError>
 pub fn guatiao_intake::prelude::layout<'a>(guatiao::schema::read::SchemaRef<'a>, guatiao_intake::FormRef<'a>) -> alloc::vec::Vec<guatiao_intake::Group<'a>>
 pub mod guatiao_intake::vocab
+pub mod guatiao_intake::vocab::format
+pub const guatiao_intake::vocab::format::FILE_PATH: &str
+pub const guatiao_intake::vocab::format::FOLDER_PATH: &str
+pub const guatiao_intake::vocab::format::NEW_FILE_PATH: &str
+pub const guatiao_intake::vocab::format::NEW_PASSWORD: &str
 pub mod guatiao_intake::vocab::widget
 pub const guatiao_intake::vocab::widget::CHECKBOX: &str
 pub const guatiao_intake::vocab::widget::DIALOG: &str
+pub const guatiao_intake::vocab::widget::FILE: &str
+pub const guatiao_intake::vocab::widget::FOLDER: &str
 pub const guatiao_intake::vocab::widget::GROUP: &str
+pub const guatiao_intake::vocab::widget::NEW_FILE: &str
+pub const guatiao_intake::vocab::widget::NEW_PASSWORD: &str
 pub const guatiao_intake::vocab::widget::NUMBER: &str
 pub const guatiao_intake::vocab::widget::PASSWORD: &str
 pub const guatiao_intake::vocab::widget::RADIO: &str

@@ -165,6 +165,17 @@ pub mod widget {
     pub const TEXTAREA: &str = "textarea";
     /// Text that is masked while typed.
     pub const PASSWORD: &str = "password";
+    /// A new password: masked while typed, whether or not the schema marks
+    /// the field, and typed a second time before the form is taken, since a
+    /// slip in one nobody can recover locks its owner out.
+    pub const NEW_PASSWORD: &str = "new_password";
+    /// The path of a file that is there, with a button that chooses one
+    /// where the application has a chooser.
+    pub const FILE: &str = "file";
+    /// The path of a file to be made, chosen as one is saved.
+    pub const NEW_FILE: &str = "new_file";
+    /// The path of a folder.
+    pub const FOLDER: &str = "folder";
     /// A number typed in.
     pub const NUMBER: &str = "number";
     /// A number chosen along its declared range.
@@ -187,6 +198,23 @@ pub mod widget {
     /// saying it changes nothing -- it is here for a form that wants to
     /// say it deliberately, beside one that says [`DIALOG`].
     pub const GROUP: &str = "group";
+}
+
+/// A schema's `format` on a text, as [`for_schema`](crate::for_schema)
+/// reads it: the names that say how the text is asked for. A form that is
+/// written by hand names the [`widget`] itself, and `format` says nothing
+/// beside it.
+pub mod format {
+    /// A password that is being made: [`NEW_PASSWORD`](super::widget::NEW_PASSWORD).
+    /// Mark the field sensitive as well: only the mark hides the value
+    /// outside a form.
+    pub const NEW_PASSWORD: &str = "new-password";
+    /// A file's path: [`FILE`](super::widget::FILE).
+    pub const FILE_PATH: &str = "file-path";
+    /// The path of a file to be made: [`NEW_FILE`](super::widget::NEW_FILE).
+    pub const NEW_FILE_PATH: &str = "new-file-path";
+    /// A folder's path: [`FOLDER`](super::widget::FOLDER).
+    pub const FOLDER_PATH: &str = "folder-path";
 }
 
 /// The keys this vocabulary gives a meaning at the top of a form.

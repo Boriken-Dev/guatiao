@@ -114,6 +114,31 @@ path that is not valid Unicode has no text and is refused when written,
 never written with replacement characters, which would name another
 path.
 
+A field that says more than its type does so with [`format`](#how-a-text-is-asked-for).
+
+## How a text is asked for
+
+Four names of `format` say how a person is asked for a text. They say
+nothing of the value, and no reader refuses one for them.
+
+| `format` | the text is | a form made from the schema draws |
+| --- | --- | --- |
+| `"new-password"` | a password that is being made | `new_password`: masked, and typed twice |
+| `"file-path"` | the path of a file that is there | `file`: a text box with a button to choose one |
+| `"new-file-path"` | the path of a file to be made | `new_file`: the same, chosen as one is saved |
+| `"folder-path"` | the path of a folder | `folder` |
+
+- Mark a new password `x-sensitive` too: the format masks the box in a
+  form, and only the mark keeps the value out of a log or a report.
+- A path that is a secret is drawn as one, with no button.
+- They are read where the form is made from the schema. A form that is
+  given replaces the made one whole: there the format says nothing, and
+  the form names the widget itself.
+- A path belongs to the computer the program runs on, which need not be
+  the one the form is on: the button is there only where the application
+  gives a chooser.
+- A list's elements are typed as before, whatever their format.
+
 ## Network addresses
 
 The address's usual text form.
@@ -683,7 +708,8 @@ What honours the marks:
   unchanged result returns the value. **A schema that marks no destination
   lets a stored secret follow a changed address**: the next section.
 - **A form.** The form a schema implies shows a marked text field with
-  the `password` widget, masked while it is typed.
+  the `password` widget, masked while it is typed (`new_password` for one
+  with [that format](#how-a-text-is-asked-for)).
 
 What a mark does not do: encrypt the value or compare it in constant
 time. It says who may see it, and the code that shows, logs or returns

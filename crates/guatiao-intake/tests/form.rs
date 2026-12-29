@@ -1345,6 +1345,45 @@ fn a_created_form_masks_a_secret_typed_as_text() {
     check(s, f).expect("what a schema implies fits it");
 }
 
+/// A text's `format` says how it is asked for: a new password whether or
+/// not it is marked, a path unless it is a secret; a name this crate does
+/// not know, and a format on what is not text, say nothing.
+#[test]
+fn a_created_form_reads_how_a_text_is_asked_for() {
+    let alloc = Alloc::rust();
+    let text = |key: &str, format: &str| {
+        FieldBuilder::new(key, KindBuilder::string()).option("format", format)
+    };
+    let schema = SchemaBuilder::new()
+        .field(text("made", vocab::format::NEW_PASSWORD).sensitive())
+        .field(text("unmarked", vocab::format::NEW_PASSWORD))
+        .field(text("file", vocab::format::FILE_PATH))
+        .field(text("new_file", vocab::format::NEW_FILE_PATH))
+        .field(text("folder", vocab::format::FOLDER_PATH))
+        .field(text("secret_path", vocab::format::FILE_PATH).sensitive())
+        .field(text("address", "ipv4"))
+        .field(FieldBuilder::new("count", KindBuilder::int()).option("format", "file-path"))
+        .finish()
+        .expect("it builds");
+    let s = SchemaRef::new(&schema).expect("a schema");
+
+    let form = for_schema(s, alloc).expect("it builds");
+    let f = FormRef::new(&form).expect("a form");
+    for (key, widget) in [
+        ("made", vocab::widget::NEW_PASSWORD),
+        ("unmarked", vocab::widget::NEW_PASSWORD),
+        ("file", vocab::widget::FILE),
+        ("new_file", vocab::widget::NEW_FILE),
+        ("folder", vocab::widget::FOLDER),
+        ("secret_path", vocab::widget::PASSWORD),
+        ("address", ""),
+        ("count", ""),
+    ] {
+        assert_eq!(f.hints(key).widget(), widget, "{key}");
+    }
+    check(s, f).expect("what a schema implies fits it");
+}
+
 /// A variant is its `x-variant-tag` and `oneOf`, whether or not its schema
 /// also says `"type": "object"`: an arm's field is shown and hidden the
 /// same way.

@@ -22,12 +22,13 @@
 //! is something in it. A nested object whose fields name no section
 //! contributes nothing, and a form full of empty forms is noise.
 //!
-//! It says nothing about widgets or placeholders, with one exception: a
-//! text field the schema marks sensitive (`x-sensitive`, or `writeOnly`)
-//! is given the [`password`](crate::vocab::widget::PASSWORD) widget,
-//! because the schema has said it is a secret and a renderer that shows
-//! it as typed would be showing one. Anything else would be this crate
-//! guessing.
+//! It says nothing about widgets or placeholders but what the schema has
+//! said of a text field: one it marks sensitive (`x-sensitive`, or
+//! `writeOnly`) is given the
+//! [`password`](crate::vocab::widget::PASSWORD) widget, because a renderer
+//! that shows it as typed would be showing a secret, and one whose
+//! `format` is a name in [`format`](crate::vocab::format) the widget of
+//! that name. Anything else would be this crate guessing.
 //!
 //! # Empty is complete
 //!
@@ -170,12 +171,11 @@ fn build(schema: SchemaRef<'_>, alloc: Alloc, depth: u32) -> Result<Value, Value
         }
     }
 
-    // Then each secret typed as text, masked, and each member that has a
-    // form of its own worth carrying.
+    // Then each text the schema says how to ask for, and each member that
+    // has a form of its own worth carrying.
     for field in schema.fields() {
-        if field.is_secret() && matches!(field.kind(), Kind::Str { .. }) {
-            let masked = Hints::new_in(alloc).widget(crate::vocab::widget::PASSWORD);
-            form = form.field(field.key(), masked);
+        if let Some(widget) = text_widget(&field) {
+            form = form.field(field.key(), Hints::new_in(alloc).widget(widget));
             continue;
         }
         let Some(members) = member_schema(field).and_then(SchemaRef::new) else {
@@ -189,6 +189,23 @@ fn build(schema: SchemaRef<'_>, alloc: Alloc, depth: u32) -> Result<Value, Value
     }
 
     form.finish()
+}
+
+/// The widget the schema of a text field asks for, by its `format` or by
+/// its mark as a secret. A secret that is a path stays masked.
+fn text_widget(field: &FieldRef<'_>) -> Option<&'static str> {
+    use crate::vocab::{format, widget};
+    let Kind::Str { .. } = field.kind() else {
+        return None;
+    };
+    match field.format() {
+        Some(format::NEW_PASSWORD) => Some(widget::NEW_PASSWORD),
+        _ if field.is_secret() => Some(widget::PASSWORD),
+        Some(format::FILE_PATH) => Some(widget::FILE),
+        Some(format::NEW_FILE_PATH) => Some(widget::NEW_FILE),
+        Some(format::FOLDER_PATH) => Some(widget::FOLDER),
+        _ => None,
+    }
 }
 
 /// Whether a form would tell a renderer anything it did not know.
