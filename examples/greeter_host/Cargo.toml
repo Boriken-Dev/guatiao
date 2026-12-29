@@ -38,7 +38,7 @@ guatiao-serde = { path = "../../crates/guatiao-serde", features = ["toml", "anyc
 toml = "1"
 # Reads a configuration file by its extension or its first line; a git
 # dependency until anycfg is published.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11" }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }
 # A library's digest, computed the way a host pinning it would.
 sha2 = "0.10"
 # The configuration page's type described by coqui-builder, and what is made

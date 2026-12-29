@@ -12,7 +12,7 @@ and no serde derive on the type.
 [dependencies]
 guatiao = { version = "=0.0.0-alpha.1", features = ["derive"] }
 guatiao-serde = { version = "=0.0.0-alpha.1", features = ["toml"] }
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11" }   # reads the file
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }   # reads the file
 guatiao-intake = { version = "=0.0.0-alpha.1", features = ["derive"] }   # for a form
 ```
 

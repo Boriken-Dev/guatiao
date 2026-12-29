@@ -75,7 +75,7 @@ toml = { version = "1", optional = true, features = ["preserve_order"] }
 serde-saphyr = { version = "1", optional = true }
 # Named only by `anycfg`. A git dependency until anycfg is published, which
 # comes before this crate's release.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11", optional = true }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840", optional = true }
 
 [build-dependencies]
 # Optional, enabled only by `c-header`, so an ordinary build renders

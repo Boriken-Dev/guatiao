@@ -96,11 +96,11 @@ guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default
 # The server binary reads its `--acl` and `--policy` files through it. A git
 # dependency until anycfg is published, which comes before this crate's
 # release.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "bf71f7097a550037972a0651e8bd35747b8dcd11" }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }
 # The pre-shared key's proofs, byte for byte this crate's: HMAC-SHA256 over a
 # label and both nonces, compared in constant time. A git dependency until the
 # coqui family is released, which keeps this crate from publishing.
-coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "15c3af1e233d332575c43affe25471f91db4b4a6", optional = true }
+coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "0ea006dc16e70e3bf81f13d01efc9b451f057bac", optional = true }
 # The digest a required token is compared by. RustCrypto, pure Rust.
 sha2 = { version = "0.10", optional = true }
 # The handshake's nonces.
