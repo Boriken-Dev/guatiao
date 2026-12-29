@@ -15,6 +15,8 @@ import 'package:guatiao/guatiao.dart';
 import 'package:guatiao/src/library.dart' as native;
 import 'package:test/test.dart';
 
+// ignore: avoid_relative_lib_imports
+import '../../../../examples/greeter_kind/dart/lib/greeter_kind.dart';
 import 'support.dart';
 
 /// The core's own library, which carries no other surface.
@@ -123,6 +125,72 @@ void main() {
 
   group('a library registered by hand', () {
     tearDown(native.forgetLibraries);
+
+    test('registers the providers exported by the core library', () {
+      final filename = dllFilename('derived_greeter');
+      final path = [libraryDir(), filename].join(Platform.pathSeparator);
+      useLibrary(DynamicLibrary.open(path));
+      final reg = Registry('dart-tests', '0.1');
+      addTearDown(reg.close);
+      var checks = 0;
+      reg.setVerify(
+        (_) => checks++,
+        placement: Placement.copy,
+        dir: libraryDir(),
+      );
+
+      final report = reg.registerCore();
+      expect(report['loaded'], containsPair('path', '<$filename>'));
+      expect(reg.registerCore(), {
+        'skipped': 'already-loaded',
+        'from': '<$filename>',
+      });
+      expect(checks, 0);
+      expect(() => reg.unload('derived_greeter'), throwsA(isA<WrongKind>()));
+
+      final greeter = reg.bind('derived_greeter_hello', Greeter.kind);
+      final answer = greeter.greet('ana');
+      addTearDown(answer.close);
+      expect(answer.toDart(), {'greeting': 'hello, ana'});
+    });
+
+    test('registerCore names the missing entry point of the plain core', () {
+      final path = _coreFile();
+      useLibrary(DynamicLibrary.open(path), path: path);
+      final reg = Registry('dart-tests', '0.1');
+      addTearDown(reg.close);
+
+      expect(
+        reg.registerCore,
+        throwsA(
+          isA<NotFound>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(path), contains('guatiao_library_entry')),
+          ),
+        ),
+      );
+    });
+
+    test('registerCore throws the reason a registration failed', () {
+      final filename = dllFilename('derived_greeter');
+      final path = [libraryDir(), filename].join(Platform.pathSeparator);
+      useLibrary(DynamicLibrary.open(path), path: path);
+      final reg = Registry('dart-tests', '0.1').keyedBy('%library');
+      addTearDown(reg.close);
+
+      expect(
+        reg.registerCore,
+        throwsA(
+          isA<BadValue>().having(
+            (e) => e.message,
+            'message',
+            'both <$filename> and <$filename> offer `derived_greeter`',
+          ),
+        ),
+      );
+      expect(reg.libraries(), isEmpty);
+    });
 
     test('answers for every surface it carries, and no other', () {
       final path = _coreFile();

@@ -137,6 +137,10 @@ external void _bundledIntake();
 /// Where the library a build hook bundled for [basename] is, or `null`
 /// when none was (no hook ran, or it was told to build nothing).
 ///
+/// On Android this may be a bare name for the system loader only.
+/// Use `Registry.registerCore` for providers in that library. The
+/// registry's `loadFile` requires a filesystem path.
+///
 /// A surface other than the core falls back to the core's bundled library
 /// when that exports [probe]: an application's own crate, built by the
 /// core's hook, carries every surface it links.
@@ -397,8 +401,9 @@ final Map<String, NativeLib> _opened = <String, NativeLib>{};
 ///
 /// With no [forSurfaces], the library is registered for each surface it
 /// actually exports, so a host registers what it has and nothing else.
-/// Naming them explicitly skips that check and takes the caller's word.
-/// [path] is only what an error message will quote.
+/// Naming them explicitly takes the caller's word for which surfaces to register.
+/// [path] names the library in diagnostics and in `Registry.registerCore`.
+/// By default the binding asks the platform which file holds its symbols.
 void useLibrary(
   DynamicLibrary library, {
   Iterable<String>? forSurfaces,
@@ -415,8 +420,14 @@ void useLibrary(
         'not a guatiao surface',
       );
     }
-    if (forSurfaces == null && !library.providesSymbol(probe)) continue;
-    _registered[basename] = NativeLib._(path, library);
+    final hasProbe =
+        (forSurfaces == null || path == '<registered>') &&
+        library.providesSymbol(probe);
+    if (forSurfaces == null && !hasProbe) continue;
+    final located = path == '<registered>' && hasProbe
+        ? _fileHolding(library.lookup<Void>(probe)) ?? path
+        : path;
+    _registered[basename] = NativeLib._(located, library);
     any = true;
   }
   if (!any) {

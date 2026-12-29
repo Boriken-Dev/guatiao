@@ -46,6 +46,7 @@ class Registry {
   void close() {}
 
   Map<String, Object?> loadFile(String path) => _no();
+  Map<String, Object?> registerCore() => _no();
   Map<String, Object?> scanDir(
     String directory, {
     bool descending = false,

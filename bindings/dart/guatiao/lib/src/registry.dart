@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:ffi';
+import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
 
@@ -482,6 +483,42 @@ class Registry implements Finalizable {
             ),
       ),
     );
+  }
+
+  /// Registers the providers of the library the binding uses, under its
+  /// file name, and returns the load report. A repeat registration returns
+  /// the report with `skipped` set to `already-loaded`.
+  ///
+  /// Throws [NotFound] when the library lacks `guatiao_library_entry` or
+  /// [BadValue] with the report's reason when the registration fails.
+  /// As with [registerEntry], the registry treats the library as linked,
+  /// so [unload] throws [WrongKind] and the verify policy is not consulted
+  /// for the registration.
+  Map<String, Object?> registerCore() {
+    _checkOpen();
+    final core = native.core();
+    const symbol = 'guatiao_library_entry';
+    if (!core.provides(symbol)) {
+      throw NotFound(
+        Status.notFound.code,
+        '${core.path} does not export $symbol',
+      );
+    }
+    final entry = core.library
+        .lookup<
+          NativeFunction<
+            Pointer<guatiao_library_info> Function(Pointer<guatiao_host_info>)
+          >
+        >(symbol);
+    final name = core.path
+        .split(Platform.isWindows ? RegExp(r'[\\/]') : '/')
+        .last;
+    final report = registerEntry(name, entry);
+    final skipped = report['skipped'];
+    if (report.containsKey('loaded') || skipped == 'already-loaded') {
+      return report;
+    }
+    throw BadValue(Status.badValue.code, '${report['failed'] ?? skipped}');
   }
 
   /// Files a library written in Dart under its id. It is linked, not
