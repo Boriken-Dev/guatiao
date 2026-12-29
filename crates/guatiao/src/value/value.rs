@@ -121,11 +121,6 @@ pub union Payload {
 ///
 /// Read the tag first, then the arm it selects. A tag this build does not
 /// recognise means skip this one value and carry on; it never means stop.
-///
-/// `Debug` shows the tag alone, also inside a type that holds a value: a
-/// test that searches `{:?}` for a secret passes whatever the value holds.
-/// [`Dump`](crate::value::Dump) and `Display` show the contents, with `[sensitive]`
-/// for what lives in memory that is wiped.
 #[repr(C)]
 pub struct Value {
     /// One of the `GUATIAO_*` tag constants.
@@ -150,6 +145,11 @@ impl fmt::Debug for Value {
     /// The tag, and nothing that follows a pointer: a node may have been
     /// built by a foreign caller, and a `Debug` that walked into its
     /// payload would fault in the debugger it is called from.
+    ///
+    /// So a test that searches `{:?}` for a secret passes whatever the value
+    /// holds, also inside a type that holds one. [`Dump`](crate::value::Dump)
+    /// and `Display` show the contents, with `[sensitive]` for what lives in
+    /// memory that is wiped.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut s = f.debug_struct("Value");
         match Tag::try_from(self.tag) {
