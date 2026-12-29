@@ -74,6 +74,20 @@ import 'package:guatiao/ffi.dart' show openSurface;
 final mine = openSurface('guatiao').library;   // the application's own file
 ```
 
+If the library exports providers through `guatiao_library_entry`,
+register them using the library the binding already has open.
+
+```dart
+import 'package:guatiao/guatiao.dart';
+
+final registry = Registry('my-host', '1.0');
+final report = registry.registerCore();
+```
+
+When Android maps the library from the APK, `bundledLibraryPath('guatiao')`
+may return a bare name for the system loader. `loadFile` requires a
+filesystem path.
+
 Without `crate`, `threads: true` under `guatiao` builds guatiao with the
 gate (see Kinds and providers as classes); a crate of its own links
 `guatiao-libffi` with its `gate` feature for the same.

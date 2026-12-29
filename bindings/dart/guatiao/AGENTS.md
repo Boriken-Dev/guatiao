@@ -22,7 +22,10 @@ native call is resolved lazily, on first use, in this order:
    build put it and whatever it is called: found through its asset id
    `package:guatiao/guatiao`, by the address of one of its symbols
    (`dladdr`, `GetModuleFileNameW`). `bundledLibraryPath` in
-   `package:guatiao/ffi.dart` answers it, or `null`.
+   `package:guatiao/ffi.dart` answers it, or `null`. On Android the answer
+   may be a bare name for the system loader only. `loadFile` requires a
+   filesystem path. Use `registerCore()` for providers in the library
+   carrying the core surface.
 4. `libraryDirectory`, a settable top-level in
    `package:guatiao/guatiao.dart`. A process cannot set its own
    environment, so this is how an app that ships its own copies says
@@ -403,6 +406,16 @@ library written in Dart (below), `registerEntry(name, entry)` any linked
 is linked, not mapped (`unload` answers `WrongKind`). `host()` is the
 registry's `guatiao_host_info *`, which a library reaching providers
 through the host's services is handed.
+
+`registerCore()` calls `registerEntry` for the native library the binding
+uses, under its file name. It returns the load report, with `skipped` set
+to `already-loaded` and `from` giving the original registration's path on
+a repeat registration.
+The library stays linked, so `unload` throws `WrongKind` and any verify
+policy is bypassed for this registration. A missing
+`guatiao_library_entry` throws `NotFound` naming the library and symbol.
+A registration refusal throws `BadValue` with the report's reason. On the
+web it throws `Unsupported`.
 
 `kindTable<T>(found, floorHash:, floorSize:)` is the low road under
 `bind`: it turns a `providerTable` answer into the `Struct` a kind's own
@@ -1066,7 +1079,8 @@ registers an open library ahead of every other route. With no
 `forSurfaces` it is registered for each surface it exports and no other,
 so a host that carries the value and intake surfaces in one file registers
 that file once. It is also the way in when the symbols are already in
-the process and there is no file to open. `forgetLibraries()` undoes it.
+the process and there is no file to open. When omitted, `path` comes from
+the platform's symbol lookup when available. `forgetLibraries()` undoes it.
 `surfaces` lists the three base names.
 
 ## ffi: for a package over another guatiao library

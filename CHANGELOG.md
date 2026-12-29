@@ -14,6 +14,8 @@ write now.
 
 ### Added
 
+- Dart's `Registry.registerCore()` registers providers from the native library
+  the binding already uses, including a library mapped from an Android APK.
 - `#[map(none = null)]` on an `Option` field writes `None` as null instead of
   leaving the key out. The schema requires the member and lets it be null,
   and reading refuses a value without it. Beside `default`

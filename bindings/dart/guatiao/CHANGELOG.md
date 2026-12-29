@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `Registry.registerCore()` registers providers from the native library the
+  binding already uses and reports a missing entry point or refusal immediately.
 - **`buildWebModule`** (`package:guatiao/hook.dart`): builds a crate as the
   WebAssembly module a page loads, for a package's own command.
 - **A stored secret does not follow a changed destination.** `unredact`
