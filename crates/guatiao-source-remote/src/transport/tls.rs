@@ -33,11 +33,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::io::{self, IoSlice, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use coqui_peer::DriveError;
+use coqui_peer::storage::Storage;
 #[cfg(any(feature = "quic", feature = "webtransport"))]
 use coqui_peer_tls::ServerConfigs;
 use coqui_peer_tls::{
@@ -47,6 +47,9 @@ use coqui_peer_tls::{
 use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, ClientConfig, ServerConfig};
 
+/// Where identities and trust are kept: the `Storage` an application
+/// implements, `Memory`, and `Folder`, which keeps records in files.
+pub use coqui_peer::storage;
 pub use coqui_peer_tls::{Identity, PeerId, Policy, Roots, TrustStore, WaitingEntry};
 
 use super::stream::{StreamReader, StreamWriter};
@@ -120,7 +123,8 @@ pub(crate) const ALPN: &[u8] = b"guatiao-remote";
 #[cfg(feature = "ws")]
 pub(crate) const WEBSOCKET_ALPN: &[u8] = b"http/1.1";
 
-/// The identity file [`TlsConfig::open`] keeps in its directory.
+/// The record [`TlsConfig::open`] keeps the identity in, and the file of a
+/// `state_dir`.
 pub const IDENTITY_FILE: &str = "identity.pem";
 
 /// Raw bytes read from the socket at a time, at first.
@@ -435,20 +439,28 @@ impl TlsConfig {
         !self.checks_nobody
     }
 
-    /// The identity in `dir`'s [`IDENTITY_FILE`] (its certificate's chain
-    /// kept), made there when absent (readable by its owner alone on Unix),
-    /// and the trust store in `dir` (`peers/accepted`, `peers/waiting`).
-    pub fn open(dir: &Path) -> io::Result<TlsConfig> {
-        let identity = Identity::open_or_create(&dir.join(IDENTITY_FILE)).map_err(|e| {
-            invalid(format!(
-                "{}: {}",
-                dir.join(IDENTITY_FILE).display(),
-                words(&e)
-            ))
+    /// The identity in `storage`'s record [`IDENTITY_FILE`] (its
+    /// certificate's chain kept), made there for its owner alone when
+    /// absent, and the trust store in the same storage (`accepted/`,
+    /// `waiting/`). The storage is the application's own, or one of
+    /// [`storage`]'s.
+    ///
+    /// A `state_dir` setting's directory keeps its trust store under
+    /// `peers/` instead, so this does not open one: give
+    /// [`new`](TlsConfig::new) the identity in `Folder::at(dir)` and
+    /// [`store`](TlsConfig::store) the trust in
+    /// `Folder::at(dir.join("peers"))`.
+    ///
+    /// # Errors
+    ///
+    /// The storage's own error, unchanged; `InvalidInput` when the record is
+    /// no identity.
+    pub fn open(storage: impl Storage + 'static) -> io::Result<TlsConfig> {
+        let identity = Identity::open_or_create(&storage, IDENTITY_FILE).map_err(|e| match e {
+            PeerError::Io(e) => e,
+            e => invalid(format!("{IDENTITY_FILE}: {}", words(&e))),
         })?;
-        let store = TrustStore::open(dir)
-            .map_err(|e| invalid(format!("{}: the trust store: {e}", dir.display())))?;
-        Ok(TlsConfig::new(identity).store(store))
+        Ok(TlsConfig::new(identity).store(TrustStore::open(storage)))
     }
 
     /// Trusting exactly these fingerprints (added to any given before);
@@ -1324,9 +1336,9 @@ mod tests {
         let pem = leaf.to_pem().unwrap();
         let key_at = pem.find("-----BEGIN PRIVATE KEY").unwrap();
         let chained = format!("{}{issuer_cert}{}", &pem[..key_at], &pem[key_at..]);
-        let file = dir.join(IDENTITY_FILE);
-        std::fs::write(&file, chained).unwrap();
-        let read = Identity::open_or_create(&file).unwrap();
+        std::fs::write(dir.join(IDENTITY_FILE), chained).unwrap();
+        let folder = storage::Folder::at(&dir);
+        let read = Identity::open_or_create(&folder, IDENTITY_FILE).unwrap();
         assert_eq!(
             read.fingerprint(),
             leaf.fingerprint(),
@@ -1334,15 +1346,71 @@ mod tests {
         );
         assert_eq!(read.intermediates_der().len(), 1);
         assert_eq!(
-            Identity::read(&file).unwrap().unwrap().fingerprint(),
+            Identity::read(&folder, IDENTITY_FILE)
+                .unwrap()
+                .unwrap()
+                .fingerprint(),
             leaf.fingerprint(),
             "coqui-peer-tls's reader keeps the chain too"
         );
         assert_eq!(
-            TlsConfig::open(&dir).unwrap().fingerprint(),
+            TlsConfig::open(folder).unwrap().fingerprint(),
             leaf.fingerprint()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_storage_keeps_the_identity_and_the_trust() {
+        let records = storage::Memory::default();
+        let made = TlsConfig::open(records.clone()).unwrap();
+        let peer = identity();
+        coqui_peer_tls::TrustStoreExt::accept_certificate(
+            made.trust_store().unwrap(),
+            peer.certificate_der(),
+        )
+        .unwrap();
+        assert_eq!(records.list("accepted").unwrap().len(), 1);
+
+        let again = TlsConfig::open(records).unwrap();
+        assert_eq!(again.fingerprint(), made.fingerprint());
+        let store = again.trust_store().unwrap();
+        assert!(store.is_accepted(&peer.fingerprint()));
+    }
+
+    /// A storage whose every call fails.
+    struct Locked;
+
+    fn locked<T>() -> io::Result<T> {
+        Err(io::Error::new(
+            io::ErrorKind::ResourceBusy,
+            "the key store is locked",
+        ))
+    }
+
+    impl Storage for Locked {
+        fn read(&self, _: &str) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+            locked()
+        }
+        fn create(&self, _: &str, _: &[u8], _: storage::Access) -> io::Result<bool> {
+            locked()
+        }
+        fn replace(&self, _: &str, _: &[u8], _: storage::Access) -> io::Result<()> {
+            locked()
+        }
+        fn take(&self, _: &str) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+            locked()
+        }
+        fn list(&self, _: &str) -> io::Result<Vec<String>> {
+            locked()
+        }
+    }
+
+    #[test]
+    fn a_storages_error_reaches_the_caller_unchanged() {
+        let error = TlsConfig::open(Locked).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(error.to_string(), "the key store is locked");
     }
 
     #[test]

@@ -31,6 +31,7 @@ use guatiao_source_remote::acl::{Acl, Action, Rule};
 use guatiao_source_remote::transport::Connect;
 use guatiao_source_remote::transport::quic::{QuicConnect, QuicListen};
 use guatiao_source_remote::transport::tcp::Accepted;
+use guatiao_source_remote::transport::tls::storage::Folder;
 use guatiao_source_remote::transport::tls::{
     Identity, PeerId, Policy, TlsConfig, TlsConnect, TlsListen, TrustStore,
 };
@@ -229,7 +230,7 @@ fn a_server_matching_no_pin_is_refused_by_the_client() {
 #[test]
 fn a_client_the_store_does_not_know_waits_with_its_address_until_accepted() {
     let dir = scratch("store");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let client_id = Identity::generate().unwrap();
     let client = TlsConfig::new(client_id.clone()).pins([server.fingerprint()]);
     let address = listen(&server, secure_server());
@@ -246,7 +247,7 @@ fn a_client_the_store_does_not_know_waits_with_its_address_until_accepted() {
         "{refused:?}"
     );
 
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     common::eventually("the client waits", || !store.waiting().unwrap().is_empty());
     let waiting = store.waiting().unwrap();
     assert_eq!(waiting.len(), 1);
@@ -304,7 +305,7 @@ fn impostor(victim: &Identity) -> Arc<rustls::ClientConfig> {
 #[test]
 fn a_stolen_certificate_without_its_key_leaves_no_waiting_entry() {
     let dir = scratch("stolen");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let address = listen(&server, secure_server());
     let victim = Identity::generate().unwrap();
     // The server refuses at the impostor's signature.
@@ -312,7 +313,7 @@ fn a_stolen_certificate_without_its_key_leaves_no_waiting_entry() {
     // A genuine stranger, for contrast, is recorded.
     let genuine = TlsConfig::new(Identity::generate().unwrap()).pins([server.fingerprint()]);
     let _ = refresh(&source(&address, &genuine));
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     common::eventually("the genuine client waits", || {
         !store.waiting().unwrap().is_empty()
     });
@@ -419,7 +420,7 @@ fn a_stranger_the_list_will_never_admit_is_not_kept_waiting() {
     only.fingerprint = Some(admitted.fingerprint().canonical());
     let mut policy = Policy::modern();
     policy.acl = Some(acl(vec![only]));
-    let server = TlsConfig::open(&dir).unwrap().policy(policy);
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap().policy(policy);
     let address = listen(&server, secure_server());
 
     let no = TlsConfig::new(never).pins([server.fingerprint()]);
@@ -429,7 +430,7 @@ fn a_stranger_the_list_will_never_admit_is_not_kept_waiting() {
     let yes = TlsConfig::new(admitted.clone()).pins([server.fingerprint()]);
     let (_, refused) = refresh(&source(&address, &yes));
     assert_eq!(refused.len(), 1, "{refused:?}");
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     common::eventually("the stranger the list names waits", || {
         !store.waiting().unwrap().is_empty()
     });
@@ -476,9 +477,9 @@ fn a_server_agreeing_no_application_protocol_is_refused() {
 #[test]
 fn a_peer_removed_from_the_store_cannot_link_again() {
     let dir = scratch("removed");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let client_id = Identity::generate().unwrap();
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     coqui_peer_tls::TrustStoreExt::accept_certificate(&store, client_id.certificate_der()).unwrap();
     let address = listen(&server, secure_server());
     let client = TlsConfig::new(client_id.clone()).pins([server.fingerprint()]);
@@ -490,7 +491,10 @@ fn a_peer_removed_from_the_store_cannot_link_again() {
     drop(registry);
     source.disconnect();
 
-    assert!(store.remove(&client_id.fingerprint()).unwrap());
+    assert_eq!(
+        store.remove(&client_id.fingerprint()).unwrap(),
+        [client_id.fingerprint()]
+    );
     let (registry, refused) = refresh(&source);
     assert_eq!(registry.offers::<dyn Greeter>().count(), 0, "{refused:?}");
     assert!(
@@ -511,9 +515,11 @@ fn resumption_kept_by_the_policy_lets_a_removed_peer_link_again() {
     let dir = scratch("resumed");
     let mut policy = Policy::modern();
     policy.allow_resumption = true;
-    let server = TlsConfig::open(&dir).unwrap().policy(policy.clone());
+    let server = TlsConfig::open(Folder::at(&dir))
+        .unwrap()
+        .policy(policy.clone());
     let client_id = Identity::generate().unwrap();
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     coqui_peer_tls::TrustStoreExt::accept_certificate(&store, client_id.certificate_der()).unwrap();
     let address = listen(&server, secure_server());
     let client = TlsConfig::new(client_id.clone())
@@ -526,7 +532,10 @@ fn resumption_kept_by_the_policy_lets_a_removed_peer_link_again() {
     drop(registry);
     source.disconnect();
 
-    assert!(store.remove(&client_id.fingerprint()).unwrap());
+    assert_eq!(
+        store.remove(&client_id.fingerprint()).unwrap(),
+        [client_id.fingerprint()]
+    );
     let (registry, refused) = refresh(&source);
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!(greeting(&registry), "hello, quic");
@@ -630,7 +639,7 @@ fn a_client_says_why_it_refuses_a_server() {
     assert!(why.contains("is not pinned"), "{why}");
 
     let dir = scratch("client_store");
-    let stored = TlsConfig::open(&dir).unwrap();
+    let stored = TlsConfig::open(Folder::at(&dir)).unwrap();
     let server = TlsConfig::new(server_id.clone()).pins([stored.fingerprint()]);
     let address = listen(&server, secure_server());
     let (status, why) = refused_link(&address, &stored);
@@ -694,7 +703,7 @@ fn a_server_says_why_it_refuses_a_client() {
     assert!(why.contains("the client is not pinned"), "{why}");
 
     let dir = scratch("server_refuses");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let (address, serving) = serve_once(&server);
     let client = TlsConfig::new(stranger.clone()).pins([server.fingerprint()]);
     let _ = refresh(&source(&address, &client));
@@ -774,7 +783,7 @@ fn a_client_refused_by_address_at_its_hello_says_so() {
 #[test]
 fn a_refused_client_hears_its_certificate_was_refused() {
     let dir = scratch("alert");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let address = listen(&server, secure_server());
     let client_id = Identity::generate().unwrap();
     let client = TlsConfig::new(client_id.clone()).pins([server.fingerprint()]);
@@ -1031,7 +1040,9 @@ fn pairing_across_two_processes_through_the_servers_commands() {
     let (address, rest) = serving.split_once(" as ").unwrap();
     let server_fp: PeerId = rest.split(',').next().unwrap().parse().unwrap();
 
-    let client = TlsConfig::open(&client_dir).unwrap().pins([server_fp]);
+    let client = TlsConfig::open(Folder::at(&client_dir))
+        .unwrap()
+        .pins([server_fp]);
     let me = client.fingerprint();
     let source = source(address, &client);
     let (_, refused) = refresh(&source);
@@ -1084,10 +1095,9 @@ fn pairing_across_two_processes_through_the_servers_commands() {
 #[test]
 fn a_configuration_map_reaches_the_secure_level_over_quic() {
     let dir = scratch("config");
-    let server = TlsConfig::open(&dir.join("server")).unwrap();
-    let client = TlsConfig::open(&dir.join("client")).unwrap();
-    TrustStore::open(&dir.join("server"))
-        .unwrap()
+    let server = TlsConfig::open(Folder::at(dir.join("server"))).unwrap();
+    let client = TlsConfig::open(Folder::at(dir.join("client"))).unwrap();
+    TrustStore::open(Folder::at(dir.join("server")))
         .accept_key(&coqui_peer_tls::certificate_key(client.identity().certificate_der()).unwrap())
         .unwrap();
     let address = listen(&server, secure_server());
@@ -1119,13 +1129,12 @@ fn a_configuration_map_reaches_the_secure_level_over_quic() {
 #[test]
 fn a_peer_manifest_names_a_peer_over_quic() {
     let dir = scratch("manifest");
-    let server = TlsConfig::open(&dir.join("server")).unwrap();
+    let server = TlsConfig::open(Folder::at(dir.join("server"))).unwrap();
     let address = listen(&server, secure_server());
     let peers = dir.join("peers");
     std::fs::create_dir_all(&peers).unwrap();
-    let client = Identity::open_or_create(&peers.join("lab.identity.pem")).unwrap();
-    TrustStore::open(&dir.join("server"))
-        .unwrap()
+    let client = Identity::open_or_create(&Folder::at(&peers), "lab.identity.pem").unwrap();
+    TrustStore::open(Folder::at(dir.join("server")))
         .accept_key(&coqui_peer_tls::certificate_key(client.certificate_der()).unwrap())
         .unwrap();
     std::fs::write(

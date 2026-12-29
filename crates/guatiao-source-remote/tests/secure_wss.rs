@@ -20,6 +20,7 @@ use greeter_kind::Greeter;
 use guatiao::library::Registry;
 use guatiao::value::convert::TryAsRef;
 use guatiao_source_remote::transport::tcp::Accepted;
+use guatiao_source_remote::transport::tls::storage::Folder;
 use guatiao_source_remote::transport::tls::{Identity, TlsConfig, TrustStore};
 use guatiao_source_remote::transport::ws::{WsConnect, WsListen};
 use guatiao_source_remote::{Link, LinkOptions, RemoteSource, Server, Trust};
@@ -150,9 +151,9 @@ fn a_client_the_server_does_not_pin_is_refused_as_a_trust_failure() {
 #[test]
 fn a_peer_removed_from_the_store_cannot_link_again_over_wss() {
     let dir = scratch("removed");
-    let server = TlsConfig::open(&dir).unwrap();
+    let server = TlsConfig::open(Folder::at(&dir)).unwrap();
     let client_id = Identity::generate().unwrap();
-    let store = TrustStore::open(&dir).unwrap();
+    let store = TrustStore::open(Folder::at(&dir));
     coqui_peer_tls::TrustStoreExt::accept_certificate(&store, client_id.certificate_der()).unwrap();
     let address = listen(&server, secure_server());
     let client = TlsConfig::new(client_id.clone()).pins([server.fingerprint()]);
@@ -163,7 +164,10 @@ fn a_peer_removed_from_the_store_cannot_link_again_over_wss() {
     drop(registry);
     source.disconnect();
 
-    assert!(store.remove(&client_id.fingerprint()).unwrap());
+    assert_eq!(
+        store.remove(&client_id.fingerprint()).unwrap(),
+        [client_id.fingerprint()]
+    );
     let (registry, refused) = refresh(&source);
     assert_eq!(registry.offers::<dyn Greeter>().count(), 0, "{refused:?}");
     let e = source.link().unwrap_err();
@@ -174,10 +178,9 @@ fn a_peer_removed_from_the_store_cannot_link_again_over_wss() {
 #[test]
 fn a_configuration_names_a_wss_peer() {
     let dir = scratch("config");
-    let server = TlsConfig::open(&dir.join("server")).unwrap();
-    let client = TlsConfig::open(&dir.join("client")).unwrap();
-    TrustStore::open(&dir.join("server"))
-        .unwrap()
+    let server = TlsConfig::open(Folder::at(dir.join("server"))).unwrap();
+    let client = TlsConfig::open(Folder::at(dir.join("client"))).unwrap();
+    TrustStore::open(Folder::at(dir.join("server")))
         .accept_key(&coqui_peer_tls::certificate_key(client.identity().certificate_der()).unwrap())
         .unwrap();
     let address = listen(&server, secure_server());

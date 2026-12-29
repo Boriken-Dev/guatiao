@@ -499,22 +499,25 @@ pub fn tls_config_of(
     map: &Map,
     security: Security,
 ) -> Result<crate::transport::tls::TlsConfig, ProviderError> {
-    use crate::transport::tls::{PeerId, TlsConfig};
+    use crate::transport::tls::{IDENTITY_FILE, Identity, PeerId, TlsConfig, TrustStore};
+    use crate::transport::tls::{storage::Folder, words};
     let mut config = match (text(map, "state_dir")?, text(map, "identity_file")?) {
         (None, None) if security == Security::ServerTls => {
             TlsConfig::without_identity().map_err(|e| refused(e.to_string()))?
         }
         (Some(dir), None) => {
-            TlsConfig::open(Path::new(dir)).map_err(|e| refused(format!("`state_dir`: {e}")))?
+            let identity = Identity::open_or_create(&Folder::at(dir), IDENTITY_FILE)
+                .map_err(|e| refused(format!("`state_dir` {dir}: {}", words(&e))))?;
+            let peers = Folder::at(Path::new(dir).join("peers"));
+            TlsConfig::new(identity).store(TrustStore::open(peers))
         }
-        (None, Some(file)) => TlsConfig::new(
-            crate::transport::tls::Identity::open_or_create(Path::new(file)).map_err(|e| {
-                refused(format!(
-                    "`identity_file` {file}: {}",
-                    crate::transport::tls::words(&e)
-                ))
-            })?,
-        ),
+        (None, Some(file)) => {
+            let (folder, name) = Folder::of_file(file)
+                .map_err(|e| refused(format!("`identity_file` {file}: {e}")))?;
+            let identity = Identity::open_or_create(&folder, &name)
+                .map_err(|e| refused(format!("`identity_file` {file}: {}", words(&e))))?;
+            TlsConfig::new(identity)
+        }
         (Some(_), Some(_)) => {
             return Err(refused("name `state_dir` or `identity_file`, not both"));
         }

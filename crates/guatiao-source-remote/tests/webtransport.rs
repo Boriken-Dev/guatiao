@@ -27,6 +27,7 @@ use guatiao::Status;
 use guatiao::library::Registry;
 use guatiao::value::convert::TryAsRef;
 use guatiao_source_remote::transport::tcp::Accepted;
+use guatiao_source_remote::transport::tls::storage::Folder;
 use guatiao_source_remote::transport::tls::{Identity, PeerId, TlsConfig};
 use guatiao_source_remote::transport::webtransport::{ROTATE_MAX, WtConnect, WtListen};
 use guatiao_source_remote::transport::{Connect, Connection};
@@ -539,12 +540,12 @@ fn a_store_behind_a_mutual_webtransport_listener_records_waiting_clients_by_sour
         std::fs::create_dir_all(&dir).unwrap();
         let mut policy = Policy::modern();
         policy.acl = acl;
-        let server = TlsConfig::open(&dir).unwrap().policy(policy);
+        let server = TlsConfig::open(Folder::at(&dir)).unwrap().policy(policy);
         let at = spawn(
             WtListen::bind("127.0.0.1:0", &server).unwrap(),
             common::server(LinkOptions::new(Trust::Secure)),
         );
-        (at, server.fingerprint(), TrustStore::open(&dir).unwrap())
+        (at, server.fingerprint(), TrustStore::open(Folder::at(&dir)))
     };
     let link = |id: &Identity, pin: PeerId, at: &str| {
         let client = TlsConfig::new(id.clone()).pins([pin]);

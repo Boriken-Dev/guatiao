@@ -221,13 +221,14 @@ fn tcp_listener(address: &str, mss: Option<u32>) -> io::Result<TcpListener> {
 /// The secure level's configuration: one identity at both ends, each
 /// pinning it.
 fn tls_config(a: &Args) -> Result<transport::tls::TlsConfig, String> {
-    use transport::tls::{Identity, TlsConfig};
+    use transport::tls::{Identity, TlsConfig, storage::Folder};
     let path = a
         .identity
         .as_deref()
         .ok_or("tls:// and quic:// need --identity PATH")?;
+    let (folder, name) = Folder::of_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let identity =
-        Identity::open_or_create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Identity::open_or_create(&folder, &name).map_err(|e| format!("{}: {e}", path.display()))?;
     let me = identity.fingerprint();
     Ok(TlsConfig::new(identity).pins([me]))
 }

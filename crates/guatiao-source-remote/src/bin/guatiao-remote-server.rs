@@ -378,12 +378,17 @@ fn options(a: &Args, trust: Trust) -> Result<LinkOptions, String> {
 fn pairing(a: &Args) -> Result<(), String> {
     #[cfg(feature = "tls")]
     {
-        use guatiao_source_remote::transport::tls::{PeerId, TrustStore};
+        use guatiao_source_remote::transport::tls::{
+            IDENTITY_FILE, PeerId, TrustStore, storage::Folder,
+        };
         let dir = a.state_dir.as_deref().unwrap_or(std::path::Path::new("."));
-        if !dir.join("peers").is_dir() {
+        let peers = dir.join("peers");
+        // `peers` is made for the first client: until then the identity says a
+        // server keeps its state here.
+        if !peers.is_dir() && !dir.join(IDENTITY_FILE).is_file() {
             return Err(format!("{}: no trust store there", dir.display()));
         }
-        let store = TrustStore::open(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let store = TrustStore::open(Folder::at(peers));
         if a.waiting {
             for entry in store.waiting().map_err(|e| e.to_string())? {
                 match entry.source {
@@ -1128,7 +1133,7 @@ fn serve_quic_trusted(
 /// and says (and writes to `--hashes-file`) the hashes a page pins.
 #[cfg(feature = "webtransport")]
 fn serve_wt(front: &alloc::sync::Arc<Front>, address: &str, a: &Args) -> Result<(), String> {
-    use guatiao_source_remote::transport::tls::Identity;
+    use guatiao_source_remote::transport::tls::{Identity, storage::Folder};
     use guatiao_source_remote::transport::webtransport::{ROTATE_EVERY, WtListen};
     let trusted = front.server.options().trust() == Trust::Trusted;
     let listener = if trusted {
@@ -1159,8 +1164,10 @@ fn serve_wt(front: &alloc::sync::Arc<Front>, address: &str, a: &Args) -> Result<
         // With TLS the configuration already presents the one named.
         (Some(_), _) | (None, Some(_)) if !trusted => listener,
         (Some(path), _) => {
-            let identity =
-                Identity::open_or_create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let (folder, name) =
+                Folder::of_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let identity = Identity::open_or_create(&folder, &name)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             listener.presenting(identity).map_err(|e| e.to_string())?
         }
         _ => listener.rotating(ROTATE_EVERY).map_err(|e| e.to_string())?,

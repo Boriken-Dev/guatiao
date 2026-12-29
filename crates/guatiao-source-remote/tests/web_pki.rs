@@ -22,6 +22,7 @@ use guatiao::value::convert::TryAsRef;
 use guatiao::{List, Map, Status};
 use guatiao_source_remote::transport::Connect;
 use guatiao_source_remote::transport::tcp::Accepted;
+use guatiao_source_remote::transport::tls::storage::Folder;
 use guatiao_source_remote::transport::tls::{Identity, Roots, TlsConfig, TlsConnect, TlsListen};
 use guatiao_source_remote::{LinkOptions, RemoteSource, Server, Trust};
 use rcgen::{
@@ -286,7 +287,7 @@ fn a_chained_identity_is_presented_whole_on_every_transport() {
     let client_id = Identity::generate().unwrap();
     let mut policy = guatiao_source_remote::transport::tls::Policy::modern();
     policy.acl = Some(only(&client_id, None));
-    let server = TlsConfig::open(&state).unwrap().policy(policy);
+    let server = TlsConfig::open(Folder::at(&state)).unwrap().policy(policy);
     assert_eq!(server.identity().intermediates_der().len(), 1);
     coqui_peer_tls::TrustStoreExt::accept_certificate(
         server.trust_store().unwrap(),
