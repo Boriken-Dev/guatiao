@@ -122,7 +122,7 @@ memmap2 = { version = "0.9", optional = true }
 # WebSocket and WebTransport channels (features `ws`, `webtransport`).
 # A git dependency until coqui-transport-web is released: it keeps this crate
 # from publishing.
-coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "3658e278d9772bcff522e51a1cf9a2bbd005c614", optional = true }
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "796ef0bba925861dd892b2920183240efb863c48", optional = true }
 # The error of coqui-transport-web's builders, at the revision it builds with.
 coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63", optional = true }
 # The URLs coqui-transport-web's dialers take.

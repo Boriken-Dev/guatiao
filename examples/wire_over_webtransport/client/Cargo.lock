@@ -190,7 +190,7 @@ dependencies = [
 [[package]]
 name = "coqui-transport-web"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-transport-web?rev=3658e278d9772bcff522e51a1cf9a2bbd005c614#3658e278d9772bcff522e51a1cf9a2bbd005c614"
+source = "git+https://github.com/Boriken-Dev/coqui-transport-web?rev=796ef0bba925861dd892b2920183240efb863c48#796ef0bba925861dd892b2920183240efb863c48"
 dependencies = [
  "coqui-builder",
  "coqui-transport",
