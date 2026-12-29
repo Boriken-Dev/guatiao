@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A new password is typed twice: the widget `new_password`, which a form made
+  from a schema gives a text with `format: "new-password"`. `check()` and
+  `issues` name the field while the two differ (`FormWords.again`,
+  `notRepeated`); the second typing is kept nowhere.
+- A button that chooses a path in the box of a field drawn as `file`,
+  `new_file` or `folder` (`format: "file-path"`, `"new-file-path"`,
+  `"folder-path"`), where the app gives `IntakeFormView(onPickPath:)`.
+
 ### Fixed
 
 - In a web page with semantics on, pressing a button in or beside a focused

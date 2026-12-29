@@ -13,10 +13,11 @@ InputDecoration _decoration(
   String? suffix,
   Widget? suffixIcon,
   bool held = false,
+  bool saysIssue = true,
 }) {
   final title = form.titleOf(path, schema);
   final help = form.helpOf(path, schema);
-  final problem = form.problemAt(path);
+  final problem = saysIssue ? form.problemAt(path) : form.problems[path];
   if (form.bare) {
     // A frame draws the texts; the error border stays.
     return InputDecoration(
@@ -405,7 +406,7 @@ class _TextControl extends StatefulWidget {
 class _TextControlState extends State<_TextControl> {
   late final _sensitive =
       widget.schema.sensitive ||
-      widget.hints.widget == 'password' ||
+      widget.hints.masks ||
       isHeldPath(widget.form.model, widget.path);
 
   // Made as the control appears: `dispose` may run once the model is closed,
@@ -415,6 +416,10 @@ class _TextControlState extends State<_TextControl> {
     _controller,
     () => _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
   );
+
+  // The second typing of a new password. What is in it is compared and goes
+  // nowhere else.
+  late final TextEditingController? _again;
 
   // Reveals what is typed in this box and nothing else: a held secret is
   // never in the controller, so there is nothing of it to show.
@@ -428,12 +433,24 @@ class _TextControlState extends State<_TextControl> {
     _controller = TextEditingController(
       text: _sensitive ? '' : widget.form.model.text(widget.path) ?? '',
     );
+    _again = widget.hints.widget == 'new_password'
+        ? TextEditingController()
+        : null;
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _again?.dispose();
     super.dispose();
+  }
+
+  Future<void> _pick(PickPath pick, PathKind kind) async {
+    final chosen = await pick(widget.path, widget.schema, kind);
+    // The field may have gone, moved or closed meanwhile.
+    if (chosen == null || !mounted) return;
+    if (!widget.form.canEdit(widget.path, widget.schema)) return;
+    widget.form.model.setText(widget.path, chosen, at: widget.schema);
   }
 
   @override
@@ -451,6 +468,10 @@ class _TextControlState extends State<_TextControl> {
               _defaultHint(widget.form, path, schema);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync();
+    final again = _again;
+    final unrepeated = isUnrepeated(model, path);
+    final kind = _sensitive ? null : PathKind._of(widget.hints.widget);
+    final pick = widget.form.onPickPath;
     final box = SecretBox(
       secret: _sensitive,
       copy: _sensitive ? widget.form.copySecret : null,
@@ -484,6 +505,7 @@ class _TextControlState extends State<_TextControl> {
           required: widget.required,
           hint: hint,
           held: held,
+          saysIssue: !unrepeated,
           suffix: isNumber
               ? widget.form.unitOf(path, schema, widget.hints)
               : null,
@@ -511,21 +533,41 @@ class _TextControlState extends State<_TextControl> {
                         icon: const Icon(Icons.undo),
                         onPressed: () {
                           _controller.clear();
+                          again?.clear();
                           model.keepSecret(path);
                         },
                       ),
                   ],
+                )
+              : kind != null && pick != null && editable
+              ? IconButton(
+                  key: widget.form.keyAt('form-pick-', path),
+                  tooltip: switch (kind) {
+                    PathKind.file => words.chooseFile,
+                    PathKind.newFile => words.chooseNewFile,
+                    PathKind.folder => words.chooseFolder,
+                  },
+                  icon: Icon(
+                    kind == PathKind.folder
+                        ? Icons.folder_open
+                        : Icons.insert_drive_file_outlined,
+                  ),
+                  onPressed: () => unawaited(_pick(pick, kind)),
                 )
               : null,
         ),
         onChanged: editable
             ? (text) => _sync.typed(model, () {
                 if (_sensitive && text.isEmpty) {
+                  again?.clear();
                   if (model.isSecretCleared(path) || !model.keepSecret(path)) {
                     model.remove(path);
                   }
                 } else {
                   model.setText(path, text, at: schema);
+                  if (again != null) {
+                    model.compareTyped(path, text, again.text);
+                  }
                 }
               })
             : null,
@@ -533,9 +575,60 @@ class _TextControlState extends State<_TextControl> {
       ),
     );
     if (!_sensitive) return box;
-    return _HeldHeard(
+    final first = _HeldHeard(
       held: held && !widget.form.bare ? hint : null,
       child: box,
+    );
+    if (again == null) return first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        first,
+        // One that is held and left alone is not typed once more.
+        if (editable &&
+            (_controller.text.isNotEmpty || !model.holds(path) || unrepeated))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: _repeat(again, unrepeated),
+          ),
+      ],
+    );
+  }
+
+  Widget _repeat(TextEditingController again, bool unrepeated) {
+    final form = widget.form;
+    final path = widget.path;
+    final schema = widget.schema;
+    return SecretBox(
+      secret: true,
+      copy: form.copySecret,
+      builder: (menu, controls) => TextField(
+        contextMenuBuilder: menu,
+        selectionControls: controls,
+        key: form.keyAt('form-again-', path),
+        controller: again,
+        obscureText: !_revealed,
+        enableSuggestions: false,
+        autocorrect: false,
+        decoration: InputDecoration(
+          labelText: form.words.again(form.titleOf(path, schema)),
+          errorText: unrepeated && again.text.isNotEmpty
+              ? form.words.notRepeated
+              : null,
+          errorMaxLines: 6,
+          border: const OutlineInputBorder(),
+        ),
+        // A box drawn anew no longer has the first typing, which the model
+        // holds.
+        onChanged: (text) => form.model.compareTyped(
+          path,
+          _controller.text.isEmpty
+              ? form.model.text(path) ?? ''
+              : _controller.text,
+          text,
+        ),
+        onSubmitted: form.submitted(path),
+      ),
     );
   }
 }
@@ -1328,7 +1421,7 @@ class _NumberOrWordState extends State<_NumberOrWord> {
     // locked; unavailable, it is not newly chosen.
     final wordReason = widget.form.choiceReason(widget.path, _word);
     _sync.sync();
-    final secret = schema.sensitive || widget.hints.widget == 'password';
+    final secret = schema.sensitive || widget.hints.masks;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2003,7 +2096,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
       widget.schema.sensitive ||
       widget.items.sensitive ||
       widget.schema.arms.any((arm) => arm.sensitive) ||
-      widget.hints?.widget == 'password';
+      widget.hints?.masks == true;
 
   @override
   void didUpdateWidget(covariant _ListOfValues oldWidget) {
@@ -2259,7 +2352,7 @@ class _ReadOnlyListUnion extends StatelessWidget {
         schema.arms.any(
           (arm) => arm.sensitive || arm.items?.sensitive == true,
         ) ||
-        hints.widget == 'password';
+        hints.masks;
     final items = _entriesOf(schema) ?? FieldSchema(const {});
     // A listed number is looked up as a number, any other shown exactly.
     final held = form.model.read(

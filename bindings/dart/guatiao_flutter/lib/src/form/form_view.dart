@@ -172,6 +172,34 @@ typedef FieldSubmitted = void Function(String path);
 /// chose nothing.
 typedef PickBytes = Future<Uint8List?> Function(String path, FieldSchema field);
 
+/// What a [PickPath] is asked for.
+enum PathKind {
+  /// A file that is there (`widget: file`).
+  file,
+
+  /// A file to be made, chosen as one is saved (`widget: new_file`).
+  newFile,
+
+  /// A folder (`widget: folder`).
+  folder;
+
+  static PathKind? _of(String? widget) => switch (widget) {
+    'file' => file,
+    'new_file' => newFile,
+    'folder' => folder,
+    _ => null,
+  };
+}
+
+/// Asks the person for the path the field at [path], whose schema is
+/// [field], holds: one of the computer the program with these settings runs
+/// on. `null` when they chose none.
+typedef PickPath = Future<String?> Function(
+  String path,
+  FieldSchema field,
+  PathKind kind,
+);
+
 /// Hands the bytes the field at [path] holds to the person, to keep.
 typedef SaveBytes = Future<void> Function(
   String path,
@@ -192,6 +220,7 @@ class IntakeFormView extends StatefulWidget {
     this.unavailable = const {},
     this.unavailableChoices = const {},
     this.onPickBytes,
+    this.onPickPath,
     this.onSaveBytes,
     this.copySecret,
     this.fieldBuilder,
@@ -235,6 +264,11 @@ class IntakeFormView extends StatefulWidget {
 
   /// Fills a bytes field; without it a bytes field cannot be filled.
   final PickBytes? onPickBytes;
+
+  /// Fills the path of a field drawn as `file`, `new_file` or `folder` from
+  /// a button in its box, which stays a box to type in; without it there is
+  /// no button.
+  final PickPath? onPickPath;
 
   /// Hands a bytes field's content out; without it there is no save.
   final SaveBytes? onSaveBytes;
@@ -415,6 +449,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
             unavailable: widget.unavailable,
             unavailableChoices: widget.unavailableChoices,
             onPickBytes: widget.onPickBytes,
+            onPickPath: widget.onPickPath,
             onSaveBytes: widget.onSaveBytes,
             copySecret: widget.copySecret,
             fieldBuilder: widget.fieldBuilder,
@@ -444,6 +479,7 @@ class _FormContext {
     required this.unavailable,
     required this.unavailableChoices,
     required this.onPickBytes,
+    required this.onPickPath,
     required this.onSaveBytes,
     required this.copySecret,
     required this.fieldBuilder,
@@ -464,6 +500,7 @@ class _FormContext {
   final Map<String, String> unavailable;
   final Map<String, Map<Object, String>> unavailableChoices;
   final PickBytes? onPickBytes;
+  final PickPath? onPickPath;
   final SaveBytes? onSaveBytes;
   final CopySecret? copySecret;
   final FieldBuilder? fieldBuilder;
@@ -1082,7 +1119,7 @@ class _Control extends StatelessWidget {
         schema,
         choices,
         required,
-        secret: schema.sensitive || widget == 'password',
+        secret: schema.sensitive || hints.masks,
       );
     } else if (schema.suggestions case final offered?) {
       control = _Picker(
@@ -1102,7 +1139,7 @@ class _Control extends StatelessWidget {
           },
         ),
         required,
-        secret: schema.sensitive || widget == 'password',
+        secret: schema.sensitive || hints.masks,
       );
     } else if (widget == 'slider' &&
         (schema.isInteger || schema.isNumber) &&

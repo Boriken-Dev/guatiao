@@ -21,6 +21,14 @@ class FieldHints {
   final Map<String, Object?> node;
 
   String? get widget => node['widget'] as String?;
+
+  /// Whether the widget is one that masks what is typed, which makes the
+  /// field a secret whatever the schema says.
+  bool get masks => _masks(widget);
+
+  static bool _masks(Object? widget) =>
+      widget == 'password' || widget == 'new_password';
+
   String? get placeholder => node['placeholder'] as String?;
   String? get unit => node['unit'] as String?;
 
@@ -246,11 +254,11 @@ class FormModel extends ChangeNotifier {
     return false;
   }
 
-  /// Whether the form shows any field as a password (`widget: password`),
+  /// Whether the form shows any field as a password ([FieldHints.masks]),
   /// which makes it a secret whatever the schema says.
   static bool _hasPasswordWidget(Object? node) {
     if (node is Map) {
-      if (node['widget'] == 'password') return true;
+      if (FieldHints._masks(node['widget'])) return true;
       return node.values.any(_hasPasswordWidget);
     }
     if (node is List) return node.any(_hasPasswordWidget);
@@ -467,7 +475,7 @@ class FormModel extends ChangeNotifier {
 
   /// Whether [key] of what is at [path], whose schema is [field], is a
   /// secret or holds one at any depth: by its schema, or by the form
-  /// (`widget: password`).
+  /// ([FieldHints.masks]).
   bool holdsSecret(
     String path,
     String key,
@@ -802,6 +810,24 @@ class FormModel extends ChangeNotifier {
     }
     _changed();
   }
+
+  /// Compares [text], typed at [path] as a new password, with [again], its
+  /// second typing: while they differ [issues] says so, unless something
+  /// else is wrong there. [setText] forgets it, so it is asked after each.
+  /// Neither is kept.
+  void compareTyped(String path, String text, String again) {
+    final said = _issues[path] == _notRepeated;
+    if (text == again) {
+      if (!said) return;
+      _issues.remove(path);
+    } else {
+      if (!said && _issues.containsKey(path)) return;
+      _issues[path] = _notRepeated;
+    }
+    _changed();
+  }
+
+  String _notRepeated() => words.notRepeated;
 
   /// What the schema of a plain text or number field at [path] refuses in
   /// what it holds, bounds and lengths beyond `minimum` and `maximum`
@@ -2260,7 +2286,7 @@ class FormModel extends ChangeNotifier {
               schema.arms.any(
                 (arm) => arm.sensitive || arm.items?.sensitive == true,
               ) ||
-              hints(scopePath, relative, scopeSchema).widget == 'password',
+              hints(scopePath, relative, scopeSchema).masks,
           scopePath: scopePath,
           scopeSchema: scopeSchema,
           relative: relative,
@@ -2533,7 +2559,7 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Whether the field at [path] is a secret, by its schema or by its
-  /// form (`widget: password`).
+  /// form ([FieldHints.masks]).
   bool _isSecret(String path) {
     if (_held.contains(path) || field(path)?.sensitive == true) return true;
     // A variant's field has its hints with the variant's owner, as
@@ -2547,7 +2573,7 @@ class FormModel extends ChangeNotifier {
       owner = ownerPath(owner);
     } while (owner.isNotEmpty && field(owner)?.variantTag != null);
     final key = keys.skip(1).fold(keys.first, memberPath);
-    return hints(owner, key).widget == 'password';
+    return hints(owner, key).masks;
   }
 
   /// Moves what the model keeps for entries of the list at [path] from
@@ -3113,6 +3139,10 @@ String titleOfField(FormModel model, String path, FieldSchema schema) {
 
 /// [FormModel.issues] at [path] alone.
 String? issueAt(FormModel model, String path) => model._issues[path]?.call();
+
+/// Whether what is typed at [path] waits for the same typed once more.
+bool isUnrepeated(FormModel model, String path) =>
+    model._issues[path] == model._notRepeated;
 
 /// Whether [model] has an issue at [path] or under it.
 bool hasIssueIn(FormModel model, String path) =>

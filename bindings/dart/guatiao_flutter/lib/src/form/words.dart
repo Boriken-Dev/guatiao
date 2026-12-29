@@ -178,6 +178,19 @@ class FormWords {
   String get clearSecret => 'Clear';
   String get keepSecret => 'Keep the one held';
 
+  /// The box a new password titled [title] is typed into once more, and what
+  /// is said while the two differ.
+  String again(String title) => '$title, once more';
+  String get notRepeated => 'Type the same in both boxes.';
+
+  // --- paths ----------------------------------------------------------------
+
+  /// The button that chooses the path of a file, of a file to be made and of
+  /// a folder.
+  String get chooseFile => 'Choose a file';
+  String get chooseNewFile => 'Choose where to make the file';
+  String get chooseFolder => 'Choose a folder';
+
   // --- bytes ----------------------------------------------------------------
 
   /// A bytes field holding nothing.

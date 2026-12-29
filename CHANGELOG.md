@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- `guatiao-intake` names four ways a text is asked for, as widgets
+  (`vocab::widget::{NEW_PASSWORD, FILE, NEW_FILE, FOLDER}`) and as a schema's
+  `format` (`vocab::format`: `new-password`, `file-path`, `new-file-path`,
+  `folder-path`), which a form made from the schema reads. `guatiao_flutter`
+  asks for a new password twice and gives a path a button to choose it.
 - Dart's `Registry.registerCore()` registers providers from the native library
   the binding already uses, including a library mapped from an Android APK.
 - `#[map(none = null)]` on an `Option` field writes `None` as null instead of

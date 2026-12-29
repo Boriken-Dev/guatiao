@@ -64,6 +64,12 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **Secrets**: a sensitive writable field is a password field with a reveal
   toggle for what is typed in it; a sensitive read-only one is masked, with
   a reveal toggle and a copy action; sensitive lists mask every held entry.
+- **New passwords**: a field with the form's `new_password` widget, or the
+  schema's `format: "new-password"`, is typed twice, and `check()` names it
+  while the two differ.
+- **Paths**: the widgets `file`, `new_file` and `folder` (`format:
+  "file-path"`, `"new-file-path"`, `"folder-path"`) add a button to the box
+  where the app gives `IntakeFormView(onPickPath:)`.
 - **Copying a secret**: a revealed secret is copied as any text is, unless
   the app gives `IntakeFormView(copySecret:)`, which takes every copy and cut
   of a secret's box (button, keys, menu, screen reader, browser) in place of

@@ -33,7 +33,9 @@ export 'src/form/form_view.dart'
         FormFocusController,
         IntakeFormView,
         NewEntry,
+        PathKind,
         PickBytes,
+        PickPath,
         SaveBytes;
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting;

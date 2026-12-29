@@ -248,7 +248,9 @@ IntakeFormView(model: model, unavailable: {'retries': 'Needs the admin role'})
 ```
 
 A sensitive field is a password field (a read-only one is masked, with a
-reveal toggle and a copy action); a bytes field is filled and saved through
+reveal toggle and a copy action); one with `format: "new-password"` is typed
+twice; a path (`format: "file-path"`, `"new-file-path"`, `"folder-path"`) has a
+button where the app gives `onPickPath`; a bytes field is filled and saved through
 the `onPickBytes` and `onSaveBytes` callbacks the app supplies;
 `unavailable` and `unavailableChoices` grey a field or a choice out with its
 reason. `model.check()` answers whether the value may be saved, each shown

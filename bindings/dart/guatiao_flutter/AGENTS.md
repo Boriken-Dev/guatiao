@@ -17,7 +17,7 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 `IntakeFormView({required model, choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
-onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
+onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
@@ -76,6 +76,14 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   list does not), decided once as it is first drawn or the view is given
   another model: typing neither folds nor unfolds it. It opens when a
   problem in it appears and stays open once it is mended.
+- `onPickPath(path, field, kind)` (`typedef PickPath = Future<String?>
+  Function(String path, FieldSchema field, PathKind kind)`; `PathKind.{file,
+  newFile, folder}`) fills a one-line text field whose widget is `file`,
+  `new_file` or `folder` from a button in its box; the box stays one to type
+  in, and `null` changes nothing. Without the callback, and on a secret, a
+  field that may not be changed or a list's elements, there is no button. The
+  path is one of the computer the program with these settings runs on, which
+  only the app knows.
 - `choicesFor(slot)` answers `FieldChoices?` for the field a `FormFieldSlot`
   describes (its `format`, `widget`, `holder`, `root`), asked for every
   field and again whenever anything in the record changes. A held value
@@ -509,13 +517,21 @@ another; which settings those are is known once the provider is chosen.
   `FormWords.deprecatedTitle`; else `isVisible` is `false` for it. A `null`
   it holds stays in `shownValue()`.
 - From the form: `widget` (`radio`, `checkbox`, `slider`, `textarea`,
-  `password`, `dialog`), `placeholder`, `unit`, `visibleWhen`, sections.
+  `password`, `new_password`, `file`, `new_file`, `folder`, `dialog`),
+  `placeholder`, `unit`, `visibleWhen`, sections.
 - A sensitive writable field is a password field, never pre-filled, with a
   reveal toggle that shows only what is typed in the box; a
   sensitive read-only one is masked, with a reveal toggle and a copy action;
   a sensitive list or one-or-many field masks every held entry and obscures
   the entry box with a reveal toggle for newly typed input.
+- `new_password` on a one-line field is a password field, marked by the
+  schema or not, with a second box under it. While the two differ `issues`,
+  `check()` and `shownValue(issues:)` name the field (`FormWords.notRepeated`).
+  The second typing is compared (`compareTyped(path, text, again)`) and is in no value,
+  message or log. One that is held and left alone has no second box.
 - Widget keys: `form-field-<path>` on each control (a part's group too);
+  `form-again-<path>` on a new password's second box; `form-pick-<path>` on
+  the button that chooses a file's content or a path;
   `form-clear-<path>` and `form-keep-<path>` on a held secret's buttons;
   `form-part-pending-<path>` and `form-part-unknown-<path>` on a part's
   message. A key naming a path is found by `find.byKey(Key('form-...'))`,
