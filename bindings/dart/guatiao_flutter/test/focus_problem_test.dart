@@ -154,6 +154,50 @@ void main() {
     expect(model.read('tags'), ['a', 'b']);
   });
 
+  testWidgets('what an add box refused is gone to at the box', (tester) async {
+    final model = FormModel(
+      schema: obj({
+        'codes': {
+          'type': 'array',
+          'items': {'type': 'integer'},
+        },
+        'env': {'type': 'object', 'additionalProperties': _text},
+        for (var at = 0; at < 15; at++) 'extra$at': _text,
+      }),
+      value: {
+        'env': {'a': '1'},
+      },
+    );
+    addTearDown(model.dispose);
+    final focus = FormFocusController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: IntakeFormView(model: model, focusController: focus),
+          ),
+        ),
+      ),
+    );
+    expect(await go(tester, focus, 'codes'), isFalse);
+
+    for (final (path, typed) in [('codes', 'x'), ('env', 'a')]) {
+      await tester.ensureVisible(_add(path));
+      await tester.enterText(
+        find.descendant(of: _add(path), matching: find.byType(EditableText)),
+        typed,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('form-field-extra14')));
+      await tester.tap(find.byKey(const Key('form-field-extra14')));
+      await tester.pumpAndSettle();
+      expect(await go(tester, focus, path), isTrue, reason: path);
+      expect(_focused(tester, _add(path)), isTrue, reason: path);
+      expect(_inView(tester, _add(path)), isTrue, reason: path);
+    }
+  });
+
   testWidgets('one with no control is gone to on the field that says it', (
     tester,
   ) async {

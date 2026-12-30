@@ -80,7 +80,9 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   focus goes to the first thing that takes it without scrolling the message
   away (nothing, where nothing does). In a field taller than the screen the
   message's end of it is shown and focused. A `path` given in `problems` is
-  found after its entry has moved. `false`, with nothing changed, for a path
+  found after its entry has moved. Where nothing is shown for a list or a
+  map at `path` but its add box refused what was typed there (Enter or its
+  button), it goes to that box. `false`, with nothing changed, for a path
   with no problem shown (none, or gone since what it was about changed), and
   where `focusField` would answer `false`.
 - The advanced part of a section starts open when a field in it holds

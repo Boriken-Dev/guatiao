@@ -404,10 +404,27 @@ class _IntakeFormViewState extends State<IntakeFormView> {
         return true;
       }, initial: initial);
 
-  Future<bool> _focusProblem(String path) => _goTo(
-    () => _problems.placed(_formContext()).saidOn[_problems.nowAt(path)],
-    (target, interrupted) => target.showProblem(interrupted),
-  );
+  Future<bool> _focusProblem(String path) {
+    // Set as [path] is found: only an add box's refusal is shown there.
+    var refusedBox = false;
+    return _goTo(
+      () {
+        final said = _problems
+            .placed(_formContext())
+            .saidOn[_problems.nowAt(path)];
+        refusedBox =
+            said == null &&
+            hasRefusedAddBox(widget.model, path) &&
+            drawsAt(widget.model, path);
+        return refusedBox ? path : said;
+      },
+      (target, interrupted) async {
+        if (!refusedBox) return target.showProblem(interrupted);
+        target.showAndFocus();
+        return true;
+      },
+    );
+  }
 
   /// Goes to the path [find] names, asked once the frame is done: opens what
   /// is folded around it and hands what is drawn there to [show].

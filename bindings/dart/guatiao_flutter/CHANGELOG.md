@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   or `null` for a field the form draws no path button for.
 - `FormFocusController.focusProblem(path)` goes to where the problem of a path
   is shown: its control, the field above that says it, or the top of the form,
-  with the message in view.
+  with the message in view; to a list's or a map's add box where only its
+  own refusal is shown.
 - `FormModel.isChanged`, whether the value differs from what the model
   began with, and `FormModel.settle([path])`, which makes what is held now
   the beginning. No copy of a secret is kept for it.

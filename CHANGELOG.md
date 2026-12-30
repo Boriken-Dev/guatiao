@@ -58,7 +58,7 @@ write now.
   folded around it.
 - A Flutter form goes to where a problem is shown
   (`FormFocusController.focusProblem`): its control, the field above that says
-  it, or the top of the form.
+  it, the top of the form, or an add box that refused what was typed.
 - `guatiao_flutter`'s `FormModel.fields()` lists every field that shows now, at
   any depth, in the order a view draws them.
 - `guatiao_flutter`'s `FormModel.openValue()` gives the value without its

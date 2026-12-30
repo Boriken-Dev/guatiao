@@ -3100,6 +3100,10 @@ bool isAddBoxOf(FormModel model, TextEditingController box, String path) =>
     (box as _AddText).path == path &&
     (model._closed || model._addBoxes.contains(box));
 
+/// Whether an add box of [model] at [path] shows a refusal of its own.
+bool hasRefusedAddBox(FormModel model, String path) =>
+    model._addBoxes.any((box) => box.path == path && box.refused.value != null);
+
 ValueListenable<Worded?> addBoxRefusal(TextEditingController box) =>
     (box as _AddText).refused;
 
