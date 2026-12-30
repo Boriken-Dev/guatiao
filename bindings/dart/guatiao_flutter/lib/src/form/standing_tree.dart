@@ -349,6 +349,47 @@ extension _Standings on FormModel {
     );
   }
 
+  /// Whether [steps] go into an entry of a list or a map, to something
+  /// inside it, that the beginning does not have or that is not there now.
+  bool _insideNewEntry(List<Step> steps) {
+    var was = _beginning?._node;
+    var path = '';
+    for (var i = 0; i < steps.length - 1; i++) {
+      final step = steps[i];
+      final now = path.isEmpty ? tree : _at(path);
+      final list = now?.tag == guatiao.Tag.list;
+      if (step is PositionStep && (list || was?.entries != null)) {
+        if (!list || step.position >= now!.asList().length) return true;
+        final found = was?.ids?.indexOf(entryIds(path)[step.position]) ?? -1;
+        if (found < 0) return true;
+        was = was!.entries![found];
+        path = entryPath(path, step.position);
+        continue;
+      }
+      final key = FormModel._keyOf(step);
+      final entry = path.isNotEmpty && _keysEntries(path);
+      was = was?.members?[key];
+      if (entry &&
+          (was == null ||
+              now?.tag != guatiao.Tag.map ||
+              !now!.asMap().keys.contains(key))) {
+        return true;
+      }
+      path = entry ? keyedPath(path, key) : memberPath(path, key);
+    }
+    return false;
+  }
+
+  /// Whether the keys of a map at [path] are entries, not declared fields.
+  bool _keysEntries(String path) {
+    final schema = field(path);
+    return schema == null ||
+        !(schema.hasMembers ||
+            schema.variantTag != null ||
+            schema.memberArm != null ||
+            schema.oneOrManyArm != null);
+  }
+
   /// The node at [path], made where nothing stands.
   _Node _graft(_Node root, String path) {
     var at = root;

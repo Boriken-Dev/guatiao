@@ -481,7 +481,11 @@ configuration.
   puts in itself (`setValue`, then `settle` of its path). A secret under it
   is from then on the one `keepSecret` puts back; a cleared one is gone,
   held or not; a held one that was written stays written
-  (`value(placeholder:)` gives its text, not the placeholder). Throws
+  (`value(placeholder:)` gives its text, not the placeholder). A path inside
+  an entry of a list or a map that the beginning does not have, or that is
+  not there now, takes nothing and tells no listener: that entry stays a
+  change as a whole, its key and other fields included, until the entry
+  itself, its list or map, an owner or everything is settled. Throws
   `FormatException` for a path off the grammar.
 - `discardPendingEntries()` clears the add boxes and their refusals, for
   undo or reload. Replacing or removing a value also clears add boxes at

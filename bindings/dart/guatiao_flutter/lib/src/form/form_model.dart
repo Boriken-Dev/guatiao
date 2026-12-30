@@ -1077,10 +1077,12 @@ class FormModel extends ChangeNotifier {
   /// Makes what is held now, at [path] or everywhere (`''`), the beginning
   /// [isChanged] compares with: after a save, or for a value the app puts in
   /// itself. A secret there is from now on the one [keepSecret] puts back,
-  /// and one cleared is gone. Throws [FormatException] for a path off the
-  /// grammar.
+  /// and one cleared is gone. A path inside an entry of a list or a map that
+  /// the beginning does not have takes nothing: that entry stays a change as
+  /// a whole. Throws [FormatException] for a path off the grammar.
   void settle([String path = '']) {
     final at = _spelled(path);
+    if (_insideNewEntry(parsePath(at).toList())) return;
     bool under(String other) => isAtOrUnder(other, at);
     for (final key in _original.keys.toList()) {
       if (!under(key) && !isAtOrUnder(at, key)) continue;

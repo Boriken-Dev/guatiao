@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   which `check()`, parts and `focusField` passed over. They are read now.
 - A variant's field with a ready part drawn as its value was marked required
   by its declared schema, not the part's.
+- `FormModel.settle(path)` of a field inside an entry the beginning did not
+  have took the whole entry in: `isChanged` said no change, and a new entry
+  could be lost without a question. It takes nothing now.
 - A field behind a local `$ref` was drawn as a box of JSON, and a secret
   there was shown as typed. It is the field its definition names.
 - A problem given to `IntakeFormView` for a path with no control of its own

@@ -255,6 +255,51 @@ void main() {
     expect(m.isChanged, isFalse);
   });
 
+  test('settle inside an entry the beginning lacks takes nothing', () {
+    final m = _model(value: _stored());
+    var told = 0;
+    void expectNothing(String path) {
+      final before = m.debugBeginning;
+      final heard = told;
+      m.settle(path);
+      expect(m.debugBeginning, before, reason: path);
+      expect(told, heard, reason: path);
+      expect(m.isChanged, isTrue, reason: path);
+    }
+
+    m.addListener(() => told++);
+    m.addToList('groups', {'n': 'new', 'key': 'k'});
+    expectNothing('groups[2].n');
+    expectNothing('groups[2].key');
+    m.setText('named[x].n', 'typed');
+    expectNothing('named[x].n');
+    expectNothing('named.x.n');
+    // Nor one that is not there now.
+    expectNothing('groups[7].n');
+    expectNothing('named[gone].n');
+
+    // An entry moved is the one the beginning has.
+    m.setText('groups[1].n', 'c');
+    m.removeFromList('groups', 0);
+    m.settle('groups[0].n');
+    m.settle('groups[1].n');
+    expect(m.isChanged, isTrue);
+    // Its own path, its list or map, an owner: each takes it.
+    m.settle('groups[1]');
+    m.settle('named[x]');
+    m.settle('groups');
+    expect(m.isChanged, isFalse);
+
+    m.addToList('groups', {'n': 'new'});
+    m.setText('named[y].n', 'z');
+    m.settle('groups');
+    m.settle('named');
+    expect(m.isChanged, isFalse);
+    m.setText('named[z].n', 'z');
+    m.settle();
+    expect(m.isChanged, isFalse);
+  });
+
   test('settle refuses a path off the grammar', () {
     final m = _model();
     expect(() => m.settle('a['), throwsFormatException);

@@ -3248,6 +3248,9 @@ write now.
 - `guatiao_flutter`'s form passed over the fields of an object in a union with
   a number and a word, though it drew them: `check()`, parts and `focusField`
   read them now. A variant's field takes `required` from its ready part.
+- `guatiao_flutter`'s `FormModel.settle(path)` of a field inside a list or map
+  entry the beginning did not have took the whole entry in, so `isChanged`
+  said no change. It takes nothing now.
 - `guatiao_flutter` drew a field behind a local `$ref` as a box of JSON, and
   showed a secret there as typed. It is drawn and kept as the field its
   definition names, and `field(path)` answers that schema.
