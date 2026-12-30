@@ -701,7 +701,8 @@ What honours the marks:
   where elements have none ([below](#a-list-entrys-name)). A secret holding
   anything else was retyped and is kept, and so is any value that is not at
   a secret position. A placeholder at a position the stored value has nothing
-  for (a missing key, an entry that pairs with none, another arm) is refused,
+  for (a missing key, an entry that pairs with none, another arm, anything in
+  a map or a list where a `null` or something else is stored) is refused,
   since nobody can have meant it literally; so is one standing for a block
   that was hidden whole, wherever the schema describes no text that may be
   the placeholder. Redacting a value and unredacting the

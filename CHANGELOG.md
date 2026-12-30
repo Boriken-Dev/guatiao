@@ -3167,6 +3167,10 @@ write now.
 
 ### Fixed
 
+- **`unredact` refuses a placeholder in a map or a list where nothing of the
+  kind is stored.** With a `null` (or a text) stored for the whole value or
+  for an optional record, the placeholder was kept as if it had been typed.
+  In every binding. A `null` for `stored` now reads as nothing stored.
 - **A value read beside an enum's tag or another struct's fields leaves their
   keys alone.** A tagged newtype variant, a `#[map(flatten)]` member and an
   untagged enum's record read the whole map, so an open map in one (a

@@ -1406,7 +1406,9 @@ same position in `stored`. Positions pair by object key, by a variant's
 selected arm (a changed discriminant pairs with nothing) and, in a list, by
 the field its elements mark `x-identity` (a missing, doubled or new name
 pairs with nothing), or by content, below, when they mark none; a union is
-read from `stored`. Anything else at a secret position was retyped and is
+read from `stored`. A map or a list where `stored` holds something else, a
+`null` included, pairs with nothing inside; with nothing stored yet, pass a
+`null` or an empty map. Anything else at a secret position was retyped and is
 kept, and so is every value elsewhere, a text equal to the placeholder
 included where the schema describes a text there. `UnredactError::Refused` lists **every** placeholder
 that cannot be put back, in the document's order: `by` the destination that

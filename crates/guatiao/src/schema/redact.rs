@@ -428,6 +428,9 @@ impl Redactor<'_> {
 ///   edited.
 ///
 /// An entry of a list inside another pairs within the pair of the outer one.
+/// A map or a list given where `stored` holds something else, a `null`
+/// included, pairs with nothing inside, so a `null` for `stored` is nothing
+/// stored at all.
 /// Two cases cannot be told: two elements shown alike that changed places,
 /// and an element replaced at its place by another that kept the
 /// placeholder, which a destination mark refuses.
@@ -647,6 +650,10 @@ impl Unredactor<'_> {
         if marks_secret(schema, depth) {
             return self.resolve(submitted, stored, at);
         }
+        // A map or a list where `stored` holds none is the person's own:
+        // [`redact`] showed none here, so nothing stored pairs inside it.
+        let stored = stored
+            .filter(|stored| !is_container(submitted) || stored.tag().ok() == submitted.tag().ok());
         let shape = stored.unwrap_or(submitted);
         let kind = Kind::read(Some(schema));
         match kind {

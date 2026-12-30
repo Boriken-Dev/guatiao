@@ -537,6 +537,73 @@ fn a_placeholder_with_nothing_stored_is_refused() {
 }
 
 #[test]
+fn a_map_or_list_where_none_is_stored_pairs_with_nothing_inside() {
+    let schema = schema();
+    let peer = map(vec![("host", text("a")), ("secret", text(HIDDEN))]);
+    let form = map(vec![
+        ("name", text("srv")),
+        ("password", text(HIDDEN)),
+        ("peers", list(vec![peer])),
+        (
+            "auth",
+            map(vec![("kind", text("key")), ("token", text(HIDDEN))]),
+        ),
+    ]);
+    let refused = || unpaired(&["password", "peers[0].secret", "auth.token"]);
+    // Nothing stored at all, said either way, and something else stored.
+    for stored in [Value::null(), map(vec![]), text("a"), list(vec![])] {
+        assert_eq!(unredacted(&schema, &form, &stored), refused(), "{stored:?}");
+    }
+    // The same below the root.
+    let stored = map(vec![
+        ("password", text("hunter2")),
+        ("peers", Value::null()),
+        ("auth", text("a")),
+    ]);
+    assert_eq!(
+        unredacted(&schema, &form, &stored),
+        unpaired(&["peers[0].secret", "auth.token"])
+    );
+}
+
+/// An optional record, a union with `null`.
+#[test]
+fn an_optional_record_stored_as_null_refuses_a_placeholder_inside_it() {
+    let secret = map(vec![
+        ("type", text("string")),
+        ("x-sensitive", Value::from(true)),
+    ]);
+    let record = map(vec![
+        ("type", text("object")),
+        ("properties", map(vec![("pass", secret)])),
+    ]);
+    let schema = map(vec![
+        ("type", text("object")),
+        (
+            "properties",
+            map(vec![(
+                "login",
+                map(vec![(
+                    "anyOf",
+                    list(vec![record, map(vec![("type", text("null"))])]),
+                )]),
+            )]),
+        ),
+    ]);
+    let stored = map(vec![("login", Value::null())]);
+    let form = |pass| map(vec![("login", map(vec![("pass", text(pass))]))]);
+    assert_eq!(
+        unredacted(&schema, &form(HIDDEN), &stored),
+        unpaired(&["login.pass"])
+    );
+    assert_eq!(
+        unredacted(&schema, &form("typed"), &stored).unwrap(),
+        form("typed")
+    );
+    assert_eq!(unredacted(&schema, &stored, &stored).unwrap(), stored);
+}
+
+#[test]
 fn a_subtree_hidden_for_lack_of_a_description_comes_back_whole() {
     let schema = schema();
     let stored = map(vec![
