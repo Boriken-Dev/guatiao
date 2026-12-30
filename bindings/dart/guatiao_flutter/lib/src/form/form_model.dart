@@ -208,6 +208,7 @@ class FormModel extends ChangeNotifier {
     }
     try {
       _askParts();
+      _beginning = _standing();
     } catch (_) {
       close();
       rethrow;
@@ -325,6 +326,14 @@ class FormModel extends ChangeNotifier {
   /// Each time a part's schema came to be read: its place, its id and the
   /// paths it holds.
   final _readings = <(String, String, List<String>)>[];
+
+  /// What [isChanged] compares with: what stood as the model was made, and
+  /// wherever [settle]d, what stood then.
+  _Standing? _beginning;
+
+  /// Held paths written or cleared and then [settle]d: what the host held
+  /// there is gone, though they stay secrets.
+  final _spent = <String>{};
 
   /// Secrets taken out with [clearSecret].
   final _cleared = <String>{};
@@ -1020,8 +1029,75 @@ class FormModel extends ChangeNotifier {
     _heard = null;
     heard?.call();
     _askParts();
+    // A part that came to be read is taken into the beginning before
+    // anything is written in it.
+    final beginning = _beginning;
+    if (!_closed &&
+        beginning != null &&
+        beginning._readings < _readings.length) {
+      beginning._catchUp(this, _standingTree(), '');
+    }
     if (!_closed) notifyListeners();
   }
+
+  // --- changes --------------------------------------------------------------
+
+  /// Whether what the model holds differs from what it began with, or last
+  /// [settle]d, compared by value, so a change taken back is none. A secret
+  /// written or cleared counts whatever its text, since none is kept to
+  /// compare with, and a default or a `null` written where nothing was
+  /// counts too; an empty list or group is as none. Text in an add box does
+  /// not count ([pendingEntries]). Each call compares the whole value.
+  bool get isChanged {
+    final beginning = _beginning;
+    return beginning != null && !standingOf(this).stands(beginning, '');
+  }
+
+  /// Makes what is held now, at [path] or everywhere (`''`), the beginning
+  /// [isChanged] compares with: after a save, or for a value the app puts in
+  /// itself. A secret there is from now on the one [keepSecret] puts back,
+  /// and one cleared is gone. Throws [FormatException] for a path off the
+  /// grammar.
+  void settle([String path = '']) {
+    final at = _spelled(path);
+    bool under(String other) => isAtOrUnder(other, at);
+    for (final key in _original.keys.toList()) {
+      if (!under(key) && !isAtOrUnder(at, key)) continue;
+      _original.remove(key)?.close();
+      _originalStamps.remove(key);
+    }
+    _cleared.removeWhere(under);
+    for (final held in _held) {
+      if (!under(held) || _untouched(held)) continue;
+      _spent.add(held);
+      _touched.add(held);
+    }
+    // A secret written before counts as held since the beginning, so one in
+    // a hidden field stays in [shownValue]. A held one stays written.
+    _touched.removeWhere(
+      (written) =>
+          under(written) &&
+          _isSecret(written) &&
+          !_held.any(
+            (held) => isAtOrUnder(held, written) || isAtOrUnder(written, held),
+          ),
+    );
+    final now = _standingTree();
+    final was = _beginning?._node;
+    _beginning = _Standing(
+      at.isEmpty ? now : _patched(was, now, parsePath(at).toList()),
+      _writes,
+      _readings.length,
+    );
+    _changed();
+  }
+
+  _Standing _standing() =>
+      _Standing(_standingTree(), _writes, _readings.length);
+
+  /// What is kept of the beginning, written out.
+  @visibleForTesting
+  String get debugBeginning => '${_beginning?._node}';
 
   // --- parts ----------------------------------------------------------------
 
@@ -1302,6 +1378,7 @@ class FormModel extends ChangeNotifier {
     moveSet(_touched, stash.touched);
     moveSet(_cleared, stash.cleared);
     moveSet(_held, stash.held);
+    moveSet(_spent, stash.spent);
     _dropCachesWhere(inside);
     return stash;
   }
@@ -1325,6 +1402,7 @@ class FormModel extends ChangeNotifier {
     _touched.addAll(stash.touched);
     _cleared.addAll(stash.cleared);
     _held.addAll(stash.held);
+    _spent.addAll(stash.spent);
     _addBoxes.addAll(stash.boxes);
     stash.boxes.clear();
   }
@@ -2247,9 +2325,10 @@ class FormModel extends ChangeNotifier {
   /// cleared with [clearSecret]. Answers whether one was held; when none
   /// was, nothing changes and the answer is `false`.
   bool keepSecret(String path) {
-    if (_held.contains(path)) {
+    if (_held.contains(path) && !_spent.contains(path)) {
       // A host holds it: it is put back as held, what was written dropped.
       _cleared.remove(path);
+      _spent.removeWhere((held) => isAtOrUnder(held, path));
       _forgetUnder(path);
       _touched.removeWhere((written) => isAtOrUnder(written, path));
       _original.remove(path)?.close();
@@ -2265,7 +2344,8 @@ class FormModel extends ChangeNotifier {
     final original = _original[path];
     _drafts.remove(path);
     _issues.remove(path);
-    _touched.remove(path);
+    // A held path stays written, or it would be the host's again.
+    if (!_held.contains(path)) _touched.remove(path);
     if (original == null) {
       _changed();
       return false;
@@ -2721,6 +2801,7 @@ class FormModel extends ChangeNotifier {
     _remapSet(_touched, moved);
     _remapSet(_cleared, moved);
     _remapSet(_held, moved);
+    _remapSet(_spent, moved);
     // Parts, compiled and kept, go with their entries.
     _remapMap(_parts, moved);
     _remapMap(_compiled, moved);
@@ -2745,6 +2826,7 @@ class FormModel extends ChangeNotifier {
     _touched.removeWhere((key) => isAtOrUnder(key, path));
     _cleared.removeWhere((key) => isAtOrUnder(key, path));
     _held.removeWhere((key) => isAtOrUnder(key, path));
+    _spent.removeWhere((key) => isAtOrUnder(key, path));
     _dropPartsWhere((key) => isAtOrUnder(key, path));
     _dropCachesWhere((key) => isAtOrUnder(key, path));
   }
@@ -3512,6 +3594,7 @@ class _Stash {
   final touched = <String>{};
   final cleared = <String>{};
   final held = <String>{};
+  final spent = <String>{};
   final boxes = <_AddText>[];
 
   bool get isEmpty =>
@@ -3548,6 +3631,7 @@ class _Stash {
     _remapMap(kept, moved);
     _remapMap(ordinary, moved);
     _remapSet(touched, moved);
+    _remapSet(spent, moved);
     _remapSet(cleared, moved);
     _remapSet(held, moved);
     for (final box in boxes) {

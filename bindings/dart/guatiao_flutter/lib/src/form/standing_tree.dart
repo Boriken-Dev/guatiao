@@ -19,8 +19,9 @@ class _Node {
   /// The id of each of [entries].
   List<int>? ids;
 
-  /// A map that is a union's arm of fields, chosen though it is empty.
-  bool arm = false;
+  /// There though it holds nothing: a map's entry, or a union's arm of
+  /// fields.
+  bool present = false;
 
   /// Text typed that did not read; for a secret, the write's number.
   Object? draft;
@@ -39,7 +40,7 @@ class _Node {
       draft == null &&
       unread == null &&
       !held &&
-      !arm &&
+      !present &&
       (members?.values.every((member) => member.isNothing) ?? true) &&
       (entries?.isEmpty ?? true);
 
@@ -57,7 +58,7 @@ class _Node {
         a.leaf != b.leaf ||
         a.draft != b.draft ||
         a.held != b.held ||
-        a.arm != b.arm ||
+        a.present != b.present ||
         a.unread != b.unread) {
       return false;
     }
@@ -99,15 +100,15 @@ _Node? _under(_Node root, String path) {
 
 /// [was] with what [now] has at [steps] below them in its place.
 _Node? _patched(_Node? was, _Node? now, List<Step> steps) {
-  // Nothing lies inside a value: what holds it is taken whole.
-  if (steps.isEmpty || now?.leaf != null) return now;
+  // Nothing lies inside a value, and a part not ready is not looked into:
+  // what holds it is taken whole.
+  if (steps.isEmpty || now?.leaf != null || now?.unread != null) return now;
   final step = steps.first;
   final rest = steps.sublist(1);
   final out = _Node()
     ..draft = now?.draft
     ..held = now?.held ?? false
-    ..arm = now?.arm ?? false
-    ..unread = now?.unread;
+    ..present = now?.present ?? false;
   final listed = now?.entries ?? (now == null ? was?.entries : null);
   if (step is PositionStep && listed != null) {
     final entries = now?.entries ?? const <_Node>[];
@@ -257,7 +258,7 @@ extension _Standings on FormModel {
     switch (at.tag) {
       case guatiao.Tag.map:
         final own = path.isEmpty ? schema : field(path);
-        node.arm = path.isNotEmpty && own?.memberArm != null;
+        node.present = path.isNotEmpty && own?.memberArm != null;
         final open = own?.isOpenMap ?? false;
         final map = at.asMap();
         node.members = {
@@ -269,7 +270,7 @@ extension _Standings on FormModel {
               key,
               shape,
               secret,
-            ),
+            )..present |= open,
         };
       case guatiao.Tag.list:
         final list = at.asList();
@@ -338,7 +339,14 @@ extension _Standings on FormModel {
       }
       if (pending != null) return unread(pending.$1);
     }
-    return _read(at, path, shape.member(key), secret);
+    // What no schema describes may be a secret of a part not chosen.
+    final own = shape.member(key);
+    return _read(
+      at,
+      path,
+      own,
+      secret || (_partFor != null && own.schemas.isEmpty),
+    );
   }
 
   /// The node at [path], made where nothing stands.

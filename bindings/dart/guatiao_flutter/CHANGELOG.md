@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormModel.isChanged`, whether the value differs from what the model
+  began with, and `FormModel.settle([path])`, which makes what is held now
+  the beginning. No copy of a secret is kept for it.
 - `FormModel.pendingEntries`: the paths of the add boxes holding text
   `commitPendingEntries()` would try to add, looked at and left as they are.
 - `FormWords.entryProblem` and `namedProblem`, for a problem said on a field

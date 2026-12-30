@@ -415,11 +415,32 @@ configuration.
   the order they are drawn. Looking changes nothing and tells no listener,
   and it holds paths alone, never the text. Typing in a box tells no
   listener of the model either, so ask when it matters, as on leaving.
+- `isChanged` (`bool`): whether what the model holds differs from what it
+  began with, or was last `settle`d. Compared by value, so a change taken
+  back is none; a number counts by its value (`1.50` is `1.5`), and an empty
+  list or group is as nothing there. A `null` or a default written where
+  nothing was counts. A secret is not compared, since no copy of one is kept
+  for it: once written or cleared it counts, whatever its text, until
+  `keepSecret` (or emptying its box) or `settle`, and it counts when moved
+  or removed with its entry. A key no schema describes in a model with
+  `partFor` is treated as a secret. Text in an add box does not count
+  (`pendingEntries`), nor does a part that comes to be read. It is the
+  model's, so it outlives a view. Each call compares the whole value: ask on
+  leaving or in a listener, not for each row drawn.
+- `settle([path = ''])` makes what is held now, at `path` or everywhere, the
+  beginning, and tells the listeners: after a save, or for a value the app
+  puts in itself (`setValue`, then `settle` of its path). A secret under it
+  is from then on the one `keepSecret` puts back; a cleared one is gone,
+  held or not; a held one that was written stays written
+  (`value(placeholder:)` gives its text, not the placeholder). Throws
+  `FormatException` for a path off the grammar.
 - `discardPendingEntries()` clears the add boxes and their refusals, for
   undo or reload. Replacing or removing a value also clears add boxes at
   and under that path (taking one entry out of a list keeps what is typed
   to add to it).
 - `partsChanged()` asks for every shown field's part again.
+- `debugBeginning` (`@visibleForTesting`): what `isChanged` compares with,
+  written out; no secret is in it.
 - `debugNullsAsked` (`@visibleForTesting`): how often the library was asked
   whether a node takes `null`; once for each node and schema that holds it.
 - `close()` releases the value, the schemas, and what parts compiled and

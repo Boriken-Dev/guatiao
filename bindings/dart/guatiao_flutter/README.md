@@ -151,6 +151,17 @@ to clear the boxes on undo or reload.
 `model.pendingEntries` names the boxes still holding text without adding
 anything, to ask before the form is left.
 
+`model.isChanged` says whether the value differs from what the model began
+with, a change taken back being none. After a save call `model.settle()`,
+which also makes a saved secret the one "keep" puts back:
+
+```dart
+if (model.isChanged) {
+  await save(model.value());
+  model.settle();
+}
+```
+
 To open the form at a field, give the view `initialFocusPath`. To go to
 one later, as to the field a problem names, give it a
 `FormFocusController`:
