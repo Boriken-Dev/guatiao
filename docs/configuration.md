@@ -305,3 +305,19 @@ what the others left. It stands alone on its field, once per struct, on a
 struct with named fields; it is refused beside `deny_unknown_fields`, on an
 `Option` and on an enum's variant. A `#[map(flatten)]` member beside it needs
 a `Schema` of its own, which says the keys it takes.
+
+## The options of a connection string
+
+[guamo](https://github.com/Boriken-Dev/guamo) reads an address such as
+`vnc://host?quality=3&view-only` into its parts, by the rules a dialect states, and
+`guatiao-guamo` gives those options a schema. `SchemaDialect` is a dialect whose options
+the schema declares: one marked sensitive is hidden wherever the string is shown or saved.
+`read` gives the options as a value, each typed by its field and within its limits, and
+refuses one the schema does not declare, naming the ones it does. A nested field is
+written by its path (`tls.ca=…`) and a list by repeating its option. A field left out is
+left out of the value, so the caller puts in the rest and judges the whole with
+`schema::validate`.
+
+The crate's
+[README](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-guamo/README.md)
+has a worked example, and its `AGENTS.md` beside it states every rule.

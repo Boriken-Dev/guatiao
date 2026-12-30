@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- The crate `guatiao-guamo`: the options of a connection string by a guatiao
+  schema, as a [guamo](https://github.com/Boriken-Dev/guamo) dialect
+  (`SchemaDialect`) and as a typed value (`read`, `read_in`, `OptionError`).
+  It takes the place of guamo's feature `guatiao` and its module
+  `guamo::schema`, with the same items at the crate's root. Not published:
+  guamo is a git dependency.
 - `guatiao-intake` names four ways a text is asked for, as widgets
   (`vocab::widget::{NEW_PASSWORD, FILE, NEW_FILE, FOLDER}`) and as a schema's
   `format` (`vocab::format`: `new-password`, `file-path`, `new-file-path`,
