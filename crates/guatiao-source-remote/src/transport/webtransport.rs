@@ -44,7 +44,7 @@ use std::time::SystemTime;
 use coqui_net_acl::Acl;
 use coqui_peer_tls::{ConnectionConfig, Identity, KeyAlgorithm, PeerId};
 use coqui_transport_web::webtransport::{Dialer as WtDialer, Listener, ServerTls};
-use coqui_transport_web::{Channel, Dialer as _, Failure, Kind};
+use coqui_transport_web::{Channel, Dialer as _, Failure, Kind, ListenFault};
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -682,7 +682,7 @@ impl WtListen {
                 return Ok(Accepted::Refused(source));
             }
             match self.listener.next(Some(REPORT_EVERY)) {
-                Ok(pending) => {
+                Ok(Some(pending)) => {
                     let source = pending.peer_addr();
                     let cancel = pending.canceller();
                     let key = (source, pending.local_addr());
@@ -722,8 +722,11 @@ impl WtListen {
                         format!("https {source}"),
                     )));
                 }
-                Err(Failure::Timeout) => {}
-                Err(failure) => return Err(io_error(failure)),
+                Ok(None) => {}
+                // The list refused it: the next turn answers its address.
+                Err(e)
+                    if e.fault == ListenFault::Connection && e.failure == Failure::Permission => {}
+                Err(e) => return Err(io_error(e.failure)),
             }
         }
     }

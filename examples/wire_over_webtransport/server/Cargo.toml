@@ -24,10 +24,10 @@ guatiao = { path = "../../../crates/guatiao" }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 # WebTransport channels, server and client. A git dependency until
 # coqui-transport-web is released.
-coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "796ef0bba925861dd892b2920183240efb863c48", features = ["webtransport"] }
+coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49", features = ["webtransport"] }
 # The short-lived certificate a browser accepts by hash, and the TLS
 # configuration that presents it.
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "54284147fd7202742c5091e471a7851e5bf5cb94", features = ["generate"] }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "f49e881ecbf1845ff141d29b209048bfffd3544f", features = ["generate"] }
 
 [lints]
 workspace = true

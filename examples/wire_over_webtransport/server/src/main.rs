@@ -20,8 +20,8 @@ use core::net::{Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
 use coqui_peer_tls::{Identity, Policy};
-use coqui_transport_web::Channel;
 use coqui_transport_web::webtransport::{Listener, Pending};
+use coqui_transport_web::{Channel, ListenFault};
 use guatiao::value::wire::channel;
 use wire_over_webtransport::{CHANNEL, nth, schema};
 
@@ -65,7 +65,15 @@ fn main() -> Result<(), Failure> {
     println!("listening on https://localhost:{port}");
 
     loop {
-        let pending = listener.next(None).map_err(|e| e.to_string())?;
+        let pending = match listener.next(None) {
+            Ok(Some(pending)) => pending,
+            Ok(None) => continue,
+            Err(e) if e.fault == ListenFault::Connection => {
+                eprintln!("{e}");
+                continue;
+            }
+            Err(e) => return Err(e.to_string().into()),
+        };
         std::thread::spawn(move || {
             if let Err(e) = serve(pending, interval) {
                 eprintln!("session ended: {e}");

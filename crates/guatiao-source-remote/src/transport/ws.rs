@@ -32,7 +32,7 @@ use std::sync::OnceLock;
 
 use coqui_net_acl::{Acl, Outcome};
 use coqui_transport_web::websocket::{Dialer as WsDialer, Frames, Listener, ServerTls};
-use coqui_transport_web::{Channel, Dialer as _, Failure, Kind};
+use coqui_transport_web::{Channel, Dialer as _, Failure, Kind, ListenFault};
 use url::Url;
 
 use super::tcp::{Accepted, CONNECT_TIMEOUT, bind_address};
@@ -462,7 +462,7 @@ impl WsListen {
                 return Ok(Accepted::Refused(source));
             }
             match self.listener.next(Some(REPORT_EVERY)) {
-                Ok(pending) => {
+                Ok(Some(pending)) => {
                     let scheme = if self.encrypted { "wss" } else { "ws" };
                     let source = pending.peer_addr();
                     let peer = format!("{scheme} {source}");
@@ -495,8 +495,11 @@ impl WsListen {
                         peer,
                     )));
                 }
-                Err(Failure::Timeout) => {}
-                Err(failure) => return Err(io_error(failure)),
+                Ok(None) => {}
+                // The list refused it: the next turn answers its address.
+                Err(e)
+                    if e.fault == ListenFault::Connection && e.failure == Failure::Permission => {}
+                Err(e) => return Err(io_error(e.failure)),
             }
         }
     }

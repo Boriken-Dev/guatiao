@@ -155,7 +155,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2#5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
+source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=02f191f389a6f92e4cd000c18f2393216843b556#02f191f389a6f92e4cd000c18f2393216843b556"
 dependencies = [
  "coqui-builder",
  "data-encoding",
@@ -169,7 +169,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-tls"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-tls?rev=54284147fd7202742c5091e471a7851e5bf5cb94#54284147fd7202742c5091e471a7851e5bf5cb94"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-tls?rev=f49e881ecbf1845ff141d29b209048bfffd3544f#f49e881ecbf1845ff141d29b209048bfffd3544f"
 dependencies = [
  "coqui-builder",
  "coqui-peer",
@@ -182,7 +182,7 @@ dependencies = [
 [[package]]
 name = "coqui-transport"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-transport?rev=c8b3829786393f89f34b892d223a394d9af1e7d1#c8b3829786393f89f34b892d223a394d9af1e7d1"
+source = "git+https://github.com/Boriken-Dev/coqui-transport?rev=294c3784e8f802c70fc050b250d6da5024b13b16#294c3784e8f802c70fc050b250d6da5024b13b16"
 dependencies = [
  "coqui-builder",
 ]
@@ -190,7 +190,7 @@ dependencies = [
 [[package]]
 name = "coqui-transport-web"
 version = "0.0.0-alpha.0"
-source = "git+https://github.com/Boriken-Dev/coqui-transport-web?rev=796ef0bba925861dd892b2920183240efb863c48#796ef0bba925861dd892b2920183240efb863c48"
+source = "git+https://github.com/Boriken-Dev/coqui-transport-web?rev=d29a684b99e2131c36bd650d2e6e1ced017d9a49#d29a684b99e2131c36bd650d2e6e1ced017d9a49"
 dependencies = [
  "coqui-builder",
  "coqui-transport",
