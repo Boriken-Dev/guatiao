@@ -410,6 +410,11 @@ configuration.
   again. It moves with its list entry, goes with a removed one and moves
   aside with a part not chosen. A field hidden now (`visibleWhen`) keeps
   its text, neither added nor reported, until it is shown.
+- `pendingEntries` (`List<String>`): the paths of the add boxes holding
+  text `commitPendingEntries()` would try to add, a refused one included, in
+  the order they are drawn. Looking changes nothing and tells no listener,
+  and it holds paths alone, never the text. Typing in a box tells no
+  listener of the model either, so ask when it matters, as on leaving.
 - `discardPendingEntries()` clears the add boxes and their refusals, for
   undo or reload. Replacing or removing a value also clears add boxes at
   and under that path (taking one entry out of a list keeps what is typed

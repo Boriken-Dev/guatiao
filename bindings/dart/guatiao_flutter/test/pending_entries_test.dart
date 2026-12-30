@@ -161,4 +161,122 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextField>(box).controller!.text, '');
   });
+
+  // Text put in a box without the focus, which leaving it would add.
+  void type(WidgetTester tester, String path, String text) =>
+      tester.widget<TextField>(addBox(path)).controller!.text = text;
+
+  testWidgets('pendingEntries names the boxes in the order drawn, one in a '
+      'folded part too', (tester) async {
+    const list = {
+      'type': 'array',
+      'items': {'type': 'string'},
+    };
+    final model = await show(
+      tester,
+      obj({
+        'rare': {...list, 'x-advanced': true},
+        'tags': list,
+        'agents': {
+          'type': 'object',
+          'additionalProperties': obj({'hosts': list}),
+        },
+        'env': {
+          'type': 'object',
+          'additionalProperties': {'type': 'string'},
+        },
+      }),
+      value: {
+        'agents': {'a': <String, Object?>{}, 'b': <String, Object?>{}},
+      },
+    );
+    expect(model.pendingEntries, isEmpty);
+    await tester.tap(find.text(model.words.moreSettings));
+    await tester.pumpAndSettle();
+    const drawn = [
+      'tags',
+      'agents[a].hosts',
+      'agents[b].hosts',
+      'agents',
+      'env',
+      'rare',
+    ];
+    for (final path in drawn.reversed) {
+      type(tester, path, 'x');
+    }
+    final places = [
+      for (final path in drawn) tester.getTopLeft(addBox(path)).dy,
+    ];
+    expect(places, [...places]..sort());
+    expect(model.pendingEntries, drawn);
+    await tester.tap(find.text(model.words.moreSettings));
+    await tester.pumpAndSettle();
+    expect(addBox('rare'), findsNothing);
+    expect(model.pendingEntries, drawn);
+    expect(model.commitPendingEntries(), isEmpty);
+    expect(model.pendingEntries, isEmpty);
+  });
+
+  testWidgets('looking at pendingEntries changes nothing, tells no one and '
+      'holds no text', (tester) async {
+    final model = await show(
+      tester,
+      schema,
+      value: {
+        'env': {'PATH': 'kept'},
+      },
+    );
+    type(tester, 'env', 'PATH');
+    type(tester, 'pins', 'private text');
+    type(tester, 'tags', '   ');
+    var told = 0;
+    model.addListener(() => told += 1);
+    final found = model.pendingEntries;
+    expect(found, ['pins', 'env']);
+    expect(found.toString(), isNot(contains('private')));
+    await tester.pump();
+    expect(told, 0);
+    expect(model.value(), {
+      'env': {'PATH': 'kept'},
+    });
+    for (final (path, text) in [('env', 'PATH'), ('pins', 'private text')]) {
+      final box = tester.widget<TextField>(addBox(path));
+      expect(box.controller!.text, text);
+      expect(box.decoration!.errorText, isNull);
+    }
+    // What is refused is still waiting.
+    expect(model.commitPendingEntries().keys, containsAll(['env', 'pins']));
+    expect(model.pendingEntries, ['pins', 'env']);
+  });
+
+  testWidgets('a field hidden now has no pending entry until it is shown', (
+    tester,
+  ) async {
+    final model = await show(
+      tester,
+      obj({
+        'more': {'type': 'boolean'},
+        'tags': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
+      }),
+      form: {
+        'fields': {
+          'tags': {
+            'visibleWhen': {'field': 'more', 'equals': true},
+          },
+        },
+      },
+      value: {'more': true},
+    );
+    type(tester, 'tags', 'x');
+    expect(model.pendingEntries, ['tags']);
+    model.setValue('more', false);
+    await tester.pumpAndSettle();
+    expect(model.pendingEntries, isEmpty);
+    model.setValue('more', true);
+    await tester.pumpAndSettle();
+    expect(model.pendingEntries, ['tags']);
+  });
 }

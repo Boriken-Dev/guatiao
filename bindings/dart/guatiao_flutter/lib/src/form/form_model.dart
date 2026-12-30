@@ -1536,15 +1536,43 @@ class FormModel extends ChangeNotifier {
     final refused = <String, String>{};
     for (final box in _addBoxes.toList()) {
       // An add may move or drop another box.
-      if (!_addBoxes.contains(box) || box.text.trim().isEmpty) continue;
-      // A field hidden now keeps its text until it is shown.
-      if (box.boxes == 0 && !_shows(box.path)) continue;
+      if (!_addBoxes.contains(box) || !_isPending(box)) continue;
       if (takeAddBox(this, box) case final problem?) {
         refused[box.path] = problem;
       }
     }
     return Map.unmodifiable(refused);
   }
+
+  /// The paths of the add boxes holding text [commitPendingEntries] would
+  /// try to add, in the order they are drawn. Looking changes nothing and
+  /// tells no listener. Paths alone: the text may be a secret.
+  List<String> get pendingEntries {
+    final waiting = {
+      for (final box in _addBoxes)
+        if (_isPending(box)) box.path,
+    };
+    if (waiting.isEmpty) return const [];
+    final found = <String>[];
+    // A container's own box is drawn under what is in it.
+    final inside = <String>[];
+    for (final visit in _walk(asDrawn: true)) {
+      while (inside.isNotEmpty && !isAtOrUnder(visit.path, inside.last)) {
+        found.add(inside.removeLast());
+      }
+      if (waiting.contains(visit.path)) inside.add(visit.path);
+    }
+    found.addAll(inside.reversed);
+    return List.unmodifiable({...found, ...waiting});
+  }
+
+  /// Whether [commitPendingEntries] would try to add what [box] holds. A
+  /// field hidden now keeps its text until it is shown.
+  bool _isPending(_AddText box) =>
+      box.text.trim().isNotEmpty &&
+      !box.taking &&
+      box.take != null &&
+      (box.boxes > 0 || _shows(box.path));
 
   /// Clears unfinished add boxes and their refusals, for undo or reload.
   void discardPendingEntries() => _discardPendingWhere((_) => true);
@@ -2289,9 +2317,27 @@ class FormModel extends ChangeNotifier {
     _changed();
   }
 
+  /// The keys of [group], a section of what is at [path]; with [asDrawn]
+  /// those a view folds come after the rest.
+  Iterable<String> _inOrder(
+    FormGroup group,
+    String path,
+    FieldSchema scope,
+    bool asDrawn,
+  ) {
+    if (!asDrawn) return group.fields;
+    bool folded(String key) =>
+        _memberOf(path, scope, key)?.schema.advanced ?? false;
+    return [
+      ...group.fields.where((key) => !folded(key)),
+      ...group.fields.where(folded),
+    ];
+  }
+
   /// Every field the form draws, at any depth, in the order it draws
-  /// them; a hidden field is listed and nothing under it is. With [asDrawn]
-  /// the fields of a group not set yet are listed too, as a view draws them.
+  /// them (the folded ones last in their section with [asDrawn] alone); a
+  /// hidden field is listed and nothing under it is. With [asDrawn] the
+  /// fields of a group not set yet are listed too, as a view draws them.
   List<_Visit> _walk({bool asDrawn = false}) {
     final out = <_Visit>[];
 
@@ -2366,7 +2412,7 @@ class FormModel extends ChangeNotifier {
       }
       void members(String at, FieldSchema scope, Map<String, Object?> root) {
         for (final group in layout(at, scope)) {
-          for (final key in group.fields) {
+          for (final key in _inOrder(group, at, scope, asDrawn)) {
             final member = _memberOf(at, scope, key);
             if (member == null) continue;
             visit(
@@ -2427,7 +2473,7 @@ class FormModel extends ChangeNotifier {
     }
 
     for (final group in layout()) {
-      for (final key in group.fields) {
+      for (final key in _inOrder(group, '', schema, asDrawn)) {
         final member = _memberOf('', schema, key);
         if (member == null) continue;
         visit(

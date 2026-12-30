@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormModel.pendingEntries`: the paths of the add boxes holding text
+  `commitPendingEntries()` would try to add, looked at and left as they are.
+- `FormWords.entryProblem` and `namedProblem`, for a problem said on a field
+  above the one it is about.
 - A new password is typed twice: the widget `new_password`, which a form made
   from a schema gives a text with `format: "new-password"`. `check()` and
   `issues` name the field while the two differ (`FormWords.again`,

@@ -35,6 +35,8 @@ write now.
 - The npm package `guatiao` ships the wire encoding's reader and writer as
   a plain ES module a page loads with no build step and no native library,
   `guatiao/web/wire.mjs`, with its types.
+- `guatiao_flutter`'s `FormModel.pendingEntries` names the add boxes still
+  holding text, without adding it.
 - `guatiao_flutter` asks the app for every text of a form, the schema's
   too: a section's title and help, a choice's label and detail, a variant's
   arm (`FormWords.sectionOf`, `choiceOf`, `armOf`), each given the field's

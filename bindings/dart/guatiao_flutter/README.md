@@ -148,6 +148,8 @@ new-key box, even while the box has focus or after what it is in was
 closed. If it returns any paths, hold the save. The refused entries stay
 in their boxes with their messages. Call `model.discardPendingEntries()`
 to clear the boxes on undo or reload.
+`model.pendingEntries` names the boxes still holding text without adding
+anything, to ask before the form is left.
 
 To open the form at a field, give the view `initialFocusPath`. To go to
 one later, as to the field a problem names, give it a
