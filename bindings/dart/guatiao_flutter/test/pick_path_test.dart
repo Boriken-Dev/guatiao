@@ -61,6 +61,35 @@ void main() {
     ]);
   });
 
+  testWidgets('a slot says the kind of path, chooser or none', (tester) async {
+    final kinds = <String, PathKind?>{};
+    await show(
+      tester,
+      schema,
+      form: {
+        'fields': {
+          'file': {'widget': 'file'},
+          'made': {'widget': 'new_file'},
+          'folder': {'widget': 'folder'},
+          'hidden': {'widget': 'file'},
+          'name': {'widget': 'textarea'},
+        },
+      },
+      fieldBuilder: (context, slot, standard) {
+        kinds[slot.path] = slot.pathKind;
+        return standard;
+      },
+    );
+    expect(kinds, {
+      'file': PathKind.file,
+      'made': PathKind.newFile,
+      'folder': PathKind.folder,
+      'hidden': null,
+      'fixed': null,
+      'name': null,
+    });
+  });
+
   testWidgets('without a chooser it is the box it always was', (tester) async {
     final m = await show(tester, schema);
     expect(_button('file'), findsNothing);

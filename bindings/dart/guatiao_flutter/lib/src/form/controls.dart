@@ -393,14 +393,18 @@ class _TextControl extends StatefulWidget {
     this.path,
     this.schema,
     this.hints,
-    this.required,
-  );
+    this.required, {
+    required this.pathKind,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldHints hints;
   final bool required;
+
+  /// The field's [FormFieldSlot.pathKind].
+  final PathKind? pathKind;
 
   @override
   State<_TextControl> createState() => _TextControlState();
@@ -473,7 +477,7 @@ class _TextControlState extends State<_TextControl> {
     if (!_sensitive) _sync.sync();
     final again = _again;
     final unrepeated = isUnrepeated(model, path);
-    final kind = _sensitive ? null : PathKind._of(widget.hints.widget);
+    final kind = widget.pathKind;
     final pick = widget.form.onPickPath;
     final box = SecretBox(
       secret: _sensitive,

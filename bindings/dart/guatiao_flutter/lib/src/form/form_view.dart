@@ -175,25 +175,6 @@ typedef FieldSubmitted = void Function(String path);
 /// chose nothing.
 typedef PickBytes = Future<Uint8List?> Function(String path, FieldSchema field);
 
-/// What a [PickPath] is asked for.
-enum PathKind {
-  /// A file that is there (`widget: file`).
-  file,
-
-  /// A file to be made, chosen as one is saved (`widget: new_file`).
-  newFile,
-
-  /// A folder (`widget: folder`).
-  folder;
-
-  static PathKind? _of(String? widget) => switch (widget) {
-    'file' => file,
-    'new_file' => newFile,
-    'folder' => folder,
-    _ => null,
-  };
-}
-
 /// Asks the person for the path the field at [path], whose schema is
 /// [field], holds: one of the computer the program with these settings runs
 /// on. `null` when they chose none.
@@ -1229,7 +1210,14 @@ class _Control extends StatelessWidget {
         schema.hasRange) {
       control = _SliderControl(form, path, schema, hints);
     } else {
-      control = _TextControl(form, path, schema, hints, required);
+      control = _TextControl(
+        form,
+        path,
+        schema,
+        hints,
+        required,
+        pathKind: slot.pathKind,
+      );
     }
     // A box says by itself that it is held; every other control would stand
     // there empty.

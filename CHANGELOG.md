@@ -59,6 +59,8 @@ write now.
 - A Flutter form goes to where a problem is shown
   (`FormFocusController.focusProblem`): its control, the field above that says
   it, or the top of the form.
+- `guatiao_flutter`'s `FormFieldSlot.pathKind` says the kind of path a
+  field's box offers to choose.
 - **A stored secret does not follow a changed destination.** A field marked
   `x-destination` (`#[schema(destination)]`, or `destination = "origin"` for
   a URL whose path may change; `FieldBuilder::destination`,

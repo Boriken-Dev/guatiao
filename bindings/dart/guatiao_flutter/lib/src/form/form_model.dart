@@ -3142,6 +3142,18 @@ bool drawsAt(FormModel model, String path) {
   return path.isNotEmpty;
 }
 
+/// What a `PickPath` is asked for.
+enum PathKind {
+  /// A file that is there (`widget: file`).
+  file,
+
+  /// A file to be made, chosen as one is saved (`widget: new_file`).
+  newFile,
+
+  /// A folder (`widget: folder`).
+  folder,
+}
+
 /// One field as the form draws it, for an app's `FieldBuilder`,
 /// `FieldFrame`, `ChoicesFor` and [PartFor]: what it is, how it is shown
 /// now, and its value, read and set through the model.
@@ -3207,6 +3219,17 @@ class FormFieldSlot {
 
   /// The form's `widget` for it.
   String? get widget => hints.widget;
+
+  /// The kind of path its box offers to choose, by its [widget]; `null` for a
+  /// field that is no path and for a secret.
+  PathKind? get pathKind => sensitive
+      ? null
+      : switch (widget) {
+          'file' => PathKind.file,
+          'new_file' => PathKind.newFile,
+          'folder' => PathKind.folder,
+          _ => null,
+        };
 
   /// Whether anything is held or typed there.
   bool get isHeld => model.holds(path);

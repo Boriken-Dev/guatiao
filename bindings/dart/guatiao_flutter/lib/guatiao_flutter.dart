@@ -20,7 +20,8 @@ export 'src/form/form_model.dart'
         FormPartPending,
         FormPartReady,
         FormPartUnknown,
-        PartFor;
+        PartFor,
+        PathKind;
 export 'src/form/form_view.dart'
     show
         ChoicesFor,
@@ -33,7 +34,6 @@ export 'src/form/form_view.dart'
         FormFocusController,
         IntakeFormView,
         NewEntry,
-        PathKind,
         PickBytes,
         PickPath,
         SaveBytes;

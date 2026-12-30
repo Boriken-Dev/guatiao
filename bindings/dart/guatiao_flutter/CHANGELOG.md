@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormFieldSlot.pathKind`: the kind of path the field's box offers to choose,
+  or `null`.
 - `FormFocusController.focusProblem(path)` goes to where the problem of a path
   is shown: its control, the field above that says it, or the top of the form,
   with the message in view.

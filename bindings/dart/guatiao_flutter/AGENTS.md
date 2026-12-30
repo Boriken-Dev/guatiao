@@ -212,8 +212,11 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's, and
   for a title the schema does not give, the member's name),
   `problem`, `note`, `sensitive`; `format` (its entries' for a list),
-  `widget`, `isHeld`, `value` and `text` (`null` when `sensitive`: a secret,
-  or a field with one in it, says only that something is held), `setValue`,
+  `widget`, `pathKind` (`PathKind?`: the kind of path a box of widget
+  `file`, `new_file` or `folder` offers to choose, `null` for any other widget
+  and for a secret, with or without `onPickPath`), `isHeld`, `value` and
+  `text` (`null` when `sensitive`: a secret, or a field with one in it, says
+  only that something is held), `setValue`,
   `setText`, `remove`, `toggle` (`void Function()?`: turns a yes-or-no field
   over, for a frame's label; `null` otherwise); `holder` (the object or list the field is in) and
   `root` (the record), read-only views of the value as it stands now, its
