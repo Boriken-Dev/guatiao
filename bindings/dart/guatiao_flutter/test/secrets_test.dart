@@ -57,6 +57,55 @@ void main() {
     },
   );
 
+  // Marked on the entries, or on the list that holds them.
+  for (final (where, pins) in [
+    (
+      'entry',
+      {
+        'type': 'array',
+        'items': {'type': 'string', 'writeOnly': true},
+      },
+    ),
+    (
+      'list',
+      {
+        'type': 'array',
+        'items': {'type': 'string'},
+        'x-sensitive': true,
+      },
+    ),
+  ]) {
+    test('a cleared entry of a secret $where keeps its place', () {
+      final m = FormModel(
+        schema: obj({'pins': pins}),
+        value: {
+          'pins': ['a', 'b'],
+        },
+      );
+      addTearDown(m.dispose);
+      m.clearSecret('pins[0]');
+      expect(m.isSecretCleared('pins[0]'), isTrue);
+      expect(m.holds('pins[0]'), isFalse);
+      expect(m.value(), {
+        'pins': [null, 'b'],
+      });
+      // Empty, it is no text: the form is not saved over it unseen.
+      expect(m.check().keys, ['pins']);
+      expect(m.keepSecret('pins[0]'), isTrue);
+      expect(m.value(), {
+        'pins': ['a', 'b'],
+      });
+      expect(m.isChanged, isFalse);
+      // The last one too, with nothing after it to close the gap.
+      m.clearSecret('pins[1]');
+      expect(m.lengthOf('pins'), 2);
+      expect(m.keepSecret('pins[1]'), isTrue);
+      expect(m.value(), {
+        'pins': ['a', 'b'],
+      });
+    });
+  }
+
   testWidgets('a slot gives no value of a field with a secret in it', (
     tester,
   ) async {

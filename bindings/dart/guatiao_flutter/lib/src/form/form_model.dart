@@ -726,9 +726,9 @@ class FormModel extends ChangeNotifier {
     _held.add(path);
   }
 
-  /// Empties [path], which a host holds: an entry of a list keeps its
-  /// place.
-  void _emptyHeld(String path) {
+  /// Empties [path], a secret's: an entry of a list keeps its place, so what
+  /// follows it does not move into it.
+  void _empty(String path) {
     final owner = ownerPath(path);
     final at = owner.isEmpty ? tree : _at(owner);
     final last = parsePath(path).last;
@@ -2333,8 +2333,7 @@ class FormModel extends ChangeNotifier {
     _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.remove(path);
     _issues.remove(path);
-    // A held entry of a list keeps its place, as when it was taken in.
-    _held.contains(path) ? _emptyHeld(path) : _remove(path);
+    _empty(path);
     _unwrote(path);
     _cleared.add(path);
     _changed();
@@ -2352,7 +2351,7 @@ class FormModel extends ChangeNotifier {
       _touched.removeWhere((written) => isAtOrUnder(written, path));
       _original.remove(path)?.close();
       _originalStamps.remove(path);
-      _emptyHeld(path);
+      _empty(path);
       _unwrote(path);
       _changed();
       return true;
