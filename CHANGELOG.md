@@ -3227,9 +3227,9 @@ write now.
   control of its own is said on the field above it, naming what it is about
   (`FormWords.entryProblem`, `namedProblem`), else at the top of the form.
   A box's error is shown whole.
-- `guatiao_flutter`'s `FormModel.clearSecret` of an entry of a list that a
-  host holds took the entry out, and `keepSecret` of one threw. The entry
-  keeps its place.
+- `guatiao_flutter`'s `FormModel.clearSecret` of an entry of a list took the
+  entry out, and `keepSecret` then wrote over the next one, or threw for one a
+  host holds. The entry keeps its place, holding `null`.
 - `guatiao_flutter`'s add box of a list or a map, left for a dialog or any
   other route opened over the form, adds and refuses nothing and keeps its
   text. The form's own dialog groups and menus still add it.

@@ -408,7 +408,8 @@ configuration.
   arm does not declare. A plain text or number field is checked against
   its own schema as it is typed.
 - Secrets: `clearSecret(path)` removes a held secret, `keepSecret(path)`
-  takes that back (answers whether there was one to keep),
+  takes that back (answers whether there was one to keep); a cleared entry
+  of a list keeps its place, holding `null`, so it is put back where it was;
   `isSecretCleared(path)`, `holdsSecret(path, key, field, [schema])` (it is
   one or has one in it, by the schema or the form's `password` widget);
   emptying a secret's box keeps what is held. A
