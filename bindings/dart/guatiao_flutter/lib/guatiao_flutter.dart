@@ -38,7 +38,7 @@ export 'src/form/form_view.dart'
         PickPath,
         SaveBytes;
 export 'src/form/paths.dart'
-    show entryPath, isBareName, keyedPath, memberPath, needsQuoting;
+    show entryPath, isBareName, keyedPath, memberPath, needsQuoting, ownerPath;
 export 'src/form/prose.dart' show FormProse, FormProseBuilder;
 export 'src/form/secret_copy.dart' show CopySecret;
 export 'src/form/words.dart'

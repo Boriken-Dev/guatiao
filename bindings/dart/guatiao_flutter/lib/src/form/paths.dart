@@ -6,6 +6,8 @@
 /// `env["a.b"]`), spelled as that grammar writes them.
 library;
 
+import 'dart:convert';
+
 /// Whether [name] can be written as a member segment as it stands: not
 /// empty, and holding no `.`, `[` or `]`.
 bool isBareName(String name) =>
@@ -173,8 +175,14 @@ List<Step> _parse(String path, List<int> starts) {
 
 /// [path] with each position in a list spelled as that entry's identity
 /// (`agents[#7].name`), which [idsOf] answers for the list at an owner's
-/// path: what stays the same of a field while its entry moves.
-String placeOf(String path, List<int> Function(String owner) idsOf) {
+/// path: what stays the same of a field while its entry moves. What [within]
+/// says a step goes through is written before it, after `[]`, which no path
+/// holds. A name to compare, not a path.
+String entryPlace(
+  String path,
+  List<int> Function(String owner) idsOf, [
+  String? Function(String owner, Step step)? within,
+]) {
   final starts = <int>[];
   final steps = _parse(path, starts);
   final out = StringBuffer();
@@ -182,11 +190,17 @@ String placeOf(String path, List<int> Function(String owner) idsOf) {
     final start = starts[at];
     final end = at + 1 < starts.length ? starts[at + 1] : path.length;
     final step = steps[at];
-    final ids = step is PositionStep ? idsOf(path.substring(0, start)) : null;
+    final owner = path.substring(0, start);
+    if (within?.call(owner, step) case final through?) out.write('[]$through');
+    final ids = step is PositionStep ? idsOf(owner) : null;
+    final written = path.substring(start, end);
     if (step is PositionStep && ids != null && step.position < ids.length) {
       out.write('[#${ids[step.position]}]');
+    } else if (step is KeyStep && written.startsWith('[#')) {
+      // A key that reads as an identity is quoted.
+      out.write('[${jsonEncode(step.key)}]');
     } else {
-      out.write(path.substring(start, end));
+      out.write(written);
     }
   }
   return out.toString();

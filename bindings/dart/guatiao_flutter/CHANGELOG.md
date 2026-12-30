@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a view draws them, each as a `FormFieldSlot`.
 - `FormModel.openValue()`: the value without its secrets, only what is known
   to be open, in the shape `value()` gives.
+- `FormModel.placeOf(path)` and `FormFieldSlot.place`: a name for where a
+  field is that stays while entries before it come and go, the same for no two
+  fields.
+- `ownerPath(path)`, exported, and `FormFieldSlot.ownerPath`: the path of
+  what holds a field.
 - `FormFieldSlot.pathKind`: the kind of path the field's box offers to choose,
   or `null` for a field the form draws no path button for.
 - `FormFocusController.focusProblem(path)` goes to where the problem of a path
@@ -45,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `FormFocusController.focusField` into a dialog group, asked while an add box
   with text had the focus, answered `false` though it got there: the box
   adding as the dialog opened counted as typing.
+- `FormModel.setValue` of a list kept the identities of the entries it
+  replaced (`entryIds`, and with them their controls). The entries written
+  are new ones.
 - A field behind a local `$ref` was drawn as a box of JSON, and a secret
   there was shown as typed. It is the field its definition names.
 - A problem given to `IntakeFormView` for a path with no control of its own

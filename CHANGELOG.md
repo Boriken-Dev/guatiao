@@ -63,6 +63,8 @@ write now.
   any depth, in the order a view draws them.
 - `guatiao_flutter`'s `FormModel.openValue()` gives the value without its
   secrets: only what is known to be open, in the shape `value()` gives.
+- `guatiao_flutter`'s `FormModel.placeOf` names where a field is while entries
+  before it come and go, and `ownerPath` (exported) what holds it.
 - `guatiao_flutter`'s `FormFieldSlot.pathKind` says the kind of path a
   field's box offers to choose.
 - **A stored secret does not follow a changed destination.** A field marked

@@ -209,7 +209,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   field that names something may hold; `open` takes a typed value too;
   `details` a second line under a value's label (a chip's tooltip in a
   list).
-- `FormFieldSlot`: `model`, `path`, `schema`, `hints`, `required`,
+- `FormFieldSlot`: `model`, `path`, `place` (`placeOf` it), `ownerPath` (what
+  holds it, `''` for a member of the record), `schema`, `hints`, `required`,
   `enabled`, `title` and `help` (`FormWords.textOf`, else the schema's, and
   for a title the schema does not give, the member's name),
   `problem`, `note`, `sensitive`; `format` (its entries' for a list),
@@ -399,6 +400,14 @@ configuration.
   `guatiao.Value` the caller closes (a secret's copy is in the wiping
   allocator); `lengthOf`, `positions`, `entryIds` for lists; `mapKeys` for
   open maps; `usesMemberArm`, `variantName` for unions.
+- `placeOf(path)` (`String`): a name for where a field is, to compare and to
+  key by; it is no path, and is read by nothing. It stays while entries
+  before it are removed, added or moved (a list's entry by its `entryIds`, a
+  map's by its key, so one removed and added again under the same key has
+  the same place). Two different fields never have the same one: an entry
+  added where one was taken out of a list, a list written whole
+  (`setValue`), and a field of one variant arm or part and one of the same
+  name in another, all have places of their own.
 - Writing: `setText(path, text, {at})` reads text as the field's kind (an
   integer past 2^53 stays exact, bounds compare exactly, `0x1F` is not a
   number) and keeps text that does not read in a draft named in `issues`;
@@ -595,7 +604,8 @@ another; which settings those are is known once the provider is chosen.
 - `VariantArm`: `tag`, `name`, `schema`, `label`, `memberKeys`.
 - Path helpers (guatiao_intake's grammar, `agent[1].name`, `env["a b"]`):
   `memberPath(owner, key)`, `entryPath(owner, position)`, `keyedPath(owner,
-  key)`, `isBareName`, `needsQuoting`.
+  key)`, `ownerPath(path)` (what holds it: `''` for a member of the record),
+  `isBareName`, `needsQuoting`.
 
 ### What it reads
 

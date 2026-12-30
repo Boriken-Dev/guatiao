@@ -580,7 +580,7 @@ class _FormContext {
   Key keyAt(String prefix, String path, [String suffix = '', String? same]) =>
       _PlaceKey(
         '$prefix$path$suffix',
-        '$prefix${placeOf(path, model.entryIds)}${same ?? suffix}',
+        '$prefix${entryPlace(path, model.entryIds)}${same ?? suffix}',
       );
 
   /// What a new entry of the list or map of groups [field] describes

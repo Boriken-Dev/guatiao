@@ -11,6 +11,7 @@ import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
+import 'paths.dart' as paths;
 import 'refs.dart';
 import 'standing.dart';
 import 'words.dart';
@@ -911,12 +912,13 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Sets the field at [path] to [value], plain Dart (`TypedData` for
-  /// bytes) or a `guatiao.Ref`, copied.
+  /// bytes) or a `guatiao.Ref`, copied. A list written holds new entries.
   void setValue(String path, Object? value) {
     _touch(path);
     _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.remove(path);
     _issues.remove(path);
+    _ids.removeWhere((key, _) => isAtOrUnder(key, path));
     _dropPartsUnder(path);
     _put(path, value);
     _wrote(path);
@@ -1745,6 +1747,28 @@ class FormModel extends ChangeNotifier {
     final known = _ids[path];
     if (known != null && known.length == length) return List.of(known);
     return List.of(_ids[path] = List<int>.generate(length, (_) => _nextId++));
+  }
+
+  /// A name for where the field at [path] is, to compare and to key by; it is
+  /// no path. It stays while entries before it are removed, added or moved (a
+  /// list's entry by its [entryIds], a map's by its key), and two different
+  /// fields never have the same one: not an entry and one added in its place
+  /// in a list, nor a field of an arm or a part and one of the same name in
+  /// another. Throws [FormatException] for a path off the grammar.
+  String placeOf(String path) => entryPlace(path, entryIds, _through);
+
+  /// The parts and the arm that [step] from [owner] goes into, if any.
+  String? _through(String owner, Step step) {
+    final key = _keyOf(step);
+    final beside = _beside(owner, key);
+    final own = _parts[owner];
+    final schema = owner.isEmpty ? null : field(owner);
+    final through = [
+      if (beside != null) _parts[beside.$1]!.answer!.id,
+      if (own != null && !own.beside && own.compiled != null) own.answer!.id,
+      if (schema?.variantTag != null) variantName(owner, schema!),
+    ];
+    return through.isEmpty ? null : jsonEncode(through);
   }
 
   /// Adds [value] to the end of the list at [path], making the list when
@@ -3229,6 +3253,12 @@ class FormFieldSlot {
   final String path;
   final FieldSchema schema;
 
+  /// [FormModel.placeOf] its path: a name to compare and key by, no path.
+  String get place => model.placeOf(path);
+
+  /// The path of what holds it: `''` for a member of the record.
+  String get ownerPath => paths.ownerPath(path);
+
   /// The form's hints for it: `widget`, `placeholder`, `unit`.
   final FieldHints hints;
   final bool required;
@@ -3318,7 +3348,7 @@ class FormFieldSlot {
   /// stands now: a read-only view of the value, not a copy, a secret
   /// beside the field included; `null` when nothing holds it yet.
   guatiao.Ref? get holder {
-    final owner = ownerPath(path);
+    final owner = ownerPath;
     return owner.isEmpty ? root : intake.at(model.tree, owner);
   }
 
