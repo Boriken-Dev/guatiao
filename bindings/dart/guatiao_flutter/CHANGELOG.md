@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - `FormModel.fields()`: every field that shows now, at any depth, in the order
   a view draws them, each as a `FormFieldSlot`.
+- `FormModel.openValue()`: the value without its secrets, only what is known
+  to be open, in the shape `value()` gives.
 - `FormFieldSlot.pathKind`: the kind of path the field's box offers to choose,
   or `null`.
 - `FormFocusController.focusProblem(path)` goes to where the problem of a path

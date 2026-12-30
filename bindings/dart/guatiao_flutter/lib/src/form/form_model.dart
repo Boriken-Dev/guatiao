@@ -15,6 +15,7 @@ import 'refs.dart';
 import 'standing.dart';
 import 'words.dart';
 
+part 'open_value.dart';
 part 'standing_tree.dart';
 
 /// The hints a form gives one field: guatiao_intake's `widget`,
@@ -2129,6 +2130,18 @@ class FormModel extends ChangeNotifier {
     }
   }
 
+  /// The part of [value] known to be no secret, as plain Dart in its shape,
+  /// for a draft kept where a secret may not be. A list keeps its positions:
+  /// an entry with nothing to show is an empty map, or `null`.
+  ///
+  /// Left out, with nothing said: a field that is a secret by its schema or
+  /// its form, or whose entries are; a path a host holds; a key the schema
+  /// does not declare; a list or a map where the schema describes none, and
+  /// any value where it names no kind; a variant naming no arm; a field with
+  /// a pending or unknown part; and, in a model with `partFor`, what is
+  /// inside a hidden field. A map's entry that is a secret has no key here.
+  Map<String, Object?> openValue() => _openRecord();
+
   guatiao.Value _copyOfTree() =>
       tree.isSensitive ? guatiao.Value.sensitive(tree) : tree.clone();
 
@@ -2452,7 +2465,7 @@ class FormModel extends ChangeNotifier {
   /// them (the folded ones last in their section with [asDrawn] alone); a
   /// hidden field is listed and nothing under it is. With [asDrawn] the
   /// fields of a group not set yet are listed too, as a view draws them.
-  List<_Visit> _walk({bool asDrawn = false}) {
+  List<_Visit> _walk({bool asDrawn = false, bool hiddenToo = false}) {
     final out = <_Visit>[];
 
     void visit(
@@ -2474,7 +2487,7 @@ class FormModel extends ChangeNotifier {
       final schema = own?.schema ?? declared;
       final inner = own == null ? root : own.scope.schemaJson;
       final innerDepth = own == null ? depth : depth + 1;
-      final held = hidden ? null : _at(path);
+      final held = hidden && !hiddenToo ? null : _at(path);
       final isMap = held?.tag == guatiao.Tag.map;
       final isList = held?.tag == guatiao.Tag.list;
       final items = schema.items;
@@ -2523,7 +2536,9 @@ class FormModel extends ChangeNotifier {
       );
       // A ready part's fields are walked while it holds nothing yet too.
       final unset = asDrawn && held == null && !_heldNow(path);
-      if (hidden || !descends || (held == null && own == null && !unset)) {
+      if ((hidden && !hiddenToo) ||
+          !descends ||
+          (held == null && own == null && !unset)) {
         return;
       }
       void members(String at, FieldSchema scope, Map<String, Object?> root) {

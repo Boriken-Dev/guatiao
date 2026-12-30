@@ -435,6 +435,18 @@ configuration.
   the model's own, as for `partFor`: `problem` is the model's issue, no
   `note` or `toggle`, `enabled` unless `readOnly`, and nothing of a view's
   `choicesFor`, `unavailable` or `enabled`.
+- `openValue()` (`Map<String, Object?>`): what of `value()` is known to be no
+  secret, in the same shape, for a draft kept or shown where a secret may not
+  be. It is built from what each field says, never by cutting the whole. A
+  list keeps its positions: an entry with nothing to show is an empty map, or
+  `null`. Left out, with nothing said: a field that is a secret by its schema
+  or its form, or whose entries are; a path a host holds, and what was typed
+  in its place; a key the schema does not declare; a list or a map where the
+  schema describes none, and any value where it names no kind; a variant
+  naming no arm; a field with a pending or unknown part; and, in a model with
+  `partFor`, what is inside a hidden field (no part was asked there; the
+  group is an empty map). A map's entry that is a secret has no key. A value
+  hidden for now is in it, as in `value()`, and a `null` `value()` writes.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
 - `commitPendingEntries()` takes the text of each add box as Enter would
   and returns a path-to-message map for the entries that remain
