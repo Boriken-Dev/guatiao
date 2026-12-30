@@ -959,6 +959,7 @@ class _Choice extends StatelessWidget {
       for (var at = 0; at < values.length; at++) label(at),
     ];
     final dropdown = DropdownButtonFormField<int>(
+      onTap: form.leaveAddBox,
       key: form.keyAt('form-field-', path),
       isExpanded: true,
       isDense: false,
@@ -1234,6 +1235,7 @@ class _PickerState extends State<_Picker> {
           _defaultText(form, path, schema) ??
           form.words.none;
       return DropdownButtonFormField<String>(
+        onTap: form.leaveAddBox,
         key: form.keyAt('form-field-', path),
         isExpanded: true,
         isDense: false,
@@ -1534,6 +1536,7 @@ class _ArmChoice extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<String>(
+          onTap: form.leaveAddBox,
           key: form.keyAt('form-field-', path),
           isExpanded: true,
           isDense: false,
@@ -1662,6 +1665,7 @@ class _VariantChoice extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<int>(
+          onTap: form.leaveAddBox,
           key: form.keyAt('form-field-', path),
           isExpanded: true,
           isDense: false,
@@ -1863,6 +1867,7 @@ class _DialogGroupState extends State<_DialogGroup> {
     final form = widget.form;
     final path = widget.path;
     final schema = widget.schema;
+    form.leaveAddBox();
     final shown = showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2005,10 +2010,28 @@ class _BytesControl extends StatelessWidget {
   }
 }
 
+/// Whether another route lies over [route], in its navigator or in one around
+/// it. A route that was popped is not covered.
+bool _covered(ModalRoute<Object?>? route) {
+  var at = route;
+  while (at != null && at.isActive) {
+    if (!at.isCurrent) return true;
+    final navigator = at.navigator;
+    at = navigator == null ? null : ModalRoute.of(navigator.context);
+  }
+  return false;
+}
+
+/// A box that adds what is typed: on Enter, on its button, and as the focus
+/// leaves it for anything but a route above.
 abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   final _focus = FocusNode();
   late FormModel _model;
   late TextEditingController _adding;
+  ModalRoute<Object?>? _route;
+
+  /// The focus was taken by a press not yet let go.
+  var _waiting = false;
 
   _FormContext get form;
   String get path;
@@ -2039,6 +2062,12 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
   void didUpdateWidget(covariant W oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_model == form.model && isAddBoxOf(_model, _adding, path)) return;
@@ -2048,6 +2077,18 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
 
   @override
   void dispose() {
+    if (form.view._addBox == this) form.view._addBox = null;
+    // Taken away by the press that left it: it adds once the tree is done.
+    if (_waiting && !isClosedModel(_model) && canAdd) {
+      final model = _model;
+      final adding = _adding;
+      final route = _route;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!isClosedModel(model) && !_covered(route)) {
+          takeAddBox(model, adding);
+        }
+      });
+    }
     _focus.removeListener(_focusChanged);
     _focus.dispose();
     _close();
@@ -2057,11 +2098,40 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   void _refusalChanged() => setState(() {});
 
   void _focusChanged() {
+    if (_focus.hasFocus) {
+      form.view._addBox = this;
+      _waiting = false;
+      return;
+    }
     // An app that loses the focus (another window, put aside) parks it on the
     // root scope and hands it back: nobody has left the box.
     final manager = FocusManager.instance;
-    if (_focus.hasFocus || manager.primaryFocus == manager.rootScope) return;
-    if (canAdd) _commit();
+    if (manager.primaryFocus == manager.rootScope) return;
+    // A click, and a touch in a browser, takes the focus as it goes down,
+    // before what it presses has opened anything: see once it is let go.
+    if (form.view._pressed.isEmpty) {
+      _left();
+    } else {
+      _waiting = true;
+    }
+  }
+
+  /// Every press is over. What it pressed runs first, and may open a route a
+  /// moment later: the frame after is soon enough.
+  void _released() {
+    if (!_waiting) return;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && _waiting) _left();
+      })
+      ..scheduleFrame();
+  }
+
+  /// The box has been left: adds, unless it was for a route above.
+  void _left() {
+    _waiting = false;
+    if (form.view._addBox == this) form.view._addBox = null;
+    if (!_covered(_route) && canAdd) _commit();
   }
 
   void _edited(String _) => editedAddBox(_adding);
@@ -2788,6 +2858,7 @@ class _NameChoiceState extends State<_NameChoice> {
     return KeyedSubtree(
       key: form.keyAt('form-add-', path),
       child: DropdownButtonFormField<String>(
+        onTap: form.leaveAddBox,
         key: _choice,
         isExpanded: true,
         isDense: false,

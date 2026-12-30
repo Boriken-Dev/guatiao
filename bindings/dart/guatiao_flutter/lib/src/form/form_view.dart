@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:material_ui/material_ui.dart' hide Step;
@@ -335,6 +336,22 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   /// The path being gone to: what folds around it opens.
   final _seeking = ValueNotifier<String?>(null);
   final _targets = <_FieldFocusState>{};
+
+  /// The pointers down, anywhere.
+  final _pressed = <int>{};
+
+  /// The add box with the focus, or left by a press not yet let go.
+  _AddEntryState? _addBox;
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      _pressed.add(event.pointer);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _pressed.remove(event.pointer);
+      if (_pressed.isEmpty) _addBox?._released();
+    }
+  }
+
   var _request = 0;
   late final _problems = _Problems(widget.problems, widget.model);
 
@@ -342,6 +359,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   void initState() {
     super.initState();
     widget.model.addListener(_problems.heard);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     // What stands is taken as the problems are given.
     _problems.live();
     widget.focusController?._view = this;
@@ -368,6 +386,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     widget.model.removeListener(_problems.heard);
     // A dialog still open asks anew each time from here on.
     _problems
@@ -591,6 +610,13 @@ class _FormContext {
   ValueListenable<String?> get seeking => view._seeking;
 
   /// [child], as where [path] is gone to.
+  /// A window of the form's own is opening, a dialog group or a menu: the add
+  /// box being left for it adds, as for any other field.
+  void leaveAddBox() {
+    final box = view._addBox;
+    if (box != null && box.mounted && box.canAdd) box._commit();
+  }
+
   Widget focusAt(String path, Widget child, {bool entry = false, Key? key}) =>
       _FieldFocus(view, path, child, entry: entry, key: key);
 
