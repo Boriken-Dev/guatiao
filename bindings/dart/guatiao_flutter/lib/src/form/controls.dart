@@ -412,8 +412,7 @@ class _TextControl extends StatefulWidget {
 
 class _TextControlState extends State<_TextControl> {
   late final _sensitive =
-      widget.schema.sensitive ||
-      widget.hints.masks ||
+      marksSecret(widget.schema, widget.hints) ||
       isHeldPath(widget.form.model, widget.path);
 
   // Made as the control appears: `dispose` may run once the model is closed,
@@ -2181,6 +2180,8 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
   @override
   bool get canAdd => _hasAddBox && form.canEdit(path, widget.schema);
 
+  FieldHints get _hints => widget.hints ?? const FieldHints({});
+
   bool get _secret =>
       widget.schema.sensitive ||
       widget.items.sensitive ||
@@ -2240,6 +2241,9 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
         : widget.oneOrMany && held is! guatiao.Absent && held != null
         ? [held]
         : const <Object?>[];
+    final open = !secret && marksSecret(widget.schema, _hints)
+        ? openEntries(model, path)
+        : null;
     final offeredValues = <Object?>[...?closed, ...?app?.values];
     String label(Object? value) => closed != null
         ? form.choiceLabel(path, widget.schema, value, from: items)
@@ -2288,9 +2292,14 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                     form.choiceReason(path, entries[at]) ??
                     form.unavailable[entryPath(path, at)];
                 final lock = form.removeLock(path, at, entries.length);
+                final entry = open == null
+                    ? entries[at]
+                    : open.elementAtOrNull(at);
                 final hidden =
-                    secret || isHeldWhole(model, entryPath(path, at));
-                final shown = hidden ? _mask : label(entries[at]);
+                    secret ||
+                    (open != null && entry == null) ||
+                    isHeldWhole(model, entryPath(path, at));
+                final shown = hidden ? _mask : label(entry);
                 return _Aside(
                   key: form.keyAt('form-focus-', entryPath(path, at)),
                   child: form.focusAt(
@@ -2442,6 +2451,9 @@ class _ReadOnlyListUnion extends StatelessWidget {
           (arm) => arm.sensitive || arm.items?.sensitive == true,
         ) ||
         hints.masks;
+    final open = !secret && marksSecret(schema, hints)
+        ? openEntries(form.model, path)
+        : null;
     final items = _entriesOf(schema) ?? FieldSchema(const {});
     // A listed number is looked up as a number, any other shown exactly.
     final held = form.model.read(
@@ -2476,16 +2488,17 @@ class _ReadOnlyListUnion extends StatelessWidget {
                   InputChip(
                     key: form.keyAt('form-entry-', path, '-$at'),
                     label: Text(
-                      secret
+                      secret ||
+                              (open != null && open.elementAtOrNull(at) == null)
                           ? _mask
                           : form.choiceLabel(
                               path,
                               schema,
-                              entries[at],
+                              open == null ? entries[at] : open[at],
                               from: items,
                             ),
                     ),
-                    tooltip: secret
+                    tooltip: secret || open != null
                         ? null
                         : form.choiceDetail(path, schema, entries[at]),
                   ),
@@ -3030,7 +3043,7 @@ class _EntryText extends StatefulWidget {
 
 class _EntryTextState extends State<_EntryText> {
   // A secret is never put back in a box: an empty one keeps what is held.
-  late final bool _secret = widget.schema.sensitive;
+  late final bool _secret = marksSecret(widget.schema, const FieldHints({}));
   late final TextEditingController _controller;
   late final _sync = _TextSync(
     _controller,

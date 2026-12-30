@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A secret inside an entry drawn whole is not drawn: a chip of a list leaves the
+  member out, a map's box says that a secret is held.
 - A union of a number, a word and an object holding an object drew its fields,
   which `check()`, parts and `focusField` passed over. They are read now.
 - A variant's field with a ready part drawn as its value was marked required

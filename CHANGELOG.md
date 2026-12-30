@@ -3178,6 +3178,8 @@ write now.
 
 ### Fixed
 
+- **`guatiao_flutter`: a secret inside an entry drawn whole is not drawn.** A chip of a list of variants leaves the member out,
+  and the box of a map's entry says that a secret is held.
 - **`unredact` refuses a placeholder in a map or a list where nothing of the
   kind is stored.** With a `null` (or a text) stored for the whole value or
   for an optional record, the placeholder was kept as if it had been typed.

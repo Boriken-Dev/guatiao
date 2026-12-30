@@ -26,6 +26,26 @@ bool _saysScalar(FieldSchema schema) =>
     ) ||
     schema.arms.any(_saysScalar);
 
+/// Whether [schema], or a form's [hints] for it, marks a secret at any depth.
+bool marksSecret(FieldSchema schema, FieldHints hints) =>
+    FormModel._hasSecret(schema.node) ||
+    FormModel._hasPasswordWidget(hints.node);
+
+/// What is known to be open of each entry of the list at [path], drawn whole:
+/// `null` for an entry of which nothing is.
+List<Object?> openEntries(FormModel model, String path) {
+  final held = model._at(path);
+  final visit = model
+      ._walk(hiddenToo: true)
+      .where((visit) => visit.path == path)
+      .firstOrNull;
+  if (held == null || visit == null || !model._isOpen(visit)) return const [];
+  final open = model._openLeaf(held, visit)?.$1;
+  return held.tag == guatiao.Tag.list
+      ? open as List<Object?>? ?? const []
+      : [open];
+}
+
 extension _Open on FormModel {
   Map<String, Object?> _openRecord() {
     // A part is asked for a hidden field and for none inside it, so with
