@@ -2400,6 +2400,9 @@ write now.
   waiting connection of its address or of a source holding the most,
   reported sparingly, so silent connections from one address cannot shut
   other addresses out.
+- `guatiao_flutter`'s `FormModel` throws `ArgumentError` for a schema that as
+  a whole is a map, a variant without `properties` or a list, which drew an
+  empty page.
 - `guatiao_flutter` hides a problem given to a form once what it is about
   changes; another `problems` map shows it again.
 - `guatiao_flutter`'s dropdowns show a long label whole, on several lines.

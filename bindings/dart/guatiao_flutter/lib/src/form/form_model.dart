@@ -160,8 +160,9 @@ class FormModel extends ChangeNotifier {
   ///
   /// Throws [StateError] when the form does not fit the schema, or a
   /// part's form its part's schema, [ArgumentError] when [value] is not a
-  /// map, and [FormatException] for a held path off guatiao_intake's
-  /// grammar.
+  /// map or [schema] is a map, a variant or a list as a whole, not a
+  /// record of fields, and [FormatException] for a held path off
+  /// guatiao_intake's grammar.
   FormModel({
     required Map<String, Object?> schema,
     Map<String, Object?>? form,
@@ -179,6 +180,7 @@ class FormModel extends ChangeNotifier {
           'The form does not fit its schema: ${problem['message']}',
         );
       }
+      _checkRecord(FieldSchema(_scope.schemaJson));
       final heldPaths = held.toList();
       for (final path in heldPaths) {
         parsePath(path);
@@ -245,6 +247,23 @@ class FormModel extends ChangeNotifier {
       held: held,
       partFor: partFor,
     );
+  }
+
+  /// Refuses a root that only a field's control draws: it would be an empty
+  /// page.
+  static void _checkRecord(FieldSchema root) {
+    final entries = root.node['additionalProperties'];
+    final open = root.isObject && (entries == true || entries is Map);
+    if (root.isList && !root.isObject ||
+        !root.node.containsKey('properties') &&
+            (root.variantTag != null || open)) {
+      throw ArgumentError(
+        'the schema is a map, a variant or a list as a whole, and a form '
+            'draws the fields of a record: put it in a field of an object\'s '
+            'properties',
+        'schema',
+      );
+    }
   }
 
   /// Whether any field the schema describes is `x-sensitive` or

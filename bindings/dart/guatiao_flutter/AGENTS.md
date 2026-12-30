@@ -304,7 +304,10 @@ answering `null` keeps the schema's and the form's words.
 `Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field, a
 `held` path or a `partFor` keeps the whole value in the wiping allocator.
 Throws `StateError` when the form does not fit the schema,
-`ArgumentError` when the value is not a map, `FormatException` for a held
+`ArgumentError` when the value is not a map, or when `schema` as a whole is
+a map (`type: object` with `additionalProperties` and no `properties`), a
+variant without `properties` or a list: a form draws the fields of a record,
+so put such a thing in a field (`properties`). `FormatException` for a held
 path off the path grammar. A held path may name a map's entry either way
 (`env.KEY`, `env[KEY]`); every other path given to the model or the view is
 matched as the form spells it, `env[KEY]` for a map's entry and `tls.ca` for

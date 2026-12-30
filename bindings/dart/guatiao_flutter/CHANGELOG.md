@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `FormModel` throws `ArgumentError` for a schema that as a whole is a map, a
+  variant without `properties` or a list, which drew an empty page. Put it
+  in a field of an object's `properties`.
 - A problem given to `IntakeFormView(problems:)` is shown until what it is
   about changes, on its own control too: what stands at its path, or, for
   one said on a field above where nothing stands, in that field. Another
