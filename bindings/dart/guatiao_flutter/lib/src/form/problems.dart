@@ -2,30 +2,189 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Where each problem is said: on its own control, else on the nearest field
-// above it that is drawn, else at the top of the form.
+// Which problems still hold, and where each is said: on its own control,
+// else on the nearest field above it that is drawn, else at the top.
 
 part of 'form_view.dart';
 
-/// The problems of one view, and where each is said.
+/// The problems of one view: those not mended yet, and where each is said.
 class _Problems {
-  _Problems(this.given);
+  _Problems(this.given, this.model);
 
   /// The host's, by path.
   Map<String, String> given;
+  FormModel model;
+
+  /// What was made of each of [given], for that map and that model.
+  final _judged = <String, _Judged>{};
+  Map<String, String>? _of;
+  FormModel? _on;
 
   /// Kept until the model or what was given changes, while somebody tells.
+  Map<String, String>? _live;
   _Placed? _placed;
   var keeps = true;
 
-  void forget() => _placed = null;
+  void forget() {
+    _live = null;
+    _placed = null;
+  }
+
+  /// Looks at each change as it happens: one taken back before the next
+  /// frame still counts.
+  void heard() {
+    forget();
+    live();
+  }
+
+  /// The problems not mended, by where each is now.
+  Map<String, String> live() {
+    if (_live case final live?) return live;
+    final live = _judge();
+    if (keeps) _live = live;
+    return live;
+  }
 
   _Placed placed(_FormContext form) {
     final kept = _placed;
     if (kept != null) return kept;
-    final placed = _Placed.of(form, given);
+    final placed = _Placed.of(form, live());
     if (keeps) _placed = placed;
     return placed;
+  }
+
+  Map<String, String> _judge() {
+    // Another map is another judgement, of what stands now.
+    if (!identical(_of, given) || !identical(_on, model)) {
+      _judged.clear();
+      _of = given;
+      _on = model;
+    }
+    _judged.removeWhere((path, _) => !given.containsKey(path));
+    if (given.isEmpty || isClosedModel(model)) return const {};
+    final now = standingOf(model);
+    Map<String, FieldSchema>? drawn;
+    final live = <String, String>{};
+    for (final MapEntry(key: path, value: message) in given.entries) {
+      var judged = _judged[path];
+      if (judged == null || judged.message != message) {
+        judged = _judged[path] = _Judged.of(
+          model,
+          now,
+          drawn ??= fieldsDrawn(model),
+          path,
+          message,
+        );
+      }
+      if (judged.mended) continue;
+      final current = judged.follow(model, path);
+      if (current == null || !judged.stands(now, current)) {
+        judged.mended = true;
+        continue;
+      }
+      live.update(
+        current,
+        (said) => '$said\n$message',
+        ifAbsent: () => message,
+      );
+    }
+    return live;
+  }
+}
+
+/// One problem as it was given: what it watches, and what stood there.
+class _Judged {
+  _Judged._(this.message, this.ids, this.above, this.was);
+
+  /// Watches what stands at [path]; where nothing does and it has no control
+  /// of its own, the nearest field drawn above it.
+  factory _Judged.of(
+    FormModel model,
+    StandingNow now,
+    Map<String, FieldSchema> drawn,
+    String path,
+    String message,
+  ) {
+    final List<Step> steps;
+    try {
+      steps = parsePath(path);
+    } on FormatException {
+      // A path off the grammar names nothing to mend.
+      return _Judged._(message, const {}, 0, null);
+    }
+    final prefixes = _prefixes(path);
+    var above = 0;
+    if (!drawn.containsKey(path) && !now.has(path)) {
+      for (var up = 1; up < steps.length; up++) {
+        if (drawn.containsKey(prefixes[steps.length - up])) {
+          above = up;
+          break;
+        }
+      }
+    }
+    final ids = <int, int>{};
+    for (var at = 0; at < steps.length; at++) {
+      if (steps[at] case PositionStep(:final position)) {
+        final list = model.entryIds(prefixes[at]);
+        if (position < list.length) ids[at] = list[position];
+      }
+    }
+    return _Judged._(
+      message,
+      ids,
+      above,
+      now.at(prefixes[steps.length - above]),
+    );
+  }
+
+  final String message;
+
+  /// The id of the entry at each step of the path that is one, by the step.
+  final Map<int, int> ids;
+
+  /// How many steps above the path what is watched lies.
+  final int above;
+  final Standing? was;
+  var mended = false;
+
+  /// [path] cut after each of its steps, `''` first.
+  static List<String> _prefixes(String path) {
+    final prefixes = [path];
+    while (prefixes.first.isNotEmpty) {
+      prefixes.insert(0, ownerPath(prefixes.first));
+    }
+    return prefixes;
+  }
+
+  /// Where [path] is now, its entries having moved, or `null` when one of
+  /// them is gone.
+  String? follow(FormModel model, String path) {
+    if (ids.isEmpty) return path;
+    final prefixes = _prefixes(path);
+    var out = '';
+    for (var at = 0; at < prefixes.length - 1; at++) {
+      final id = ids[at];
+      if (id == null) {
+        out = '$out${prefixes[at + 1].substring(prefixes[at].length)}';
+        continue;
+      }
+      final position = model.entryIds(out).indexOf(id);
+      if (position < 0) return null;
+      out = entryPath(out, position);
+    }
+    return out;
+  }
+
+  /// Whether what is watched, [path] being where the problem is now, still
+  /// stands as it did.
+  bool stands(StandingNow now, String path) {
+    final was = this.was;
+    if (was == null) return true;
+    var watched = path;
+    for (var up = 0; up < above; up++) {
+      watched = ownerPath(watched);
+    }
+    return now.stands(was, watched);
   }
 }
 
@@ -35,6 +194,7 @@ class _Placed {
   _Placed._(this.given);
 
   factory _Placed.of(_FormContext form, Map<String, String> given) {
+    // [given] holds what is not mended alone.
     final model = form.model;
     final placed = _Placed._(given);
     final drawn = fieldsDrawn(model);

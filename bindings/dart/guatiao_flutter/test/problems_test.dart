@@ -83,6 +83,29 @@ String? _error(WidgetTester tester, String path) => tester
     .decoration
     .errorText;
 
+/// Draws [model] with [problems]; again with another call, the same view.
+Future<void> _draw(
+  WidgetTester tester,
+  FormModel model,
+  Map<String, String> problems, {
+  Map<String, Map<String, String>> unavailableChoices = const {},
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: IntakeFormView(
+            model: model,
+            problems: problems,
+            unavailableChoices: unavailableChoices,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(setUpGuatiao);
 
@@ -237,14 +260,10 @@ void main() {
   testWidgets('a host problem stands for the issue of the same path', (
     tester,
   ) async {
-    final model = await show(
-      tester,
-      _schema,
-      form: _form,
-      problems: {'retries': 'too many'},
-    );
+    final model = FormModel(schema: _schema, form: _form);
+    addTearDown(model.dispose);
     model.setText('retries', 'many');
-    await tester.pumpAndSettle();
+    await _draw(tester, model, {'retries': 'too many'});
     expect(_topText(tester), 'Retries: too many');
   });
 
@@ -492,21 +511,25 @@ void main() {
   testWidgets('a problem stays beside a refused choice typed in', (
     tester,
   ) async {
-    await show(
-      tester,
-      obj({
+    final model = FormModel(
+      schema: obj({
         'host': {
           'type': 'string',
           'examples': ['a.example', 'b.example'],
         },
       }),
-      problems: {'host': 'is wrong', 'host[0]': 'not reachable'},
-      unavailableChoices: {
-        'host': {'b.example': 'no licence'},
-      },
     );
+    addTearDown(model.dispose);
+    const unavailable = {
+      'host': {'b.example': 'no licence'},
+    };
+    await _draw(tester, model, const {}, unavailableChoices: unavailable);
     await tester.enterText(textIn('host'), 'b.example');
     await tester.pumpAndSettle();
+    await _draw(tester, model, {
+      'host': 'is wrong',
+      'host[0]': 'not reachable',
+    }, unavailableChoices: unavailable);
     expect(_error(tester, 'host'), 'is wrong\n1: not reachable\nno licence');
   });
 

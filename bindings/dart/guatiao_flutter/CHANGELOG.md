@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A problem given to `IntakeFormView(problems:)` is shown until what it is
+  about changes, on its own control too: what stands at its path, or, for
+  one said on a field above where nothing stands, in that field. Another
+  map instance is a new judgement and shows all of it; the same instance
+  brings nothing back. A secret written counts whatever its text.
 - `FormWords.textOf` is given the field's path twice: as the field stands and
   without list positions and map keys. Write
   `textOf(String path, String fieldPath, FieldSchema field)`.

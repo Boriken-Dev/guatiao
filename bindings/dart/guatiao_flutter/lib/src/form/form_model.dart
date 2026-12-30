@@ -11,7 +11,10 @@ import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
+import 'standing.dart';
 import 'words.dart';
+
+part 'standing_tree.dart';
 
 /// The hints a form gives one field: guatiao_intake's `widget`,
 /// `placeholder`, `unit` and, for a field with members, its own `form`.
@@ -309,6 +312,19 @@ class FormModel extends ChangeNotifier {
   /// before (`null` for nothing), in the wiping allocator.
   final _touched = <String>{};
   final _original = <String, guatiao.Value?>{};
+
+  /// The number of the write of each of [_original], by the same paths.
+  final _originalStamps = <String, int>{};
+
+  /// The number of the last write at each path written, which is all that
+  /// tells two secrets apart; [_mutated] counts what was taken out too.
+  final _secretWrites = <String, int>{};
+  final _mutated = <String, int>{};
+  var _writes = 0;
+
+  /// Each time a part's schema came to be read: its place, its id and the
+  /// paths it holds.
+  final _readings = <(String, String, List<String>)>[];
 
   /// Secrets taken out with [clearSecret].
   final _cleared = <String>{};
@@ -784,6 +800,7 @@ class FormModel extends ChangeNotifier {
     _issues.remove(path);
     if (text == null || text.isEmpty) {
       _remove(path);
+      _unwrote(path);
     } else if (schema.isAny && text == _textOf(_at(path))) {
       // An untouched value of no declared kind keeps the kind it came as.
     } else if (schema.arms.any((arm) => arm.isList) &&
@@ -793,6 +810,7 @@ class FormModel extends ChangeNotifier {
       // An untouched list in an unhandled union stays a list.
     } else {
       final (typed, issue) = _typed(schema, text);
+      _wrote(path);
       if (typed is _Untaken) {
         _drafts[path] = text;
         _issues[path] = typed.issue;
@@ -850,6 +868,7 @@ class FormModel extends ChangeNotifier {
   /// as for text that does not read as its kind.
   void refuse(String path, String text, String reason) {
     _touch(path);
+    _wrote(path);
     _drafts[path] = text;
     _issues[path] = () => reason;
     // An entry of a list or map stays where it is, holding nothing.
@@ -870,6 +889,7 @@ class FormModel extends ChangeNotifier {
     _issues.remove(path);
     _dropPartsUnder(path);
     _put(path, value);
+    _wrote(path);
     final owner = field(path);
     if (owner?.oneOrManyArm != null) _checkWhole(path, owner!);
     _changed();
@@ -890,6 +910,7 @@ class FormModel extends ChangeNotifier {
     _touch(path);
     _forgetUnder(path);
     _remove(path);
+    _unwrote(path);
     _changed();
   }
 
@@ -1151,12 +1172,26 @@ class FormModel extends ChangeNotifier {
     }
     final byId = _compiled[place] ??= {};
     final compiled = byId[answer.id] ??= _compile(answer);
+    final read = !identical(state.compiled, compiled);
     state.compiled = compiled;
-    if (compiled.heldGiven) return;
-    compiled.heldGiven = true;
     final anchor = answer.beside ? ownerPath(place) : place;
-    for (final relative in answer.held) {
-      _takeHeld(_join(anchor, relative));
+    if (!compiled.heldGiven) {
+      compiled.heldGiven = true;
+      for (final relative in answer.held) {
+        _takeHeld(_join(anchor, relative));
+      }
+    }
+    if (read) {
+      _readings.add((
+        place,
+        answer.id,
+        [
+          place,
+          if (answer.beside)
+            for (final key in compiled.schema.memberKeys)
+              memberPath(anchor, key),
+        ],
+      ));
     }
   }
 
@@ -1259,6 +1294,8 @@ class FormModel extends ChangeNotifier {
     move(_issues, stash.issues);
     move(_ids, stash.ids);
     move(_original, stash.original);
+    move(_originalStamps, stash.originalStamps);
+    move(_secretWrites, stash.written);
     move(_parts, stash.parts, own: false);
     move(_kept, stash.kept, own: false);
     move(_ordinary, stash.ordinary, own: false);
@@ -1280,6 +1317,8 @@ class FormModel extends ChangeNotifier {
     _issues.addAll(stash.issues);
     _ids.addAll(stash.ids);
     _original.addAll(stash.original);
+    _originalStamps.addAll(stash.originalStamps);
+    _secretWrites.addAll(stash.written);
     _parts.addAll(stash.parts);
     _kept.addAll(stash.kept);
     _ordinary.addAll(stash.ordinary);
@@ -1578,10 +1617,12 @@ class FormModel extends ChangeNotifier {
           held.tag == guatiao.Tag.nullValue ||
           (held.tag == guatiao.Tag.list && held.asList().isEmpty)) {
         _put(path, value);
+        _wrote(path);
         _ids[path] = [_nextId++];
       } else if (held.tag == guatiao.Tag.list) {
         final length = held.asList().length;
         _put(entryPath(path, length), value);
+        _wrote(entryPath(path, length));
         _ids[path] = [...ids, _nextId++];
       } else {
         final first = tree.isSensitive
@@ -1591,6 +1632,7 @@ class FormModel extends ChangeNotifier {
           _put(path, <Object?>[]);
           _put(entryPath(path, 0), first);
           _put(entryPath(path, 1), value);
+          _wrote(entryPath(path, 1));
         } finally {
           first.close();
         }
@@ -1603,6 +1645,7 @@ class FormModel extends ChangeNotifier {
     final length = ids.length;
     if (_at(path)?.tag != guatiao.Tag.list) _put(path, <Object?>[]);
     _put(entryPath(path, length), value);
+    _wrote(entryPath(path, length));
     _ids[path] = [...ids, _nextId++];
     _changed();
   }
@@ -1674,6 +1717,7 @@ class FormModel extends ChangeNotifier {
         if (at != 0) return;
         _forgetUnder(path, keepBox: true);
         _put(path, <Object?>[]);
+        _unwrote(path);
         _ids[path] = [];
         _checkWhole(path, owner!);
         _changed();
@@ -1684,6 +1728,7 @@ class FormModel extends ChangeNotifier {
       if (list.length == 1) {
         _forgetUnder(path, keepBox: true);
         _remove(entryPath(path, 0));
+        _unwrote(path);
         _ids[path] = [];
         _checkWhole(path, owner!);
         _changed();
@@ -1696,6 +1741,10 @@ class FormModel extends ChangeNotifier {
             ? guatiao.Value.sensitive(list[keepAt])
             : list[keepAt].clone();
         _forgetUnder(path, keepBox: true);
+        // The one left keeps the number of its own write.
+        final stamp = _stamp(entryPath(path, keepAt));
+        _unwrote(path);
+        if (stamp > 0) _secretWrites[path] = stamp;
         try {
           _put(path, kept);
         } finally {
@@ -1829,6 +1878,7 @@ class FormModel extends ChangeNotifier {
     }
     if (_at(path)?.tag != guatiao.Tag.map) _put(path, <String, Object?>{});
     _put(keyedPath(path, key), value);
+    _wrote(keyedPath(path, key));
     _changed();
     return null;
   }
@@ -1853,11 +1903,16 @@ class FormModel extends ChangeNotifier {
     _touch(path);
     _forgetUnder(path);
     if (word == null) {
-      if (!usesMemberArm(path)) _put(path, <String, Object?>{});
+      if (!usesMemberArm(path)) {
+        _put(path, <String, Object?>{});
+        _unwrote(path);
+      }
     } else if (word.isEmpty) {
       _remove(path);
+      _unwrote(path);
     } else {
       _put(path, word);
+      _wrote(path);
     }
     _changed();
   }
@@ -1890,13 +1945,16 @@ class FormModel extends ChangeNotifier {
           final entry = memberPath(path, key);
           _forgetUnder(entry);
           _remove(entry);
+          _unwrote(entry);
         }
       }
     } else {
       _forgetUnder(path);
       _put(path, <String, Object?>{});
+      _unwrote(path);
     }
     _put(memberPath(path, arm.tag), name);
+    _wrote(memberPath(path, arm.tag));
     _changed();
   }
 
@@ -2151,6 +2209,7 @@ class FormModel extends ChangeNotifier {
     _drafts.remove(path);
     _issues.remove(path);
     _remove(path);
+    _unwrote(path);
     _cleared.add(path);
     _changed();
   }
@@ -2165,7 +2224,9 @@ class FormModel extends ChangeNotifier {
       _forgetUnder(path);
       _touched.removeWhere((written) => isAtOrUnder(written, path));
       _original.remove(path)?.close();
+      _originalStamps.remove(path);
       _emptyHeld(path);
+      _unwrote(path);
       _changed();
       return true;
     }
@@ -2181,6 +2242,10 @@ class FormModel extends ChangeNotifier {
       return false;
     }
     _put(path, original);
+    // Put back, it is the secret it was.
+    _unwrote(path);
+    final stamp = _originalStamps[path] ?? 0;
+    if (stamp > _stamp(path)) _secretWrites[path] = stamp;
     _changed();
     return true;
   }
@@ -2556,6 +2621,7 @@ class FormModel extends ChangeNotifier {
   void _touch(String path) {
     if (!_original.containsKey(path) && _isSecret(path)) {
       _original[path] = copyOf(path);
+      _originalStamps[path] = _stamp(path);
     }
     _touched.add(path);
   }
@@ -2603,6 +2669,8 @@ class FormModel extends ChangeNotifier {
       box.path = moved(box.path) ?? box.path;
     }
     _remapMap(_original, moved);
+    _remapMap(_originalStamps, moved);
+    _remapMap(_secretWrites, moved);
     _remapSet(_touched, moved);
     _remapSet(_cleared, moved);
     _remapSet(_held, moved);
@@ -2625,6 +2693,8 @@ class FormModel extends ChangeNotifier {
     for (final key in _original.keys.toList()) {
       if (isAtOrUnder(key, path)) _original.remove(key)?.close();
     }
+    _originalStamps.removeWhere((key, _) => isAtOrUnder(key, path));
+    _unwrote(path);
     _touched.removeWhere((key) => isAtOrUnder(key, path));
     _cleared.removeWhere((key) => isAtOrUnder(key, path));
     _held.removeWhere((key) => isAtOrUnder(key, path));
@@ -2729,6 +2799,7 @@ class FormModel extends ChangeNotifier {
       original?.close();
     }
     _original.clear();
+    _originalStamps.clear();
     for (final byId in _compiled.values) {
       for (final compiled in byId.values) {
         compiled.scope.close();
@@ -2882,6 +2953,9 @@ Map<String, FieldSchema> fieldsDrawn(FormModel model) {
   }
   return found;
 }
+
+/// Whether [model] was closed, and has nothing left to read.
+bool isClosedModel(FormModel model) => model._closed;
 
 /// Whether a view of [model] draws something at [path], in a part closed or
 /// not: a field shown, or an entry of a list or a map.
@@ -3383,6 +3457,8 @@ class _Stash {
   final issues = <String, Worded>{};
   final ids = <String, List<int>>{};
   final original = <String, guatiao.Value?>{};
+  final originalStamps = <String, int>{};
+  final written = <String, int>{};
   final parts = <String, _PartState>{};
   final kept = <String, Map<String?, _Stash>>{};
   final ordinary = <String, int>{};
@@ -3419,6 +3495,8 @@ class _Stash {
     _remapMap(issues, moved);
     _remapMap(ids, moved);
     _remapMap(original, moved);
+    _remapMap(originalStamps, moved);
+    _remapMap(written, moved);
     _remapMap(parts, moved);
     _remapMap(kept, moved);
     _remapMap(ordinary, moved);

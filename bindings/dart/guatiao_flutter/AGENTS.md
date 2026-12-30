@@ -102,6 +102,18 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   joined by `\n`. Nothing a field holds is read to name it. A member of a
   group drawn as a dialog is said in the dialog. `focusField` still answers
   `false` for a path with no control of its own.
+
+  A problem goes once what it is about changes after the map was given: what
+  stands at its path, or, for one said on a field above where nothing stands
+  at the path, what stands in that field. A value, typed text that did not
+  read and a held secret's state count; a change taken back does not bring
+  it back; a change elsewhere hides nothing. A secret written counts whatever
+  its text. A map given again as the same instance keeps what was hidden;
+  another instance is a new judgement and shows all of it. An entry's problem
+  follows the entry as it moves, and goes with it; one said on a list or a
+  map (nothing standing at its path) goes when that changes in any way. A
+  path off the grammar names nothing and stays. A part that comes to be read
+  is no change. So mutate nothing: give a new map to judge again.
 - `notes`: path to text shown with the field (`form-note-<path>`); it
   refuses nothing.
 - `fieldBuilder(context, slot, standard)` draws each field: answer

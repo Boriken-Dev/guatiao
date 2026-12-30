@@ -84,7 +84,8 @@ is shown with, and the value being filled in kept as a guatiao value.
 - **Problems**: `problems` shows what is wrong with a field by its path,
   `notes` what the app says of it. None is lost: one for a path with no
   control of its own, as an entry of a list drawn as chips, is said on the
-  field above it, naming the entry, else at the top of the form.
+  field above it, naming the entry, else at the top of the form. One goes
+  once the person changes what it was about; give a new map to judge again.
   `model.check()` answers whether the
   value may be saved: every shown field's problem by its path, hidden
   fields and those the app fills itself left out.

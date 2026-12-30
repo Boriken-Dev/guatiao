@@ -9,13 +9,14 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:guatiao/guatiao.dart' as guatiao;
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Step;
 
 import 'field_schema.dart';
 import 'form_model.dart';
 import 'paths.dart';
 import 'prose.dart';
 import 'secret_copy.dart';
+import 'standing.dart';
 import 'words.dart';
 
 part 'arrows.dart';
@@ -246,6 +247,9 @@ class IntakeFormView extends StatefulWidget {
   /// own [FormModel.issues]. One no control says is said by the nearest
   /// field above it, naming what it is about ([FormWords.entryProblem],
   /// [FormWords.namedProblem]), else at the top of the form.
+  ///
+  /// One goes once what it was about changes; another map is a new
+  /// judgement and shows all of it.
   final Map<String, String> problems;
 
   /// What the app says of a field, by its path: shown with it, and
@@ -332,12 +336,14 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   final _seeking = ValueNotifier<String?>(null);
   final _targets = <_FieldFocusState>{};
   var _request = 0;
-  late final _problems = _Problems(widget.problems);
+  late final _problems = _Problems(widget.problems, widget.model);
 
   @override
   void initState() {
     super.initState();
-    widget.model.addListener(_problems.forget);
+    widget.model.addListener(_problems.heard);
+    // What stands is taken as the problems are given.
+    _problems.live();
     widget.focusController?._view = this;
     _focusInitially();
   }
@@ -350,18 +356,19 @@ class _IntakeFormViewState extends State<IntakeFormView> {
       widget.focusController?._view = this;
     }
     if (widget.model != oldWidget.model) {
-      oldWidget.model.removeListener(_problems.forget);
-      widget.model.addListener(_problems.forget);
+      oldWidget.model.removeListener(_problems.heard);
+      widget.model.addListener(_problems.heard);
       _focusInitially();
     }
     _problems
       ..given = widget.problems
-      ..forget();
+      ..model = widget.model
+      ..heard();
   }
 
   @override
   void dispose() {
-    widget.model.removeListener(_problems.forget);
+    widget.model.removeListener(_problems.heard);
     // A dialog still open asks anew each time from here on.
     _problems
       ..keeps = false
@@ -656,7 +663,7 @@ class _FormContext {
   }
 
   bool hasProblemIn(String path) =>
-      view._problems.given.keys.any((key) => isAtOrUnder(key, path)) ||
+      view._problems.live().keys.any((key) => isAtOrUnder(key, path)) ||
       hasIssueIn(model, path);
 
   /// Why [path] may not be changed: its own entry in [unavailable], else
