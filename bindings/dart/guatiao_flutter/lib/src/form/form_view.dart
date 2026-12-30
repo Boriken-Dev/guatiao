@@ -334,6 +334,9 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   }
 
   var _request = 0;
+
+  /// Runs an add the form makes itself while it is going to a path.
+  void Function(VoidCallback add)? _ownAdd;
   late final _problems = _Problems(widget.problems, widget.model);
 
   @override
@@ -425,7 +428,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     if (path == null) return false;
     final manager = FocusManager.instance;
     final before = manager.primaryFocus;
-    final typed = _typedIn(before);
+    var typed = _typedIn(before);
     // Opening takes the focus from no text box of the route shown.
     if (initial &&
         typed != null &&
@@ -440,12 +443,22 @@ class _IntakeFormViewState extends State<IntakeFormView> {
             manager.primaryFocus is! FocusScopeNode) ||
         (typed != null && _typedIn(before) != typed);
 
+    // A window opening takes the add box's text, which empties the box: no
+    // typing of the person's, unless they typed before it.
+    _ownAdd = (add) {
+      final untouched = _typedIn(before) == typed;
+      add();
+      if (untouched) typed = _typedIn(before);
+    };
     _seeking.value = path;
     try {
       final target = await _settled(path, interrupted);
       return target != null && await show(target, interrupted);
     } finally {
-      if (mounted && request == _request) _seeking.value = null;
+      if (mounted && request == _request) {
+        _seeking.value = null;
+        _ownAdd = null;
+      }
     }
   }
 
@@ -595,7 +608,12 @@ class _FormContext {
   /// box being left for it adds, as for any other field.
   void leaveAddBox() {
     final box = view._addBox;
-    if (box != null && box.mounted && box.canAdd) box._commit();
+    if (box == null || !box.mounted || !box.canAdd) return;
+    if (view._ownAdd case final own?) {
+      own(box._commit);
+    } else {
+      box._commit();
+    }
   }
 
   Widget focusAt(String path, Widget child, {bool entry = false, Key? key}) =>

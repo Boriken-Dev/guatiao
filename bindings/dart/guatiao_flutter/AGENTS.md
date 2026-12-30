@@ -70,7 +70,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `false`, with nothing changed, for a path the form does not draw (hidden,
   unknown, malformed); also `false` where a later request, typing or a move
   of the focus came first, or an open dialog or the app's own drawing keeps
-  it from being shown. One view at a time.
+  it from being shown. A dialog opened on the way takes the text of the add
+  box left, as any does: that is no typing. One view at a time.
 
   `focusProblem(path)` (`Future<bool>`) goes to where the problem of `path`
   is shown, one given in `problems` or the model's issue: its own control,

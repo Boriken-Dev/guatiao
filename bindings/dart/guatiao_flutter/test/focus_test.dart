@@ -375,6 +375,24 @@ void main() {
     expect(textIn(target), findsNothing);
   });
 
+  testWidgets('a window opened from a typed add box is reached, and adds it', (
+    tester,
+  ) async {
+    final (held, focus) = await open(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('form-add-tags')),
+        matching: find.byType(EditableText),
+      ),
+      'two',
+    );
+    await tester.pump();
+    expect(await go(tester, focus, 'login.pass'), isTrue);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(focused(tester, 'login.pass'), isTrue);
+    expect(held.read('tags'), ['one', 'two']);
+  });
+
   testWidgets('typing during a move stops it', (tester) async {
     final (held, focus) = await open(tester);
     await tester.tap(textIn('first'));

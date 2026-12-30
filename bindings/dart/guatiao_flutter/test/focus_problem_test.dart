@@ -134,6 +134,26 @@ void main() {
     expect(find.text('too short'), findsOneWidget);
   });
 
+  testWidgets('one in a window, asked from a typed add box, is reached', (
+    tester,
+  ) async {
+    final (model, focus) = await open(
+      tester,
+      problems: {'login.pass': 'Wrong.'},
+    );
+    await tester.enterText(
+      find.descendant(of: _add('tags'), matching: find.byType(EditableText)),
+      'b',
+    );
+    await tester.pump();
+    expect(await go(tester, focus, 'login.pass'), isTrue);
+    expect(
+      _focused(tester, find.byKey(const Key('form-field-login.pass'))),
+      isTrue,
+    );
+    expect(model.read('tags'), ['a', 'b']);
+  });
+
   testWidgets('one with no control is gone to on the field that says it', (
     tester,
   ) async {

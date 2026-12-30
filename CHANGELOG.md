@@ -3251,6 +3251,8 @@ write now.
 - `guatiao_flutter`'s `FormModel.settle(path)` of a field inside a list or map
   entry the beginning did not have took the whole entry in, so `isChanged`
   said no change. It takes nothing now.
+- `guatiao_flutter`'s `FormFocusController.focusField` into a dialog group,
+  asked from an add box with text, answered `false` though it got there.
 - `guatiao_flutter` drew a field behind a local `$ref` as a box of JSON, and
   showed a secret there as typed. It is drawn and kept as the field its
   definition names, and `field(path)` answers that schema.

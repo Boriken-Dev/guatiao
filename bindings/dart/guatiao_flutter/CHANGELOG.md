@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `FormModel.settle(path)` of a field inside an entry the beginning did not
   have took the whole entry in: `isChanged` said no change, and a new entry
   could be lost without a question. It takes nothing now.
+- `FormFocusController.focusField` into a dialog group, asked while an add box
+  with text had the focus, answered `false` though it got there: the box
+  adding as the dialog opened counted as typing.
 - A field behind a local `$ref` was drawn as a box of JSON, and a secret
   there was shown as typed. It is the field its definition names.
 - A problem given to `IntakeFormView` for a path with no control of its own
