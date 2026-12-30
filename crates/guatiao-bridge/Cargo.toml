@@ -36,7 +36,7 @@ guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default
 # Reads a manifest in the format its first line names (`Formats`, `Options`). A git
 # dependency until anycfg is published, which comes before this crate's
 # release.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1" }
 
 [dev-dependencies]
 guatiao = { path = "../guatiao", features = ["provider", "load"] }

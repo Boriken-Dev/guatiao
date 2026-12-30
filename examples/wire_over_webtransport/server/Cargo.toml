@@ -27,7 +27,7 @@ guatiao = { path = "../../../crates/guatiao" }
 coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "796ef0bba925861dd892b2920183240efb863c48", features = ["webtransport"] }
 # The short-lived certificate a browser accepts by hash, and the TLS
 # configuration that presents it.
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "e00885ec1f05eeec7f9b7ddceaefa9070b15f76f", features = ["generate"] }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "54284147fd7202742c5091e471a7851e5bf5cb94", features = ["generate"] }
 
 [lints]
 workspace = true

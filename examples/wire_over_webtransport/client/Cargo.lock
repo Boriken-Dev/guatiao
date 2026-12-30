@@ -155,7 +155,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=9e9f20669ce15b90265617901d583bc831ad446d#9e9f20669ce15b90265617901d583bc831ad446d"
+source = "git+https://github.com/Boriken-Dev/coqui-peer?rev=5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2#5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2"
 dependencies = [
  "coqui-builder",
  "data-encoding",
@@ -169,7 +169,7 @@ dependencies = [
 [[package]]
 name = "coqui-peer-tls"
 version = "0.0.0-alpha.1"
-source = "git+https://github.com/Boriken-Dev/coqui-peer-tls?rev=e00885ec1f05eeec7f9b7ddceaefa9070b15f76f#e00885ec1f05eeec7f9b7ddceaefa9070b15f76f"
+source = "git+https://github.com/Boriken-Dev/coqui-peer-tls?rev=54284147fd7202742c5091e471a7851e5bf5cb94#54284147fd7202742c5091e471a7851e5bf5cb94"
 dependencies = [
  "coqui-builder",
  "coqui-peer",

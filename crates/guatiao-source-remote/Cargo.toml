@@ -96,11 +96,11 @@ guatiao-serde = { path = "../guatiao-serde", version = "=0.0.0-alpha.1", default
 # The server binary reads its `--acl` and `--policy` files through it. A git
 # dependency until anycfg is published, which comes before this crate's
 # release.
-anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "8e4475ad25d6224e6f3ef8a7595d1c3de484c840" }
+anycfg = { git = "https://github.com/jose-pr/anycfg-rs", rev = "840e5a16bfc15b7a9d8f0beb4865ce60cb3e77f1" }
 # The pre-shared key's proofs, byte for byte this crate's: HMAC-SHA256 over a
 # label and both nonces, compared in constant time. A git dependency until the
 # coqui family is released, which keeps this crate from publishing.
-coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "0ea006dc16e70e3bf81f13d01efc9b451f057bac", optional = true }
+coqui-peer-psk = { git = "https://github.com/Boriken-Dev/coqui-peer-psk", rev = "99161ea6b42a7a2d4e97f0c9f4fe753e5bb1b256", optional = true }
 # The digest a required token is compared by. RustCrypto, pure Rust.
 sha2 = { version = "0.10", optional = true }
 # The handshake's nonces.
@@ -109,9 +109,9 @@ getrandom = { version = "0.3", optional = true }
 # until the coqui family is released.
 coqui-net-acl = { git = "https://github.com/Boriken-Dev/coqui-net-acl", rev = "c8e7f7c1c566ba050df36277711c369c40f64514", optional = true, features = ["serde"] }
 # Peer ids, the trust store and the sans-IO handshake driver.
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "9e9f20669ce15b90265617901d583bc831ad446d", optional = true }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2", optional = true }
 # Mutual TLS: identities, pinned and stored trust, the TLS policy.
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "e00885ec1f05eeec7f9b7ddceaefa9070b15f76f", optional = true, features = ["generate", "serde", "acl"] }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "54284147fd7202742c5091e471a7851e5bf5cb94", optional = true, features = ["generate", "serde", "acl"] }
 # The TLS state the link's threads share; coqui-peer-tls's version.
 rustls = { version = "0.23", optional = true, default-features = false, features = ["std"] }
 # QUIC (the `quic` feature): quinn with rustls on ring, and the runtime
@@ -129,7 +129,7 @@ coqui-builder = { git = "https://github.com/Boriken-Dev/coqui-builder", rev = "c
 # The URLs coqui-transport-web's dialers take.
 url = { version = "2.5", optional = true }
 # Seats for connections in their handshake, by source address (`places::Lobby`).
-cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "8ae5fbe8c9e9ef1893b1d691393b61ede06858d9", default-features = false, features = ["places"], optional = true }
+cabuya = { git = "https://github.com/Boriken-Dev/cabuya", rev = "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa", default-features = false, features = ["places"], optional = true }
 
 # Named pipes on Windows: overlapped I/O, so one thread reads while
 # another writes, with no `unsafe` here.
@@ -158,8 +158,8 @@ shelf_kind_born = { path = "../../examples/shelf_kind/born" }
 serde_json = "1"
 # The secure level's tests: a client that presents a certificate it holds
 # no key for, written against rustls itself.
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "9e9f20669ce15b90265617901d583bc831ad446d" }
-coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "e00885ec1f05eeec7f9b7ddceaefa9070b15f76f", features = ["generate"] }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "5df8fa7f7c91fa7c06480087b1bd39d2d987f5b2" }
+coqui-peer-tls = { git = "https://github.com/Boriken-Dev/coqui-peer-tls", rev = "54284147fd7202742c5091e471a7851e5bf5cb94", features = ["generate"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 # The QUIC tests' own clients (an impostor, a server agreeing no protocol).
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
