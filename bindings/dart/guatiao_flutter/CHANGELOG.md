@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A problem given to `IntakeFormView` for a path with no control of its own
+  was drawn nowhere, as was an issue of the model's there: an entry of a
+  list of values, a key a map lacks, an entry past the end, a member of an
+  arm not chosen, a hidden field, a path the schema does not know. It is
+  said on the nearest field above that is drawn, after that field's own,
+  naming what it is about (`FormWords.entryProblem`, `namedProblem`), else
+  at the top of the form.
+- A box cut its error at six lines, and a map's entry at one; every message
+  is shown. A typed choice refused no longer hides the field's problem.
+- `focusField` and `commitPendingEntries()` reach the fields of a map's
+  entry that a host holds, which the form draws.
 - In a web page with semantics on, pressing a button in or beside a focused
   secret's box (reveal, copy, clear, keep, add, a map entry's remove) took the
   browser's focus from it: what was typed next was lost, or the reveal threw

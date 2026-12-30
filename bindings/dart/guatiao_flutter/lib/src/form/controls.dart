@@ -4,6 +4,9 @@
 
 part of 'form_view.dart';
 
+/// Lines enough for every message a box says.
+const _everyLine = 1000;
+
 InputDecoration _decoration(
   _FormContext form,
   String path,
@@ -17,7 +20,7 @@ InputDecoration _decoration(
 }) {
   final title = form.titleOf(path, schema);
   final help = form.helpOf(path, schema);
-  final problem = saysIssue ? form.problemAt(path) : form.problems[path];
+  final problem = form.problemAt(path, issue: saysIssue);
   if (form.bare) {
     // A frame draws the texts; the error border stays.
     return InputDecoration(
@@ -35,7 +38,7 @@ InputDecoration _decoration(
     helperText: help.isEmpty || drawn ? null : help,
     helper: drawn ? _Helper(form, help) : null,
     helperMaxLines: 6,
-    errorMaxLines: 6,
+    errorMaxLines: _everyLine,
     errorText: problem,
     hintText: hint,
     suffixText: suffix,
@@ -1335,7 +1338,12 @@ class _PickerState extends State<_Picker> {
                             schema,
                             required: widget.required,
                             hint: _defaultHint(form, path, schema),
-                          ).copyWith(errorText: refused),
+                          ).copyWith(
+                            errorText: _alsoRefused(
+                              form.problemAt(path),
+                              refused,
+                            ),
+                          ),
                     // A held unavailable choice is locked, and an unavailable
                     // one typed in is not taken.
                     onChanged: editable && heldReason == null
@@ -1362,6 +1370,13 @@ class _PickerState extends State<_Picker> {
           ),
     );
   }
+}
+
+/// [problem] and then [refused], the reason a typed choice is not taken,
+/// unless [problem] says it already.
+String _alsoRefused(String? problem, String refused) {
+  if (problem == null) return refused;
+  return problem.split('\n').contains(refused) ? problem : '$problem\n$refused';
 }
 
 /// A number, or a word that takes its place, such as no limit at all.
@@ -2999,6 +3014,7 @@ class _EntryTextState extends State<_EntryText> {
           helper: helped ? _Helper(widget.form, widget.reason!) : null,
           hintText: held ? widget.form.words.secretHeld : null,
           errorText: widget.form.problemAt(widget.path),
+          errorMaxLines: _everyLine,
         ),
         onSubmitted: widget.form.submitted(widget.path),
         // An emptied entry is still an entry: it keeps its key.

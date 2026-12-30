@@ -3206,6 +3206,10 @@ write now.
   placeholder; where nothing stored paired with it (a renamed entry, two
   edited at once) the placeholder was kept as its value. It is refused now,
   as a secret is. A described text equal to the placeholder is still a text.
+- `guatiao_flutter` shows every problem given: one for a path with no
+  control of its own is said on the field above it, naming what it is about
+  (`FormWords.entryProblem`, `namedProblem`), else at the top of the form.
+  A box's error is shown whole.
 - `guatiao_flutter` marks a required field with `choicesFor` or `examples` as
   required.
 - `guatiao_flutter` calls a member without a `title` by its property's name,

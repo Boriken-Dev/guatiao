@@ -21,6 +21,7 @@ import 'words.dart';
 part 'arrows.dart';
 part 'controls.dart';
 part 'focus.dart';
+part 'problems.dart';
 
 /// What a field that names something may hold: what to offer, and whether
 /// a value not offered is taken too.
@@ -242,7 +243,9 @@ class IntakeFormView extends StatefulWidget {
   final ChoicesFor? choicesFor;
 
   /// What is wrong with a field, by its path; shown before the model's
-  /// own [FormModel.issues].
+  /// own [FormModel.issues]. One no control says is said by the nearest
+  /// field above it, naming what it is about ([FormWords.entryProblem],
+  /// [FormWords.namedProblem]), else at the top of the form.
   final Map<String, String> problems;
 
   /// What the app says of a field, by its path: shown with it, and
@@ -329,10 +332,12 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   final _seeking = ValueNotifier<String?>(null);
   final _targets = <_FieldFocusState>{};
   var _request = 0;
+  late final _problems = _Problems(widget.problems);
 
   @override
   void initState() {
     super.initState();
+    widget.model.addListener(_problems.forget);
     widget.focusController?._view = this;
     _focusInitially();
   }
@@ -344,11 +349,23 @@ class _IntakeFormViewState extends State<IntakeFormView> {
       _detach(oldWidget.focusController);
       widget.focusController?._view = this;
     }
-    if (widget.model != oldWidget.model) _focusInitially();
+    if (widget.model != oldWidget.model) {
+      oldWidget.model.removeListener(_problems.forget);
+      widget.model.addListener(_problems.forget);
+      _focusInitially();
+    }
+    _problems
+      ..given = widget.problems
+      ..forget();
   }
 
   @override
   void dispose() {
+    widget.model.removeListener(_problems.forget);
+    // A dialog still open asks anew each time from here on.
+    _problems
+      ..keeps = false
+      ..forget();
     _detach(widget.focusController);
     _seeking.dispose();
     super.dispose();
@@ -437,33 +454,39 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     listenable: widget.model,
     builder: (context, _) => ValueListenableBuilder(
       valueListenable: _seeking,
-      builder: (context, _, _) => _LeftOut(
-        child: _Fields(
-          form: _FormContext(
-            view: this,
-            model: widget.model,
-            choicesFor: widget.choicesFor,
-            problems: widget.problems,
-            notes: widget.notes,
-            enabled: widget.enabled,
-            unavailable: widget.unavailable,
-            unavailableChoices: widget.unavailableChoices,
-            onPickBytes: widget.onPickBytes,
-            onPickPath: widget.onPickPath,
-            onSaveBytes: widget.onSaveBytes,
-            copySecret: widget.copySecret,
-            fieldBuilder: widget.fieldBuilder,
-            entryBuilder: widget.entryBuilder,
-            newEntry: widget.newEntry,
-            frame: widget.frame,
-            unsetChoice: widget.unsetChoice,
-            onSubmitted: widget.onSubmitted,
-            proseBuilder: widget.prose,
+      builder: (context, _, _) {
+        final form = _FormContext(
+          view: this,
+          model: widget.model,
+          choicesFor: widget.choicesFor,
+          notes: widget.notes,
+          enabled: widget.enabled,
+          unavailable: widget.unavailable,
+          unavailableChoices: widget.unavailableChoices,
+          onPickBytes: widget.onPickBytes,
+          onPickPath: widget.onPickPath,
+          onSaveBytes: widget.onSaveBytes,
+          copySecret: widget.copySecret,
+          fieldBuilder: widget.fieldBuilder,
+          entryBuilder: widget.entryBuilder,
+          newEntry: widget.newEntry,
+          frame: widget.frame,
+          unsetChoice: widget.unsetChoice,
+          onSubmitted: widget.onSubmitted,
+          proseBuilder: widget.prose,
+        );
+        // The top one is always there, so the fields keep their state as it
+        // comes and goes.
+        return _LeftOut(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TopProblems(form),
+              _Fields(form: form, path: '', schema: widget.model.schema),
+            ],
           ),
-          path: '',
-          schema: widget.model.schema,
-        ),
-      ),
+        );
+      },
     ),
   );
 }
@@ -473,7 +496,6 @@ class _FormContext {
     required this.view,
     required this.model,
     required this.choicesFor,
-    required this.problems,
     required this.notes,
     required this.enabled,
     required this.unavailable,
@@ -494,7 +516,6 @@ class _FormContext {
   final _IntakeFormViewState view;
   final FormModel model;
   final ChoicesFor? choicesFor;
-  final Map<String, String> problems;
   final Map<String, String> notes;
   final bool enabled;
   final Map<String, String> unavailable;
@@ -624,11 +645,18 @@ class _FormContext {
   String? unsetOf(String path, FieldSchema schema) =>
       textOf(path, schema)?.unset;
 
-  /// The host's problem with [path], else the model's own.
-  String? problemAt(String path) => problems[path] ?? issueAt(model, path);
+  /// What the control of [path] says: the host's problem with it, else the
+  /// model's own (left out with [issue] `false`), then what is below it and
+  /// has no control, a line each.
+  String? problemAt(String path, {bool issue = true}) {
+    final placed = view._problems.placed(this);
+    final own = placed.given[path] ?? (issue ? issueAt(model, path) : null);
+    final lines = [?own, ...?placed.below[path]];
+    return lines.isEmpty ? null : lines.join('\n');
+  }
 
   bool hasProblemIn(String path) =>
-      problems.keys.any((key) => isAtOrUnder(key, path)) ||
+      view._problems.given.keys.any((key) => isAtOrUnder(key, path)) ||
       hasIssueIn(model, path);
 
   /// Why [path] may not be changed: its own entry in [unavailable], else

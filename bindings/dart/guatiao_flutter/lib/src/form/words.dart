@@ -162,6 +162,18 @@ class FormWords {
   /// Where the fields few people change are folded away.
   String get moreSettings => 'More settings';
 
+  // --- problems -------------------------------------------------------------
+
+  /// [message], a problem with the entry at [position] (from 1) of a list, as
+  /// the list or a field above it says it, the entry having no control of its
+  /// own for it.
+  String entryProblem(int position, String message) => '$position: $message';
+
+  /// [message], a problem with the member or map entry called [name], as a
+  /// field above it or the top of the form says it, [name] having no control
+  /// drawn.
+  String namedProblem(String name, String message) => '$name: $message';
+
   // --- secrets --------------------------------------------------------------
 
   /// A secret's empty box, over a secret that is held.

@@ -2345,7 +2345,8 @@ class FormModel extends ChangeNotifier {
       } else if (memberArm != null) {
         members(path, memberArm, inner);
       } else if (schema.hasMembers) {
-        if (isMap || own != null || unset) members(path, schema, inner);
+        // A view draws the members whatever is held in their place.
+        if (isMap || own != null || asDrawn) members(path, schema, inner);
       } else if (schema.isList) {
         if (isList) {
           for (var at = 0; at < held!.asList().length; at++) {
@@ -2353,7 +2354,8 @@ class FormModel extends ChangeNotifier {
           }
         }
       } else if (isMap) {
-        for (final key in held!.asMap().keys) {
+        // Drawn with the entries a host holds, which the map may lack.
+        for (final key in asDrawn ? mapKeys(path) : held!.asMap().keys) {
           members(keyedPath(path, key), values!, inner);
         }
       }
@@ -2849,6 +2851,36 @@ String? takeAddBox(FormModel model, TextEditingController box) {
   }
   model._answered = null;
   return refused?.call();
+}
+
+/// Every control a view of [model] draws that says a problem of its own, in a
+/// part closed or not, by path, with its schema: the fields shown and the
+/// entries of a map of values.
+Map<String, FieldSchema> fieldsDrawn(FormModel model) {
+  final found = <String, FieldSchema>{};
+  for (final visit in model._walk(asDrawn: true)) {
+    if (visit.hidden) continue;
+    // A field whose part stands beside it draws nothing.
+    if (visit.part?.beside == true && visit.part?.compiled != null) continue;
+    final path = visit.path;
+    final schema = visit.schema;
+    found[path] = schema;
+    final values = schema.values;
+    if (visit.part?.answer != null ||
+        !schema.isOpenMap ||
+        schema.isList ||
+        schema.isBytes ||
+        schema.memberArm != null ||
+        schema.oneOrManyArm != null ||
+        (values != null && values.hasMembers) ||
+        model._heldNow(path)) {
+      continue;
+    }
+    for (final key in model.mapKeys(path)) {
+      found[keyedPath(path, key)] = values ?? FieldSchema(const {});
+    }
+  }
+  return found;
 }
 
 /// Whether a view of [model] draws something at [path], in a part closed or

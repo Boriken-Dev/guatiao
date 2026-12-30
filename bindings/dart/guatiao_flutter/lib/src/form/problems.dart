@@ -1,0 +1,159 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Where each problem is said: on its own control, else on the nearest field
+// above it that is drawn, else at the top of the form.
+
+part of 'form_view.dart';
+
+/// The problems of one view, and where each is said.
+class _Problems {
+  _Problems(this.given);
+
+  /// The host's, by path.
+  Map<String, String> given;
+
+  /// Kept until the model or what was given changes, while somebody tells.
+  _Placed? _placed;
+  var keeps = true;
+
+  void forget() => _placed = null;
+
+  _Placed placed(_FormContext form) {
+    final kept = _placed;
+    if (kept != null) return kept;
+    final placed = _Placed.of(form, given);
+    if (keeps) _placed = placed;
+    return placed;
+  }
+}
+
+/// The problems by path, and those with no control of their own, moved to
+/// where they are said.
+class _Placed {
+  _Placed._(this.given);
+
+  factory _Placed.of(_FormContext form, Map<String, String> given) {
+    final model = form.model;
+    final placed = _Placed._(given);
+    final drawn = fieldsDrawn(model);
+    void place(String path, String message) {
+      if (drawn.containsKey(path)) return;
+      final String owner;
+      final String line;
+      try {
+        var above = path.isEmpty ? '' : ownerPath(path);
+        while (above.isNotEmpty && !drawn.containsKey(above)) {
+          above = ownerPath(above);
+        }
+        owner = above;
+        line = _about(form, above, drawn[above], path, message);
+      } on FormatException {
+        placed.top.add(form.words.namedProblem(path, message));
+        return;
+      }
+      (owner.isEmpty ? placed.top : placed.below[owner] ??= []).add(line);
+    }
+
+    for (final MapEntry(:key, :value) in given.entries) {
+      place(key, value);
+    }
+    for (final MapEntry(:key, :value) in model.issues.entries) {
+      // The host's problem stands for the model's of the same path.
+      if (!given.containsKey(key)) place(key, value);
+    }
+    return placed;
+  }
+
+  final Map<String, String> given;
+  final below = <String, List<String>>{};
+  final top = <String>[];
+}
+
+/// [message], about [path], as said on [owner], a field above it whose schema
+/// is [schema] (`''`, and no schema, for the top of the form): each step
+/// between them named, the outermost first. Nothing held is read.
+String _about(
+  _FormContext form,
+  String owner,
+  FieldSchema? schema,
+  String path,
+  String message,
+) {
+  final between = <String>[];
+  for (var at = path; at != owner && at.isNotEmpty; at = ownerPath(at)) {
+    between.add(at);
+  }
+  final model = form.model;
+  var at = owner.isEmpty ? model.schema : schema;
+  final named = <String Function(String)>[];
+  for (final here in between.reversed) {
+    final holder = ownerPath(here);
+    final step = parsePath(here).last;
+    final key = switch (step) {
+      KeyStep(:final key) => key,
+      PositionStep(:final key) => key,
+    };
+    if (at != null && at.isOpenMap) {
+      final name = _keyLabel(form, holder, at, key);
+      named.add((said) => form.words.namedProblem(name, said));
+      at = at.values;
+    } else if (step is PositionStep) {
+      final position = step.position + 1;
+      named.add((said) => form.words.entryProblem(position, said));
+      at = at == null ? null : _entriesOf(at) ?? at.oneOrManyArm?.items;
+    } else {
+      final member = at == null ? null : _memberNamed(model, holder, at, key);
+      final name = member == null ? key : nameOfField(model, here, member);
+      named.add((said) => form.words.namedProblem(name, said));
+      at = member;
+    }
+  }
+  return named.reversed.fold(message, (said, name) => name(said));
+}
+
+/// The schema of the member [key] of what is at [path], whose schema is [at],
+/// one of an arm not chosen included, or `null`.
+FieldSchema? _memberNamed(
+  FormModel model,
+  String path,
+  FieldSchema at,
+  String key,
+) {
+  final members = at.hasMembers ? at : at.memberArm ?? at;
+  final found = memberAt(model, path, members, key)?.schema;
+  if (found != null) return found;
+  for (final arm in at.variantArms) {
+    if (arm.schema.member(key) case final member?) return member;
+  }
+  return null;
+}
+
+/// What no field says, over the first one, announced as a box's error is.
+class _TopProblems extends StatelessWidget {
+  const _TopProblems(this.form);
+
+  final _FormContext form;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = form.view._problems.placed(form).top;
+    if (lines.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        child: Text(
+          lines.join('\n'),
+          key: const Key('form-problems'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      ),
+    );
+  }
+}

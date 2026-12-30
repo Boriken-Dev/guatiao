@@ -82,7 +82,10 @@ is shown with, and the value being filled in kept as a guatiao value.
   or a choice the person lacks, with the reason as helper text and tooltip;
   the value is kept.
 - **Problems**: `problems` shows what is wrong with a field by its path,
-  `notes` what the app says of it. `model.check()` answers whether the
+  `notes` what the app says of it. None is lost: one for a path with no
+  control of its own, as an entry of a list drawn as chips, is said on the
+  field above it, naming the entry, else at the top of the form.
+  `model.check()` answers whether the
   value may be saved: every shown field's problem by its path, hidden
   fields and those the app fills itself left out.
 - **Secrets held**: a held secret is cleared and kept again with a button

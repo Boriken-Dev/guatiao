@@ -89,7 +89,19 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   field and again whenever anything in the record changes. A held value
   no longer offered (by the app or the schema's `enum`) stays, shown with
   `FormWords.notOffered`, and `value()` keeps it.
-- `problems`: path to message, shown before the model's own `issues`.
+- `problems`: path to message, shown before the model's own `issues`. Each
+  is said once: on the control of its path, else (an entry of a list of
+  values, a list's entry of groups itself, a key a map lacks, an entry past
+  the end, a member of an arm not chosen, a hidden field, a path the schema
+  does not know or off the grammar) on the nearest field above it that is
+  drawn, after that field's own, a line each naming what it is about
+  (`FormWords.entryProblem`, `namedProblem`; a map's entry by its key's
+  label), else at the top of the form, before the first field, announced
+  (`form-problems`). The model's `issues` move the same way; a problem given
+  for a path stands for its issue. `slot.problem` is every line of a field,
+  joined by `\n`. Nothing a field holds is read to name it. A member of a
+  group drawn as a dialog is said in the dialog. `focusField` still answers
+  `false` for a path with no control of its own.
 - `notes`: path to text shown with the field (`form-note-<path>`); it
   refuses nothing.
 - `fieldBuilder(context, slot, standard)` draws each field: answer
@@ -267,6 +279,10 @@ answering `null` keeps the schema's and the form's words.
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
   `moveDown`, `newKey`, `valueOf`, `notBoolean`, `notWhole`, `notNumber`,
   `notBase64`, `keyTaken`, `entryRefused`, `partPending`.
+- `entryProblem(position, message)` (`position` from 1; `3: <message>`) and
+  `namedProblem(name, message)` (`<name>: <message>`) word a problem said
+  on a field above the one it is about, or at the top; several wrap, the
+  outermost first (`2: N: taken`).
 
 ### `FormModel` (a `ChangeNotifier`)
 
