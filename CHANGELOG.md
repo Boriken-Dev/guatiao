@@ -3230,6 +3230,9 @@ write now.
 - `guatiao_flutter`'s `FormModel.clearSecret` of an entry of a list that a
   host holds took the entry out, and `keepSecret` of one threw. The entry
   keeps its place.
+- `guatiao_flutter`'s add box of a list or a map, left for a dialog or any
+  other route opened over the form, adds and refuses nothing and keeps its
+  text. The form's own dialog groups and menus still add it.
 - `guatiao_flutter` marks a required field with `choicesFor` or `examples` as
   required.
 - `guatiao_flutter` calls a member without a `title` by its property's name,

@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   said on the nearest field above that is drawn, after that field's own,
   naming what it is about (`FormWords.entryProblem`, `namedProblem`), else
   at the top of the form.
+- A list's add box or a map's new-key box left for a dialog, or any other
+  route opened over the form, added what was typed, or refused it. It now
+  keeps the text. The form's own dialog groups and menus still add it, and a
+  press elsewhere now adds it once let go, after what it pressed has run: an
+  app saving calls `commitPendingEntries()`.
 - A box cut its error at six lines, and a map's entry at one; every message
   is shown. A typed choice refused no longer hides the field's problem.
 - `focusField` and `commitPendingEntries()` reach the fields of a map's

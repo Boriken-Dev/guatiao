@@ -181,8 +181,13 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   number-or-word, a map entry's value, an open choice); a text area takes
   Enter as a new line. A box adding a list value or a map key takes the
   entry on Enter, Add or leaving the box for another part of the app (not
-  when the whole app loses the focus). Call `model.commitPendingEntries()`
-  when saving, since Save may be pressed while the box still has focus.
+  when the whole app loses the focus). Left for a dialog or any other route
+  opened over the form, in its navigator or one around it, it adds and
+  refuses nothing and keeps its text; the form's own dialog groups and menus
+  are no such route. A press elsewhere is judged once it is let go, after
+  what it pressed has run and a frame has passed (a dialog opened later than
+  that finds the text added). Call `model.commitPendingEntries()` when
+  saving: the box still has focus, or has not added yet, as Save runs.
 - A dropdown shows a long label (and a choice's detail and reason) whole, on
   as many lines as it takes, open and closed. Which control a field gets
   never depends on how long its labels are: ask for radio buttons with
