@@ -1,0 +1,28 @@
+[package]
+name = "guatiao-guamo"
+description = "guatiao's side of guamo: the options of a connection string by a guatiao schema, which declares them, marks the secret ones and types what they say"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# guamo is a git dependency until it is released, and a crate with one cannot
+# be published.
+publish = false
+license.workspace = true
+readme = "README.md"
+exclude = [".*", "*.local.*", "public-api.txt"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lib]
+name = "guatiao_guamo"
+path = "src/lib.rs"
+
+[dependencies]
+guatiao = { path = "../guatiao", version = "=0.0.0-alpha.1" }
+guatiao-intake = { path = "../guatiao-intake", version = "=0.0.0-alpha.1" }
+guamo = { git = "https://github.com/Boriken-Dev/guamo", rev = "e423ff1dea6eb214ed6719e98c235f6dbc8ac3c0" }
+
+[lints]
+workspace = true

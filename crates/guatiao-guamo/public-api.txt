@@ -1,0 +1,39 @@
+pub mod guatiao_guamo
+#[non_exhaustive] pub enum guatiao_guamo::OptionError
+pub guatiao_guamo::OptionError::Memory
+pub guatiao_guamo::OptionError::Refused(guatiao::schema::ValidationError)
+pub guatiao_guamo::OptionError::Repeated
+pub guatiao_guamo::OptionError::Repeated::key: alloc::string::String
+impl core::clone::Clone for guatiao_guamo::OptionError
+pub fn guatiao_guamo::OptionError::clone(&self) -> Self
+impl core::cmp::Eq for guatiao_guamo::OptionError
+impl core::cmp::PartialEq for guatiao_guamo::OptionError
+pub fn guatiao_guamo::OptionError::eq(&self, &Self) -> bool
+impl core::error::Error for guatiao_guamo::OptionError
+impl core::fmt::Debug for guatiao_guamo::OptionError
+pub fn guatiao_guamo::OptionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for guatiao_guamo::OptionError
+pub fn guatiao_guamo::OptionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for guatiao_guamo::OptionError
+pub struct guatiao_guamo::SchemaDialect<'a, D>
+impl<'a, D: guamo::dialect::Dialect> guatiao_guamo::SchemaDialect<'a, D>
+pub fn guatiao_guamo::SchemaDialect<'a, D>::over(guatiao::schema::read::SchemaRef<'a>, D) -> Self
+impl<'a> guatiao_guamo::SchemaDialect<'a>
+pub fn guatiao_guamo::SchemaDialect<'a>::new(guatiao::schema::read::SchemaRef<'a>) -> Self
+impl<'a, D: core::clone::Clone> core::clone::Clone for guatiao_guamo::SchemaDialect<'a, D>
+pub fn guatiao_guamo::SchemaDialect<'a, D>::clone(&self) -> Self
+impl<'a, D: core::marker::Copy> core::marker::Copy for guatiao_guamo::SchemaDialect<'a, D>
+impl<D: core::fmt::Debug> core::fmt::Debug for guatiao_guamo::SchemaDialect<'_, D>
+pub fn guatiao_guamo::SchemaDialect<'_, D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D: guamo::dialect::Dialect> guamo::dialect::Dialect for guatiao_guamo::SchemaDialect<'_, D>
+pub fn guatiao_guamo::SchemaDialect<'_, D>::hidden_in_rest(&self, &str) -> alloc::vec::Vec<guamo::dialect::RestValue>
+pub fn guatiao_guamo::SchemaDialect<'_, D>::host(&self) -> guamo::dialect::HostRule
+pub fn guatiao_guamo::SchemaDialect<'_, D>::key_case(&self) -> guamo::dialect::KeyCase
+pub fn guatiao_guamo::SchemaDialect<'_, D>::option(&self, &str) -> guamo::dialect::OptionKind
+pub fn guatiao_guamo::SchemaDialect<'_, D>::owns_rest(&self, &str) -> bool
+pub fn guatiao_guamo::SchemaDialect<'_, D>::plus_is_space(&self) -> bool
+pub fn guatiao_guamo::SchemaDialect<'_, D>::repeated(&self) -> guamo::dialect::Repeated
+pub fn guatiao_guamo::SchemaDialect<'_, D>::several_hosts(&self) -> bool
+pub fn guatiao_guamo::SchemaDialect<'_, D>::undeclared(&self) -> guamo::dialect::Undeclared
+pub fn guatiao_guamo::read<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>) -> core::result::Result<guatiao::value::value::Value, guatiao_guamo::OptionError>
+pub fn guatiao_guamo::read_in<'p>(impl core::iter::traits::collect::IntoIterator<Item = guamo::connection::Pair<'p>>, guatiao::schema::read::SchemaRef<'_>, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao_guamo::OptionError>
