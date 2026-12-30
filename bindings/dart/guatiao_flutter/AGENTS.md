@@ -422,6 +422,19 @@ configuration.
   `title`, `help`, `fields`), `field(path)` a field's schema, `hints(path,
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
+- `fields()` (`List<FormFieldSlot>`): every field that shows now, at any
+  depth, in the order a view draws them, folded, scrolled away or in a dialog
+  not opened included. A hidden field and what is under it are not listed,
+  nor is a field a part stands beside (the part's members are). A `$ref` and
+  a ready part are followed; a pending or unknown part's field is listed with
+  nothing inside. The entries of a list or a map of values, and of variants,
+  are no fields of their own: the list or the map is one. A group holding
+  nothing lists its fields, as it is drawn: `holds(ownerPath(path))` says
+  whether it is there. A group a host holds whole lists none. `schema`,
+  `required` and `sensitive` are what a `FieldBuilder` is given; the rest is
+  the model's own, as for `partFor`: `problem` is the model's issue, no
+  `note` or `toggle`, `enabled` unless `readOnly`, and nothing of a view's
+  `choicesFor`, `unavailable` or `enabled`.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
 - `commitPendingEntries()` takes the text of each add box as Enter would
   and returns a path-to-message map for the entries that remain

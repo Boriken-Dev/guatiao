@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormModel.fields()`: every field that shows now, at any depth, in the order
+  a view draws them, each as a `FormFieldSlot`.
 - `FormFieldSlot.pathKind`: the kind of path the field's box offers to choose,
   or `null`.
 - `FormFocusController.focusProblem(path)` goes to where the problem of a path
@@ -31,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A union of a number, a word and an object holding an object drew its fields,
+  which `check()`, parts and `focusField` passed over. They are read now.
+- A variant's field with a ready part drawn as its value was marked required
+  by its declared schema, not the part's.
 - A field behind a local `$ref` was drawn as a box of JSON, and a secret
   there was shown as typed. It is the field its definition names.
 - A problem given to `IntakeFormView` for a path with no control of its own

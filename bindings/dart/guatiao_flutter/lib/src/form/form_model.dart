@@ -1164,8 +1164,22 @@ class FormModel extends ChangeNotifier {
     return false;
   }
 
-  /// The slot [_partFor] is asked with for [visit]'s field, by its own
-  /// schema.
+  /// Every field that shows now, at any depth, in the order a view draws
+  /// them, folded or scrolled away included; a hidden field and what is under
+  /// it are not. The entries of a list or a map of values or of variants are
+  /// no fields of their own. A group holding nothing lists its fields:
+  /// [holds] of its [ownerPath] says whether it is there.
+  ///
+  /// Each slot is the model's own: its `problem` is the model's issue, it
+  /// has no `note`, and it is `enabled` unless `readOnly`, whatever a view
+  /// was given besides.
+  List<FormFieldSlot> fields() => [
+    for (final visit in _walk(asDrawn: true))
+      if (visit.drawn) _slotOf(visit),
+  ];
+
+  /// The slot [_partFor] is asked with for [visit]'s field, and [fields]
+  /// lists, by its own schema.
   FormFieldSlot _slotOf(_Visit visit) {
     final declared = visit.declared;
     final text = words.textOf(
@@ -2467,9 +2481,11 @@ class FormModel extends ChangeNotifier {
       final values = schema.values;
       final variant = schema.variantTag != null;
       final memberArm = schema.memberArm;
+      // An object arm is drawn before what else a union takes.
       final whole =
-          schema.oneOrManyArm != null ||
-          (schema.numberArm != null && schema.wordArm != null);
+          memberArm == null &&
+          (schema.oneOrManyArm != null ||
+              (schema.numberArm != null && schema.wordArm != null));
       // A part not ready holds what it holds, unread.
       final waiting = part?.answer != null && part!.compiled == null;
       final descends =
@@ -2628,6 +2644,20 @@ class FormModel extends ChangeNotifier {
     } finally {
       checked.close();
     }
+  }
+
+  /// Whether the field at [path], [required] by its holder and declared as
+  /// [node], must hold a value: a part drawn as its value says what it takes.
+  bool _mustHold(
+    String path,
+    bool required,
+    Map<String, Object?> node,
+    FieldSchema declared,
+  ) {
+    final state = _parts[path];
+    final part = state == null || state.beside ? null : state.compiled;
+    return required &&
+        !_nullWhenUnset(path, true, part?.scope.schemaJson ?? node, declared);
   }
 
   /// Whether a `null` held at [node] stands for nothing: the schema does
@@ -3078,9 +3108,7 @@ String? takeAddBox(FormModel model, TextEditingController box) {
 Map<String, FieldSchema> fieldsDrawn(FormModel model) {
   final found = <String, FieldSchema>{};
   for (final visit in model._walk(asDrawn: true)) {
-    if (visit.hidden) continue;
-    // A field whose part stands beside it draws nothing.
-    if (visit.part?.beside == true && visit.part?.compiled != null) continue;
+    if (!visit.drawn) continue;
     final path = visit.path;
     final schema = visit.schema;
     found[path] = schema;
@@ -3110,10 +3138,7 @@ bool isClosedModel(FormModel model) => model._closed;
 bool drawsAt(FormModel model, String path) {
   final shown = <String, _Visit>{
     for (final visit in model._walk(asDrawn: true))
-      // A field whose part stands beside it draws nothing.
-      if (!visit.hidden &&
-          !(visit.part?.beside == true && visit.part?.compiled != null))
-        visit.path: visit,
+      if (visit.drawn) visit.path: visit,
   };
   bool entry(String at) {
     final owner = ownerPath(at);
@@ -3311,28 +3336,21 @@ FormFieldSlot formFieldSlot({
 ) {
   final found = model._memberOf(path, at, key);
   if (found == null) return null;
-  final full = memberPath(path, key);
-  // A part drawn as the field's value says what the field takes.
-  final state = model._parts[full];
-  final part = state == null || state.beside ? null : state.compiled;
-  final required =
-      found.required &&
-      !model._nullWhenUnset(
-        full,
-        true,
-        part?.scope.schemaJson ?? found.node,
-        found.schema,
-      );
+  final required = model._mustHold(
+    memberPath(path, key),
+    found.required,
+    found.node,
+    found.schema,
+  );
   return (schema: found.schema, required: required, partId: found.partId);
 }
 
 /// Whether the field [key] of [arm], the chosen arm of the variant at
 /// [path], must hold a value, as [memberAt] says of a member.
 bool armRequiredAt(FormModel model, String path, VariantArm arm, String key) =>
-    arm.schema.requiredKeys.contains(key) &&
-    !model._nullWhenUnset(
+    model._mustHold(
       memberPath(path, key),
-      true,
+      arm.schema.requiredKeys.contains(key),
       model._nodeOf((arm.schema.node['properties'] as Map)[key] as Map),
       arm.schema.member(key)!,
     );
@@ -3820,4 +3838,9 @@ class _Visit {
   /// Whether its members or entries are visited, each on its own.
   final bool descends;
   final bool secret;
+
+  /// Whether a view draws a control for it: shown, and no part ready beside
+  /// it stands in its place.
+  bool get drawn =>
+      !hidden && !(part?.beside == true && part?.compiled != null);
 }

@@ -59,6 +59,8 @@ write now.
 - A Flutter form goes to where a problem is shown
   (`FormFocusController.focusProblem`): its control, the field above that says
   it, or the top of the form.
+- `guatiao_flutter`'s `FormModel.fields()` lists every field that shows now, at
+  any depth, in the order a view draws them.
 - `guatiao_flutter`'s `FormFieldSlot.pathKind` says the kind of path a
   field's box offers to choose.
 - **A stored secret does not follow a changed destination.** A field marked
@@ -3241,6 +3243,9 @@ write now.
   written for a person, where it had no label; takes the focus to the entry
   of every name picked in a map with fixed names; and no longer throws when
   a form leaves the tree after its model was disposed.
+- `guatiao_flutter`'s form passed over the fields of an object in a union with
+  a number and a word, though it drew them: `check()`, parts and `focusField`
+  read them now. A variant's field takes `required` from its ready part.
 - `guatiao_flutter` drew a field behind a local `$ref` as a box of JSON, and
   showed a secret there as typed. It is drawn and kept as the field its
   definition names, and `field(path)` answers that schema.
