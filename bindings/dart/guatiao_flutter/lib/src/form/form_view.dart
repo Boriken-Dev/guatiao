@@ -395,14 +395,34 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     );
   }
 
-  Future<bool> _focusField(String path, {bool initial = false}) async {
+  Future<bool> _focusField(String path, {bool initial = false}) =>
+      _goTo(() => drawsAt(widget.model, path) ? path : null, (target, _) async {
+        target.showAndFocus();
+        return true;
+      }, initial: initial);
+
+  Future<bool> _focusProblem(String path) => _goTo(
+    () => _problems.placed(_formContext()).saidOn[_problems.nowAt(path)],
+    (target, interrupted) => target.showProblem(interrupted),
+  );
+
+  /// Goes to the path [find] names, asked once the frame is done: opens what
+  /// is folded around it and hands what is drawn there to [show].
+  Future<bool> _goTo(
+    String? Function() find,
+    Future<bool> Function(_FieldFocusState target, bool Function() interrupted)
+    show, {
+    bool initial = false,
+  }) async {
     final request = ++_request;
     final model = widget.model;
     bool superseded() =>
         !mounted || request != _request || model != widget.model;
 
     await WidgetsBinding.instance.endOfFrame;
-    if (superseded() || !drawsAt(model, path)) return false;
+    if (superseded()) return false;
+    final path = find();
+    if (path == null) return false;
     final manager = FocusManager.instance;
     final before = manager.primaryFocus;
     final typed = _typedIn(before);
@@ -423,8 +443,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     _seeking.value = path;
     try {
       final target = await _settled(path, interrupted);
-      target?.showAndFocus();
-      return target != null;
+      return target != null && await show(target, interrupted);
     } finally {
       if (mounted && request == _request) _seeking.value = null;
     }
@@ -456,32 +475,35 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     return _target(path);
   }
 
+  /// What the form is drawn from now.
+  _FormContext _formContext() => _FormContext(
+    view: this,
+    model: widget.model,
+    choicesFor: widget.choicesFor,
+    notes: widget.notes,
+    enabled: widget.enabled,
+    unavailable: widget.unavailable,
+    unavailableChoices: widget.unavailableChoices,
+    onPickBytes: widget.onPickBytes,
+    onPickPath: widget.onPickPath,
+    onSaveBytes: widget.onSaveBytes,
+    copySecret: widget.copySecret,
+    fieldBuilder: widget.fieldBuilder,
+    entryBuilder: widget.entryBuilder,
+    newEntry: widget.newEntry,
+    frame: widget.frame,
+    unsetChoice: widget.unsetChoice,
+    onSubmitted: widget.onSubmitted,
+    proseBuilder: widget.prose,
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
     builder: (context, _) => ValueListenableBuilder(
       valueListenable: _seeking,
       builder: (context, _, _) {
-        final form = _FormContext(
-          view: this,
-          model: widget.model,
-          choicesFor: widget.choicesFor,
-          notes: widget.notes,
-          enabled: widget.enabled,
-          unavailable: widget.unavailable,
-          unavailableChoices: widget.unavailableChoices,
-          onPickBytes: widget.onPickBytes,
-          onPickPath: widget.onPickPath,
-          onSaveBytes: widget.onSaveBytes,
-          copySecret: widget.copySecret,
-          fieldBuilder: widget.fieldBuilder,
-          entryBuilder: widget.entryBuilder,
-          newEntry: widget.newEntry,
-          frame: widget.frame,
-          unsetChoice: widget.unsetChoice,
-          onSubmitted: widget.onSubmitted,
-          proseBuilder: widget.prose,
-        );
+        final form = _formContext();
         // The top one is always there, so the fields keep their state as it
         // comes and goes.
         return _LeftOut(

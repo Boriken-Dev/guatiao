@@ -45,6 +45,10 @@ class _Problems {
     return live;
   }
 
+  /// Where the problem given for [path] is now, its entry having moved, else
+  /// [path] itself.
+  String nowAt(String path) => _judged[path]?.at ?? path;
+
   _Placed placed(_FormContext form) {
     final kept = _placed;
     if (kept != null) return kept;
@@ -79,9 +83,12 @@ class _Problems {
       if (judged.mended) continue;
       final current = judged.follow(model, path);
       if (current == null || !judged.stands(now, current)) {
-        judged.mended = true;
+        judged
+          ..mended = true
+          ..at = null;
         continue;
       }
+      judged.at = current;
       live.update(
         current,
         (said) => '$said\n$message',
@@ -147,6 +154,9 @@ class _Judged {
   final Standing? was;
   var mended = false;
 
+  /// Where it is now; `null` once mended.
+  String? at;
+
   /// [path] cut after each of its steps, `''` first.
   static List<String> _prefixes(String path) {
     final prefixes = [path];
@@ -199,7 +209,10 @@ class _Placed {
     final placed = _Placed._(given);
     final drawn = fieldsDrawn(model);
     void place(String path, String message) {
-      if (drawn.containsKey(path)) return;
+      if (drawn.containsKey(path)) {
+        placed.saidOn[path] = path;
+        return;
+      }
       final String owner;
       final String line;
       try {
@@ -210,9 +223,11 @@ class _Placed {
         owner = above;
         line = _about(form, above, drawn[above], path, message);
       } on FormatException {
+        placed.saidOn[path] = '';
         placed.top.add(form.words.namedProblem(path, message));
         return;
       }
+      placed.saidOn[path] = owner;
       (owner.isEmpty ? placed.top : placed.below[owner] ??= []).add(line);
     }
 
@@ -227,6 +242,9 @@ class _Placed {
   }
 
   final Map<String, String> given;
+
+  /// The field each problem is said on, by its path; `''` the top of the form.
+  final saidOn = <String, String>{};
   final below = <String, List<String>>{};
   final top = <String>[];
 }
@@ -290,7 +308,8 @@ FieldSchema? _memberNamed(
   return null;
 }
 
-/// What no field says, over the first one, announced as a box's error is.
+/// What no field says, over the first one, announced as a box's error is, and
+/// gone to by the path `''`.
 class _TopProblems extends StatelessWidget {
   const _TopProblems(this.form);
 
@@ -301,16 +320,19 @@ class _TopProblems extends StatelessWidget {
     final lines = form.view._problems.placed(form).top;
     if (lines.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Semantics(
-        container: true,
-        liveRegion: true,
-        child: Text(
-          lines.join('\n'),
-          key: const Key('form-problems'),
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.error,
+    return form.focusAt(
+      '',
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            lines.join('\n'),
+            key: const Key('form-problems'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
           ),
         ),
       ),
