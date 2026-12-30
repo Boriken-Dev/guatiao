@@ -11,6 +11,7 @@ import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
 import 'paths.dart';
+import 'refs.dart';
 import 'standing.dart';
 import 'words.dart';
 
@@ -230,7 +231,7 @@ class FormModel extends ChangeNotifier {
     PartFor? partFor,
   }) {
     final schemaJson = _plainMap(schema, 'schema');
-    final found = intake.providerForm(schema, meta);
+    final found = intake.providerForm(inlineRefs(schemaJson), meta);
     Map<String, Object?> form = const {};
     if (found != null) {
       try {
@@ -294,7 +295,7 @@ class FormModel extends ChangeNotifier {
     return dart.cast<String, Object?>();
   }
 
-  /// The schema of the whole record.
+  /// The schema of the whole record, its local `$ref`s followed.
   late final FieldSchema schema = FieldSchema(_scope.schemaJson);
 
   /// The words its issues are in, and the view draws with. Others given
@@ -3521,11 +3522,13 @@ class _Scope {
     }
   }
 
-  /// [formJson], or the form guatiao_intake implies for [schemaJson].
+  /// [written] with its references followed, and [formJson] or the form
+  /// guatiao_intake implies for it.
   factory _Scope.of(
-    Map<String, Object?> schemaJson,
+    Map<String, Object?> written,
     Map<String, Object?>? formJson,
   ) {
+    final schemaJson = inlineRefs(written);
     if (formJson != null) return _Scope(schemaJson, formJson);
     final schema = guatiao.Value.fromDart(schemaJson);
     try {

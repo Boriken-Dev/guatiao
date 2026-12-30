@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A field behind a local `$ref` was drawn as a box of JSON, and a secret
+  there was shown as typed. It is the field its definition names.
 - A problem given to `IntakeFormView` for a path with no control of its own
   was drawn nowhere, as was an issue of the model's there: an entry of a
   list of values, a key a map lacks, an entry past the end, a member of an

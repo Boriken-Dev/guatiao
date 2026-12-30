@@ -3241,6 +3241,9 @@ write now.
   written for a person, where it had no label; takes the focus to the entry
   of every name picked in a map with fixed names; and no longer throws when
   a form leaves the tree after its model was disposed.
+- `guatiao_flutter` drew a field behind a local `$ref` as a box of JSON, and
+  showed a secret there as typed. It is drawn and kept as the field its
+  definition names, and `field(path)` answers that schema.
 - **A kind's argument may be written `_name`**, as a default body that does
   not use it writes it: `#[guatiao::kind]` generated names rustc warned
   about (`non_snake_case`). Its description says `name`.

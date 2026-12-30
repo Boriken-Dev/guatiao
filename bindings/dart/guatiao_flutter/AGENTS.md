@@ -581,6 +581,13 @@ another; which settings those are is known once the provider is chosen.
   control, and the dropdown is gone once all are used),
   `x-sensitive`/`writeOnly`, `readOnly`, `deprecated`, `contentEncoding`,
   `contentMediaType`, `x-section`, `x-order`, `x-advanced`.
+- A local `$ref` (`#/$defs/Name` or `#/definitions/Name`, the root's too) is
+  read as what it names, a chain of them as well, the keywords beside the
+  `$ref` over the definition's: the view draws it, and `schema`, `field(path)`
+  and a `FormFieldSlot.schema` answer it. A secret mark on the definition
+  stays. A reference elsewhere, to nothing, or back into a definition it is
+  already inside (a recursive type, past its first level) stays as written and
+  is drawn as a field of no kind.
 - A member without a `title` is called by its property's name, written for
   a person (`lend_seconds` and `lendSeconds` as "Lend seconds", `serverURL`
   as "Server URL"), wherever a title is used: labels, headings, dialogs,
