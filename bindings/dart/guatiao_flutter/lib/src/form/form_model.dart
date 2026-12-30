@@ -3263,16 +3263,37 @@ class FormFieldSlot {
   /// The form's `widget` for it.
   String? get widget => hints.widget;
 
-  /// The kind of path its box offers to choose, by its [widget]; `null` for a
-  /// field that is no path and for a secret.
-  PathKind? get pathKind => sensitive
-      ? null
-      : switch (widget) {
-          'file' => PathKind.file,
-          'new_file' => PathKind.newFile,
-          'folder' => PathKind.folder,
-          _ => null,
-        };
+  /// The kind of path its box offers to choose, by its [widget]: `null` for
+  /// a secret, a `readOnly` field and any field the form draws as other than
+  /// a one-line text box (a list, one with choices or suggestions). Choices
+  /// an app gives (`choicesFor`) are the view's: the model does not know them.
+  PathKind? get pathKind {
+    final kind = switch (widget) {
+      'file' => PathKind.file,
+      'new_file' => PathKind.newFile,
+      'folder' => PathKind.folder,
+      _ => null,
+    };
+    return kind == null || sensitive || schema.readOnly || !_boxed
+        ? null
+        : kind;
+  }
+
+  /// Whether the form draws it as a text box, by its schema and its part.
+  bool get _boxed =>
+      model._parts[path]?.answer == null &&
+      !schema.isBytes &&
+      !schema.isBool &&
+      !schema.isList &&
+      !schema.isObject &&
+      !schema.hasMembers &&
+      schema.variantTag == null &&
+      schema.memberArm == null &&
+      schema.oneOrManyArm == null &&
+      (schema.numberArm == null || schema.wordArm == null) &&
+      !schema.arms.any((arm) => arm.isList) &&
+      schema.choices == null &&
+      schema.suggestions == null;
 
   /// Whether anything is held or typed there.
   bool get isHeld => model.holds(path);

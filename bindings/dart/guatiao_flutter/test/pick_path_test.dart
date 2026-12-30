@@ -90,6 +90,67 @@ void main() {
     });
   });
 
+  testWidgets('only a field drawn as a box has a kind of path', (tester) async {
+    const text = {'type': 'string'};
+    final m = await show(
+      tester,
+      obj({
+        'box': text,
+        'many': {'type': 'array', 'items': text},
+        'one': {
+          'anyOf': [
+            text,
+            {'type': 'array', 'items': text},
+          ],
+        },
+        'picked': {
+          'enum': ['/a', '/b'],
+        },
+        'offered': {
+          ...text,
+          'examples': ['/a'],
+        },
+        'fixed': {...text, 'readOnly': true},
+        'flag': {'type': 'boolean'},
+        'open': {'type': 'object', 'additionalProperties': text},
+        'group': obj({'inside': text}),
+        'later': text,
+        'code': {'type': 'bytes'},
+      }),
+      form: {
+        'fields': {
+          for (final key in [
+            'box',
+            'many',
+            'one',
+            'picked',
+            'offered',
+            'fixed',
+            'flag',
+            'open',
+            'group',
+            'later',
+            'code',
+          ])
+            key: {'widget': 'file'},
+        },
+      },
+      onPickPath: (path, field, kind) async => null,
+      partFor: (slot) =>
+          slot.path == 'later' ? const FormPartPending('p') : null,
+    );
+    final kinds = {for (final slot in m.fields()) slot.path: slot.pathKind};
+    expect(kinds.length, 12);
+    for (final MapEntry(key: path, value: kind) in kinds.entries) {
+      expect(kind, path == 'box' ? PathKind.file : null, reason: path);
+      expect(
+        _button(path),
+        kind == null ? findsNothing : findsOneWidget,
+        reason: path,
+      );
+    }
+  });
+
   testWidgets('without a chooser it is the box it always was', (tester) async {
     final m = await show(tester, schema);
     expect(_button('file'), findsNothing);
