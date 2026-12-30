@@ -163,7 +163,7 @@ if (model.isChanged) {
 ```
 
 To open the form at a field, give the view `initialFocusPath`. To go to
-one later, as to the field a problem names, give it a
+one later, or to where a problem is shown, give it a
 `FormFocusController`:
 
 ```dart
@@ -177,14 +177,17 @@ IntakeFormView(
   focusController: focus,
 );
 
-// After model.check() answered problems:
-await focus.focusField(problems.keys.first);
+// A save refused: with `problems` in the view, go to the first one.
+await focus.focusProblem(problems.keys.first);
 ```
 
 What is folded around the field opens, it is scrolled into view and takes
-the focus. `focusField` answers `false` for a path the form does not draw,
-and changes nothing. An `entryBuilder` that folds entries opens the one
-whose `sought` is `true`.
+the focus. `focusField(path)` answers `false` for a path the form does not
+draw, and changes nothing. `focusProblem(path)` goes wherever the problem is
+said, which for a problem with no control of its own is a field above it or
+the top of the form, and answers `false` where no problem is shown for the
+path. An `entryBuilder` that folds entries opens the one whose `sought` is
+`true`.
 
 `model.value()` answers the value as plain Dart. Call `model.dispose()`
 when done.

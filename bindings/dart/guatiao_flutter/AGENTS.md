@@ -71,6 +71,17 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   unknown, malformed); also `false` where a later request, typing or a move
   of the focus came first, or an open dialog or the app's own drawing keeps
   it from being shown. One view at a time.
+
+  `focusProblem(path)` (`Future<bool>`) goes to where the problem of `path`
+  is shown, one given in `problems` or the model's issue: its own control,
+  else the nearest field above that says it, as `focusField` goes to a field;
+  else the top of the form, where the message is scrolled into view and the
+  focus goes to the first thing that takes it without scrolling the message
+  away (nothing, where nothing does). In a field taller than the screen the
+  message's end of it is shown and focused. A `path` given in `problems` is
+  found after its entry has moved. `false`, with nothing changed, for a path
+  with no problem shown (none, or gone since what it was about changed), and
+  where `focusField` would answer `false`.
 - The advanced part of a section starts open when a field in it holds
   something other than its default (a held secret counts, an empty group or
   list does not), decided once as it is first drawn or the view is given
@@ -100,8 +111,9 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   (`form-problems`). The model's `issues` move the same way; a problem given
   for a path stands for its issue. `slot.problem` is every line of a field,
   joined by `\n`. Nothing a field holds is read to name it. A member of a
-  group drawn as a dialog is said in the dialog. `focusField` still answers
-  `false` for a path with no control of its own.
+  group drawn as a dialog is said in the dialog. `focusField` answers `false`
+  for a path with no control of its own; `focusProblem` goes to where its
+  problem is said.
 
   A problem goes once what it is about changes after the map was given: what
   stands at its path, or, for one said on a field above where nothing stands

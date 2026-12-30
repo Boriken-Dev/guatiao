@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `FormFocusController.focusProblem(path)` goes to where the problem of a path
+  is shown: its control, the field above that says it, or the top of the form,
+  with the message in view.
 - `FormModel.isChanged`, whether the value differs from what the model
   began with, and `FormModel.settle([path])`, which makes what is held now
   the beginning. No copy of a secret is kept for it.

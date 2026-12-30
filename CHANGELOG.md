@@ -56,6 +56,9 @@ write now.
 - A Flutter form opens at a field (`IntakeFormView(initialFocusPath:)`) or
   goes to one later (`FormFocusController.focusField`), opening what is
   folded around it.
+- A Flutter form goes to where a problem is shown
+  (`FormFocusController.focusProblem`): its control, the field above that says
+  it, or the top of the form.
 - **A stored secret does not follow a changed destination.** A field marked
   `x-destination` (`#[schema(destination)]`, or `destination = "origin"` for
   a URL whose path may change; `FieldBuilder::destination`,
