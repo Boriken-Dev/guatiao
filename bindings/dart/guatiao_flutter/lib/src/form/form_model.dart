@@ -705,8 +705,8 @@ class FormModel extends ChangeNotifier {
     final at = owner.isEmpty ? tree : _at(owner);
     final last = parsePath(path).last;
     if (at != null && at.tag == guatiao.Tag.list && last is PositionStep) {
-      final list = at.asList();
-      if (last.position < list.length) list[last.position] = null;
+      // [_at] lends a read-only view, so the write goes by path.
+      if (last.position < at.asList().length) _put(path, null);
     } else {
       _remove(path);
     }
@@ -2236,7 +2236,8 @@ class FormModel extends ChangeNotifier {
     _discardPendingWhere((entry) => isAtOrUnder(entry, path));
     _drafts.remove(path);
     _issues.remove(path);
-    _remove(path);
+    // A held entry of a list keeps its place, as when it was taken in.
+    _held.contains(path) ? _emptyHeld(path) : _remove(path);
     _unwrote(path);
     _cleared.add(path);
     _changed();

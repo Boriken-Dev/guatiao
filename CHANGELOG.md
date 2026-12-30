@@ -3214,6 +3214,9 @@ write now.
   control of its own is said on the field above it, naming what it is about
   (`FormWords.entryProblem`, `namedProblem`), else at the top of the form.
   A box's error is shown whole.
+- `guatiao_flutter`'s `FormModel.clearSecret` of an entry of a list that a
+  host holds took the entry out, and `keepSecret` of one threw. The entry
+  keeps its place.
 - `guatiao_flutter` marks a required field with `choicesFor` or `examples` as
   required.
 - `guatiao_flutter` calls a member without a `title` by its property's name,

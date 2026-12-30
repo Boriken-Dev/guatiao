@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   is shown. A typed choice refused no longer hides the field's problem.
 - `focusField` and `commitPendingEntries()` reach the fields of a map's
   entry that a host holds, which the form draws.
+- `FormModel.clearSecret` of an entry of a list that a host holds
+  (`held: ['pins[0]']`) took the entry out, moving the next into its place,
+  and `keepSecret` of one threw. The entry keeps its place.
 - In a web page with semantics on, pressing a button in or beside a focused
   secret's box (reveal, copy, clear, keep, add, a map entry's remove) took the
   browser's focus from it: what was typed next was lost, or the reveal threw

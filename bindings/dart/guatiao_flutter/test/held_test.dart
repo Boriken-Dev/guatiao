@@ -159,6 +159,50 @@ void main() {
     expect(m.holds('key'), isTrue);
   });
 
+  test('keepSecret puts back a held entry of a list, in its place', () {
+    final m = FormModel(
+      schema: obj({
+        'pins': {
+          'type': 'array',
+          'items': {'type': 'string', 'writeOnly': true},
+        },
+      }),
+      held: ['pins[0]'],
+    );
+    addTearDown(m.dispose);
+    m.setText('pins[0]', 'typed');
+    expect(m.keepSecret('pins[0]'), isTrue);
+    expect(m.holds('pins[0]'), isTrue);
+    expect(m.value(placeholder: '*'), {
+      'pins': ['*'],
+    });
+  });
+
+  test('clearSecret empties a held entry of a list in its place', () {
+    final m = FormModel(
+      schema: obj({
+        'pins': {
+          'type': 'array',
+          'items': {'type': 'string', 'writeOnly': true},
+        },
+      }),
+      value: {
+        'pins': ['', 'two'],
+      },
+      held: ['pins[0]'],
+    );
+    addTearDown(m.dispose);
+    m.clearSecret('pins[0]');
+    expect(m.isSecretCleared('pins[0]'), isTrue);
+    expect(m.value(), {
+      'pins': [null, 'two'],
+    });
+    expect(m.keepSecret('pins[0]'), isTrue);
+    expect(m.value(placeholder: '*'), {
+      'pins': ['*', 'two'],
+    });
+  });
+
   test('a held path in a list of groups moves and goes with its entry', () {
     final m = FormModel(
       schema: obj({
