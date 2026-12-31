@@ -30,6 +30,7 @@ use core::ffi::c_void;
 use core::mem::ManuallyDrop;
 
 use super::description::{AnswerType, ArgType, KindDescription, Pass, Scalar, Tree};
+use super::proxy::Built;
 use super::*;
 use crate::library::raw::{CreateFn, DestroyFn, Hold, ProviderView};
 use crate::value::convert::FromValue;
@@ -2191,32 +2192,6 @@ pub struct DescribedRemote {
     _hold: Hold,
 }
 
-/// An instance a provider's `create` built, released through the
-/// provider's `destroy` when the last [`DescribedRemote`] over it goes.
-struct Built {
-    /// The provider's own `ctx`, which `destroy` takes beside the instance.
-    provider_ctx: *mut c_void,
-    destroy: Option<DestroyFn>,
-    instance: *mut c_void,
-    _hold: Hold,
-}
-
-// SAFETY: an instance is the provider's to have released from any thread,
-// as a `DescribedRemote` over it is called from any.
-unsafe impl Send for Built {}
-// SAFETY: as above.
-unsafe impl Sync for Built {}
-
-impl Drop for Built {
-    fn drop(&mut self) {
-        if let Some(destroy) = self.destroy {
-            // SAFETY: the instance came from this provider's `create` and
-            // is released once, here, while the hold keeps the library.
-            unsafe { destroy(self.provider_ctx, self.instance) };
-        }
-    }
-}
-
 // SAFETY: a provider's table is the library's to have called from any
 // thread, as a `Remote` is `Send + Sync`; the hold is an `Arc`.
 unsafe impl Send for DescribedRemote {}
@@ -2305,14 +2280,9 @@ impl DescribedRemote {
     ) -> Result<DescribedRemote, InstantiateError> {
         let mut remote = DescribedRemote::new(view, caller)
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
-        let instance = create_instance(view, config)?;
-        remote.built = Some(Arc::new(Built {
-            provider_ctx: view.ctx,
-            destroy: view.destroy,
-            instance,
-            _hold: view.hold.clone(),
-        }));
-        remote.ctx = instance;
+        let built = Built::create(view, config)?;
+        remote.ctx = built.ctx;
+        remote.built = Some(Arc::new(built));
         Ok(remote)
     }
 

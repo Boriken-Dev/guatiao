@@ -1164,15 +1164,12 @@ pub struct guatiao::library::kind::Instance<K: ?core::marker::Sized>
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Instance<K>
 pub fn guatiao::library::kind::Instance<K>::ctx(&self) -> *mut core::ffi::c_void
 pub fn guatiao::library::kind::Instance<K>::remote(&self) -> &guatiao::library::kind::Remote<K>
+pub fn guatiao::library::kind::Instance<K>::sibling<O: ?core::marker::Sized + guatiao::library::kind::Kind>(&self) -> core::result::Result<guatiao::library::kind::Instance<O>, guatiao::library::kind::KindMismatch>
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Instance<K>
 pub fn guatiao::library::kind::Instance<K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::Instance<K>
 pub type guatiao::library::kind::Instance<K>::Target = K
 pub fn guatiao::library::kind::Instance<K>::deref(&self) -> &K
-impl<K: ?core::marker::Sized> core::marker::Send for guatiao::library::kind::Instance<K>
-impl<K: ?core::marker::Sized> core::marker::Sync for guatiao::library::kind::Instance<K>
-impl<K: ?core::marker::Sized> core::ops::drop::Drop for guatiao::library::kind::Instance<K>
-pub fn guatiao::library::kind::Instance<K>::drop(&mut self)
 pub struct guatiao::library::kind::KindDescription
 impl guatiao::library::kind::KindDescription
 pub fn guatiao::library::kind::KindDescription::carry_refusals(&mut [guatiao::library::kind::KindDescription])
@@ -2667,15 +2664,12 @@ pub struct guatiao::library::Instance<K: ?core::marker::Sized>
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> guatiao::library::kind::Instance<K>
 pub fn guatiao::library::kind::Instance<K>::ctx(&self) -> *mut core::ffi::c_void
 pub fn guatiao::library::kind::Instance<K>::remote(&self) -> &guatiao::library::kind::Remote<K>
+pub fn guatiao::library::kind::Instance<K>::sibling<O: ?core::marker::Sized + guatiao::library::kind::Kind>(&self) -> core::result::Result<guatiao::library::kind::Instance<O>, guatiao::library::kind::KindMismatch>
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::fmt::Debug for guatiao::library::kind::Instance<K>
 pub fn guatiao::library::kind::Instance<K>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::Instance<K>
 pub type guatiao::library::kind::Instance<K>::Target = K
 pub fn guatiao::library::kind::Instance<K>::deref(&self) -> &K
-impl<K: ?core::marker::Sized> core::marker::Send for guatiao::library::kind::Instance<K>
-impl<K: ?core::marker::Sized> core::marker::Sync for guatiao::library::kind::Instance<K>
-impl<K: ?core::marker::Sized> core::ops::drop::Drop for guatiao::library::kind::Instance<K>
-pub fn guatiao::library::kind::Instance<K>::drop(&mut self)
 pub struct guatiao::library::KeyFields<'a>
 pub guatiao::library::KeyFields::id: &'a str
 pub guatiao::library::KeyFields::library: &'a str

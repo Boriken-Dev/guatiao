@@ -6,6 +6,7 @@
 //! an offer a chooser picks from, and an instance the host owns.
 
 use super::*;
+use crate::library::raw::DestroyFn;
 use crate::schema::read::SchemaRef;
 use crate::schema::validate::validate_map;
 
@@ -16,11 +17,13 @@ use crate::schema::validate::validate_map;
 /// `'static`: one taken from a registry holds a lease on its library, so
 /// the table it calls is the registry's own copy and the library stays
 /// registered or mapped, unloading refusing with `Busy`, until every
-/// clone is dropped.
+/// clone is dropped. A proxy cloned from an [`Instance`] also keeps the
+/// built instance alive.
 pub struct Remote<K: ?Sized> {
     pub(super) table: *const c_void,
     pub(super) size: usize,
     pub(super) ctx: *mut c_void,
+    built: Option<Arc<Built>>,
     pub(super) hold: Hold,
     /// How many of the kind's generations the table declares, counting no
     /// further than this side's.
@@ -34,6 +37,7 @@ impl<K: ?Sized> Clone for Remote<K> {
             table: self.table,
             size: self.size,
             ctx: self.ctx,
+            built: self.built.clone(),
             hold: self.hold.clone(),
             generations: self.generations,
             kind: PhantomData,
@@ -203,6 +207,7 @@ impl<K: ?Sized + Kind> Remote<K> {
                 .map_err(|limit| KindMismatch::TableCopies { limit })?,
             size,
             ctx,
+            built: None,
             hold: Hold::None,
             generations,
             kind: PhantomData,
@@ -560,17 +565,15 @@ impl<K: ?Sized + Kind> Offer<K> {
     }
 }
 
-/// One instance a provider built from a configuration: the kind's trait,
-/// over that instance, released when this is dropped.
+/// One instance a provider built from a configuration, as the kind's trait.
 ///
-/// `Send + Sync`, since the kind's trait names both; not `Copy`, since it
-/// owns the instance. It implements the kind's trait (the macro writes
-/// that impl), so `Arc::new(instance)` is an `Arc<dyn Trait>` that
-/// releases the instance with its last owner.
+/// [`sibling`](Self::sibling) calls the same instance as another kind.
+/// The provider releases it after the last instance handle or owned proxy
+/// over it is dropped. The macro implements the kind's `Send + Sync` trait,
+/// so `Arc::new(instance)` can be stored as an `Arc<dyn Trait>`.
 pub struct Instance<K: ?Sized> {
     remote: Remote<K>,
-    lib_ctx: *mut c_void,
-    destroy: Option<unsafe extern "C" fn(ctx: *mut c_void, instance: *mut c_void)>,
+    view: Arc<ProviderView>,
 }
 
 impl<K: ?Sized + Kind> core::fmt::Debug for Instance<K> {
@@ -580,12 +583,6 @@ impl<K: ?Sized + Kind> core::fmt::Debug for Instance<K> {
             .finish_non_exhaustive()
     }
 }
-
-// SAFETY: the instance is the provider's own, addressed only through the
-// kind's `Send + Sync` trait, and released once, here.
-unsafe impl<K: ?Sized> Send for Instance<K> {}
-// SAFETY: as above.
-unsafe impl<K: ?Sized> Sync for Instance<K> {}
 
 impl<K: ?Sized + Kind> Instance<K> {
     /// Builds through a provider's `create` slot, after validating its
@@ -599,21 +596,35 @@ impl<K: ?Sized + Kind> Instance<K> {
         }
         // The table is validated first, so a provider whose table does not
         // fit `K` never builds an instance it would then have to destroy.
-        let remote = Remote::<K>::from_view(view)
+        let mut remote = Remote::<K>::from_view(view)
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_WRONG_KIND, &why.to_string()))?;
-        let instance = create_instance(view, config)?;
+        let built = Built::create(view, config)?;
+        remote.ctx = built.ctx;
+        remote.built = Some(Arc::new(built));
         Ok(Instance {
-            remote: Remote {
-                ctx: instance,
-                ..remote
-            },
-            lib_ctx: view.ctx,
-            destroy: view.destroy,
+            remote,
+            view: Arc::new(view.clone()),
         })
     }
 
-    /// The proxy over this instance. Borrowed: the instance is released
-    /// when `self` is dropped, so a proxy over it cannot outlive it.
+    /// Call the same built instance as another kind `O` the provider serves.
+    ///
+    /// Checks `O`'s table as [`Offer::instantiate`] does, without building
+    /// anything. Returns [`KindMismatch`] if the table is absent or invalid.
+    /// Both handles share the instance and keep its library held until
+    /// the last owner drops and the provider's `destroy` has run.
+    pub fn sibling<O: ?Sized + Kind>(&self) -> Result<Instance<O>, KindMismatch> {
+        let mut remote = Remote::<O>::from_view(&self.view)?;
+        remote.ctx = self.remote.ctx;
+        remote.built = self.remote.built.clone();
+        Ok(Instance {
+            remote,
+            view: Arc::clone(&self.view),
+        })
+    }
+
+    /// Borrow the proxy over this instance. Cloning it shares ownership
+    /// of the built instance.
     pub fn remote(&self) -> &Remote<K> {
         &self.remote
     }
@@ -632,36 +643,60 @@ fn no_create() -> ProviderError {
     )
 }
 
-/// An instance built through `view`'s `create` slot from `config`, after
-/// checking `config` against its schema when that can be read: never
-/// null. The caller releases it through `view`'s `destroy`.
-pub(crate) fn create_instance(
-    view: &ProviderView,
-    config: &Value,
-) -> Result<*mut c_void, InstantiateError> {
-    let Some(create) = view.create else {
-        return Err(no_create().into());
-    };
-    if let Some(schema) = view.config.as_ref().and_then(SchemaRef::new) {
-        validate_map(schema, config)?;
+/// A successful `create`, released through `destroy` while the library is held.
+pub(super) struct Built {
+    provider_ctx: *mut c_void,
+    destroy: Option<DestroyFn>,
+    pub(super) ctx: *mut c_void,
+    _hold: Hold,
+}
+
+// SAFETY: the provider's instance can be called and released on any thread.
+unsafe impl Send for Built {}
+// SAFETY: as above.
+unsafe impl Sync for Built {}
+
+impl Built {
+    /// Build an instance after checking `config` against the provider's schema.
+    pub(super) fn create(view: &ProviderView, config: &Value) -> Result<Self, InstantiateError> {
+        let Some(create) = view.create else {
+            return Err(no_create().into());
+        };
+        if let Some(schema) = view.config.as_ref().and_then(SchemaRef::new) {
+            validate_map(schema, config)?;
+        }
+        let mut ctx: *mut c_void = core::ptr::null_mut();
+        let mut err = ProviderError::none();
+        // SAFETY: the view holds the library and its slot; `config` is a
+        // well-formed value and the out-slots are writable locals.
+        let status = unsafe { create(view.ctx, config, &mut ctx, &mut err) };
+        if status != Status::GUATIAO_OK {
+            return Err(take_err(err, status).into());
+        }
+        if ctx.is_null() {
+            return Err(ProviderError::new(
+                Status::GUATIAO_ERR_NULL,
+                "the provider answered OK and built nothing",
+            )
+            .into());
+        }
+        Ok(Self {
+            provider_ctx: view.ctx,
+            destroy: view.destroy,
+            ctx,
+            _hold: view.hold.clone(),
+        })
     }
-    let mut instance: *mut c_void = core::ptr::null_mut();
-    let mut err = ProviderError::none();
-    // SAFETY: the slot is the descriptor's own, read under its guard;
-    // `config` is a well-formed value; the out-slots are writable
-    // locals; the library is mapped for the call.
-    let status = unsafe { create(view.ctx, config, &mut instance, &mut err) };
-    if status != Status::GUATIAO_OK {
-        return Err(take_err(err, status).into());
+}
+
+impl Drop for Built {
+    fn drop(&mut self) {
+        if let Some(destroy) = self.destroy {
+            // SAFETY: the instance came from this provider's `create` and
+            // is released once, here, while the hold keeps the library.
+            unsafe { destroy(self.provider_ctx, self.ctx) };
+        }
     }
-    if instance.is_null() {
-        return Err(ProviderError::new(
-            Status::GUATIAO_ERR_NULL,
-            "the provider answered OK and built nothing",
-        )
-        .into());
-    }
-    Ok(instance)
 }
 
 impl<K: ?Sized + Kind> core::ops::Deref for Instance<K> {
@@ -669,17 +704,6 @@ impl<K: ?Sized + Kind> core::ops::Deref for Instance<K> {
 
     fn deref(&self) -> &K {
         K::as_dyn(&self.remote)
-    }
-}
-
-impl<K: ?Sized> Drop for Instance<K> {
-    fn drop(&mut self) {
-        if let Some(destroy) = self.destroy {
-            // SAFETY: the instance came from this provider's `create` and
-            // is released exactly once, here, while the proxy's lease, a
-            // field dropped after this, keeps the library.
-            unsafe { destroy(self.lib_ctx, self.remote.ctx) };
-        }
     }
 }
 

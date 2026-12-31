@@ -10,9 +10,10 @@
 #![cfg(all(feature = "provider", feature = "load"))]
 
 use core::ffi::c_void;
+use core::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
-use greeter_kind::{Conversation, ConversationVtable, Counter};
-use guatiao::library::kind::{LibraryParts, ProviderParts};
+use greeter_kind::{Conversation, ConversationVtable, Counter, Greeter};
+use guatiao::library::kind::{LibraryParts, ProviderDecl, ProviderParts};
 use guatiao::library::{Host, InstantiateError, KindMismatch, KindTable, ProviderError, Registry};
 use guatiao::schema::ValidationError;
 use guatiao::{Map, Value};
@@ -62,10 +63,54 @@ impl Drop for Boom {
     }
 }
 
+#[guatiao::kind]
+pub trait Increment: Send + Sync {
+    fn increment(&self);
+}
+
+#[derive(guatiao::Schema, guatiao::FromValue)]
+struct SharedCounterConfig {
+    start: i64,
+}
+
+#[derive(guatiao::Provider)]
+#[provider(Counter, Increment, config = SharedCounterConfig)]
+struct SharedCounter(AtomicI64);
+
+static BUILDS: AtomicUsize = AtomicUsize::new(0);
+static DESTROYS: AtomicUsize = AtomicUsize::new(0);
+
+impl TryFrom<SharedCounterConfig> for SharedCounter {
+    type Error = ProviderError;
+
+    fn try_from(config: SharedCounterConfig) -> Result<Self, Self::Error> {
+        BUILDS.fetch_add(1, Ordering::SeqCst);
+        Ok(Self(AtomicI64::new(config.start)))
+    }
+}
+
+impl Counter for SharedCounter {
+    fn count(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Increment for SharedCounter {
+    fn increment(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl Drop for SharedCounter {
+    fn drop(&mut self) {
+        DESTROYS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 guatiao::local_providers!(
     id = "offers",
     version = "1.0.0",
-    providers = [Configured, Plain, Boom]
+    providers = [Configured, Plain, Boom, SharedCounter]
 );
 
 fn registry() -> Registry {
@@ -82,6 +127,90 @@ fn config(key: &str, value: i64) -> Value {
     let mut map = Map::new();
     map.set(key, value);
     map.into()
+}
+
+#[test]
+fn an_instantiated_provider_answers_sibling_kinds_until_the_last_drop() {
+    enum Entry {
+        Offer,
+        Provider,
+        Info,
+    }
+
+    let config = config("start", 5);
+    for drop_original_first in [true, false] {
+        for entry in [Entry::Offer, Entry::Provider, Entry::Info] {
+            let builds = BUILDS.load(Ordering::SeqCst);
+            let mut registry = registry();
+            let key = "guatiao_shared_counter";
+            let counter = match entry {
+                Entry::Offer => registry
+                    .offer::<dyn Counter>(key)
+                    .unwrap()
+                    .unwrap()
+                    .instantiate(&config),
+                Entry::Provider => registry
+                    .provider(key)
+                    .unwrap()
+                    .instantiate::<dyn Counter>(&config),
+                Entry::Info => SharedCounter::provider(registry.host(), guatiao::Alloc::rust())
+                    .unwrap()
+                    .info()
+                    .instantiate::<dyn Counter>(&config),
+            }
+            .unwrap();
+            drop(registry);
+
+            let increment = counter.sibling::<dyn Increment>().unwrap();
+            assert_eq!(counter.ctx(), increment.ctx());
+            assert_eq!(counter.count(), 5);
+            increment.increment();
+            assert_eq!(counter.count(), 6);
+            assert_eq!(BUILDS.load(Ordering::SeqCst), builds + 1);
+            assert_eq!(DESTROYS.load(Ordering::SeqCst), builds);
+
+            if drop_original_first {
+                drop(counter);
+                assert_eq!(DESTROYS.load(Ordering::SeqCst), builds);
+                increment.increment();
+                drop(increment);
+            } else {
+                drop(increment);
+                assert_eq!(DESTROYS.load(Ordering::SeqCst), builds);
+                assert_eq!(counter.count(), 6);
+                drop(counter);
+            }
+            assert_eq!(DESTROYS.load(Ordering::SeqCst), builds + 1);
+        }
+    }
+
+    let builds = BUILDS.load(Ordering::SeqCst);
+    let instance = registry()
+        .provider("guatiao_shared_counter")
+        .unwrap()
+        .instantiate::<dyn Counter>(&config)
+        .unwrap();
+    let remote = instance.remote().clone();
+    drop(instance);
+    assert_eq!(DESTROYS.load(Ordering::SeqCst), builds);
+    assert_eq!(remote.as_dyn().count(), 5);
+    drop(remote);
+    assert_eq!(DESTROYS.load(Ordering::SeqCst), builds + 1);
+}
+
+#[test]
+fn an_instantiated_provider_refuses_a_sibling_kind_it_does_not_serve() {
+    let instance = registry()
+        .offer::<dyn Counter>("guatiao_configured")
+        .unwrap()
+        .unwrap()
+        .instantiate(&config("start", 5))
+        .unwrap();
+    assert!(matches!(
+        instance.sibling::<dyn Greeter>(),
+        Err(KindMismatch::NoTable)
+    ));
+    assert_eq!(instance.count(), 5);
 }
 
 #[test]
