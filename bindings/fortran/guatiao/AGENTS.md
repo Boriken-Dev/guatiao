@@ -807,7 +807,7 @@ call guatiao_intake_layout(schema, form, sections)          ! [{"section": ..., 
 call guatiao_intake_is_visible(schema, form, 'key', values, shown)
 at = guatiao_intake_at(value, 'agent[1].name')               ! read-only handle
 call guatiao_intake_for_schema(schema, form)
-call guatiao_intake_provider_form(config, meta, form)         ! a provider's own form, else the one its schema implies; absent for none
+call guatiao_intake_provider_form(config, meta, form)         ! a provider's own form over the one its schema implies; absent for none
 call guatiao_intake_form_for(form, schema, 'path', sub)      ! absent when there is none
 field = guatiao_intake_resolve(schema, 'auth.password')       ! read-only handle
 call guatiao_intake_flat_keys(schema, 'auth', keys)          ! guatiao_text array

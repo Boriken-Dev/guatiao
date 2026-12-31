@@ -103,9 +103,9 @@ intake.formFor(formDoc, schema, 'path');   // a Value to close, or null
 - `Value forSchema(Ref schema, {alloc})`: one section per distinct
   `x-section`, ids only, plus each member's own form.
 - `Value? formFor(Ref form, Ref schema, String path, {alloc})`: the form
-  for the field at `path`, assigned or implied.
+  for the field at `path`, the assigned one laid over the implied one.
 - `Value? providerForm(Object? schema, Object? meta, {alloc})`: the form a
-  provider is shown with, its own under `meta[providerFormKey]` or else
+  provider is shown with, its own under `meta[providerFormKey]` laid over
   the one `schema` implies; `null` when it has neither. Each argument is
   a `Ref`, plain Dart data (an entry of `Registry.catalog()` holds plain
   maps) or `null`; what is not a map is skipped, as reading the key by

@@ -378,7 +378,7 @@ guatiao.intake.is_visible(schema, form, 'key', values)
 guatiao.intake.provider_form_key()   % 'form': a provider's form in reg.provider_meta(key)
 guatiao.intake.at(value, 'agent[1].name')       % a view, a copy, or []
 guatiao.intake.for_schema(schema)               % a guatiao.Value
-guatiao.intake.provider_form(schema, meta)      % a guatiao.Value, or []: a provider's own form, else the one its schema implies; either argument may be []
+guatiao.intake.provider_form(schema, meta)      % a guatiao.Value, or []: a provider's own form over the one its schema implies; either argument may be []
 guatiao.intake.form_for(form, schema, 'path')   % a guatiao.Value, or []
 guatiao.intake.resolve(schema, 'auth.password') % a view, a copy, or []
 guatiao.intake.flat_keys(schema, 'auth')        % a cell of text

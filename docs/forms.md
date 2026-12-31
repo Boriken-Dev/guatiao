@@ -285,9 +285,9 @@ A settings screen lists every provider of every library a host loaded,
 with each one's form, and builds none of them: its kinds, id, name and
 version, the digest of the file its library was mapped from, whether it
 can run here and why not, its configuration schema, and the form to show
-it with. A provider that declares no form is shown with the one its
-schema implies (one section per `x-section`, ids only, a secret masked);
-one that takes no configuration has nothing to show. Only asking for an
+it with. That is the form its schema implies (one section per
+`x-section`, ids only, a secret masked), with the one it declares, if any,
+[laid over it](encodings.md#a-written-form); a provider that takes no configuration has nothing to show. Only asking for an
 instance calls a provider's `create`.
 
 ### Rust

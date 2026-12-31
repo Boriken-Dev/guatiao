@@ -2416,6 +2416,12 @@ write now.
 
 ### Changed
 
+- **A written form lies over the implied one.** `provider_form` and
+  `form_for` (and `guatiao_intake_provider_form`, `guatiao_intake_form_for`,
+  and every binding's) answer the declared or assigned form laid over the one
+  the schema implies, hint by hint, instead of that form alone: it keeps the
+  `password` and file widgets without naming them, and the
+  schema's sections unless it writes its own.
 - A refused number's `expected` leaves out a limit that is only that of its
   integer type, and says "of at least 1" and "of at most 9" where it said "no
   less than 1" and "no greater than 9".

@@ -64,8 +64,8 @@ hints    := { "widget": text, "placeholder": text, "unit": text,
   not a screen — a `Vec<Agent>` is not one and `Agent` is. It is
   refused beside `nested`: those are two presentations of one member.
 - **A form can be made out of a schema alone**, and `form_for` is the
-  question a renderer asks: the assigned form if somebody wrote one,
-  otherwise the one the schema implies. A created form carries **one
+  question a renderer asks: the form somebody assigned, over the one the
+  schema implies (below). A created form carries **one
   section per distinct `x-section`, in first-appearance order, ids
   only** — what a section is *called* is a form's business and a schema
   has no opinion — plus each member's own created form where there is
@@ -74,12 +74,18 @@ hints    := { "widget": text, "placeholder": text, "unit": text,
   `widget: "password"`; `format: "new-password"` gets `new_password`,
   marked or not (mark it too: only the mark redacts it), and `file-path`,
   `new-file-path` and `folder-path` get `file`, `new_file` and `folder`,
-  a secret staying `password` (`vocab::format`). A form that is written
-  replaces this one whole, so there `format` says nothing and the form
-  names the widget. A list's elements get none. Any other widget would be
+  a secret staying `password` (`vocab::format`). A list's elements get
+  none. Any other widget would be
   this crate guessing. For a schema that
   groups nothing the answer is `{}`, which is a complete form and
   exactly as informative as the schema was.
+- **A written form lies over the implied one** in `form_for` and
+  `provider_form`: a field's hints are the implied ones with each written
+  hint in its place, hint by hint; a sub-form lies over the implied
+  sub-form the same way; sections are the written ones, or the implied
+  ones where it has no `sections`; what is written is kept as written,
+  unknown hints and members included, and `check` judges it. With no schema
+  the written form is answered alone.
 - Anything else is an **annotation**: carried, never interpreted.
 - A value's own read-only-ness is **not** a form hint. It is a statement
   about the value, and JSON Schema's `readOnly` in the schema says it:
@@ -243,11 +249,11 @@ Hints::new() / Hints::new_in(Alloc) -> Hints
 for_schema(SchemaRef, Alloc) -> Result<Value, ValueError>
 for_field(FieldRef, Alloc) -> Option<Result<Value, ValueError>>   // None: no members
 form_for(FormRef, SchemaRef, path, Alloc) -> Option<Result<Value, ValueError>>
-                                   // assigned wins; else what the schema implies
+                                   // the assigned form over the implied one; either alone
 provider_form(Option<&Value>, Option<&Map>, Alloc) -> Result<Option<Value>, ValueError>
-                                   // a provider's (schema, meta): meta["form"] wins; else what
-                                   // the schema implies; Ok(None) with neither; what is not a
-                                   // map is skipped, as reading the key by hand skips it
+                                   // a provider's (schema, meta): meta["form"] over what the
+                                   // schema implies, either alone; Ok(None) with neither; what
+                                   // is not a map is skipped, as reading the key by hand does
 // C: guatiao_intake_for_schema(schema, alloc, out)
 //    guatiao_intake_form_for(form, schema, path, alloc, out)
 //    guatiao_intake_provider_form(schema, meta, alloc, out)   -- either may be null or ABSENT
@@ -354,10 +360,10 @@ NULL. The bindings read it the same way: `Registry.provider_meta` and
 `intake.PROVIDER_FORM_KEY` in Python, `providerMeta` and
 `intake.providerFormKey` in Dart and Node.
 
-**A provider that declares no form is still shown with one**: the form
-its schema implies. `provider_form` is that rule, for every provider a
-registry lists and before any is built; it does not check the form
-against the schema (`check` does).
+**Every provider is shown with a form**: the one its schema implies, with
+the one it declares laid over it. `provider_form` is that rule, for every
+provider a registry lists and before any is built; it does not check the
+form against the schema (`check` does).
 
 ```rust
 for provider in registry.all() {

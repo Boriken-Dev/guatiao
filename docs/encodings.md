@@ -131,13 +131,32 @@ nothing of the value, and no reader refuses one for them.
 - Mark a new password `x-sensitive` too: the format masks the box in a
   form, and only the mark keeps the value out of a log or a report.
 - A path that is a secret is drawn as one, with no button.
-- They are read where the form is made from the schema. A form that is
-  given replaces the made one whole: there the format says nothing, and
-  the form names the widget itself.
+- They are read where the form is made from the schema, and a form that
+  is written is [laid over](#a-written-form) that one: it names a widget
+  only to draw another.
 - A path belongs to the computer the program runs on, which need not be
   the one the form is on: the button is there only where the application
   gives a chooser.
 - A list's elements are typed as before, whatever their format.
+
+## A written form
+
+A form (guatiao-intake's `sections` and `fields`, as a value) that is
+written, by a provider or by a host, is shown laid over the one the schema
+implies, so it says only what it adds or changes:
+
+- a field's hints are the implied ones, with each hint the written form
+  gives in its place, hint by hint;
+- a field's sub-form (`form`) is laid over the implied sub-form by this
+  same rule;
+- the sections are the written ones, or the implied ones where the written
+  form has no `sections`;
+- what is written is kept as written, a hint or a member of the form this
+  vocabulary does not know included.
+
+`guatiao_intake_provider_form` and `guatiao_intake_form_for` answer it.
+Nothing written is dropped or refused: `guatiao_intake_check` says what
+is wrong. With no schema the written form is answered alone.
 
 ## Network addresses
 

@@ -58,8 +58,8 @@ intake.form_for(form_doc, schema, "path")  # a Value, or None
   form for the field at `path`, assigned or implied; `None` when the path
   names no field, or one with no members and no form.
 - `provider_form(schema, meta, *, alloc=None) -> Value | None`: the form
-  a provider is shown with, its own under `meta[PROVIDER_FORM_KEY]` or
-  else the one `schema` implies; `None` when it has neither. Each of
+  a provider is shown with, its own under `meta[PROVIDER_FORM_KEY]` laid
+  over the one `schema` implies; `None` when it has neither. Each of
   `schema` and `meta` is a `Value`, a `Ref`, a plain dict (an entry of
   `guatiao.Registry.catalog()` holds dicts) or `None`. What is not a map
   is skipped, as reading the key by hand skips it: a value under the key

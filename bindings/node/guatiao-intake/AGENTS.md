@@ -57,7 +57,7 @@ intake.unflatten(schema, 'auth', store); // a Value to close, or undefined
   names nothing or is no path.
 - `forSchema`: a section per distinct `x-section`, ids only, and each
   member's own form. `formFor`: the form for the field at `path`,
-  assigned or implied; `undefined` when there is none.
+  the assigned one laid over the implied one; `undefined` when there is none.
 - The flat store keeps one entry per leaf (a tagged field's
   discriminant under its key and its payload under `key.member`, a list
   as `agent[0].name`, an open map as `env[PATH]`). `flatten` writes one entry per leaf as its field spells it (bytes as base64, an open value as JSON, an empty list `[]`, an empty object `{}`), and `unflatten` reads each leaf typed by its field (an integer is a number, not text);
@@ -78,7 +78,7 @@ status's `GuatiaoError`.
 
 `providerForm(schema, meta)` answers the form a provider's settings
 are shown with: the one it declares in `meta` under `providerFormKey`,
-else the one `schema` implies (`forSchema`). Each argument is a `Ref`,
+laid over the one `schema` implies (`forSchema`). Each argument is a `Ref`,
 plain data or `null`/`undefined` (what `Registry.catalog()` lists as
 `config` and `meta` fits); what is not a map is skipped, as reading the
 key by hand skips it. A `Value` the caller closes, or `null` when the
