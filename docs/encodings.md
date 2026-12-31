@@ -802,8 +802,26 @@ not mark an address no secret is sent to.
 every destination puts `x-destination: true` on the whole object, in its own
 copy of the schema. Everything in the object then counts: a field with no
 mark, and a key the schema does not declare. The cause named is the object's
-own path, empty text for the whole document. A secret typed new is a change
-of the object too, so the others left in it are asked for again.
+own path, empty text for the whole document.
+
+**What a marked record or list compares.** Its content, at every depth, with
+the secrets in it set aside, wherever the mark is:
+
+- What the schema marks secret and what it marks `x-secret-name` is no part of
+  it: typed new, given for the first time or taken out, it leaves the other
+  secrets where they are. A name that changed is its own cause, and a secret
+  that is marked `x-destination` itself decides by its own mark.
+- A declared key left out, one holding nothing and one holding its `default`
+  are the same, as [a list entry's content](#a-list-entrys-name) reads them,
+  so a form that writes every default back changes nothing. A marked record or
+  list that is left out is the same as one that says nothing more; an optional
+  one, or a null, is no destination.
+- A key the schema does not declare is part of it. A placeholder put back
+  there equals what was stored.
+- Where the schema does not tell what is in a part, that part is compared
+  whole, secrets included: an `anyOf` whose accepting arms would hide
+  different parts, a value no arm takes, a list or a map where a scalar is
+  named. An `anyOf` value that other arms take than before is a change.
 
 **What `"origin"` compares.** The scheme and the host without regard to
 letter case, the user part and the port as written. A default port written

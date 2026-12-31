@@ -349,6 +349,7 @@ pub const X_SENSITIVE: &str = "x-sensitive";
 /// The value decides who receives the secrets beside it: an address, a
 /// host, a port, a peer's id, a certificate authority, TLS on or off.
 /// `true`, where any change of the value counts, or [`DESTINATION_ORIGIN`].
+/// On a record or a list, any change in it but one of its secrets.
 ///
 /// [`unredact`](super::unredact) refuses to put a stored secret back when a
 /// destination that binds it changed, and

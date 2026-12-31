@@ -451,8 +451,9 @@ impl Redactor<'_> {
 /// binds the nearest entry above that holds one. A placeholder bound by a
 /// destination that changed, appeared or was taken out is refused: the
 /// secret is typed again, or the destination put back. A destination left
-/// out is its schema's `default`. `docs/encodings.md` states the rule for
-/// every language.
+/// out is its schema's `default`. A record or a list marked so is compared
+/// without the secrets in it, a default written back being no change.
+/// `docs/encodings.md` states the rule for every language.
 ///
 /// `redact` then `unredact` with the form unchanged returns `stored`
 /// exactly. A `$ref` hides what it points to as it does for [`redact`]:

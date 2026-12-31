@@ -105,7 +105,10 @@ write now.
   `unredact` then pairs the list by it and not by content. `x-secret-name`
   (`#[schema(secret_name)]`) marks the name of a secret kept elsewhere.
   `schema::destinations_changed` (C `guatiao_schema_destinations_changed`)
-  is the comparison alone. The rule is in `docs/encodings.md`, its vectors
+  is the comparison alone. A marked record or list is compared by its content
+  with the secrets in it set aside: a secret typed new or taken out, or a
+  default written back, is no change of it, and a key the schema does not
+  declare is one. The rule is in `docs/encodings.md`, its vectors
   in `crates/guatiao/tests/vectors/destinations.json`. A schema with none of
   the marks behaves as before. Each language raises a refusal as an error of
   its own holding the whole list (`SecretsRefused` in Python, Node, Dart, Go

@@ -25,6 +25,9 @@
 //! 2. Then, when exactly one stored and one submitted element are left and
 //!    both stand at one place, they pair.
 //! 3. Everything else pairs with nothing.
+//!
+//! A record or a list marked `x-destination` is compared by the same reading
+//! ([`same_record`]), with no secret in it and every undeclared key.
 
 #![forbid(unsafe_code)]
 
@@ -32,9 +35,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::destinations::{arms_of, default_of, has_content};
+use super::destinations::{arms_of, default_of, has_content, is_private, redacted_alike};
 use super::read::{Kind, prefix_items};
-use super::redact::{chosen_arm, marks_flag, marks_secret, redact_node, undeclared};
+use super::redact::{chosen_arm, is_container, marks_flag, marks_secret, redact_node, undeclared};
 use super::validate::accepts;
 use super::vocab;
 use crate::value::alloc::Alloc;
@@ -190,7 +193,7 @@ fn by_content(
     placeholder: &str,
 ) -> Result<Vec<Option<usize>>, ValueError> {
     let content = Content {
-        placeholder,
+        made: Made::Pairing(placeholder),
         alloc: Alloc::wiping(),
     };
     let shown = |element| redact_node(items, element, placeholder, content.alloc);
@@ -237,6 +240,40 @@ fn by_content(
     Ok(pair)
 }
 
+/// Whether two versions of what `schema` marks as a destination, a record or
+/// a list, are the same with the secrets in them set aside; `None` is one
+/// left out. `false` when what `schema` describes is itself a secret.
+pub(super) fn same_record(
+    schema: &Value,
+    now: Option<&Value>,
+    was: Option<&Value>,
+) -> Result<bool, ValueError> {
+    let content = Content {
+        made: Made::Comparing,
+        alloc: Alloc::wiping(),
+    };
+    let read = |value| content.node(schema, value, value, 0);
+    Ok(match (now, was) {
+        (Some(now), Some(was)) => {
+            matches!((read(now)?, read(was)?), (Some(now), Some(was)) if now == was)
+        }
+        (Some(one), None) | (None, Some(one)) => read(one)?.is_some_and(|c| !has_content(&c)),
+        (None, None) => true,
+    })
+}
+
+/// What a content is made for.
+#[derive(Clone, Copy)]
+enum Made<'p> {
+    /// Pairing the elements of a list. A secret stands in it as this
+    /// placeholder, and an undeclared key is no part of it.
+    Pairing(&'p str),
+    /// Comparing two versions of a marked record. No secret and no secret's
+    /// name is part of it, every undeclared key is, and what the schema does
+    /// not settle is there whole.
+    Comparing,
+}
+
 /// What becomes of one key of a map in a content.
 enum Entry<'s> {
     /// A declared field, left out when it says nothing.
@@ -245,41 +282,48 @@ enum Entry<'s> {
     Data(&'s Value),
     /// A variant's discriminant.
     Tag,
-    /// Not declared: no part of the content.
+    /// Not declared: part of the content only when [`Made::Comparing`].
     Undeclared,
 }
 
-/// Builds what an element is compared by.
+/// Builds what an element or a marked record is compared by.
 ///
 /// Every step reads two values: `shown`, what the content is made of, and
 /// `given`, the same place as its holder wrote it, which says whether
 /// anything is there. `redact` shows a placeholder for a secret written as
-/// empty text, so the two differ for a submitted element.
+/// empty text, so the two differ for a submitted element. They are one value
+/// for a marked record.
 struct Content<'p> {
-    placeholder: &'p str,
+    made: Made<'p>,
     alloc: Alloc,
 }
 
 impl Content<'_> {
     fn bytes(&self, schema: &Value, shown: &Value, given: &Value) -> Result<Vec<u8>, ValueError> {
-        to_bytes_exact(&self.node(schema, shown, given, 0)?)
+        let content = self.node(schema, shown, given, 0)?;
+        to_bytes_exact(&content.unwrap_or_else(Value::null))
     }
 
+    /// `None` for what is no part of the content: a secret, or its name, of a
+    /// marked record.
     fn node(
         &self,
         schema: &Value,
         shown: &Value,
         given: &Value,
         depth: u32,
-    ) -> Result<Value, ValueError> {
+    ) -> Result<Option<Value>, ValueError> {
         if depth >= MAX_DEPTH {
             return Err(ValueError::TooDeep);
         }
+        if matches!(self.made, Made::Comparing) && is_private(schema, depth) {
+            return Ok(None);
+        }
         if marks_secret(schema, depth) {
-            return self.sorted(shown, depth);
+            return self.sorted(shown, depth).map(Some);
         }
         let kind = Kind::read(Some(schema));
-        match kind {
+        let content = match kind {
             Kind::List { items, .. } => self.list(shown, given, |_| Some(items), depth),
             Kind::Tuple(owner) => {
                 let positions = prefix_items(owner);
@@ -310,17 +354,53 @@ impl Content<'_> {
                     }
                 })
             }
-            Kind::Union(any_of) => match arms_of(any_of).iter().find(|a| accepts(a, shown)) {
-                Some(arm) => self.node(arm, shown, given, depth + 1),
-                None => self.sorted(shown, depth),
-            },
+            Kind::Union(any_of) => return self.union(arms_of(any_of), shown, given, depth),
             _ => self.sorted(shown, depth),
+        };
+        content.map(Some)
+    }
+
+    fn union(
+        &self,
+        arms: &[Value],
+        shown: &Value,
+        given: &Value,
+        depth: u32,
+    ) -> Result<Option<Value>, ValueError> {
+        if matches!(self.made, Made::Pairing(_)) {
+            return match arms.iter().find(|a| accepts(a, shown)) {
+                Some(arm) => self.node(arm, shown, given, depth + 1),
+                None => self.sorted(shown, depth).map(Some),
+            };
         }
+        let accepting = || arms.iter().enumerate().filter(|(_, a)| accepts(a, shown));
+        if accepting().any(|(_, arm)| is_private(arm, depth + 1)) {
+            return Ok(None);
+        }
+        let taking: Vec<&Value> = accepting().map(|(_, arm)| arm).collect();
+        // Two arms may give one content to two values, each leaving out a
+        // default of its own, so the content names every arm it is read by.
+        let mut out = List::new_in(self.alloc);
+        if taking.is_empty() || !redacted_alike(&taking, shown)? {
+            out.push_in(Value::null(), self.alloc)?;
+            out.push_in(self.sorted(shown, depth + 1)?, self.alloc)?;
+            return Ok(Some(out.into()));
+        }
+        for (i, arm) in accepting() {
+            let Some(content) = self.node(arm, shown, given, depth + 1)? else {
+                return Ok(None);
+            };
+            out.push_in(i as i64, self.alloc)?;
+            out.push_in(content, self.alloc)?;
+        }
+        Ok(Some(out.into()))
     }
 
     /// Whether a declared field holding `given` is the same as one left out.
     fn says_nothing(&self, schema: &Value, given: &Value, depth: u32) -> Result<bool, ValueError> {
-        if TryAsRef::<str>::try_as_ref(given) == Some(self.placeholder) {
+        if let Made::Pairing(placeholder) = self.made
+            && TryAsRef::<str>::try_as_ref(given) == Some(placeholder)
+        {
             return Ok(false);
         }
         if !has_content(given) {
@@ -353,9 +433,11 @@ impl Content<'_> {
             let written = written.get(i).unwrap_or(element);
             let element = match items(i) {
                 Some(schema) => self.node(schema, element, written, depth + 1)?,
-                None => self.sorted(element, depth + 1)?,
+                None => Some(self.sorted(element, depth + 1)?),
             };
-            out.push_in(element, self.alloc)?;
+            if let Some(element) = element {
+                out.push_in(element, self.alloc)?;
+            }
         }
         Ok(out.into())
     }
@@ -379,22 +461,22 @@ impl Content<'_> {
         for (key, value) in keys {
             let written = written.get(key).unwrap_or(value);
             let child = match entry(key) {
-                Entry::Undeclared => continue,
-                Entry::Tag => self.sorted(value, depth + 1)?,
+                Entry::Undeclared if matches!(self.made, Made::Pairing(_)) => continue,
+                Entry::Undeclared | Entry::Tag => Some(self.sorted(value, depth + 1)?),
                 Entry::Data(schema) => self.node(schema, value, written, depth + 1)?,
                 Entry::Field(schema) => {
                     if self.says_nothing(schema, written, depth + 1)? {
                         continue;
                     }
-                    let child = self.node(schema, value, written, depth + 1)?;
-                    // A record of nothing but defaults is one left out.
-                    if TryAsRef::<Map>::try_as_ref(&child).is_some_and(Map::is_empty) {
-                        continue;
-                    }
-                    child
+                    // A record of nothing but defaults is one left out, and
+                    // so is a list of nothing but secrets set aside.
+                    self.node(schema, value, written, depth + 1)?
+                        .filter(|child| !is_container(child) || has_content(child))
                 }
             };
-            out.set_in(key, child, self.alloc)?;
+            if let Some(child) = child {
+                out.set_in(key, child, self.alloc)?;
+            }
         }
         Ok(out.into())
     }

@@ -1443,7 +1443,11 @@ above that holds one. Holding is read off the submitted value: not null, not
 empty, a placeholder only where `stored` holds something. A destination left
 out is its schema's `default`. It changed when it did not bind the secret in
 `stored`, or had another value; taken out of an entry that stays, it changed
-too. A secret typed new is always taken. `destinations_changed` lists every
+too. A record or a list marked so is compared by content: the secrets and the
+`x-secret-name`s in it are set aside, a declared key left out, holding nothing
+or holding its default is the same, an undeclared key counts, and a part the
+schema does not settle (a union whose arms hide differently, a value no arm
+takes) is compared whole. A secret typed new is always taken. `destinations_changed` lists every
 held secret a changed destination binds (typed new included), every
 `x-secret-name` bound or changed, and every placeholder nothing is stored
 for: empty, `unredact` refuses nothing. From C,

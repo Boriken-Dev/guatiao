@@ -22,7 +22,9 @@
 //!
 //! A destination that binds a secret in the submitted value and did not in
 //! the stored one, or did with another value, is a change. So is one the
-//! stored entry had and the submitted entry has not.
+//! stored entry had and the submitted entry has not. A record or a list that
+//! is a destination has another value when its content differs, the secrets in
+//! it set aside.
 
 #![forbid(unsafe_code)]
 
@@ -30,7 +32,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use super::pairing::names;
+use super::pairing::{names, same_record};
 use super::read::{Destination, Kind, SchemaRef, is_nullable, peel_once, prefix_items};
 use super::redact::{
     Part, Restored, chosen_arm, declared_part, destination_of, is_container, marks_flag,
@@ -265,8 +267,11 @@ struct Secret {
 struct Marked<'v> {
     order: usize,
     at: String,
-    value: &'v Value,
+    /// `None` for a record or a list left out.
+    value: Option<&'v Value>,
     counts: Destination,
+    /// Each schema that marks the place: several arms of a union may.
+    schemas: Vec<&'v Value>,
 }
 
 #[derive(Default)]
@@ -384,7 +389,13 @@ impl<'v> Tree<'v> {
         }
     }
 
-    fn destination(&mut self, place: &Place, value: &'v Value, counts: Destination) {
+    fn destination(
+        &mut self,
+        place: &Place,
+        value: Option<&'v Value>,
+        counts: Destination,
+        schema: &'v Value,
+    ) {
         let order = self.next();
         self.entries[place.entry]
             .destinations
@@ -393,12 +404,14 @@ impl<'v> Tree<'v> {
                 if counts == Destination::Any {
                     d.counts = counts;
                 }
+                d.schemas.push(schema);
             })
             .or_insert_with(|| Marked {
                 order,
                 at: place.at.clone(),
                 value,
                 counts,
+                schemas: Vec::from([schema]),
             });
     }
 
@@ -439,7 +452,7 @@ impl<'v> Tree<'v> {
         if let Some(counts) = destination_of(schema, depth)
             && !is_nothing(value)
         {
-            self.destination(place, value, counts);
+            self.destination(place, Some(value), counts, schema);
         }
         // What was put back is a secret, whatever this arm says of it.
         let put_back = reading == Reading::Whole
@@ -671,7 +684,17 @@ impl<'v> Tree<'v> {
             return self.node(schema, default, place, Reading::Default, depth);
         }
         let kind = Kind::read(Some(schema));
-        if matches!(kind, Kind::Map(_)) && !is_nullable(schema) {
+        if is_nullable(schema) {
+            return Ok(());
+        }
+        if matches!(
+            kind,
+            Kind::Map(_) | Kind::MapOf(_) | Kind::List { .. } | Kind::Tuple(_)
+        ) && let Some(counts) = destination_of(schema, depth)
+        {
+            self.destination(place, None, counts, schema);
+        }
+        if matches!(kind, Kind::Map(_)) {
             for field in kind.fields() {
                 self.absent(field.as_value(), &place.field(field.key()), depth + 1)?;
             }
@@ -691,12 +714,16 @@ fn marks_only(reading: Reading) -> Reading {
 /// and so belongs to the entry holding it. One that is a destination as
 /// well stays an entry: it decides for itself alone.
 fn is_bare(schema: &Value, depth: u32) -> bool {
-    (marks_secret(schema, depth) || marks_flag(schema, vocab::X_SECRET_NAME, depth))
-        && destination_of(schema, depth).is_none()
+    is_private(schema, depth) && destination_of(schema, depth).is_none()
+}
+
+/// Whether what `schema` describes is a secret or the name of one.
+pub(super) fn is_private(schema: &Value, depth: u32) -> bool {
+    marks_secret(schema, depth) || marks_flag(schema, vocab::X_SECRET_NAME, depth)
 }
 
 /// Whether every arm hides the same parts of `value`.
-fn redacted_alike(arms: &[&Value], value: &Value) -> Result<bool, ValueError> {
+pub(super) fn redacted_alike(arms: &[&Value], value: &Value) -> Result<bool, ValueError> {
     let [first, rest @ ..] = arms else {
         return Ok(true);
     };
@@ -751,13 +778,15 @@ impl Causes {
 }
 
 /// The destinations of `entry` that differ from those of its counterpart
-/// `was`, all of them when it has none.
-fn differing(entry: &Entry<'_>, was: Option<&Entry<'_>>) -> Causes {
+/// `was`, all of them when it has none. One left out differs from nothing
+/// but one that says something.
+fn differing(entry: &Entry<'_>, was: Option<&Entry<'_>>) -> Result<Causes, ValueError> {
     let mut out = Vec::new();
     for (within, now) in &entry.destinations {
-        let same = was
-            .and_then(|w| w.destinations.get(within))
-            .is_some_and(|w| unchanged(now.counts, now.value, w.value));
+        let same = match was.and_then(|w| w.destinations.get(within)) {
+            Some(was) => unchanged(now, was)?,
+            None => now.value.is_none(),
+        };
         if !same {
             out.push(Cause {
                 gone: false,
@@ -767,7 +796,7 @@ fn differing(entry: &Entry<'_>, was: Option<&Entry<'_>>) -> Causes {
         }
     }
     for (within, old) in was.into_iter().flat_map(|w| &w.destinations) {
-        if !entry.destinations.contains_key(within) {
+        if old.value.is_some() && !entry.destinations.contains_key(within) {
             let at = within.iter().fold(entry.at.clone(), |at, step| match step {
                 Step::Key(key) => field_at(&at, key),
                 Step::Arm(_) => at,
@@ -781,7 +810,7 @@ fn differing(entry: &Entry<'_>, was: Option<&Entry<'_>>) -> Causes {
     }
     let mut causes = Causes::default();
     causes.add(&Causes(out));
-    causes
+    Ok(causes)
 }
 
 /// Every secret of the submitted value (as restored) that a changed
@@ -812,7 +841,7 @@ pub(super) fn changes(
     // above, then those below that fall back to it.
     let mut binding: Vec<Causes> = Vec::with_capacity(now.len());
     for (i, entry) in now.iter().enumerate() {
-        let mut causes = differing(entry, stored_of(i));
+        let mut causes = differing(entry, stored_of(i))?;
         if entry.link.is_some() {
             causes.add(&binding[entry.parent]);
         }
@@ -822,8 +851,8 @@ pub(super) fn changes(
         if entry.holds || entry.link.is_none() {
             continue;
         }
-        let moved = differing(entry, stored_of(i));
-        let new = differing(entry, None);
+        let moved = differing(entry, stored_of(i))?;
+        let new = differing(entry, None)?;
         // Whether the stored entry fell back this far too.
         let mut reached = stored_of(i).is_some_and(|w| !w.holds);
         let mut above = entry.parent;
@@ -869,16 +898,26 @@ pub(super) fn changes(
 
 // --- comparing two destinations --------------------------------------------
 
-fn unchanged(counts: Destination, now: &Value, was: &Value) -> bool {
-    // A page or a format may hand a map back with its keys in another order.
-    if now.same_pairs(was) {
-        return true;
+fn unchanged(now: &Marked<'_>, was: &Marked<'_>) -> Result<bool, ValueError> {
+    if let (Some(ours), Some(theirs)) = (now.value, was.value) {
+        // A page or a format may hand a map back with its keys in another
+        // order.
+        if ours.same_pairs(theirs) {
+            return Ok(true);
+        }
+        if !is_container(ours) || !is_container(theirs) {
+            let origin = |v| TryAsRef::<str>::try_as_ref(v).and_then(origin);
+            return Ok(now.counts == Destination::Origin
+                && origin(ours).is_some_and(|ours| Some(ours) == origin(theirs)));
+        }
     }
-    if counts == Destination::Any {
-        return false;
+    // Every schema that marks either has to call them the same.
+    for schema in now.schemas.iter().chain(&was.schemas) {
+        if !same_record(schema, now.value, was.value)? {
+            return Ok(false);
+        }
     }
-    let origin = |v| TryAsRef::<str>::try_as_ref(v).and_then(origin);
-    matches!((origin(now), origin(was)), (Some(now), Some(was)) if now == was)
+    Ok(true)
 }
 
 /// The scheme, the user part, and the host with its port of an absolute

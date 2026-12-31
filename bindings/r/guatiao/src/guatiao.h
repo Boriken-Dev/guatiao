@@ -3312,8 +3312,9 @@ guatiao_status guatiao_schema_redact(const struct guatiao_value *schema,
  A field marked `x-destination` binds the secrets of its entry (the whole
  document, a list's element, an open map's value) and of the entries
  below; an entry holding no secret binds the nearest above that holds
- one. `true` counts any change of the value, `"origin"` on a field of
- `format: "uri"` a change of scheme, user, host or port. A placeholder
+ one. `true` counts any change of the value (of a record or a list, any
+ but a change of its secrets), `"origin"` on a field of `format: "uri"` a
+ change of scheme, user, host or port. A placeholder
  bound by a destination that changed, appeared or was taken out is
  refused. A secret typed new is always taken. `docs/encodings.md` states
  the whole rule.

@@ -3728,7 +3728,7 @@
       "value": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"}
     },
     {
-      "name": "a mark on a whole record: a secret typed new is a change to the others",
+      "name": "a mark on a whole record: a secret typed new leaves the others theirs",
       "schema": {
         "properties": {
           "key": {"type": "string", "x-sensitive": true},
@@ -3741,8 +3741,535 @@
       "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
       "submitted": {"extra": 1, "key": "s3cret-9", "note": "n", "token": "***"},
       "placeholder": "***",
-      "changed": [{"key": "extra", "by": ""}, {"key": "key", "by": ""}, {"key": "token", "by": ""}],
+      "changed": [],
+      "value": {"extra": 1, "key": "s3cret-9", "note": "n", "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a secret taken out leaves the others theirs",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
+      "submitted": {"extra": 1, "note": "n", "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"extra": 1, "note": "n", "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a secret given for the first time leaves the others theirs",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"note": "n", "token": "s3cret-2"},
+      "submitted": {"key": "s3cret-9", "note": "n", "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-9", "note": "n", "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a key the schema does not declare is added",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"key": "s3cret-1", "note": "n"},
+      "submitted": {"extra": 1, "key": "***", "note": "n"},
+      "placeholder": "***",
+      "changed": [{"key": "extra", "by": ""}, {"key": "key", "by": ""}],
+      "refused": [{"key": "key", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a key the schema does not declare is taken out",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n"},
+      "submitted": {"key": "***", "note": "n"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": ""}],
+      "refused": [{"key": "key", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a default written back, an empty text and a record of defaults are no change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "port": {"default": 25, "type": "integer"},
+          "tls": {
+            "properties": {"on": {"default": true, "type": "boolean"}},
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"key": "s3cret-1"},
+      "submitted": {"key": "***", "note": "", "port": 25, "tls": {"on": true}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"key": "s3cret-1", "note": "", "port": 25, "tls": {"on": true}}
+    },
+    {
+      "name": "a mark on a whole record: another value than the default is a change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "port": {"default": 25, "type": "integer"},
+          "tls": {
+            "properties": {"on": {"default": true, "type": "boolean"}},
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"key": "s3cret-1"},
+      "submitted": {"key": "***", "port": 26},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": ""}],
+      "refused": [{"key": "key", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: secrets typed and taken out in a record and in lists inside it",
+      "schema": {
+        "properties": {
+          "keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "server": {
+            "properties": {"host": {"type": "string"}, "password": {"type": "string", "x-sensitive": true}},
+            "type": "object"
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"keys": ["s3cret-1", "s3cret-2"], "relays": [{"key": "s3cret-3", "url": "a"}], "server": {"host": "h", "password": "s3cret-4"}, "token": "s3cret-5"},
+      "submitted": {"keys": ["s3cret-9"], "relays": [{"key": "s3cret-8", "url": "a"}], "server": {"host": "h"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"keys": ["s3cret-9"], "relays": [{"key": "s3cret-8", "url": "a"}], "server": {"host": "h"}, "token": "s3cret-5"}
+    },
+    {
+      "name": "a mark on a whole record: a field of a record inside it is a change",
+      "schema": {
+        "properties": {
+          "keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "server": {
+            "properties": {"host": {"type": "string"}, "password": {"type": "string", "x-sensitive": true}},
+            "type": "object"
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"relays": [{"key": "s3cret-3", "url": "a"}], "server": {"host": "h", "password": "s3cret-4"}, "token": "s3cret-5"},
+      "submitted": {"relays": [{"key": "***", "url": "a"}], "server": {"host": "i", "password": "***"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a field of a list's element inside it is a change",
+      "schema": {
+        "properties": {
+          "keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "server": {
+            "properties": {"host": {"type": "string"}, "password": {"type": "string", "x-sensitive": true}},
+            "type": "object"
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"relays": [{"key": "s3cret-3", "url": "a"}], "server": {"host": "h", "password": "s3cret-4"}, "token": "s3cret-5"},
+      "submitted": {"relays": [{"key": "***", "url": "b"}], "server": {"host": "h", "password": "***"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: an element added to a list inside it is a change",
+      "schema": {
+        "properties": {
+          "keys": {"items": {"type": "string", "x-sensitive": true}, "type": "array"},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "server": {
+            "properties": {"host": {"type": "string"}, "password": {"type": "string", "x-sensitive": true}},
+            "type": "object"
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"relays": [{"key": "s3cret-3", "url": "a"}], "server": {"host": "h", "password": "s3cret-4"}, "token": "s3cret-5"},
+      "submitted": {"relays": [{"key": "***", "url": "a"}, {"url": "b"}], "server": {"host": "h", "password": "***"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "relays[0].key", "by": ""}, {"key": "server.password", "by": ""}, {"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a secret's name that changed is its own cause alone",
+      "schema": {
+        "properties": {"key": {"type": "string", "x-sensitive": true}, "ref": {"type": "string", "x-secret-name": true}},
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"key": "s3cret-1", "ref": "one"},
+      "submitted": {"key": "***", "ref": "two"},
+      "placeholder": "***",
+      "changed": [{"key": "ref", "by": "ref"}],
+      "value": {"key": "s3cret-1", "ref": "two"}
+    },
+    {
+      "name": "a mark on a whole record: a secret that is a destination itself binds the others",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "url": {"type": "string", "x-destination": true, "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"key": "s3cret-1", "url": "s3cret-2"},
+      "submitted": {"key": "***", "url": "s3cret-9"},
+      "placeholder": "***",
+      "changed": [{"key": "key", "by": "url"}],
+      "refused": [{"key": "key", "by": "url"}]
+    },
+    {
+      "name": "a mark on a whole record: a union whose arms hide different parts, given back",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "properties": {"a": {"type": "string", "x-sensitive": true}, "b": {"type": "string"}},
+                "type": "object"
+              },
+              {
+                "properties": {"a": {"type": "string"}, "b": {"type": "string", "x-sensitive": true}},
+                "type": "object"
+              }
+            ]
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"auth": {"a": "s3cret-1", "b": "x"}, "token": "s3cret-2"},
+      "submitted": {"auth": "***", "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"auth": {"a": "s3cret-1", "b": "x"}, "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a union whose arms hide different parts is compared whole",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "properties": {"a": {"type": "string", "x-sensitive": true}, "b": {"type": "string"}},
+                "type": "object"
+              },
+              {
+                "properties": {"a": {"type": "string"}, "b": {"type": "string", "x-sensitive": true}},
+                "type": "object"
+              }
+            ]
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"auth": {"a": "s3cret-1", "b": "x"}, "token": "s3cret-2"},
+      "submitted": {"auth": {"a": "s3cret-9", "b": "x"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "auth", "by": ""}, {"key": "token", "by": ""}],
       "refused": [{"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a secret typed new in the one arm of a union that takes the value",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {"password": {"type": "string", "x-sensitive": true}, "user": {"type": "string"}},
+                "required": ["user"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {"pin": {"type": "string", "x-sensitive": true}},
+                "required": ["pin"],
+                "type": "object"
+              }
+            ]
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"auth": {"password": "s3cret-1", "user": "u"}, "token": "s3cret-2"},
+      "submitted": {"auth": {"password": "s3cret-9", "user": "u"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"auth": {"password": "s3cret-9", "user": "u"}, "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a value no arm of a union takes is compared whole",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {"password": {"type": "string", "x-sensitive": true}, "user": {"type": "string"}},
+                "required": ["user"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {"pin": {"type": "string", "x-sensitive": true}},
+                "required": ["pin"],
+                "type": "object"
+              }
+            ]
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"auth": {"password": "s3cret-1"}, "token": "s3cret-2"},
+      "submitted": {"auth": {"password": "s3cret-9"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "auth", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a value another arm of a union takes is a change, each its arm's default",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "properties": {"mode": {"default": "a", "enum": ["a"], "type": "string"}},
+                "type": "object"
+              },
+              {
+                "properties": {"mode": {"default": "b", "enum": ["b"], "type": "string"}},
+                "type": "object"
+              }
+            ]
+          },
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"auth": {"mode": "a"}, "token": "s3cret-2"},
+      "submitted": {"auth": {"mode": "b"}, "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "token", "by": ""}],
+      "refused": [{"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a record in the document: a secret typed new and a default written back",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "server": {
+            "properties": {
+              "host": {"type": "string"},
+              "key": {"type": "string", "x-sensitive": true},
+              "port": {"default": 25, "type": "integer"}
+            },
+            "type": "object",
+            "x-destination": true
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "server": {"host": "h", "key": "s3cret-2"}},
+      "submitted": {"password": "***", "server": {"host": "h", "key": "s3cret-9", "port": 25}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1", "server": {"host": "h", "key": "s3cret-9", "port": 25}}
+    },
+    {
+      "name": "a mark on a record in the document: left out and written with its defaults",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "server": {
+            "properties": {
+              "host": {"type": "string"},
+              "key": {"type": "string", "x-sensitive": true},
+              "port": {"default": 25, "type": "integer"}
+            },
+            "type": "object",
+            "x-destination": true
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1"},
+      "submitted": {"password": "***", "server": {"port": 25}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"password": "s3cret-1", "server": {"port": 25}}
+    },
+    {
+      "name": "a mark on a record in the document: left out and written with a host",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "server": {
+            "properties": {
+              "host": {"type": "string"},
+              "key": {"type": "string", "x-sensitive": true},
+              "port": {"default": 25, "type": "integer"}
+            },
+            "type": "object",
+            "x-destination": true
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1"},
+      "submitted": {"password": "***", "server": {"host": "h"}},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "server"}],
+      "refused": [{"key": "password", "by": "server"}]
+    },
+    {
+      "name": "a mark on an optional record: written where there was none is a change",
+      "schema": {
+        "properties": {
+          "password": {"type": "string", "x-sensitive": true},
+          "server": {
+            "anyOf": [
+              {
+                "properties": {"port": {"default": 25, "type": "integer"}},
+                "type": "object",
+                "x-destination": true
+              },
+              {"type": "null"}
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"password": "s3cret-1", "server": null},
+      "submitted": {"password": "***", "server": {"port": 25}},
+      "placeholder": "***",
+      "changed": [{"key": "password", "by": "server"}],
+      "refused": [{"key": "password", "by": "server"}]
+    },
+    {
+      "name": "a mark on a list: a secret typed new in an element is no change",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array",
+            "x-destination": true
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-1", "relays": [{"key": "s3cret-2", "url": "a"}]},
+      "submitted": {"api_key": "***", "relays": [{"key": "s3cret-9", "url": "a"}]},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"api_key": "s3cret-1", "relays": [{"key": "s3cret-9", "url": "a"}]}
+    },
+    {
+      "name": "a mark on a list: a field of an element is a change",
+      "schema": {
+        "properties": {
+          "api_key": {"type": "string", "x-sensitive": true},
+          "relays": {
+            "items": {
+              "properties": {"key": {"type": "string", "x-sensitive": true}, "url": {"type": "string"}},
+              "type": "object"
+            },
+            "type": "array",
+            "x-destination": true
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"api_key": "s3cret-1", "relays": [{"key": "s3cret-2", "url": "a"}]},
+      "submitted": {"api_key": "***", "relays": [{"key": "***", "url": "b"}]},
+      "placeholder": "***",
+      "changed": [{"key": "api_key", "by": "relays"}, {"key": "relays[0].key", "by": "relays"}],
+      "refused": [{"key": "api_key", "by": "relays"}, {"key": "relays[0].key", "by": "relays"}]
     }
   ]
 }
