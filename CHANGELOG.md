@@ -123,7 +123,10 @@ write now.
 - `schema::secret_places` (C `guatiao_schema_secret_places`): where the secrets
   of a value stand, each place `redact` replaces with its path and whether the
   schema marks it or nothing describes it, for a host that keeps secrets apart
-  from its settings. The encoding is in `docs/encodings.md`, its vectors in
+  from its settings. Every binding that has `destinations_changed` has it too,
+  spelled its own way: Python, Dart (on the VM and the web), Node, Go, Julia,
+  R, MATLAB and Octave, Fortran and C++. The encoding is in
+  `docs/encodings.md`, its vectors in
   `crates/guatiao/tests/vectors/secret_places.json`.
 - `dart run guatiao_intake:web` builds the WebAssembly module a page draws
   forms with into the application's `web/` folder, or says what is missing.

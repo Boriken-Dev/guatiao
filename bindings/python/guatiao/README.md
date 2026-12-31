@@ -308,7 +308,7 @@ provider's own words when it gave any.
 
 | Module | Purpose |
 | --- | --- |
-| `guatiao` | `Value`, `Ref`, `Map`, `List`, `ABSENT`, `Registry`, `Instance`, `redact`, the error classes |
+| `guatiao` | `Value`, `Ref`, `Map`, `List`, `ABSENT`, `Registry`, `Instance`, `redact`, `secret_places`, the error classes |
 | `guatiao.wire` | channel frames (`announce`, `send`, `close`) and a `Receiver` checking each value against its channel's schema |
 | `guatiao.time` | dates, times, instants and exact lengths as `datetime` types; `Span`; `normalize` |
 | `guatiao.registry` | the plugin host: load, scan, list, rank, configure, instantiate |

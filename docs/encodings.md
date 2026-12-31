@@ -742,9 +742,13 @@ values honours it.
 
 A host that keeps secrets apart from its settings takes each one out when the
 settings are saved and puts it back when they are used.
-`guatiao_schema_secret_places` in C and `schema::secret_places` in Rust answer
+`guatiao_schema_secret_places` in C, `schema::secret_places` in Rust,
+`secret_places` in Python, Julia and R, `secretPlaces` in Dart and Node,
+`SecretPlaces` in Go, `guatiao.secret_places` in MATLAB and Octave,
+`guatiao::secret_places` in C++ and `guatiao_secret_places` in Fortran answer
 where they are: every place redaction replaces, and no other, in the document's
-order, as a list of maps.
+order. In C it is a list of maps, which each language reads into a type of its
+own holding the same two.
 
 ```json
 [{"key": "relays[0].key", "declared": true}, {"key": "extra", "declared": false}]
