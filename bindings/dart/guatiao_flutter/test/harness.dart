@@ -83,3 +83,95 @@ Future<FormModel> show(
 Finder field(String path) => find.byKey(Key('form-field-$path'));
 Finder textIn(String path) =>
     find.descendant(of: field(path), matching: find.byType(EditableText));
+
+/// Every text the tree of widgets holds, and every one of the semantics.
+Set<String> shownTexts(WidgetTester tester) {
+  final out = <String>{};
+  void add(String? text) {
+    if (text != null && text.isNotEmpty) out.add(text);
+  }
+
+  for (final element
+      in find.byWidgetPredicate((_) => true, skipOffstage: false).evaluate()) {
+    switch (element.widget) {
+      case Text(:final data, :final textSpan):
+        add(data);
+        add(textSpan?.toPlainText());
+      case RichText(:final text):
+        add(text.toPlainText(includeSemanticsLabels: false));
+      case Tooltip(:final message):
+        add(message);
+      case IconButton(:final tooltip):
+        add(tooltip);
+      case InputChip(:final tooltip, :final deleteButtonTooltipMessage):
+        add(tooltip);
+        add(deleteButtonTooltipMessage);
+      case ActionChip(:final tooltip):
+        add(tooltip);
+      case InputDecorator(:final decoration):
+        add(decoration.labelText);
+        add(decoration.helperText);
+        add(decoration.hintText);
+        add(decoration.errorText);
+        add(decoration.suffixText);
+      case EditableText(:final controller, :final obscureText):
+        if (!obscureText) add(controller.text);
+    }
+  }
+  for (final node in find.semantics.byPredicate((_) => true).evaluate()) {
+    final data = node.getSemanticsData();
+    add(data.label);
+    add(data.value);
+    add(data.hint);
+    add(data.tooltip);
+    add(data.increasedValue);
+    add(data.decreasedValue);
+  }
+  return out;
+}
+
+/// The texts of [texts] with a letter outside a mark, the framework's own
+/// words ([theirs]) aside.
+List<String> unmarked(Set<String> texts, Set<String> theirs) {
+  final mark = RegExp('«[^«»]*»');
+  final letter = RegExp(r'\p{L}', unicode: true);
+  return [
+    for (final text in texts)
+      if (() {
+        var left = text;
+        // Longest first: one of them is another's beginning.
+        for (final own in [
+          ...theirs,
+        ]..sort((a, b) => b.length.compareTo(a.length))) {
+          left = left.replaceAll(own, '');
+        }
+        while (mark.hasMatch(left)) {
+          left = left.replaceAll(mark, '');
+        }
+        return letter.hasMatch(left);
+      }())
+        text,
+  ];
+}
+
+/// What the framework itself says around a form.
+Set<String> frameworkTexts(WidgetTester tester) {
+  final localizations = MaterialLocalizations.of(
+    tester.element(find.byType(IntakeFormView).first),
+  );
+  return {
+    localizations.collapsedIconTapHint,
+    localizations.expandedIconTapHint,
+    localizations.collapsedHint,
+    localizations.expandedHint,
+    localizations.expansionTileCollapsedHint,
+    localizations.expansionTileExpandedHint,
+    localizations.expansionTileCollapsedTapHint,
+    localizations.expansionTileExpandedTapHint,
+    localizations.modalBarrierDismissLabel,
+    localizations.menuDismissLabel,
+    localizations.popupMenuLabel,
+    localizations.dialogLabel,
+    localizations.alertDialogLabel,
+  };
+}

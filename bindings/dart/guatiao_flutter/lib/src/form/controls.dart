@@ -229,9 +229,54 @@ class _Greyed extends StatelessWidget {
 }
 
 /// One entry of a dropdown's menu, as high as its text: a menu with an
-/// `itemHeight` of `null` gives an entry no space of its own.
-Widget _inMenu(Widget child) =>
-    Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: child);
+/// `itemHeight` of `null` gives an entry no space of its own. A menu keeps
+/// the entries it was opened with, so [child] is asked again for new words.
+Widget _inMenu(_FormContext form, WidgetBuilder child) => _Reworded(
+  form,
+  (context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: child(context),
+  ),
+);
+
+/// A dialog or a menu entry of the view: a route of its own, which the view's
+/// build does not reach. A `LayoutBuilder` marked while a frame is built is
+/// built again in that frame's layout, so it is never drawn in the words
+/// before.
+class _Reworded extends StatefulWidget {
+  const _Reworded(this.form, this.builder);
+
+  final _FormContext form;
+  final WidgetBuilder builder;
+
+  @override
+  State<_Reworded> createState() => _RewordedState();
+}
+
+class _RewordedState extends State<_Reworded> {
+  final _built = GlobalKey();
+  late final ValueListenable<int> _changes = widget.form.view._reworded;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes.addListener(_redraw);
+  }
+
+  @override
+  void dispose() {
+    _changes.removeListener(_redraw);
+    super.dispose();
+  }
+
+  void _redraw() => (_built.currentContext as Element?)?.markNeedsBuild();
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    key: _built,
+    builder: (context, _) => widget.builder(context),
+  );
+}
 
 /// What a closed dropdown of [entries] shows, for its `selectedItemBuilder`:
 /// the label chosen, on as many lines as it takes. The others are blank,
@@ -954,17 +999,14 @@ class _Choice extends StatelessWidget {
     String? detail(int at) =>
         labelOf == null ? form.choiceDetail(path, schema, values[at]) : null;
 
-    final labels = [
-      if (!required)
+    String unchosen() =>
         form.unsetOf(path, schema) ??
-            (schema.hasDefault
-                ? form.words.defaultIs(
-                    labelOf?.call(fallback) ??
-                        form.choiceLabel(path, schema, fallback),
-                  )
-                : form.words.notSet),
-      for (var at = 0; at < values.length; at++) label(at),
-    ];
+        (schema.hasDefault
+            ? form.words.defaultIs(
+                labelOf?.call(fallback) ??
+                    form.choiceLabel(path, schema, fallback),
+              )
+            : form.words.notSet);
     final dropdown = DropdownButtonFormField<int>(
       onTap: form.leaveAddBox,
       key: form.keyAt('form-field-', path),
@@ -974,12 +1016,15 @@ class _Choice extends StatelessWidget {
       initialValue: current ?? (required ? null : -1),
       decoration: _decoration(form, path, schema, required: required),
       selectedItemBuilder: (context) => _closedOn(context, {
-        if (!required) -1: labels.first,
+        if (!required) -1: unchosen(),
         for (var at = 0; at < values.length; at++) at: label(at),
       }),
       items: [
         if (!required)
-          DropdownMenuItem(value: -1, child: _inMenu(Text(labels.first))),
+          DropdownMenuItem(
+            value: -1,
+            child: _inMenu(form, (_) => Text(unchosen())),
+          ),
         for (var at = 0; at < values.length; at++)
           () {
             final reason = form.choiceReason(path, values[at]);
@@ -987,7 +1032,9 @@ class _Choice extends StatelessWidget {
               value: at,
               enabled: reason == null,
               child: _inMenu(
-                _option(form, context, label(at), reason, detail(at)),
+                form,
+                (context) =>
+                    _option(form, context, label(at), reason, detail(at)),
               ),
             );
           }(),
@@ -1230,14 +1277,19 @@ class _PickerState extends State<_Picker> {
       return offered.contains(value) ? shown : form.words.notOffered(shown);
     }
 
-    Widget option(String value, String? reason) =>
-        _option(form, context, label(value), reason, choices.details[value]);
+    Widget option(BuildContext context, String value) => _option(
+      form,
+      context,
+      label(value),
+      form.choiceReason(path, value),
+      choices.details[value],
+    );
 
     if (!choices.open) {
       final values = <String>[
         ...{...offered, ?stored}..remove(''),
       ];
-      final none =
+      String none() =>
           form.unsetOf(path, schema) ??
           _defaultText(form, path, schema) ??
           form.words.none;
@@ -1250,16 +1302,19 @@ class _PickerState extends State<_Picker> {
         initialValue: stored ?? '',
         decoration: _decoration(form, path, schema, required: widget.required),
         selectedItemBuilder: (context) => _closedOn(context, {
-          '': none,
+          '': none(),
           for (final value in values) value: label(value),
         }),
         items: [
-          DropdownMenuItem(value: '', child: _inMenu(Text(none))),
+          DropdownMenuItem(
+            value: '',
+            child: _inMenu(form, (_) => Text(none())),
+          ),
           for (final value in values)
             DropdownMenuItem(
               value: value,
               enabled: form.choiceReason(path, value) == null,
-              child: _inMenu(option(value, form.choiceReason(path, value))),
+              child: _inMenu(form, (context) => option(context, value)),
             ),
         ],
         onChanged: editable && heldReason == null
@@ -1525,10 +1580,10 @@ class _ArmChoice extends StatelessWidget {
     final usesMembers = model.usesMemberArm(path);
     final current = usesMembers ? _memberValue : model.text(path) ?? '';
     final heldReason = usesMembers ? null : form.choiceReason(path, current);
-    final memberLabel =
+    String memberLabel() =>
         form.words.armOf(path, form.fieldPath(path), schema, null) ??
         (member.title.isEmpty ? form.words.custom : member.title);
-    final unchosen = form.unsetOf(path, schema) ?? form.words.byDefault;
+    String unchosen() => form.unsetOf(path, schema) ?? form.words.byDefault;
     String label(String word) => form.choiceLabel(path, schema, word);
     // What is held but not offered (a word the schema does not list, a
     // number) is listed too, so the box can show it.
@@ -1551,19 +1606,23 @@ class _ArmChoice extends StatelessWidget {
           initialValue: current,
           decoration: _decoration(form, path, schema),
           selectedItemBuilder: (context) => _closedOn(context, {
-            '': unchosen,
+            '': unchosen(),
             for (final word in words) word: label(word),
             ?unlisted: unlisted,
-            _memberValue: memberLabel,
+            _memberValue: memberLabel(),
           }),
           items: [
-            DropdownMenuItem(value: '', child: _inMenu(Text(unchosen))),
+            DropdownMenuItem(
+              value: '',
+              child: _inMenu(form, (_) => Text(unchosen())),
+            ),
             for (final word in words)
               DropdownMenuItem(
                 value: word,
                 enabled: form.choiceReason(path, word) == null,
                 child: _inMenu(
-                  _option(
+                  form,
+                  (context) => _option(
                     form,
                     context,
                     label(word),
@@ -1573,10 +1632,13 @@ class _ArmChoice extends StatelessWidget {
                 ),
               ),
             if (unlisted != null)
-              DropdownMenuItem(value: unlisted, child: _inMenu(Text(unlisted))),
+              DropdownMenuItem(
+                value: unlisted,
+                child: _inMenu(form, (_) => Text(unlisted)),
+              ),
             DropdownMenuItem(
               value: _memberValue,
-              child: _inMenu(Text(memberLabel)),
+              child: _inMenu(form, (_) => Text(memberLabel())),
             ),
           ],
           onChanged:
@@ -1627,12 +1689,10 @@ class _VariantChoice extends StatelessWidget {
         ? null
         : form.choiceReason(path, arms[current].name);
     final editable = form.canEdit(path, schema) && heldReason == null;
-    final unchosen = form.unsetOf(path, schema) ?? form.words.notSet;
-    final fieldPath = form.fieldPath(path);
-    final labels = [
-      for (final arm in arms)
-        form.words.armOf(path, fieldPath, schema, arm.name) ?? arm.label,
-    ];
+    String unchosen() => form.unsetOf(path, schema) ?? form.words.notSet;
+    String label(int i) =>
+        form.words.armOf(path, form.fieldPath(path), schema, arms[i].name) ??
+        arms[i].label;
     // A new arm drops the fields it does not declare, so the choice waits
     // while something under the variant is unavailable.
     final dropsLocked = form.unavailableUnder(path);
@@ -1685,21 +1745,25 @@ class _VariantChoice extends StatelessWidget {
             required: control.required,
           ),
           selectedItemBuilder: (context) => _closedOn(context, {
-            if (!control.required) -1: unchosen,
-            for (var i = 0; i < arms.length; i++) i: labels[i],
+            if (!control.required) -1: unchosen(),
+            for (var i = 0; i < arms.length; i++) i: label(i),
           }),
           items: [
             if (!control.required)
-              DropdownMenuItem(value: -1, child: _inMenu(Text(unchosen))),
+              DropdownMenuItem(
+                value: -1,
+                child: _inMenu(form, (_) => Text(unchosen())),
+              ),
             for (var i = 0; i < arms.length; i++)
               DropdownMenuItem(
                 value: i,
                 enabled: form.choiceReason(path, arms[i].name) == null,
                 child: _inMenu(
-                  _choiceLabel(
+                  form,
+                  (context) => _choiceLabel(
                     form,
                     context,
-                    labels[i],
+                    label(i),
                     form.choiceReason(path, arms[i].name),
                   ),
                 ),
@@ -1879,26 +1943,31 @@ class _DialogGroupState extends State<_DialogGroup> {
     form.leaveAddBox();
     final shown = showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(form.titleOf(path, schema)),
-        content: SingleChildScrollView(
-          child: ListenableBuilder(
-            listenable: form.model,
-            builder: (context, _) => ValueListenableBuilder(
-              valueListenable: form.seeking,
-              builder: (context, _, _) => _LeftOut(
-                child: _Fields(form: form, path: path, schema: schema),
+      // Above the dialog: what is under it is measured, which a
+      // `LayoutBuilder` cannot be.
+      builder: (_) => _Reworded(
+        form,
+        (context) => AlertDialog(
+          title: Text(form.titleOf(path, schema)),
+          content: SingleChildScrollView(
+            child: ListenableBuilder(
+              listenable: form.model,
+              builder: (context, _) => ValueListenableBuilder(
+                valueListenable: form.seeking,
+                builder: (context, _, _) => _LeftOut(
+                  child: _Fields(form: form, path: path, schema: schema),
+                ),
               ),
             ),
           ),
+          actions: [
+            TextButton(
+              key: form.keyAt('form-close-', path),
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(form.words.close),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            key: form.keyAt('form-close-', path),
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(form.words.close),
-          ),
-        ],
       ),
     );
     unawaited(shown.whenComplete(() => _open = false));
@@ -2050,7 +2119,7 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   /// calls it once the box is gone too, so it holds nothing of this state.
   Worded? Function(String path, String text) get take;
 
-  String? get _refused => addBoxRefusal(_adding).value?.call();
+  String? get _refused => addBoxRefusal(_adding).value?.call(form.words);
 
   @override
   void initState() {
@@ -2211,11 +2280,11 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
     final hasAddBox = _hasAddBox;
     return (path, value) {
       if (!hasAddBox || !form.canEdit(path, schema)) {
-        return () => form.words.entryRefused;
+        return (words) => words.entryRefused;
       }
       final unavailable = form.choiceReason(path, value);
       if (unavailable != null) {
-        return secret ? () => form.words.entryRefused : () => unavailable;
+        return secret ? (words) => words.entryRefused : (_) => unavailable;
       }
       final said = form.model.addTextToList(
         path,
@@ -2775,7 +2844,7 @@ class _NewKeyState extends _AddEntryState<_NewKey> {
     final add = widget.onAdd;
     final form = this.form;
     return (path, key) {
-      if (add == null) return () => form.words.entryRefused;
+      if (add == null) return (words) => words.entryRefused;
       final said = add(path, key);
       return said == null ? null : wordedRefusal(form.model, said);
     };
@@ -2875,9 +2944,7 @@ class _NameChoiceState extends State<_NameChoice> {
   @override
   Widget build(BuildContext context) {
     final _NameChoice(:form, :path, :schema, :left) = widget;
-    final labels = {
-      for (final name in left) name: _keyLabel(form, path, schema, name),
-    };
+    String label(String name) => _keyLabel(form, path, schema, name);
     return KeyedSubtree(
       key: form.keyAt('form-add-', path),
       child: DropdownButtonFormField<String>(
@@ -2887,16 +2954,18 @@ class _NameChoiceState extends State<_NameChoice> {
         isDense: false,
         itemHeight: null,
         decoration: InputDecoration(isDense: true, labelText: widget.label),
-        selectedItemBuilder: (context) => _closedOn(context, labels),
+        selectedItemBuilder: (context) =>
+            _closedOn(context, {for (final name in left) name: label(name)}),
         items: [
           for (final name in left)
             DropdownMenuItem(
               value: name,
               child: _inMenu(
-                _option(
+                form,
+                (context) => _option(
                   form,
                   context,
-                  labels[name]!,
+                  label(name),
                   null,
                   _keyDetail(form, path, schema, name),
                 ),

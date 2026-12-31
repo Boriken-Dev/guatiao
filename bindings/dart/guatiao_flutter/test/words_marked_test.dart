@@ -399,76 +399,6 @@ Map<String, Object?> _value() => {
   'old': '77',
 };
 
-/// Every text the tree of widgets holds, and every one of the semantics.
-Set<String> _shown(WidgetTester tester) {
-  final out = <String>{};
-  void add(String? text) {
-    if (text != null && text.isNotEmpty) out.add(text);
-  }
-
-  for (final element
-      in find.byWidgetPredicate((_) => true, skipOffstage: false).evaluate()) {
-    switch (element.widget) {
-      case Text(:final data, :final textSpan):
-        add(data);
-        add(textSpan?.toPlainText());
-      case RichText(:final text):
-        add(text.toPlainText(includeSemanticsLabels: false));
-      case Tooltip(:final message):
-        add(message);
-      case IconButton(:final tooltip):
-        add(tooltip);
-      case InputChip(:final tooltip, :final deleteButtonTooltipMessage):
-        add(tooltip);
-        add(deleteButtonTooltipMessage);
-      case ActionChip(:final tooltip):
-        add(tooltip);
-      case InputDecorator(:final decoration):
-        add(decoration.labelText);
-        add(decoration.helperText);
-        add(decoration.hintText);
-        add(decoration.errorText);
-        add(decoration.suffixText);
-      case EditableText(:final controller, :final obscureText):
-        if (!obscureText) add(controller.text);
-    }
-  }
-  for (final node in find.semantics.byPredicate((_) => true).evaluate()) {
-    final data = node.getSemanticsData();
-    add(data.label);
-    add(data.value);
-    add(data.hint);
-    add(data.tooltip);
-    add(data.increasedValue);
-    add(data.decreasedValue);
-  }
-  return out;
-}
-
-/// The texts of [texts] with a letter outside a mark, the framework's own
-/// words ([theirs]) aside.
-List<String> _unmarked(Set<String> texts, Set<String> theirs) {
-  final mark = RegExp('«[^«»]*»');
-  final letter = RegExp(r'\p{L}', unicode: true);
-  return [
-    for (final text in texts)
-      if (() {
-        var left = text;
-        // Longest first: one of them is another's beginning.
-        for (final own in [
-          ...theirs,
-        ]..sort((a, b) => b.length.compareTo(a.length))) {
-          left = left.replaceAll(own, '');
-        }
-        while (mark.hasMatch(left)) {
-          left = left.replaceAll(mark, '');
-        }
-        return letter.hasMatch(left);
-      }())
-        text,
-  ];
-}
-
 void main() {
   setUpAll(setUpGuatiao);
 
@@ -517,7 +447,7 @@ void main() {
         );
         Future<void> look() async {
           await tester.pumpAndSettle();
-          seen.addAll(_shown(tester));
+          seen.addAll(shownTexts(tester));
         }
 
         await look();
@@ -597,25 +527,7 @@ void main() {
         );
         await look();
 
-        final localizations = MaterialLocalizations.of(
-          tester.element(find.byType(IntakeFormView)),
-        );
-        final theirs = {
-          localizations.collapsedIconTapHint,
-          localizations.expandedIconTapHint,
-          localizations.collapsedHint,
-          localizations.expandedHint,
-          localizations.expansionTileCollapsedHint,
-          localizations.expansionTileExpandedHint,
-          localizations.expansionTileCollapsedTapHint,
-          localizations.expansionTileExpandedTapHint,
-          localizations.modalBarrierDismissLabel,
-          localizations.menuDismissLabel,
-          localizations.popupMenuLabel,
-          localizations.dialogLabel,
-          localizations.alertDialogLabel,
-        };
-        expect(_unmarked(seen, theirs), isEmpty);
+        expect(unmarked(seen, frameworkTexts(tester)), isEmpty);
         // The test drew what it set out to.
         final drawn = seen.join('\n');
         for (final mark in [

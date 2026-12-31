@@ -107,7 +107,7 @@ class _Placed {
     for (final MapEntry(:key, :value) in given.entries) {
       place(key, value);
     }
-    for (final MapEntry(:key, :value) in model.issues.entries) {
+    for (final MapEntry(:key, :value) in issuesIn(model, form.words).entries) {
       // The host's problem stands for the model's of the same path.
       if (!given.containsKey(key)) place(key, value);
     }
@@ -156,7 +156,9 @@ String _about(
       at = at == null ? null : _entriesOf(at) ?? at.oneOrManyArm?.items;
     } else {
       final member = at == null ? null : _memberNamed(model, holder, at, key);
-      final name = member == null ? key : nameOfField(model, here, member);
+      final name = member == null
+          ? key
+          : nameOfField(model, here, member, form.words);
       named.add((said) => form.words.namedProblem(name, said));
       at = member;
     }

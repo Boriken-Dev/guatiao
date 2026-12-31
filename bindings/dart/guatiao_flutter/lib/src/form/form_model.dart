@@ -301,9 +301,10 @@ class FormModel extends ChangeNotifier {
   /// The schema of the whole record, its local `$ref`s followed.
   late final FieldSchema schema = FieldSchema(_scope.schemaJson);
 
-  /// The words its issues are in, and the view draws with. Others given
-  /// here are drawn at once, over what is typed, folded, focused and held;
-  /// a reason the app gave ([refuse]) stays as it gave it.
+  /// The words of what the model answers itself, and of a view given none
+  /// of its own. Others given here are drawn at once, over what is typed,
+  /// folded, focused and held; a reason the app gave ([refuse]) stays as it
+  /// gave it.
   FormWords get words => _spoken;
   set words(FormWords words) {
     if (identical(words, _spoken)) return;
@@ -389,16 +390,17 @@ class FormModel extends ChangeNotifier {
   bool _closed = false;
 
   /// What will not read as its kind, or breaks a bound, by path.
-  Map<String, String> get issues => Map.unmodifiable({
-    for (final MapEntry(:key, :value) in _issues.entries) key: value(),
-  });
+  Map<String, String> get issues => issuesIn(this, words);
 
   /// Lays out the members of what is at [path] (`''` for the record), in
   /// sections, in order. [at] is that field's schema, when the caller has
   /// it.
   ///
   /// The members of a part standing beside its field follow that field.
-  List<FormGroup> layout([String path = '', FieldSchema? at]) {
+  List<FormGroup> layout([String path = '', FieldSchema? at]) =>
+      layoutIn(this, words, path, at);
+
+  List<FormGroup> _layout(FormWords words, String path, FieldSchema? at) {
     final scope = _scopeAt(path, at);
     if (scope == null) return const [];
     final beside = <String, List<String>>{};
@@ -878,7 +880,7 @@ class FormModel extends ChangeNotifier {
     _changed();
   }
 
-  String _notRepeated() => words.notRepeated;
+  static String _notRepeated(FormWords words) => words.notRepeated;
 
   /// What the schema of a plain text or number field at [path] refuses in
   /// what it holds, bounds and lengths beyond `minimum` and `maximum`
@@ -903,7 +905,7 @@ class FormModel extends ChangeNotifier {
     _touch(path);
     _wrote(path);
     _drafts[path] = text;
-    _issues[path] = () => reason;
+    _issues[path] = (_) => reason;
     // An entry of a list or map stays where it is, holding nothing.
     if (path.endsWith(']')) {
       _put(path, null);
@@ -954,13 +956,13 @@ class FormModel extends ChangeNotifier {
       return switch (text.trim()) {
         'true' => (true, null),
         'false' => (false, null),
-        _ => (_Untaken(() => words.notBoolean), null),
+        _ => (_Untaken((words) => words.notBoolean), null),
       };
     }
     if (at.isInteger) {
       final trimmed = text.trim();
       if (!RegExp(r'^[+-]?[0-9]+$').hasMatch(trimmed)) {
-        return (_Untaken(() => words.notWhole), null);
+        return (_Untaken((words) => words.notWhole), null);
       }
       final whole = BigInt.parse(trimmed);
       return (_NumberText(whole.toString()), _outOfBoundsWhole(at, whole));
@@ -976,14 +978,14 @@ class FormModel extends ChangeNotifier {
           ? double.tryParse(trimmed)
           : null;
       if (number == null || !number.isFinite) {
-        return (_Untaken(() => words.notNumber), null);
+        return (_Untaken((words) => words.notNumber), null);
       }
       final spelled = json.hasMatch(trimmed) ? trimmed : '$number';
       return (_NumberText(spelled), _outOfBounds(at, number));
     }
     if (at.isText) {
       if (at.isBase64 && !_isBase64(text)) {
-        return (text, () => words.notBase64);
+        return (text, (words) => words.notBase64);
       }
       return (text, null);
     }
@@ -1009,10 +1011,10 @@ class FormModel extends ChangeNotifier {
     final low = at.minimum;
     final high = at.maximum;
     if (low != null && number < FieldSchema.boundToDouble(low)) {
-      return () => words.invalid(at, FormRefusal.atLeast(low));
+      return (words) => words.invalid(at, FormRefusal.atLeast(low));
     }
     if (high != null && number > FieldSchema.boundToDouble(high)) {
-      return () => words.invalid(at, FormRefusal.atMost(high));
+      return (words) => words.invalid(at, FormRefusal.atMost(high));
     }
     return null;
   }
@@ -1024,10 +1026,10 @@ class FormModel extends ChangeNotifier {
     final floor = at.minimumWhole;
     final ceiling = at.maximumWhole;
     if (floor != null && number < floor) {
-      return () => words.invalid(at, FormRefusal.atLeast(low!));
+      return (words) => words.invalid(at, FormRefusal.atLeast(low!));
     }
     if (ceiling != null && number > ceiling) {
-      return () => words.invalid(at, FormRefusal.atMost(high!));
+      return (words) => words.invalid(at, FormRefusal.atMost(high!));
     }
     return null;
   }
@@ -1255,9 +1257,9 @@ class FormModel extends ChangeNotifier {
           visit.required &&
           !_nullWhenUnset(visit.path, true, visit.node, declared),
       enabled: !declared.readOnly,
-      title: titleOfField(this, visit.path, declared),
+      title: titleOfField(this, visit.path, declared, words),
       help: text?.help ?? declared.description,
-      problem: _issues[visit.path]?.call(),
+      problem: _issues[visit.path]?.call(words),
       note: null,
       sensitive:
           holdsSecret(
@@ -1950,7 +1952,7 @@ class FormModel extends ChangeNotifier {
   }) {
     final refused = _addText(path, text, at: at, schema: schema);
     _answered = refused;
-    return refused?.call();
+    return refused?.call(words);
   }
 
   Worded? _addText(
@@ -2094,8 +2096,7 @@ class FormModel extends ChangeNotifier {
     }
   }
 
-  /// What [schema], that of [field], refuses in [value], in [words], or
-  /// `null`.
+  /// What [schema], that of [field], refuses in [value], or `null`.
   Worded? _validateAgainst(
     guatiao.Ref schema,
     guatiao.Ref value,
@@ -2113,7 +2114,7 @@ class FormModel extends ChangeNotifier {
       expected: key.isEmpty ? problem['expected'] as String? : null,
       message: problem['message'] as String? ?? '',
     );
-    return () => words.invalid(field, refusal);
+    return (words) => words.invalid(field, refusal);
   }
 
   static guatiao.Value _valueOf(Object? value, {required bool sensitive}) {
@@ -2164,9 +2165,9 @@ class FormModel extends ChangeNotifier {
   /// answer says why. `null` once it is added.
   String? addToMap(String path, String key, [Object? value = '']) {
     if (mapKeys(path).contains(key)) {
-      String taken() => words.keyTaken(key);
+      String taken(FormWords words) => words.keyTaken(key);
       _answered = taken;
-      return taken();
+      return taken(words);
     }
     if (_at(path)?.tag != guatiao.Tag.map) _put(path, <String, Object?>{});
     _put(keyedPath(path, key), value);
@@ -2438,7 +2439,7 @@ class FormModel extends ChangeNotifier {
       var typed = false;
       for (final MapEntry(:key, :value) in _issues.entries) {
         if (key == path || (!visit.descends && isAtOrUnder(key, path))) {
-          found[key] = value();
+          found[key] = value(words);
           typed = true;
         }
       }
@@ -2497,7 +2498,7 @@ class FormModel extends ChangeNotifier {
       if (issues != null) {
         for (final MapEntry(:key, :value) in _issues.entries) {
           if (!hidden.any((path) => isAtOrUnder(key, path))) {
-            issues[key] = value();
+            issues[key] = value(words);
           }
         }
       }
@@ -2809,7 +2810,7 @@ class FormModel extends ChangeNotifier {
     }
     final checked = guatiao.Value.fromDart(own);
     try {
-      return _validateAgainst(checked, held, FieldSchema(node))?.call();
+      return _validateAgainst(checked, held, FieldSchema(node))?.call(words);
     } finally {
       checked.close();
     }
@@ -3245,11 +3246,11 @@ void drawnAddBox(
   Worded? Function(String path, String text) take,
 ) => (box as _AddText).take = take;
 
-/// [said], which an add to [model] answered, as one that follows the model's
-/// words: the model's own refusal when it says the same, else [said].
+/// [said], which an add to [model] answered, as it is kept: the model's own
+/// refusal when it says the same, which each reader says anew, else [said].
 Worded wordedRefusal(FormModel model, String said) {
   final own = model._answered;
-  return own != null && own() == said ? own : () => said;
+  return own != null && own(model.words) == said ? own : (_) => said;
 }
 
 /// Adds the text of [box], clearing it, or answers why it was refused.
@@ -3272,7 +3273,7 @@ String? takeAddBox(FormModel model, TextEditingController box) {
     box.refused.value = refused;
   }
   model._answered = null;
-  return refused?.call();
+  return refused?.call(model.words);
 }
 
 /// Every control a view of [model] draws that says a problem of its own, in a
@@ -3616,10 +3617,30 @@ String fieldPathIn(FormModel model, String path) => fieldPathOf(
       (owner.isEmpty ? model.schema : model.field(owner))?.isOpenMap ?? false,
 );
 
+/// [FormModel.layout] in [words].
+List<FormGroup> layoutIn(
+  FormModel model,
+  FormWords words,
+  String path,
+  FieldSchema? at,
+) => model._layout(words, path, at);
+
+/// [FormModel.issues] in [words].
+Map<String, String> issuesIn(FormModel model, FormWords words) =>
+    Map.unmodifiable({
+      for (final MapEntry(:key, :value) in model._issues.entries)
+        key: value(words),
+    });
+
 /// What the field at [path], a member, is called: the app's title for it,
 /// else its schema's, else its property's name written for a person.
-String nameOfField(FormModel model, String path, FieldSchema schema) {
-  final said = model.words.textOf(path, fieldPathIn(model, path), schema);
+String nameOfField(
+  FormModel model,
+  String path,
+  FieldSchema schema,
+  FormWords words,
+) {
+  final said = words.textOf(path, fieldPathIn(model, path), schema);
   if (said?.title case final title?) return title;
   if (schema.title.isNotEmpty) return schema.title;
   return switch (parsePath(path).last) {
@@ -3655,17 +3676,23 @@ String _written(String name) {
 
 /// [nameOfField], marked while the field is deprecated: what stands over its
 /// control.
-String titleOfField(FormModel model, String path, FieldSchema schema) {
-  final name = nameOfField(model, path, schema);
-  return schema.deprecated ? model.words.deprecatedTitle(name) : name;
+String titleOfField(
+  FormModel model,
+  String path,
+  FieldSchema schema,
+  FormWords words,
+) {
+  final name = nameOfField(model, path, schema, words);
+  return schema.deprecated ? words.deprecatedTitle(name) : name;
 }
 
-/// [FormModel.issues] at [path] alone.
-String? issueAt(FormModel model, String path) => model._issues[path]?.call();
+/// [issuesIn] at [path] alone.
+String? issueAt(FormModel model, String path, FormWords words) =>
+    model._issues[path]?.call(words);
 
 /// Whether what is typed at [path] waits for the same typed once more.
 bool isUnrepeated(FormModel model, String path) =>
-    model._issues[path] == model._notRepeated;
+    model._issues[path] == FormModel._notRepeated;
 
 /// Whether [model] has an issue at [path] or under it.
 bool hasIssueIn(FormModel model, String path) =>

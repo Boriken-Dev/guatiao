@@ -196,6 +196,7 @@ typedef SaveBytes = Future<void> Function(
 class IntakeFormView extends StatefulWidget {
   const IntakeFormView({
     required this.model,
+    this.words,
     this.at = '',
     this.choicesFor,
     this.problems = const {},
@@ -221,6 +222,12 @@ class IntakeFormView extends StatefulWidget {
   });
 
   final FormModel model;
+
+  /// What this view draws and says, what a screen reader hears, its dialogs
+  /// and its menus included; the model's [FormModel.words] while `null`.
+  /// Others given on a later build are drawn in that same frame. What the
+  /// model answers itself stays in its own.
+  final FormWords? words;
 
   /// The one path this view draws, `''` for the whole record: the members of
   /// a group or of an entry, a list or a map with its entries and its add
@@ -347,10 +354,34 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   void Function(VoidCallback add)? _ownAdd;
   late final _problems = _Problems(widget.problems, widget.model);
 
+  /// Counts the changes of words, for the dialogs and menus, which the
+  /// view's build does not reach. Never disposed: a dialog left open may
+  /// still open a menu once the view is gone.
+  final _reworded = ValueNotifier(0);
+
+  /// The words last drawn with.
+  late FormWords _drawn;
+
+  /// The words a view of [model] draws with.
+  FormWords _wordsOf(FormModel model) => widget.words ?? model.words;
+
+  void _hearWords() {
+    final words = _wordsOf(widget.model);
+    if (identical(words, _drawn)) return;
+    _drawn = words;
+    _reworded.value++;
+  }
+
+  void _modelChanged() {
+    _problems.forget();
+    _hearWords();
+  }
+
   @override
   void initState() {
     super.initState();
-    widget.model.addListener(_problems.forget);
+    _drawn = _wordsOf(widget.model);
+    widget.model.addListener(_modelChanged);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     // What stands is taken as the problems are given.
     _problems.live();
@@ -366,8 +397,8 @@ class _IntakeFormViewState extends State<IntakeFormView> {
       widget.focusController?._view = this;
     }
     if (widget.model != oldWidget.model) {
-      oldWidget.model.removeListener(_problems.forget);
-      widget.model.addListener(_problems.forget);
+      oldWidget.model.removeListener(_modelChanged);
+      widget.model.addListener(_modelChanged);
       _focusInitially();
     }
     _problems
@@ -375,12 +406,13 @@ class _IntakeFormViewState extends State<IntakeFormView> {
       ..model = widget.model
       ..forget()
       ..live();
+    _hearWords();
   }
 
   @override
   void dispose() {
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
-    widget.model.removeListener(_problems.forget);
+    widget.model.removeListener(_modelChanged);
     // A dialog still open asks anew each time from here on.
     _problems
       ..keeps = false
@@ -695,8 +727,9 @@ class _FormContext {
     return heard == null ? null : (_) => heard(path);
   }
 
-  /// The words everything is drawn with: the model's.
-  FormWords get words => model.words;
+  /// The words everything is drawn with, read as it is drawn: the view's,
+  /// else the model's.
+  FormWords get words => view._wordsOf(model);
 
   /// What [FormWords] takes as the `fieldPath` of [path].
   String fieldPath(String path) => fieldPathIn(model, path);
@@ -724,12 +757,12 @@ class _FormContext {
   /// What the field at [path] is called over its control: [nameOf], marked
   /// while it is deprecated.
   String titleOf(String path, FieldSchema schema) =>
-      titleOfField(model, path, schema);
+      titleOfField(model, path, schema, words);
 
   /// What the field at [path] is called: the app's title for it, else its
   /// schema's, else its property's name written for a person.
   String nameOf(String path, FieldSchema schema) =>
-      nameOfField(model, path, schema);
+      nameOfField(model, path, schema, words);
 
   /// How the field at [path] is explained: the app's help for it, else
   /// its schema's `description`.
@@ -755,7 +788,8 @@ class _FormContext {
   /// has no control, a line each.
   String? problemAt(String path, {bool issue = true}) {
     final placed = view._problems.placed(this);
-    final own = placed.given[path] ?? (issue ? issueAt(model, path) : null);
+    final own =
+        placed.given[path] ?? (issue ? issueAt(model, path, words) : null);
     final lines = [?own, ...?placed.below[path]];
     return lines.isEmpty ? null : lines.join('\n');
   }
@@ -999,7 +1033,7 @@ typedef _Members = ({FormGroup group, List<(String, _Control, bool)> members});
 List<_Members> _membersOf(_FormContext form, String path, FieldSchema schema) {
   final model = form.model;
   final sections = <_Members>[];
-  for (final group in model.layout(path, schema)) {
+  for (final group in layoutIn(model, form.words, path, schema)) {
     final members = <(String, _Control, bool)>[];
     for (final key in group.fields) {
       if (!model.isVisible(path, key, schema)) continue;
@@ -1339,7 +1373,7 @@ class _Control extends StatelessWidget {
         required,
         values: const [true, false],
         labelOf: (value) =>
-            value == true ? words.trueChoice : words.falseChoice,
+            value == true ? form.words.trueChoice : form.words.falseChoice,
       );
     } else if (schema.isBool) {
       control = _Switch(form, path, schema, checkbox: widget == 'checkbox');

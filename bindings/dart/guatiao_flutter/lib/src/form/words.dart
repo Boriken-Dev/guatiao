@@ -63,7 +63,8 @@ class ChoiceText {
 /// answering `null` keeps the schema's and the form's words.
 ///
 /// A [FormModel] answers its issues in these words, and an
-/// [IntakeFormView] draws with the words of the model it shows.
+/// [IntakeFormView] draws with the ones it is given, else with those of the
+/// model it shows.
 class FormWords {
   const FormWords();
 
@@ -289,9 +290,9 @@ class FormWords {
   }
 }
 
-/// A refusal, said in the words a model has when it is read, so that it
-/// follows the model's `words`.
-typedef Worded = String Function();
+/// A refusal as it is kept, said in the words of who reads it: a view's, or
+/// the model's.
+typedef Worded = String Function(FormWords words);
 
 /// Why the library refused what a field holds, as [FormWords.invalid] is
 /// given it.
