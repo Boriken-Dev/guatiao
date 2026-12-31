@@ -217,6 +217,15 @@ void expectTag(Map<String, Object?> map, String key, String tag, String path) {
   readTag(map, key, path, [tag]);
 }
 
+/// How `toString` shows a list holding secrets: how many values it has.
+String hiddenList(List<Object?>? list) =>
+    list == null ? 'null' : '[${list.length} sensitive]';
+
+/// How `toString` shows a map holding secrets: its keys.
+String hiddenMap(Map<String, Object?>? map) => map == null
+    ? 'null'
+    : '{${[for (final key in map.keys) '$key: [sensitive]'].join(', ')}}';
+
 /// Whether two plain trees are equal: lists and maps by their contents.
 bool equal(Object? a, Object? b) {
   if (identical(a, b)) return true;

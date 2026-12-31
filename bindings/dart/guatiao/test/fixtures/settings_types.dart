@@ -41,6 +41,11 @@ final class Settings {
     this.match,
     this.label,
     this.tree,
+    this.tokens,
+    this.credentials,
+    this.master,
+    this.vault,
+    this.logins,
     this.address,
     this.peer,
     this.options,
@@ -117,6 +122,11 @@ final class Settings {
       match: g.optional(map, 'match', path, SettingsMatch.fromDart),
       label: g.optional(map, 'label', path, g.readString),
       tree: g.optional<Object?>(map, 'tree', path, g.readAny),
+      tokens: g.optional(map, 'tokens', path, g.listOf(g.readString)),
+      credentials: g.optional(map, 'credentials', path, g.mapOf(g.readString)),
+      master: g.optional(map, 'master', path, g.readString),
+      vault: g.optional(map, 'vault', path, SettingsVault.fromDart),
+      logins: g.optional(map, 'logins', path, g.listOf(Auth.fromDart)),
       address: g.optional(map, 'address', path, g.readString),
       peer: g.optional<String?>(map, 'peer', path, g.nullable(g.readString)),
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
@@ -185,6 +195,16 @@ final class Settings {
 
   final Object? tree;
 
+  final List<String>? tokens;
+
+  final Map<String, String>? credentials;
+
+  final String? master;
+
+  final SettingsVault? vault;
+
+  final List<Auth>? logins;
+
   final String? address;
 
   final String? peer;
@@ -231,6 +251,11 @@ final class Settings {
     if (match case final v?) 'match': v.toDart(),
     'label': ?label,
     'tree': ?tree,
+    'tokens': ?tokens,
+    'credentials': ?credentials,
+    'master': ?master,
+    if (vault case final v?) 'vault': v.toDart(),
+    if (logins case final v?) 'logins': [for (final x17 in v) x17.toDart()],
     'address': ?address,
     'peer': ?peer,
     'options': ?options,
@@ -275,6 +300,11 @@ final class Settings {
           g.equal(match, other.match) &&
           g.equal(label, other.label) &&
           g.equal(tree, other.tree) &&
+          g.equal(tokens, other.tokens) &&
+          g.equal(credentials, other.credentials) &&
+          g.equal(master, other.master) &&
+          g.equal(vault, other.vault) &&
+          g.equal(logins, other.logins) &&
           g.equal(address, other.address) &&
           g.equal(peer, other.peer) &&
           g.equal(options, other.options) &&
@@ -314,6 +344,11 @@ final class Settings {
     match,
     label,
     tree,
+    tokens,
+    credentials,
+    master,
+    vault,
+    logins,
     address,
     peer,
     options,
@@ -353,6 +388,11 @@ final class Settings {
       'match: $match, '
       'label: $label, '
       'tree: [any value], '
+      'tokens: ${g.hiddenList(tokens)}, '
+      'credentials: ${g.hiddenMap(credentials)}, '
+      'master: [sensitive], '
+      'vault: $vault, '
+      'logins: $logins, '
       'address: $address, '
       'peer: $peer, '
       'options: [any value], '
@@ -736,6 +776,60 @@ final class SettingsMatch {
       'openKeys: [any value])';
 }
 
+final class SettingsVault {
+  const SettingsVault({
+    required this.name,
+    this.openKeys = const {},
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsVault.fromValue(guatiao.Ref value) =>
+      SettingsVault.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsVault.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return SettingsVault(
+      name: g.required(map, 'name', path, g.readString),
+      openKeys: g.readOpenKeys(map, const {'name'}, path, g.readString),
+    );
+  }
+
+  final String name;
+
+  /// The keys the schema declares no name for, each with its value.
+  final Map<String, String> openKeys;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'name': name,
+    ...g.checkOpenKeys(openKeys, const {'name'}),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsVault &&
+          g.equal(name, other.name) &&
+          g.equal(openKeys, other.openKeys);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsVault,
+    name,
+    openKeys,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsVault(name: $name, '
+      'openKeys: ${g.hiddenMap(openKeys)})';
+}
+
 final class SettingsPlugin {
   const SettingsPlugin({
     required this.name,
@@ -908,7 +1002,7 @@ final class SettingsJobLimited extends SettingsJob {
   @override
   Map<String, Object?> toDart() => {
     'kind': 'limited',
-    ...{for (final e19 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e19.key: e19.value.toDart()},
+    ...{for (final e23 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e23.key: e23.value.toDart()},
   };
 
   @override

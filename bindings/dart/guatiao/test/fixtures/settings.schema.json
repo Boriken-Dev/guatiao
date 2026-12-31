@@ -59,6 +59,22 @@
     },
     "label": {"anyOf": [{"type": "string"}, {"type": "string", "minLength": 1}]},
     "tree": {"$ref": "#/$defs/Tree"},
+    "tokens": {
+      "type": "array",
+      "items": {"type": "string", "x-sensitive": true}
+    },
+    "credentials": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Password"}
+    },
+    "master": {"$ref": "#/$defs/Password"},
+    "vault": {
+      "type": "object",
+      "properties": {"name": {"type": "string"}},
+      "required": ["name"],
+      "additionalProperties": {"type": "string", "writeOnly": true}
+    },
+    "logins": {"type": "array", "items": {"$ref": "#/$defs/Auth"}},
     "address": {
       "type": "string",
       "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}]
@@ -111,6 +127,7 @@
         {"type": "array", "items": {"type": "string"}}
       ]
     },
+    "Password": {"type": "string", "x-sensitive": true},
     "Tree": {
       "anyOf": [
         {"type": "string"},

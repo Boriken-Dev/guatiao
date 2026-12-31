@@ -108,6 +108,10 @@ const _narrowing = {
   'maxProperties',
 };
 
+/// Whether the schema [node] marks what it describes as a secret.
+bool _marksSecret(Object? node) =>
+    node is Map && (node['x-sensitive'] == true || node['writeOnly'] == true);
+
 /// Whether the `anyOf` of [s] only narrows the `type` beside it: no arm
 /// names a kind of its own, as with the two formats of an IP address.
 bool _onlyNarrows(Map<String, Object?> s) {
@@ -132,6 +136,8 @@ final class _Type {
     this.write, {
     this.inner,
     this.open = false,
+    this.secret = false,
+    this.veil,
   });
 
   /// Any value: plain Dart, as `Ref.toDart()` answers it.
@@ -159,26 +165,41 @@ final class _Type {
   /// `toString` does not show it.
   final bool open;
 
+  /// Whether its schema is marked secret: `toString` shows none of it.
+  final bool secret;
+
+  /// For a list or a map holding a secret at any depth: the function of the
+  /// types library `toString` shows it through.
+  final String? veil;
+
   bool get nullable => inner != null;
+
+  /// This type, for a schema marked secret.
+  _Type asSecret() => _Type(
+    dart,
+    read,
+    write,
+    inner: inner?.asSecret(),
+    open: open,
+    secret: true,
+    veil: veil,
+  );
 }
 
 final class _Field {
-  _Field(this.name, this.key, this.type, this.required, this.doc, this.secret)
-    : open = null;
+  _Field(this.name, this.key, this.type, this.required, this.doc) : open = null;
 
   /// The map of a record's open keys: it has no key of its own.
   _Field.openKeys(this.name, this.type, this.open)
     : key = '',
       required = true,
-      doc = 'The keys the schema declares no name for, each with its value.',
-      secret = false;
+      doc = 'The keys the schema declares no name for, each with its value.';
 
   final String name;
   final String key;
   final _Type type;
   final bool required;
   final String? doc;
-  final bool secret;
 
   /// Set on the open keys member alone.
   final _OpenKeys? open;
@@ -388,7 +409,7 @@ final class _Generator {
       if (earlier == null) {
         _refuse(path, 'a reference to the root, which has no class');
       }
-      return earlier;
+      return _marksSecret(root) ? earlier.asSecret() : earlier;
     }
     const prefix = r'#/$defs/';
     if (!ref.startsWith(prefix) || ref.substring(prefix.length).contains('/')) {
@@ -402,7 +423,9 @@ final class _Generator {
         .replaceAll('~1', '/')
         .replaceAll('~0', '~');
     if (!_defs.containsKey(key)) _refuse(path, '`$ref` names no definition');
-    return _defType(key);
+    final type = _defType(key);
+    // A class is one type wherever it is used; its mark is read here.
+    return _marksSecret(_defs[key]) ? type.asSecret() : type;
   }
 
   _Type? _rootType;
@@ -416,6 +439,8 @@ final class _Generator {
       (v) => 'g.writeNullable($v, ($x) => ${t.write(x)})',
       inner: t,
       open: t.open,
+      secret: t.secret,
+      veil: t.veil,
     );
   }
 
@@ -424,6 +449,17 @@ final class _Generator {
   /// The type [node] describes; [hint] names a class made for it, and
   /// [defName] is set when it is the definition of `$defs` entry.
   _Type typeOf(Object? node, String path, String hint, {String? defName}) {
+    final type = _unmarkedTypeOf(node, path, hint, defName: defName);
+    return _marksSecret(node) ? type.asSecret() : type;
+  }
+
+  /// [typeOf], before what [node] marks as secret.
+  _Type _unmarkedTypeOf(
+    Object? node,
+    String path,
+    String hint, {
+    String? defName,
+  }) {
     if (_acceptsAny(node)) return _Type.any;
     if (node is! Map) _refuse(path, 'expected a schema');
     final s = node.cast<String, Object?>();
@@ -537,7 +573,13 @@ final class _Generator {
     final first = plain.first;
     // `Object` is what an optional any value wraps.
     if (first.dart != 'Object' && plain.every((t) => t.dart == first.dart)) {
-      return types.any((t) => t.nullable) ? _nullable(first) : first;
+      // The arm with the most to hide speaks for all.
+      final one = plain.firstWhere(
+        (t) => t.secret,
+        orElse: () =>
+            plain.firstWhere((t) => t.veil != null, orElse: () => first),
+      );
+      return types.any((t) => t.nullable) ? _nullable(one) : one;
     }
     _declarations.length = declared;
     _names.removeWhere((name, _) => !names.contains(name));
@@ -623,6 +665,7 @@ final class _Generator {
       'g.listOf(${item.read})',
       (v) => w == x ? v : '[for (final $x in $v) $w]',
       open: item.open,
+      veil: item.secret || item.veil != null ? 'g.hiddenList' : null,
     );
   }
 
@@ -643,6 +686,7 @@ final class _Generator {
       'g.mapOf(${item.read})',
       (v) => w == '$e.value' ? v : '{for (final $e in $v.entries) $e.key: $w}',
       open: item.open,
+      veil: item.secret || item.veil != null ? 'g.hiddenMap' : null,
     );
   }
 
@@ -801,14 +845,7 @@ final class _Generator {
           ? schema.cast<String, Object?>()
           : const <String, Object?>{};
       fields.add(
-        _Field(
-          name,
-          key,
-          type,
-          required.contains(key),
-          _doc(map),
-          map['x-sensitive'] == true || map['writeOnly'] == true,
-        ),
+        _Field(name, key, type, required.contains(key), _doc(map)),
       );
     }
     final values = s['additionalProperties'];
@@ -980,8 +1017,10 @@ final class _Generator {
       ..write("      '$className(");
     for (var i = 0; i < fields.length; i++) {
       final f = fields[i];
-      final shown = f.secret
+      final shown = f.type.secret
           ? '[sensitive]'
+          : f.type.veil != null
+          ? '\${${f.type.veil}(${f.name})}'
           : f.type.open
           ? '[any value]'
           : '\$${f.name}';

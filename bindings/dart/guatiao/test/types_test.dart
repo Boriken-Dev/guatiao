@@ -380,6 +380,39 @@ void main() {
       expect(shown, contains('[sensitive]'));
       expect(shown, contains('host: 10.0.0.1'));
     });
+
+    test('a secret in a list, a map or the open keys is not shown', () {
+      final settings = _read({
+        ..._minimal(),
+        'tokens': ['hunter2', 'hunter3'],
+        'credentials': {'db': 'hunter2', 'web': 'hunter3'},
+        'master': 'hunter2',
+        'vault': {'name': 'v', 'root': 'hunter2'},
+      });
+      final shown = '$settings';
+      expect(shown, isNot(contains('hunter')));
+      expect(shown, contains('tokens: [2 sensitive], '));
+      expect(shown, contains('credentials: {db: [sensitive], web: [sensitive]}'));
+      expect(shown, contains('master: [sensitive], '));
+      expect(
+        '${settings.vault}',
+        'SettingsVault(name: v, openKeys: {root: [sensitive]})',
+      );
+      expect('${_read(_minimal())}', contains('tokens: null, '));
+    });
+
+    test('a record with a secret, in a list, prints through its class', () {
+      final settings = _read({
+        ..._minimal(),
+        'logins': [
+          {'kind': 'user-pass', 'username': 'u', 'password': 'hunter2'},
+        ],
+      });
+      expect(
+        '$settings',
+        contains('logins: [AuthUserPass(username: u, password: [sensitive])]'),
+      );
+    });
   });
 
   group('a value that is not what the schema says', () {
@@ -1115,6 +1148,69 @@ void main() {
         }),
         contains('cycle'),
       );
+    });
+
+    test('wherever a secret is marked, toString does not print it', () {
+      final secret = {'type': 'string', 'x-sensitive': true};
+      final list = {'type': 'array', 'items': secret};
+      final text = generateTypes({
+        ..._root({
+          'a': {'type': 'array', 'items': list},
+          'b': {'type': 'object', 'additionalProperties': list},
+          'c': {r'$ref': r'#/$defs/Key'},
+          'd': {
+            'type': 'array',
+            'items': {r'$ref': r'#/$defs/Key'},
+          },
+          'e': {
+            'anyOf': [
+              {
+                'enum': ['on'],
+                'writeOnly': true,
+              },
+              {'type': 'null'},
+            ],
+          },
+          'f': {
+            'anyOf': [
+              {'type': 'string'},
+              secret,
+            ],
+          },
+          'h': {
+            'type': 'array',
+            'items': {'x-sensitive': true},
+          },
+          'i': {r'$ref': r'#/$defs/Keys'},
+          'j': {
+            'anyOf': [list, {'type': 'null'}],
+          },
+        }),
+        r'$defs': {
+          'Key': {
+            'type': 'object',
+            'x-sensitive': true,
+            'properties': {
+              'pem': {'type': 'string'},
+            },
+          },
+          'Keys': list,
+        },
+      });
+      for (final shown in [
+        r'a: ${g.hiddenList(a)}',
+        r'b: ${g.hiddenMap(b)}',
+        'c: [sensitive]',
+        r'd: ${g.hiddenList(d)}',
+        'e: [sensitive]',
+        'f: [sensitive]',
+        r'h: ${g.hiddenList(h)}',
+        r'i: ${g.hiddenList(i)}',
+        r'j: ${g.hiddenList(j)}',
+        r'pem: $pem',
+      ]) {
+        expect(text, contains(shown));
+      }
     });
 
     test('a root that is a reference to a definition', () {
