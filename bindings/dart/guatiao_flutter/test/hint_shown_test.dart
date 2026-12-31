@@ -5,6 +5,7 @@
 // What stands for an empty box is drawn without the focus.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guatiao_flutter/guatiao_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'harness.dart';
@@ -34,6 +35,14 @@ double opacityIn(WidgetTester tester, String key, String text) {
 bool labelOver(WidgetTester tester, String key, String label) {
   final drawn = find.descendant(of: boxOf(key), matching: find.text(label));
   return tester.getRect(drawn).height < tester.getSize(drawn).height * 0.9;
+}
+
+class _SecretWords extends FormWords {
+  const _SecretWords();
+
+  @override
+  FieldText? textOf(String path, String fieldPath, FieldSchema field) =>
+      path == 'custom' ? const FieldText(unset: 'Managed') : null;
 }
 
 void main() {
@@ -105,6 +114,96 @@ void main() {
       expect(opacityIn(tester, key, hint), 1, reason: key);
       expect(labelOver(tester, key, label), isTrue, reason: key);
     }
+  });
+
+  testWidgets('secret defaults have a fixed mask in controls and semantics', (
+    tester,
+  ) async {
+    const secret = {'type': 'string', 'x-sensitive': true};
+    const expected = 'Default: ••••••••';
+    await show(
+      tester,
+      obj({
+        'password': {'type': 'string', 'default': 'long-password'},
+        'readOnly': {...secret, 'readOnly': true, 'default': 'tiny'},
+        'choice': {
+          ...secret,
+          'enum': ['closed-secret', 'other'],
+          'default': 'closed-secret',
+        },
+        'radio': {
+          ...secret,
+          'enum': ['radio-secret', 'other'],
+          'default': 'radio-secret',
+        },
+        'picker': {...secret, 'default': 'picker-secret'},
+        'list': {
+          'type': 'array',
+          'items': secret,
+          'default': ['list-secret'],
+        },
+        'nested': {
+          'type': 'array',
+          'items': {
+            'anyOf': [
+              {'type': 'string'},
+              obj({'key': secret}),
+            ],
+          },
+          'default': [
+            {'key': 'nested-secret'},
+          ],
+        },
+        'custom': {...secret, 'readOnly': true, 'default': 'custom-secret'},
+        'blank': {...secret, 'default': ''},
+        'unset': {
+          ...secret,
+          'type': ['string', 'null'],
+          'default': null,
+        },
+      }),
+      form: {
+        'fields': {
+          'password': {'widget': 'password'},
+          'radio': {'widget': 'radio'},
+        },
+      },
+      choicesFor: (slot) =>
+          slot.path == 'picker' ? FieldChoices(const ['other']) : null,
+      words: const _SecretWords(),
+    );
+    await tester.pumpAndSettle();
+    for (final path in [
+      'password',
+      'readOnly',
+      'choice',
+      'radio',
+      'picker',
+      'list',
+      'nested',
+    ]) {
+      expect(
+        find.descendant(of: field(path), matching: find.text(expected)),
+        findsWidgets,
+        reason: path,
+      );
+    }
+    // A default that is nothing is not masked into something.
+    for (final path in ['blank', 'unset']) {
+      expect(
+        find.descendant(
+          of: field(path),
+          matching: find.textContaining('Default'),
+        ),
+        findsNothing,
+        reason: path,
+      );
+    }
+    expect(find.text('Managed'), findsOneWidget);
+    expect(
+      shownTexts(tester).where((text) => text.contains('Default:')),
+      everyElement(contains(expected)),
+    );
   });
 
   testWidgets('a box with no hint keeps its label inside', (tester) async {

@@ -1392,6 +1392,7 @@ class _Control extends StatelessWidget {
         path,
         schema,
         required,
+        secret: slot.sensitive,
         values: const [true, false],
         labelOf: (value) =>
             value == true ? form.words.trueChoice : form.words.falseChoice,
@@ -1402,8 +1403,14 @@ class _Control extends StatelessWidget {
       control = _SecretView(drawing, path, schema, hints);
     } else if (schema.choices != null) {
       control = widget == 'radio'
-          ? _RadioChoice(drawing, path, schema, required)
-          : _Choice(drawing, path, schema, required);
+          ? _RadioChoice(
+              drawing,
+              path,
+              schema,
+              required,
+              secret: slot.sensitive,
+            )
+          : _Choice(drawing, path, schema, required, secret: slot.sensitive);
     } else if (choices != null) {
       control = _Picker(
         drawing,

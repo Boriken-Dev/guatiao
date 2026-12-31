@@ -162,34 +162,50 @@ class _Helper extends StatelessWidget {
 /// What the empty box of the field at [path] shows for its default: the
 /// app's word for it holding nothing, else the default's text; `null` with
 /// no default.
-String? _defaultHint(_FormContext form, String path, FieldSchema schema) {
-  final shown = _defaultText(form, path, schema);
+String? _defaultHint(
+  _FormContext form,
+  String path,
+  FieldSchema schema, {
+  bool secret = false,
+}) {
+  final shown = _defaultText(form, path, schema, secret: secret);
   return shown == null ? null : form.unsetOf(path, schema) ?? shown;
 }
 
 /// How a field's default reads in an empty box.
-String? _defaultText(_FormContext form, String path, FieldSchema schema) {
+String? _defaultText(
+  _FormContext form,
+  String path,
+  FieldSchema schema, {
+  bool secret = false,
+  String Function(Object? value)? choiceLabel,
+}) {
   final words = form.words;
-  final shown = switch (schema.defaultValue) {
-    null => null,
-    final String text when text.isEmpty => null,
-    final String text => form.choiceLabel(path, schema, text),
-    final num number when schema.choices?.contains(number) ?? false =>
-      form.choiceLabel(path, schema, number),
-    final num number => words.number(number),
-    final bool on => on ? words.switchedOn : words.switchedOff,
-    final List<Object?> list when list.isNotEmpty => words.several([
-      for (final item in list)
-        form.choiceLabel(
-          path,
-          schema,
-          item,
-          from: entriesOf(schema) ?? FieldSchema(const {}),
-        ),
-    ]),
-    _ => null,
-  };
-  return shown == null ? null : words.defaultIs(shown);
+  if (!schema.hasDefault) return null;
+  final shown = choiceLabel != null
+      ? choiceLabel(schema.defaultValue)
+      : switch (schema.defaultValue) {
+          null => null,
+          final String text when text.isEmpty => null,
+          final String text => form.choiceLabel(path, schema, text),
+          final num number when schema.choices?.contains(number) ?? false =>
+            form.choiceLabel(path, schema, number),
+          final num number => words.number(number),
+          final bool on => on ? words.switchedOn : words.switchedOff,
+          final List<Object?> list when list.isNotEmpty => words.several([
+            for (final item in list)
+              form.choiceLabel(
+                path,
+                schema,
+                item,
+                from: entriesOf(schema) ?? FieldSchema(const {}),
+              ),
+          ]),
+          _ => null,
+        };
+  if (shown == null) return null;
+  final hidden = secret || marksSecret(schema, const FieldHints({}));
+  return words.defaultIs(hidden ? _mask : shown);
 }
 
 /// A field the person may not change: greyed, its reason under it and in
@@ -518,7 +534,7 @@ class _TextControlState extends State<_TextControl> {
     final hint = held
         ? words.secretHeld
         : widget.form.placeholderOf(path, schema, widget.hints) ??
-              _defaultHint(widget.form, path, schema);
+              _defaultHint(widget.form, path, schema, secret: _sensitive);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync();
     final again = _again;
@@ -761,6 +777,7 @@ class _SecretViewState extends State<_SecretView> {
           widget.schema,
           hint: !held
               ? widget.form.unsetOf(widget.path, widget.schema) ??
+                    _defaultText(widget.form, widget.path, widget.schema) ??
                     widget.form.words.notSet
               : null,
           suffixIcon: !held
@@ -957,6 +974,7 @@ class _Choice extends StatelessWidget {
     this.required, {
     this.values,
     this.labelOf,
+    this.secret = false,
   });
 
   final _FormContext form;
@@ -969,6 +987,7 @@ class _Choice extends StatelessWidget {
 
   /// How a value is shown, when not by the schema's labels.
   final String Function(Object? value)? labelOf;
+  final bool secret;
 
   @override
   Widget build(BuildContext context) {
@@ -980,7 +999,6 @@ class _Choice extends StatelessWidget {
       values.add(held);
       current = values.length - 1;
     }
-    final fallback = schema.defaultValue;
     final heldReason = current == null
         ? null
         : form.choiceReason(path, values[current]);
@@ -998,12 +1016,15 @@ class _Choice extends StatelessWidget {
 
     String unchosen() =>
         form.unsetOf(path, schema) ??
-        (schema.hasDefault
-            ? form.words.defaultIs(
-                labelOf?.call(fallback) ??
-                    form.choiceLabel(path, schema, fallback),
-              )
-            : form.words.notSet);
+        _defaultText(
+          form,
+          path,
+          schema,
+          secret: secret,
+          choiceLabel:
+              labelOf ?? (value) => form.choiceLabel(path, schema, value),
+        ) ??
+        form.words.notSet;
     final dropdown = DropdownButtonFormField<int>(
       onTap: form.leaveAddBox,
       key: form.keyAt('form-field-', path),
@@ -1069,12 +1090,19 @@ class _Choice extends StatelessWidget {
 
 /// One of a closed set of values, as radio buttons (`widget: radio`).
 class _RadioChoice extends StatelessWidget {
-  const _RadioChoice(this.form, this.path, this.schema, this.required);
+  const _RadioChoice(
+    this.form,
+    this.path,
+    this.schema,
+    this.required, {
+    required this.secret,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final bool required;
+  final bool secret;
 
   @override
   Widget build(BuildContext context) {
@@ -1124,15 +1152,15 @@ class _RadioChoice extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     form.unsetOf(path, schema) ??
-                        (schema.hasDefault
-                            ? form.words.defaultIs(
-                                form.choiceLabel(
-                                  path,
-                                  schema,
-                                  schema.defaultValue,
-                                ),
-                              )
-                            : form.words.notSet),
+                        _defaultText(
+                          form,
+                          path,
+                          schema,
+                          secret: secret,
+                          choiceLabel: (value) =>
+                              form.choiceLabel(path, schema, value),
+                        ) ??
+                        form.words.notSet,
                   ),
                 ),
               for (var at = 0; at < values.length; at++)
@@ -1288,7 +1316,7 @@ class _PickerState extends State<_Picker> {
       ];
       String none() =>
           form.unsetOf(path, schema) ??
-          _defaultText(form, path, schema) ??
+          _defaultText(form, path, schema, secret: widget.secret) ??
           form.words.none;
       return DropdownButtonFormField<String>(
         onTap: form.leaveAddBox,
@@ -1391,14 +1419,24 @@ class _PickerState extends State<_Picker> {
                             path,
                             schema,
                             required: widget.required,
-                            hint: _defaultHint(form, path, schema),
+                            hint: _defaultHint(
+                              form,
+                              path,
+                              schema,
+                              secret: widget.secret,
+                            ),
                           )
                         : _decoration(
                             form,
                             path,
                             schema,
                             required: widget.required,
-                            hint: _defaultHint(form, path, schema),
+                            hint: _defaultHint(
+                              form,
+                              path,
+                              schema,
+                              secret: widget.secret,
+                            ),
                           ).copyWith(
                             errorText: _alsoRefused(
                               form.problemAt(path),
@@ -1520,7 +1558,12 @@ class _NumberOrWordState extends State<_NumberOrWord> {
               // With the word chosen the box stands for nothing.
               hint: lifted
                   ? null
-                  : _defaultHint(widget.form, widget.path, schema),
+                  : _defaultHint(
+                      widget.form,
+                      widget.path,
+                      schema,
+                      secret: secret,
+                    ),
               suffix: widget.form.unitOf(widget.path, schema, widget.hints),
             ),
             onSubmitted: widget.form.submitted(widget.path),
@@ -2334,7 +2377,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
     final words = form.words;
     final fallback =
         form.unsetOf(path, widget.schema) ??
-        (secret ? null : _defaultText(form, path, widget.schema));
+        _defaultText(form, path, widget.schema, secret: secret);
     final editable = form.canEdit(path, widget.schema);
     final isNumber = items.isInteger || items.isNumber;
     final addHint = form.placeholderOf(path, items, widget.hints);
