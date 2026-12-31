@@ -426,6 +426,11 @@ configuration.
   `chooseVariant(path, schema, name)` pick an arm and drop what the new
   arm does not declare. A plain text or number field is checked against
   its own schema as it is typed.
+- A group (an object with `properties`) goes out again once nothing is left
+  in it, the last field emptied or removed, or the last entry of a list or
+  map in it taken out, and so does a group around it; a `null` the beginning
+  had there comes back. A group the beginning had, one `setValue` wrote, one
+  a host holds something in and an entry of a list or a map stay, as `{}`.
 - Secrets: `clearSecret(path)` removes a held secret, `keepSecret(path)`
   takes that back (answers whether there was one to keep); a cleared entry
   of a list keeps its place, holding `null`, so it is put back where it was;

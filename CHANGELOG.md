@@ -3179,6 +3179,10 @@ write now.
 
 ### Fixed
 
+- **`guatiao_flutter`: a group emptied again is as if never touched.** Typing
+  into a group and emptying the field left it behind as `{}`, so `check()`
+  asked for its required fields. It goes, and one around it, unless the
+  beginning had it, `setValue` wrote it or it is an entry of a list or a map.
 - **`guatiao_flutter`: a secret inside an entry drawn whole is not drawn.** A chip of a list of variants leaves the member out,
   and the box of a map's entry says that a secret is held.
 - **`unredact` refuses a placeholder in a map or a list where nothing of the

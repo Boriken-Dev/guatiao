@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A group typed into and emptied again stayed as `{}`, so `check()` asked for
+  its required fields and `value()` held it. It goes, unless the beginning had
+  it, `setValue` wrote it or it is an entry of a list or a map.
 - A secret inside an entry drawn whole is not drawn: a chip of a list leaves the
   member out, a map's box says that a secret is held.
 - A union of a number, a word and an object holding an object drew its fields,
