@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A list or an open map of variants is drawn as entries with fields, in place
+  of value chips and JSON boxes: each entry holds the variant's choice and
+  the chosen arm's fields, at paths such as `steps[0].command`, which
+  `check()`, `fields()`, `placesTo`, problems, focus, `openValue()` and `at:`
+  answer for. `entryBuilder`, `newEntry`, `onAdded` and `entryOf` serve them
+  as they do entries of groups. A new entry is the entries' `default` or
+  their only arm, else it holds no arm and one is needed.
 - A `form:` given to a `FormModel`, or a part's `form`, is laid over the one
   the schema implies, hint by hint, so it keeps the `password` and file
   widgets without naming them, and the schema's sections unless it writes

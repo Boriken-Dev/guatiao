@@ -79,7 +79,8 @@ typedef FieldFramed = bool Function(FormFieldSlot field);
 /// nothing.
 typedef UnsetChoice = bool Function(FormFieldSlot field);
 
-/// Draws the entry of a list or a map of groups [entry] describes:
+/// Draws the entry of a list or a map of groups or of variants [entry]
+/// describes:
 /// [standard], the form's own entry, as it is, wrapped, or another drawing
 /// of [FormEntrySlot.members] and [FormEntrySlot.buttons].
 typedef EntryBuilder = Widget Function(
@@ -88,10 +89,12 @@ typedef EntryBuilder = Widget Function(
   Widget standard,
 );
 
-/// Answers the map a new entry of the list or map of groups [field]
-/// describes begins with, or `null` for an empty one. A key not given takes
-/// its schema's default, as in an empty entry; a key given is written, and
-/// stays when it is the default.
+/// Answers the map a new entry of the list or map of groups or of variants
+/// [field] describes begins with, or `null` for what the schema says: for
+/// groups an empty map; for variants the entries' `default`, else the tag of
+/// their only arm, else an empty map, which holds no arm. A key not given
+/// takes its schema's default, as in an empty entry; a key given is written,
+/// and stays when it is the default.
 typedef NewEntry = Object? Function(FormFieldSlot field);
 
 /// One entry of a list or a map of groups or of variants, as the form would
@@ -307,12 +310,13 @@ class IntakeFormView extends StatefulWidget {
   /// Draws each field in the app's way, given the form's own control.
   final FieldBuilder? fieldBuilder;
 
-  /// Draws each entry of a list or a map of groups in the app's way, given
-  /// the form's own entry.
+  /// Draws each entry of a list or a map of groups or of variants in the
+  /// app's way, given the form's own entry.
   final EntryBuilder? entryBuilder;
 
-  /// What an entry the person adds to a list or a map of groups begins
-  /// with; without it, an empty one.
+  /// What an entry the person adds to a list or a map of groups or of
+  /// variants begins with; without it, what its schema says (see
+  /// [NewEntry]).
   final NewEntry? newEntry;
 
   /// Draws each field's title, help, note and problem around its control,

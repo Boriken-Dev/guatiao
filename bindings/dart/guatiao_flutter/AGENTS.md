@@ -44,6 +44,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   - the members of a group, or of an entry of a list or a map of groups, with
     their sections, parts and `$ref`s, and no title, note or entry buttons
     (`entryBuilder` is not asked for that entry);
+  - an entry of a list or a map of variants, its choice and the chosen arm's
+    fields, with no entry buttons;
   - a list or a map with its entries and add box, or a field with a part, with
     its help and problem and no title or `frame` around it;
   - one plain field, and the value box of a map's entry (`env[PATH]`), as the
@@ -183,7 +185,7 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `standard` (the form's own control, which changes nothing), wrap it, or
   draw another.
 - `entryBuilder(context, entry, standard)` draws each entry of a list or a
-  map of groups: answer `standard` (the form's own entry, which changes
+  map of groups or of variants: answer `standard` (the form's own entry, which changes
   nothing), wrap it, or draw another from the `FormEntrySlot`. An entry
   keeps its controls' state and focus when it moves or one before it is
   taken out, drawn either way; a builder that keys what it draws by the
@@ -195,7 +197,9 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   order the form lays them out (a part's members beside its field among
   them, the field itself left out), each drawn as anywhere else
   (`fieldBuilder` and `frame` apply), and `advanced`, those folded behind
-  "more settings", which `members` leaves out; `moveUp`, `moveDown`,
+  "more settings", which `members` leaves out (of an entry of variants,
+  `members` is its choice under the tag, whose slot has the entry's path,
+  then the chosen arm's fields, and `advanced` is empty); `moveUp`, `moveDown`,
   `remove`, `null` where the form's own button is disabled or absent;
   `sought`, `true` while the form is going to this entry or something in it
   (a drawing that folds entries opens it then, and leaves it open); and
@@ -206,7 +210,9 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   map of groups begins with, given the list's or map's `FormFieldSlot`, or
   `null` for an empty one (the default without it). A key not given takes
   its default, as in an empty entry; a key given is written, and stays
-  even when it is the default. An answer that is not a map with text keys
+  even when it is the default. Of variants, without an answer the entry is
+  the entries' `default`, else the tag of their only arm, else empty, with
+  no arm. An answer that is not a map with text keys
   is an `ArgumentError` naming no value. What it answers is not a change by
   the person: a secret in it is held, drawn as set and never shown.
 - `frame(context, slot, control)`: when given, each control is drawn bare
@@ -318,10 +324,22 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `root` (the record), read-only views of the value as it stands now, its
   secrets included, not copies. A field held by a host (`held`) is
   `sensitive`, its `isHeld` true.
-- A list of groups with two entries or more has up and down buttons on each
+- A list or an open map of variants (`items` or `additionalProperties` with
+  `x-variant-tag`) is drawn as one of groups is, each entry holding the
+  variant's choice (titled by the tag unless the schema or `textOf` titles
+  it) and the chosen arm's fields, at paths of their own
+  (`steps[0].command`), lists and maps inside an arm at any depth. A new
+  entry with no arm is an empty map, its choice open and unmarked, and
+  `check()` says one is needed. `chooseVariant(path, schema, null)` leaves
+  the entry in place, as `null` where it may be that (such an entry need
+  hold no arm), else as an empty map. An entry that is no map, or whose tag
+  no arm has, is kept as it is, its choice unmarked. A form names no field
+  of such an entry, so there it gives no hint and no `visibleWhen`.
+- A list of groups or of variants with two entries or more has up and down
+  buttons on each
   (`form-up-<path>-<i>`, `form-down-<path>-<i>`, `model.moveInList`),
   disabled while either entry holds something unavailable; every entry of a
-  list or map of groups has a remove button (`form-remove-<path>-<i>`,
+  list or map of groups or of variants has a remove button (`form-remove-<path>-<i>`,
   `form-remove-<path>-<key>`).
 - Arrows and OK alone (a remote), where the app makes an arrow move the
   focus: a field with suggestions shows them on OK (`select`,
@@ -494,7 +512,9 @@ configuration.
   members neither), nor those in `except` (fields the app fills itself),
   nor keys the form does not draw; a secret holding `placeholder` is held,
   not checked, nor is an entry of a list or map of secrets holding it (what
-  is typed beside it is). A `pattern` is checked only by a library built with core's
+  is typed beside it is). An entry of variants is checked at its own path (a
+  map without the tag needs an arm; one that is no map, or names no arm, is
+  refused whole) and its arm's fields at theirs. A `pattern` is checked only by a library built with core's
   `regex` feature; elsewhere it is carried and not checked.
 - Reading: `value({issues, placeholder})` the whole value as plain Dart (a
   map), hidden fields and keys the form does not draw included. A required
@@ -563,8 +583,10 @@ configuration.
   not opened included. A hidden field and what is under it are not listed,
   nor is a field a part stands beside (the part's members are). A `$ref` and
   a ready part are followed; a pending or unknown part's field is listed with
-  nothing inside. The entries of a list or a map of values, and of variants,
-  are no fields of their own: the list or the map is one. A group holding
+  nothing inside. The entries of a list or a map of values are no fields of
+  their own: the list or the map is one. An entry of a list or a map of
+  variants is one (its choice, at the entry's path), followed by the fields
+  of its arm. A group holding
   nothing lists its fields, as it is drawn: `holds(ownerPath(path))` says
   whether it is there. A group a host holds whole lists none. `schema`,
   `required` and `sensitive` are what a `FieldBuilder` is given; the rest is
@@ -580,7 +602,9 @@ configuration.
   or its form, or whose entries are; a path a host holds, and what was typed
   in its place; a key the schema does not declare; a list or a map where the
   schema describes none, and any value where it names no kind; a variant
-  naming no arm; a field with a pending or unknown part; and, in a model with
+  naming no arm (such an entry of variants is `null` in a list and has no key
+  in a map; one holding nothing is an empty map); a field with a pending or
+  unknown part; and, in a model with
   `partFor`, what is inside a hidden field (no part was asked there; the
   group is an empty map). A map's entry that is a secret has no key. A value
   hidden for now is in it, as in `value()`, and a `null` `value()` writes.
@@ -714,6 +738,8 @@ another; which settings those are is known once the provider is chosen.
   removed with it; a value replaced or cleared above a part (`setValue`,
   `remove`) takes what that part kept with it, so an entry that comes to
   the same path finds nothing of another's.
+- An entry of a list or a map of variants has no part of its own; `partFor`
+  is asked for the fields of its arm.
 - A part may hold a part: `partFor` is asked for its fields too, eight parts
   deep at most; a field deeper than that is drawn by its own schema.
 - A field switches `id` at most once per change: an answer that follows

@@ -2453,6 +2453,12 @@ write now.
 
 ### Changed
 
+- **`guatiao_flutter` draws a list or a map of variants as entries with
+  fields**, in place of value chips and JSON boxes. Each entry holds the
+  variant's choice and the chosen arm's fields, and the form model answers
+  for them at paths such as `steps[0].command`. A new entry is the entries'
+  `default` or their only arm, else it holds no arm and `check()` says one is
+  needed.
 - **A written form lies over the implied one.** `provider_form` and
   `form_for` (and `guatiao_intake_provider_form`, `guatiao_intake_form_for`,
   and every binding's) answer the declared or assigned form laid over the one

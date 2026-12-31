@@ -2585,8 +2585,8 @@ class FormModel extends ChangeNotifier {
   }
 
   /// The value as the person sees it, as plain Dart: [value] without the
-  /// fields hidden now, at any depth (in groups, lists and maps of groups,
-  /// and the arms of unions), with [issues] given those of the fields
+  /// fields hidden now, at any depth (in groups, lists and maps of groups or
+  /// of variants, and the arms of unions), with [issues] given those of the fields
   /// shown. A hidden secret held since the start and untouched stays,
   /// since leaving it out would remove it from what is saved. A key the
   /// schema does not declare stays as it is. [placeholder] is written at a
