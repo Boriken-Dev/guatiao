@@ -17,7 +17,6 @@ import 'form_model.dart';
 import 'paths.dart';
 import 'prose.dart';
 import 'secret_copy.dart';
-import 'standing.dart';
 import 'words.dart';
 
 part 'arrows.dart';
@@ -197,6 +196,7 @@ typedef SaveBytes = Future<void> Function(
 class IntakeFormView extends StatefulWidget {
   const IntakeFormView({
     required this.model,
+    this.at = '',
     this.choicesFor,
     this.problems = const {},
     this.notes = const {},
@@ -221,6 +221,14 @@ class IntakeFormView extends StatefulWidget {
   });
 
   final FormModel model;
+
+  /// The one path this view draws, `''` for the whole record: the members of
+  /// a group or of an entry, a list or a map with its entries and its add
+  /// box, or one field. It draws no title of what is there, nothing while
+  /// nothing is, and no problem of a path outside it. Paths stay those of the
+  /// record, and it does not follow an entry that moves. A path off the
+  /// grammar throws [FormatException].
+  final String at;
 
   /// Choices for a field that names something, from the app.
   final ChoicesFor? choicesFor;
@@ -342,7 +350,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   @override
   void initState() {
     super.initState();
-    widget.model.addListener(_problems.heard);
+    widget.model.addListener(_problems.forget);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     // What stands is taken as the problems are given.
     _problems.live();
@@ -358,20 +366,21 @@ class _IntakeFormViewState extends State<IntakeFormView> {
       widget.focusController?._view = this;
     }
     if (widget.model != oldWidget.model) {
-      oldWidget.model.removeListener(_problems.heard);
-      widget.model.addListener(_problems.heard);
+      oldWidget.model.removeListener(_problems.forget);
+      widget.model.addListener(_problems.forget);
       _focusInitially();
     }
     _problems
       ..given = widget.problems
       ..model = widget.model
-      ..heard();
+      ..forget()
+      ..live();
   }
 
   @override
   void dispose() {
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
-    widget.model.removeListener(_problems.heard);
+    widget.model.removeListener(_problems.forget);
     // A dialog still open asks anew each time from here on.
     _problems
       ..keeps = false
@@ -398,8 +407,12 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     );
   }
 
+  /// Whether this view draws something at [path], in a part closed or not.
+  bool _draws(String path) =>
+      isAtOrUnder(path, widget.at) && drawsAt(widget.model, path);
+
   Future<bool> _focusField(String path, {bool initial = false}) =>
-      _goTo(() => drawsAt(widget.model, path) ? path : null, (target, _) async {
+      _goTo(() => _draws(path) ? path : null, (target, _) async {
         target.showAndFocus();
         return true;
       }, initial: initial);
@@ -415,7 +428,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
         refusedBox =
             said == null &&
             hasRefusedAddBox(widget.model, path) &&
-            drawsAt(widget.model, path);
+            _draws(path);
         return refusedBox ? path : said;
       },
       (target, interrupted) async {
@@ -528,26 +541,33 @@ class _IntakeFormViewState extends State<IntakeFormView> {
   );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.model,
-    builder: (context, _) => ValueListenableBuilder(
-      valueListenable: _seeking,
-      builder: (context, _, _) {
-        final form = _formContext();
-        // The top one is always there, so the fields keep their state as it
-        // comes and goes.
-        return _LeftOut(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TopProblems(form),
-              _Fields(form: form, path: '', schema: widget.model.schema),
-            ],
-          ),
-        );
-      },
-    ),
-  );
+  Widget build(BuildContext context) {
+    final at = widget.at;
+    if (at.isNotEmpty) parsePath(at);
+    return ListenableBuilder(
+      listenable: widget.model,
+      builder: (context, _) => ValueListenableBuilder(
+        valueListenable: _seeking,
+        builder: (context, _, _) {
+          final form = _formContext();
+          // The top one is always there, so the fields keep their state as it
+          // comes and goes.
+          return _LeftOut(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TopProblems(form),
+                if (at.isEmpty)
+                  _Fields(form: form, path: '', schema: widget.model.schema)
+                else
+                  _At(form, at),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _FormContext {
@@ -654,6 +674,20 @@ class _FormContext {
 
   /// Whether controls are drawn bare, their texts left to a frame.
   bool get bare => frame != null;
+
+  /// Whether [path] is what a view of one path is of and draws whole, with
+  /// no title: a table, a list, a map or a part. One plain field keeps its
+  /// label.
+  bool untitled(String path) {
+    if (path.isEmpty || path != view.widget.at) return false;
+    final schema = fieldAt(model, path)?.schema;
+    return schema != null &&
+        (partAt(model, path) != null ||
+            schema.hasMembers ||
+            schema.isList ||
+            schema.isOpenMap ||
+            schema.arms.any((arm) => arm.isList));
+  }
 
   /// What [onSubmitted] hears for [path], or `null` without one.
   ValueChanged<String>? submitted(String path) {
@@ -851,6 +885,110 @@ final class _PlaceKey extends LocalKey {
 
   @override
   String toString() => "[<'$name'>]";
+}
+
+/// A field as [fieldAt] answers it.
+typedef _FieldAt = ({
+  FieldSchema schema,
+  FieldSchema scopeSchema,
+  String scopePath,
+  String relative,
+  bool required,
+});
+
+/// What a view of the one path [at] draws there, one of the three, or `null`
+/// where nothing stands: the members of a group or of an entry of a list or a
+/// map of groups; a field by its own control; the box of an entry of a map of
+/// values.
+({FieldSchema? members, _FieldAt? field, FieldSchema? value})? _shapeAt(
+  FormModel model,
+  String at,
+) {
+  // A host's hold is shown where it is, and nothing under it.
+  for (var up = ownerPath(at); up.isNotEmpty; up = ownerPath(up)) {
+    if (isHeldWhole(model, up)) return null;
+  }
+  final field = fieldAt(model, at);
+  if (field != null) {
+    final schema = field.schema;
+    final group =
+        schema.hasMembers &&
+        partAt(model, at) == null &&
+        !isHeldWhole(model, at) &&
+        !isHeldCleared(model, at);
+    return group
+        ? (members: schema, field: null, value: null)
+        : (members: null, field: field, value: null);
+  }
+  if (at.isEmpty || !drawsAt(model, at)) return null;
+  final owner = fieldAt(model, ownerPath(at))?.schema;
+  if (owner == null) return null;
+  if (owner.isOpenMap) {
+    final values = owner.values ?? FieldSchema(const {});
+    return values.hasMembers
+        ? (members: values, field: null, value: null)
+        : (members: null, field: null, value: values);
+  }
+  final items = _entriesOf(owner);
+  return items != null && items.hasMembers
+      ? (members: items, field: null, value: null)
+      : null;
+}
+
+/// What stands at the one path a view draws, with no title of its own.
+class _At extends StatelessWidget {
+  const _At(this.form, this.path);
+
+  final _FormContext form;
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = form.model;
+    final shape = _shapeAt(model, path);
+    if (shape == null) return const SizedBox.shrink();
+    final Widget shown;
+    if (shape.field case final field?) {
+      shown = _Control(
+        form: form,
+        scopePath: field.scopePath,
+        scopeSchema: field.scopeSchema,
+        relativeKey: field.relative,
+        path: path,
+        schema: field.schema,
+        hints: model.hints(field.scopePath, field.relative, field.scopeSchema),
+        required: field.required,
+      );
+    } else if (shape.value case final values?) {
+      final owner = ownerPath(path);
+      final schema = fieldAt(model, owner)!.schema;
+      final key = model
+          .mapKeys(owner)
+          .firstWhere((key) => keyedPath(owner, key) == path);
+      shown = _EntryText(
+        form: form,
+        path: path,
+        name: _keyLabel(form, owner, schema, key),
+        schema: values,
+        editable: form.canEdit(owner, schema) && form.canEdit(path, values),
+        reason: form.unavailable[path],
+      );
+    } else {
+      final fields = _Fields(form: form, path: path, schema: shape.members!);
+      final reason = form.unavailableReason(path);
+      shown = form.focusAt(
+        path,
+        reason == null ? fields : _Greyed(form, path, reason, fields),
+        entry: true,
+      );
+    }
+    // Another path, or another entry come to this one, is another place: new
+    // controls, and what was typed and not taken is left as when a view goes.
+    return KeyedSubtree(
+      key: ValueKey('form-at-${model.placeOf(path)}'),
+      child: shown,
+    );
+  }
 }
 
 /// The shown members of one section, in order: each control by its key,
@@ -1267,7 +1405,8 @@ class _Control extends StatelessWidget {
     }
     control = _Drawn(control);
     final Widget shown;
-    if (form.frame case final frame?) {
+    // A frame draws a title: none around what is drawn untitled.
+    if (form.frame case final frame? when !form.untitled(path)) {
       final title = required ? words.requiredTitle(slot.title) : slot.title;
       final said = [
         FormProse.plain(slot.help),

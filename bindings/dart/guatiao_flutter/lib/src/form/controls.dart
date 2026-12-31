@@ -361,7 +361,9 @@ class _Titled extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final help = form.helpOf(path, schema);
-    if (form.bare) {
+    // A view of this one path draws no title, and no frame to draw the rest.
+    final untitled = form.untitled(path);
+    if (form.bare && !untitled) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -370,7 +372,8 @@ class _Titled extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(form.titleOf(path, schema), style: theme.textTheme.bodyMedium),
+        if (!untitled)
+          Text(form.titleOf(path, schema), style: theme.textTheme.bodyMedium),
         if (help.isNotEmpty)
           form.prose(context, help, theme.textTheme.bodySmall),
         if (problem case final problem?)
@@ -380,7 +383,8 @@ class _Titled extends StatelessWidget {
               color: theme.colorScheme.error,
             ),
           ),
-        const SizedBox(height: 6),
+        if (!untitled || help.isNotEmpty || problem != null)
+          const SizedBox(height: 6),
         ...children,
       ],
     );
@@ -1802,7 +1806,9 @@ class _PartControl extends StatelessWidget {
               key: form.keyAt('form-part-unknown-', path),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          if (own != null)
+          if (own != null && form.untitled(path))
+            _Fields(form: form, path: path, schema: own)
+          else if (own != null)
             DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(

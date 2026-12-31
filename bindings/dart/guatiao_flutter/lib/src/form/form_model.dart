@@ -10,6 +10,7 @@ import 'package:guatiao/guatiao.dart' as guatiao;
 import 'package:guatiao_intake/guatiao_intake.dart' as intake;
 
 import 'field_schema.dart';
+import 'judgement.dart';
 import 'paths.dart';
 import 'paths.dart' as paths;
 import 'refs.dart';
@@ -1062,7 +1063,58 @@ class FormModel extends ChangeNotifier {
         beginning._readings < _readings.length) {
       beginning._catchUp(this, _standingTree(), '');
     }
-    if (!_closed) notifyListeners();
+    if (!_closed) {
+      _judgeAgain();
+      notifyListeners();
+    }
+  }
+
+  // --- an app's problems -----------------------------------------------------
+
+  /// What was made of each map of problems, while somebody has the map.
+  final _judgements = Expando<Judgement>();
+  final _judgedMaps = <WeakReference<Map<String, String>>>[];
+
+  /// The judgement of [given], made of what stands the first time it is asked
+  /// for.
+  Judgement _judgementOf(Map<String, String> given) {
+    final kept = _judgements[given];
+    if (kept != null) return kept;
+    _judgedMaps.add(WeakReference(given));
+    return _judgements[given] = Judgement(this)..live(given);
+  }
+
+  /// Looks at each change as it happens, before a listener does: one taken
+  /// back at once still counts.
+  void _judgeAgain() {
+    _judgedMaps.removeWhere((map) => map.target == null);
+    for (final map in _judgedMaps) {
+      if (map.target case final given?) _judgements[given]?.live(given);
+    }
+  }
+
+  /// The problems at or under [path] (`''` for all), by path: those of
+  /// [given], an app's, not mended yet, and the model's own [issues]. An
+  /// app's problem stands for the issue of its path.
+  ///
+  /// [given] is judged as an [IntakeFormView] given the same map judges it,
+  /// and the judgement is one: what is mended goes for both. Listen to the
+  /// model to hear that it changed. Throws [FormatException] for a path off
+  /// the grammar.
+  Map<String, String> problemsIn(
+    String path, [
+    Map<String, String> given = const {},
+  ]) {
+    if (path.isNotEmpty) parsePath(path);
+    final app = given.isEmpty || _closed
+        ? const <String, String>{}
+        : _judgementOf(given).live(given);
+    return Map.unmodifiable({
+      for (final MapEntry(:key, :value) in app.entries)
+        if (isAtOrUnder(key, path)) key: value,
+      for (final MapEntry(:key, :value) in issues.entries)
+        if (!app.containsKey(key) && isAtOrUnder(key, path)) key: value,
+    });
   }
 
   // --- changes --------------------------------------------------------------
@@ -3249,6 +3301,34 @@ Map<String, FieldSchema> fieldsDrawn(FormModel model) {
     }
   }
   return found;
+}
+
+/// The judgement of [given] for [model], one for every view and caller.
+Judgement judgementOf(FormModel model, Map<String, String> given) =>
+    model._judgementOf(given);
+
+/// The field of [model] a view draws at [path], with where its hints and
+/// visibility are asked, or `null`.
+({
+  FieldSchema schema,
+  FieldSchema scopeSchema,
+  String scopePath,
+  String relative,
+  bool required,
+})?
+fieldAt(FormModel model, String path) {
+  for (final visit in model._walk(asDrawn: true)) {
+    if (visit.path != path) continue;
+    if (!visit.drawn) return null;
+    return (
+      schema: visit.schema,
+      scopeSchema: visit.scopeSchema,
+      scopePath: visit.scopePath,
+      relative: visit.relative,
+      required: visit.required,
+    );
+  }
+  return null;
 }
 
 /// Whether [model] was closed, and has nothing left to read.
