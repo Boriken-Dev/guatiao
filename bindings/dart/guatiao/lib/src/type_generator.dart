@@ -57,6 +57,9 @@ const _generatedMembers = {
 };
 const _enumMembers = {'wire', 'values', 'name', 'index'};
 
+/// Names a field must not take as well: a class spells them in its members.
+const _spelledInClasses = {'identical', 'override', 'int', 'bool', 'double'};
+
 /// Names a class must not take: what the generated file imports.
 const _takenTypes = {
   'Object', 'String', 'int', 'double', 'num', 'bool', 'List', 'Map', 'Set', //
@@ -834,7 +837,7 @@ final class _Generator {
     for (final MapEntry(key: key, value: schema) in properties.entries) {
       if (skip.contains(key)) continue;
       final here = '$path/properties/$key';
-      final name = _memberName(key, here, const {});
+      final name = _memberName(key, here, _spelledInClasses);
       final earlier = seen[name];
       if (earlier != null) {
         _refuse(here, '`$key` and `$earlier` both make the field `$name`');
@@ -998,7 +1001,9 @@ final class _Generator {
       ..writeln('      identical(this, other) ||')
       ..write('      other is $className');
     for (final f in fields) {
-      b.write(' &&\n          g.equal(${f.name}, other.${f.name})');
+      // `other` is the parameter here.
+      final mine = f.name == 'other' ? 'this.other' : f.name;
+      b.write(' &&\n          g.equal($mine, other.${f.name})');
     }
     b
       ..writeln(';')

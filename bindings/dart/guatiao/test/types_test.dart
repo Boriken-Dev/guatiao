@@ -217,6 +217,48 @@ void main() {
       expect(const AuthAmbient() == const AuthUserPass(username: 'u'), isFalse);
     });
 
+    test('fields named as what the generated code names', () {
+      final Map<String, Object?> names = {
+        'other': 'o',
+        'value': {'max': 1},
+        'plain': 2,
+        'path': [
+          {'max': 3},
+        ],
+        'map': {
+          'k': {'max': 4},
+        },
+        'v': {'max': 5},
+        'g': 'g',
+        'hashCode': 6,
+        'toString': true,
+        'runtimeType': 7.5,
+        'toDart': 'd',
+        'toValue': 'w',
+        'fromDart': 'f',
+        'fromValue': 'u',
+        'identical': 'i',
+        'override': 'r',
+        'int': 8,
+        'bool': false,
+        'double': 9.5,
+      };
+      SettingsNames read(Map<String, Object?> given) =>
+          _read({..._minimal(), 'names': given}).names!;
+
+      final one = read(names);
+      expect(one.toDart(), names);
+      expect(one, read(names));
+      expect(one.hashCode, read(names).hashCode);
+      expect(one == read({...names, 'other': 'p'}), isFalse);
+      expect(one.other, 'o');
+      expect(one.int_, 8);
+      expect('$one', contains('other: o, '));
+      final value = one.toValue();
+      addTearDown(value.close);
+      expect(SettingsNames.fromValue(value), one);
+    });
+
     test('any value is read and written as it is', () {
       final Map<String, Object?> given = {
         ..._minimal(),

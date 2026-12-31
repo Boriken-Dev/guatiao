@@ -46,6 +46,7 @@ final class Settings {
     this.master,
     this.vault,
     this.logins,
+    this.names,
     this.address,
     this.peer,
     this.options,
@@ -127,6 +128,7 @@ final class Settings {
       master: g.optional(map, 'master', path, g.readString),
       vault: g.optional(map, 'vault', path, SettingsVault.fromDart),
       logins: g.optional(map, 'logins', path, g.listOf(Auth.fromDart)),
+      names: g.optional(map, 'names', path, SettingsNames.fromDart),
       address: g.optional(map, 'address', path, g.readString),
       peer: g.optional<String?>(map, 'peer', path, g.nullable(g.readString)),
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
@@ -205,6 +207,9 @@ final class Settings {
 
   final List<Auth>? logins;
 
+  /// Keys that name what the generated code names.
+  final SettingsNames? names;
+
   final String? address;
 
   final String? peer;
@@ -256,6 +261,7 @@ final class Settings {
     'master': ?master,
     if (vault case final v?) 'vault': v.toDart(),
     if (logins case final v?) 'logins': [for (final x17 in v) x17.toDart()],
+    if (names case final v?) 'names': v.toDart(),
     'address': ?address,
     'peer': ?peer,
     'options': ?options,
@@ -305,6 +311,7 @@ final class Settings {
           g.equal(master, other.master) &&
           g.equal(vault, other.vault) &&
           g.equal(logins, other.logins) &&
+          g.equal(names, other.names) &&
           g.equal(address, other.address) &&
           g.equal(peer, other.peer) &&
           g.equal(options, other.options) &&
@@ -349,6 +356,7 @@ final class Settings {
     master,
     vault,
     logins,
+    names,
     address,
     peer,
     options,
@@ -393,6 +401,7 @@ final class Settings {
       'master: [sensitive], '
       'vault: $vault, '
       'logins: $logins, '
+      'names: $names, '
       'address: $address, '
       'peer: $peer, '
       'options: [any value], '
@@ -830,6 +839,196 @@ final class SettingsVault {
       'openKeys: ${g.hiddenMap(openKeys)})';
 }
 
+/// Keys that name what the generated code names.
+final class SettingsNames {
+  const SettingsNames({
+    required this.other,
+    this.value,
+    this.plain,
+    required this.path,
+    this.map,
+    this.v,
+    this.g_,
+    this.hashCode_,
+    this.toString_,
+    this.runtimeType_,
+    this.toDart_,
+    this.toValue_,
+    this.fromDart_,
+    this.fromValue_,
+    this.identical_,
+    this.override_,
+    this.int_,
+    this.bool_,
+    this.double_,
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsNames.fromValue(guatiao.Ref value) =>
+      SettingsNames.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsNames.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return SettingsNames(
+      other: g.required(map, 'other', path, g.readString),
+      value: g.optional(map, 'value', path, Limit.fromDart),
+      plain: g.optional(map, 'plain', path, g.readInt),
+      path: g.required(map, 'path', path, g.listOf(Limit.fromDart)),
+      map: g.optional(map, 'map', path, g.mapOf(Limit.fromDart)),
+      v: g.optional(map, 'v', path, Limit.fromDart),
+      g_: g.optional(map, 'g', path, g.readString),
+      hashCode_: g.optional(map, 'hashCode', path, g.readInt),
+      toString_: g.optional(map, 'toString', path, g.readBool),
+      runtimeType_: g.optional(map, 'runtimeType', path, g.readDouble),
+      toDart_: g.optional(map, 'toDart', path, g.readString),
+      toValue_: g.optional(map, 'toValue', path, g.readString),
+      fromDart_: g.optional(map, 'fromDart', path, g.readString),
+      fromValue_: g.optional(map, 'fromValue', path, g.readString),
+      identical_: g.optional(map, 'identical', path, g.readString),
+      override_: g.optional(map, 'override', path, g.readString),
+      int_: g.optional(map, 'int', path, g.readInt),
+      bool_: g.optional(map, 'bool', path, g.readBool),
+      double_: g.optional(map, 'double', path, g.readDouble),
+    );
+  }
+
+  final String other;
+
+  final Limit? value;
+
+  final int? plain;
+
+  final List<Limit> path;
+
+  final Map<String, Limit>? map;
+
+  final Limit? v;
+
+  final String? g_;
+
+  final int? hashCode_;
+
+  final bool? toString_;
+
+  final double? runtimeType_;
+
+  final String? toDart_;
+
+  final String? toValue_;
+
+  final String? fromDart_;
+
+  final String? fromValue_;
+
+  final String? identical_;
+
+  final String? override_;
+
+  final int? int_;
+
+  final bool? bool_;
+
+  final double? double_;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'other': other,
+    if (value case final v?) 'value': v.toDart(),
+    'plain': ?plain,
+    'path': [for (final x18 in path) x18.toDart()],
+    if (map case final v?) 'map': {for (final e19 in v.entries) e19.key: e19.value.toDart()},
+    if (v case final v?) 'v': v.toDart(),
+    'g': ?g_,
+    'hashCode': ?hashCode_,
+    'toString': ?toString_,
+    'runtimeType': ?runtimeType_,
+    'toDart': ?toDart_,
+    'toValue': ?toValue_,
+    'fromDart': ?fromDart_,
+    'fromValue': ?fromValue_,
+    'identical': ?identical_,
+    'override': ?override_,
+    'int': ?int_,
+    'bool': ?bool_,
+    'double': ?double_,
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsNames &&
+          g.equal(this.other, other.other) &&
+          g.equal(value, other.value) &&
+          g.equal(plain, other.plain) &&
+          g.equal(path, other.path) &&
+          g.equal(map, other.map) &&
+          g.equal(v, other.v) &&
+          g.equal(g_, other.g_) &&
+          g.equal(hashCode_, other.hashCode_) &&
+          g.equal(toString_, other.toString_) &&
+          g.equal(runtimeType_, other.runtimeType_) &&
+          g.equal(toDart_, other.toDart_) &&
+          g.equal(toValue_, other.toValue_) &&
+          g.equal(fromDart_, other.fromDart_) &&
+          g.equal(fromValue_, other.fromValue_) &&
+          g.equal(identical_, other.identical_) &&
+          g.equal(override_, other.override_) &&
+          g.equal(int_, other.int_) &&
+          g.equal(bool_, other.bool_) &&
+          g.equal(double_, other.double_);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsNames,
+    other,
+    value,
+    plain,
+    path,
+    map,
+    v,
+    g_,
+    hashCode_,
+    toString_,
+    runtimeType_,
+    toDart_,
+    toValue_,
+    fromDart_,
+    fromValue_,
+    identical_,
+    override_,
+    int_,
+    bool_,
+    double_,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsNames(other: $other, '
+      'value: $value, '
+      'plain: $plain, '
+      'path: $path, '
+      'map: $map, '
+      'v: $v, '
+      'g_: $g_, '
+      'hashCode_: $hashCode_, '
+      'toString_: $toString_, '
+      'runtimeType_: $runtimeType_, '
+      'toDart_: $toDart_, '
+      'toValue_: $toValue_, '
+      'fromDart_: $fromDart_, '
+      'fromValue_: $fromValue_, '
+      'identical_: $identical_, '
+      'override_: $override_, '
+      'int_: $int_, '
+      'bool_: $bool_, '
+      'double_: $double_)';
+}
+
 final class SettingsPlugin {
   const SettingsPlugin({
     required this.name,
@@ -1002,7 +1201,7 @@ final class SettingsJobLimited extends SettingsJob {
   @override
   Map<String, Object?> toDart() => {
     'kind': 'limited',
-    ...{for (final e23 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e23.key: e23.value.toDart()},
+    ...{for (final e25 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e25.key: e25.value.toDart()},
   };
 
   @override

@@ -75,6 +75,36 @@
       "additionalProperties": {"type": "string", "writeOnly": true}
     },
     "logins": {"type": "array", "items": {"$ref": "#/$defs/Auth"}},
+    "names": {
+      "type": "object",
+      "description": "Keys that name what the generated code names.",
+      "properties": {
+        "other": {"type": "string"},
+        "value": {"$ref": "#/$defs/Limit"},
+        "plain": {"type": "integer"},
+        "path": {"type": "array", "items": {"$ref": "#/$defs/Limit"}},
+        "map": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/Limit"}
+        },
+        "v": {"$ref": "#/$defs/Limit"},
+        "g": {"type": "string"},
+        "hashCode": {"type": "integer"},
+        "toString": {"type": "boolean"},
+        "runtimeType": {"type": "number"},
+        "toDart": {"type": "string"},
+        "toValue": {"type": "string"},
+        "fromDart": {"type": "string"},
+        "fromValue": {"type": "string"},
+        "identical": {"type": "string"},
+        "override": {"type": "string"},
+        "int": {"type": "integer"},
+        "bool": {"type": "boolean"},
+        "double": {"type": "number"}
+      },
+      "required": ["other", "path"],
+      "additionalProperties": false
+    },
     "address": {
       "type": "string",
       "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}]
