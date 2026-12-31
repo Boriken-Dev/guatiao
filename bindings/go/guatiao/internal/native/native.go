@@ -662,6 +662,9 @@ func SchemaUnredact(schema, submitted, stored unsafe.Pointer, placeholder string
 func SchemaDestinationsChanged(schema, submitted, stored unsafe.Pointer, placeholder string, alloc, out unsafe.Pointer) uint32 {
 	return uint32(C.gt_core_guatiao_schema_destinations_changed(n(schema), n(submitted), n(stored), str(placeholder), a(alloc), n(out)))
 }
+func SchemaSecretPlaces(schema, value, alloc, out unsafe.Pointer) uint32 {
+	return uint32(C.gt_core_guatiao_schema_secret_places(n(schema), n(value), a(alloc), n(out)))
+}
 
 // Loaded reports whether the core library's exports are resolved.
 func Loaded() bool { return C.gt_core.guatiao_value_free != nil }

@@ -296,6 +296,37 @@ func DestinationsChanged(schema, submitted, stored any, placeholder string) ([]B
 	return changed, err
 }
 
+// SecretPlaces is where the secrets of value stand: every place Redact
+// replaces, in the document's order, as a SecretPlace each. It is for a host
+// that keeps secrets apart from its settings.
+//
+// Key is the path (relays[0].key), empty for the whole value; Declared is
+// true where the schema marks a secret and false where nothing describes the
+// value (a key it does not declare, a value no arm takes, a map or a list
+// where a scalar is named), which the host may decide by a rule of its own. A
+// place is listed whatever it holds, a null included; a secret that is a map
+// or a list is one place. Paths and flags only, never a value. Local $refs
+// are followed. ErrWrongKind for a schema that is not a map, ErrBadValue for a
+// tree nested too deep. schema and value are Values, views or plain data.
+func SecretPlaces(schema, value any) ([]SecretPlace, error) {
+	lib, err := core()
+	if err != nil {
+		return nil, err
+	}
+	places := []SecretPlace{}
+	err = withNodes([]any{schema, value}, func(nodes []unsafe.Pointer) error {
+		root := native.Calloc(native.SizeValue)
+		status := native.SchemaSecretPlaces(nodes[0], nodes[1], lib.Alloc(), root)
+		list := adopt(root, lib.Alloc())
+		defer list.Close()
+		if err := check(status, ""); err != nil {
+			return err
+		}
+		return list.Decode(&places)
+	})
+	return places, err
+}
+
 // readBounds reads the [{key, by}] a refusal or a comparison wrote.
 func readBounds(list *Value) ([]Bound, error) {
 	bounds := []Bound{}

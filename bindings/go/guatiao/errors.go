@@ -110,6 +110,23 @@ func (b Bound) String() string {
 	return "'" + b.Key + "' ('" + *b.By + "' changed)"
 }
 
+// SecretPlace is one place a value holds a secret, or something nothing
+// describes. A path and a flag, never a value.
+type SecretPlace struct {
+	// Key is the place's path, relays[0].key; empty for the whole value.
+	Key string `guatiao:"key"`
+	// Declared is true where the schema marks a secret; false where nothing
+	// describes the value, which may be no secret at all.
+	Declared bool `guatiao:"declared"`
+}
+
+func (p SecretPlace) String() string {
+	if p.Declared {
+		return "'" + p.Key + "' (declared)"
+	}
+	return "'" + p.Key + "' (not declared)"
+}
+
 // SecretsRefused is the error of an Unredact that would not put every
 // secret back: Refused holds each one to type again, in the document's
 // order. errors.Is matches it against ErrBadValue.

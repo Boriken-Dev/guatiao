@@ -697,6 +697,17 @@ may keep a secret on a change, or when secrets are kept apart from the
 settings. When a form can change the provider its settings belong to, refuse
 every placeholder yourself. The rule: `docs/encodings.md`.
 
+**Where the secrets stand.** `guatiao.SecretPlaces(schema, value)` answers the
+places `Redact` replaces, in the document's order, as `[]SecretPlace`: `Key`
+the path (`relays[0].key`, empty for the whole value) and `Declared` whether
+the schema marks a secret there (false where nothing describes the value: an
+undeclared key, a value no arm takes, a container where a scalar is named; the
+host may decide it by a rule of its own). A null is a place, and a secret
+holding a map or a list is one. No value is in it or in its `String`. For a
+host that keeps secrets apart from its settings, taking each out when they are
+saved. `ErrWrongKind` for a schema that is not a map. Local `$ref`s are
+followed.
+
 ## For a package over another guatiao library
 
 The `guatiao` package exports what the `guatiao-serde` and
