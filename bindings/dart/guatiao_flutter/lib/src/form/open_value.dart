@@ -125,9 +125,36 @@ extension _Open on FormModel {
         at.tag == guatiao.Tag.map && !_secretAt(path)
         ? _openMembers(at, path, visits, nulls)
         : null;
+    // An entry of variants is opened as a variant field is, `{}` while it
+    // holds nothing; `null` when it is to be left out.
+    (Object?,)? variantEntry(guatiao.Ref at, String path) {
+      final empty = at.tag == guatiao.Tag.map && at.asMap().keys.isEmpty;
+      final visit = visits[path];
+      // Not walked: under a field no part was asked inside.
+      if (visit == null) {
+        return at.tag == guatiao.Tag.map ? (<String, Object?>{},) : null;
+      }
+      if (!_isOpen(visit)) return null;
+      return empty
+          ? (<String, Object?>{},)
+          : _openField(at, visit, visits, nulls);
+    }
+
     if (tag == guatiao.Tag.map) {
       if (schema.memberArm != null || schema.hasMembers) {
         return (_openMembers(value, path, visits, nulls),);
+      }
+      if (schema.isOpenMap && schema.values?.variantTag != null) {
+        final entries = value.asMap();
+        return (
+          <String, Object?>{
+            for (final key in entries.keys)
+              if (variantEntry(entries[key]!, keyedPath(path, key)) case (
+                final found,
+              ))
+                key: found,
+          },
+        );
       }
       if (schema.isOpenMap && schema.values?.hasMembers == true) {
         final entries = value.asMap();
@@ -142,6 +169,15 @@ extension _Open on FormModel {
       return _openLeaf(value, visit);
     }
     if (tag == guatiao.Tag.list) {
+      if (schema.isList && schema.items?.variantTag != null) {
+        final entries = value.asList();
+        return (
+          [
+            for (var i = 0; i < entries.length; i++)
+              variantEntry(entries[i], entryPath(path, i))?.$1,
+          ],
+        );
+      }
       if (schema.isList && schema.items?.hasMembers == true) {
         final entries = value.asList();
         return (

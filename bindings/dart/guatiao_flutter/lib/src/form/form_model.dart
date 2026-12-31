@@ -652,29 +652,44 @@ class FormModel extends ChangeNotifier {
     FieldSchema? at,
   ) {
     final found = at ?? (path.isEmpty ? schema : field(path));
+    final unknown = (_join(path, key), null, false);
+    // An entry of variants is asked about its arm's fields by itself.
+    if (found != null && found.variantTag != null) {
+      return _inArm(path, found, _keysOf(key)) ?? unknown;
+    }
     final scope = found?.hasMembers == true ? found : found?.memberArm;
-    if (scope == null) return (_join(path, key), null, false);
+    if (scope == null) return unknown;
     final member = _memberOf(path, scope, key);
     if (member != null) {
       return (memberPath(path, key), member.schema, member.required);
     }
-    if (parsePath(key) case [
-      KeyStep(key: final owner),
-      KeyStep(key: final member),
-    ]) {
-      final variant = scope.member(owner);
-      final arm = variant?.variantArm(
-        variantName(memberPath(path, owner), variant),
-      );
-      if (arm != null) {
-        return (
-          _join(path, key),
-          arm.schema.member(member),
-          arm.schema.requiredKeys.contains(member),
-        );
-      }
-    }
-    return (_join(path, key), null, false);
+    final keys = _keysOf(key);
+    if (keys.length < 2) return unknown;
+    final variant = scope.member(keys.first);
+    if (variant == null) return unknown;
+    final owner = memberPath(path, keys.first);
+    return _inArm(owner, variant, keys.sublist(1)) ?? unknown;
+  }
+
+  /// The keys [key], `member` or `member.inner`, steps through.
+  static List<String> _keysOf(String key) => [
+    for (final step in parsePath(key)) _keyOf(step),
+  ];
+
+  /// [_declared] for [keys], from the variant [at] at [path] down to a field
+  /// of the arm chosen there, or of an arm within it; `null` when no arm
+  /// declares them.
+  (String, FieldSchema?, bool)? _inArm(
+    String path,
+    FieldSchema at,
+    List<String> keys,
+  ) {
+    final arm = at.variantArm(variantName(path, at));
+    final member = arm?.schema.member(keys.first);
+    if (arm == null || member == null) return null;
+    final here = memberPath(path, keys.first);
+    if (keys.length > 1) return _inArm(here, member, keys.sublist(1));
+    return (here, member, arm.schema.requiredKeys.contains(keys.first));
   }
 
   bool _shownBy(String path, String key, FieldSchema? at) {
@@ -3097,7 +3112,9 @@ class FormModel extends ChangeNotifier {
       return false;
     }
     final items = at.items;
-    if (held.tag == guatiao.Tag.list && items != null && items.hasMembers) {
+    if (held.tag == guatiao.Tag.list &&
+        items != null &&
+        (items.hasMembers || items.variantTag != null)) {
       // An entry keeps its place, emptied, so the ones after it do too.
       var kept = false;
       for (var entry = 0; entry < held.asList().length; entry++) {
@@ -3137,7 +3154,9 @@ class FormModel extends ChangeNotifier {
       if (last is! KeyStep) return false;
       keys.insert(0, last.key);
       owner = ownerPath(owner);
-    } while (owner.isNotEmpty && field(owner)?.variantTag != null);
+    } while (owner.isNotEmpty &&
+        field(owner)?.variantTag != null &&
+        !_isEntry(owner));
     final key = keys.skip(1).fold(keys.first, memberPath);
     return hints(owner, key).masks;
   }

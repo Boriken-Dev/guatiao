@@ -261,6 +261,153 @@ void main() {
     );
   });
 
+  testWidgets('a secret in an arm is one of the entry', (tester) async {
+    final schema = _steps({
+      'x-variant-tag': 'kind',
+      'oneOf': [
+        _arm('login', {
+          'user': _text,
+          'token': {'type': 'string', 'x-sensitive': true},
+        }),
+      ],
+    });
+    final m = await show(
+      tester,
+      schema,
+      value: {
+        'steps': [
+          {'kind': 'login', 'user': 'u', 'token': 'sesame'},
+        ],
+      },
+    );
+    expect(find.textContaining('sesame'), findsNothing);
+    final slot = m.fields().singleWhere((s) => s.path == 'steps[0].token');
+    expect(slot.sensitive, isTrue);
+    expect(m.openValue(), {
+      'steps': [
+        {'kind': 'login', 'user': 'u'},
+      ],
+    });
+    expect((m.value()['steps']! as List).single, {
+      'kind': 'login',
+      'user': 'u',
+      'token': 'sesame',
+    });
+  });
+
+  testWidgets('a secret a host holds in an arm stays held', (tester) async {
+    final m = await show(
+      tester,
+      _steps({
+        'x-variant-tag': 'kind',
+        'oneOf': [
+          _arm(
+            'login',
+            {
+              'token': {'type': 'string', 'x-sensitive': true},
+            },
+            required: ['token'],
+          ),
+        ],
+      }),
+      value: {
+        'steps': [
+          {'kind': 'login'},
+        ],
+      },
+      held: ['steps[0].token'],
+    );
+    expect(m.check(), isEmpty);
+    expect(m.value(placeholder: '***'), {
+      'steps': [
+        {'kind': 'login', 'token': '***'},
+      ],
+    });
+  });
+
+  testWidgets('a hidden list keeps an untouched secret of an arm', (
+    tester,
+  ) async {
+    final m = await show(
+      tester,
+      obj({
+        'name': _text,
+        'steps': {
+          'type': 'array',
+          'items': {
+            'x-variant-tag': 'kind',
+            'oneOf': [
+              _arm('login', {
+                'user': _text,
+                'token': {'type': 'string', 'x-sensitive': true},
+              }),
+            ],
+          },
+        },
+      }),
+      form: {
+        'fields': {
+          'steps': {
+            'visibleWhen': {'field': 'name', 'equals': 'show'},
+          },
+        },
+      },
+      value: {
+        'steps': [
+          {'kind': 'login', 'user': 'u', 'token': 'sesame'},
+        ],
+      },
+    );
+    expect(m.shownValue(), {
+      'steps': [
+        {'kind': 'login', 'token': 'sesame'},
+      ],
+    });
+  });
+
+  testWidgets('a deprecated field of an arm holding nothing is not drawn', (
+    tester,
+  ) async {
+    final m = await show(
+      tester,
+      _steps({
+        'x-variant-tag': 'kind',
+        'oneOf': [
+          _arm('run', {
+            'command': _text,
+            'old': {'type': 'string', 'deprecated': true},
+          }),
+        ],
+      }),
+      value: {
+        'steps': [
+          {'kind': 'run'},
+        ],
+      },
+    );
+    expect(field('steps[0].command'), findsOneWidget);
+    expect(field('steps[0].old'), findsNothing);
+    expect(_paths(m), ['steps', 'steps[0]', 'steps[0].command']);
+  });
+
+  testWidgets('a part is asked for the fields of an arm, not for the entry', (
+    tester,
+  ) async {
+    final asked = <String>{};
+    await show(
+      tester,
+      _steps(),
+      value: {
+        'steps': [_run],
+      },
+      partFor: (slot) {
+        asked.add(slot.path);
+        return null;
+      },
+    );
+    expect(asked, {'steps', 'steps[0].command', 'steps[0].note'});
+  });
+
   testWidgets('a map of variants has an entry for each key', (tester) async {
     final added = <String>[];
     final m = await show(
