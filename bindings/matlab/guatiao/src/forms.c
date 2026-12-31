@@ -918,6 +918,20 @@ int cmd_destinations_changed(gt_call *c) {
                       st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the values could not be compared");
 }
 
+/* secret_places(schema, value) -> data */
+int cmd_secret_places(gt_call *c) {
+  if (!GT_NEED_CORE(c, guatiao_schema_secret_places)) return 0;
+  guatiao_value t[2], out;
+  const guatiao_value *p[2];
+  int at[2] = {0, 1};
+  set_absent(&out);
+  if (!gt_tree_args(c, 2, at, t, p)) return 0;
+  guatiao_status st = gt_core.guatiao_schema_secret_places(p[0], p[1], &gt_binding_alloc, &out);
+  free_all(t, 2);
+  return answer_plain(c, st, &out,
+                      st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the secrets could not be placed");
+}
+
 /* schema_validate(schema, value) -> [] or the refusal as data */
 int cmd_schema_validate(gt_call *c) {
   if (!GT_NEED_CORE(c, guatiao_schema_validate)) return 0;

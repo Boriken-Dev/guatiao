@@ -11,6 +11,7 @@ function cases = t_intake()
     'the flat projection', @flat
     'redaction', @redaction
     'a stored secret does not follow a changed destination', @destinations
+    'where the secrets stand', @secret_places
     'validation against a schema', @validation
   };
 end
@@ -222,6 +223,38 @@ function destinations()
     expect_equal(c.live(), 0, [name ' frees']);
   end
   expect_true(refusals > 0, 'has refusals');
+  file.close();
+end
+
+function p = places_of(list)
+  p = struct('key', {}, 'declared', {});
+  for k = 1:numel(list)
+    p(k).key = list{k}.key;
+    p(k).declared = list{k}.declared;
+  end
+end
+
+function secret_places()
+% The shared vectors every language runs; every secret in them starts
+% with s3cret.
+  file = guatiao.serde.parse(read_text_file( ...
+    fullfile(repo_root(), 'crates', 'guatiao', 'tests', 'vectors', 'secret_places.json')));
+  cases = file.at('cases');
+  expect_true(cases.length() > 0, 'has cases');
+  for k = 1:cases.length()
+    one = cases.at(k);
+    name = one.at('name').data();
+    schema = one.at('schema');
+    value = one.at('value');
+    found = guatiao.secret_places(schema, value);
+    expect_equal(found, places_of(one.at('places').data()), name);
+    hidden = guatiao.redact(schema, value, one.at('placeholder').data());
+    expect_equal(guatiao.serde.emit(hidden), guatiao.serde.emit(one.at('redacted')), name);
+    hidden.close();
+    expect_true(isempty(strfind([evalc('disp(found)') found.key], 's3cret')), [name ' shows no secret']);
+  end
+  fprintf('%d secret_places cases ran\n', cases.length());
+  expect_error(@() guatiao.secret_places({1}, struct()), 'guatiao:WrongKind');
   file.close();
 end
 

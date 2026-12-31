@@ -346,6 +346,17 @@ secret on a change, or when secrets are kept apart from the settings. When a
 form can change the provider its settings belong to, refuse every
 placeholder yourself. The rule: `docs/encodings.md`.
 
+`guatiao.secret_places(schema, value)`: where the secrets stand, every place
+`guatiao.redact` replaces, as a struct array in the document's order: `key`
+(the path, `'relays[0].key'`, indexes from 0, `''` for the whole value) and
+`declared`, whether the schema marks a secret there (`false` where nothing
+describes the value: an undeclared key, a value no arm takes, a container
+where a scalar is named; the host may decide it by a rule of its own). A null
+is a place, and a secret holding a map or a list is one. No value is in it.
+For a host that keeps secrets apart from its settings, taking each out when
+they are saved. `guatiao:WrongKind` for a schema that is not a map. Local
+`$ref`s are followed.
+
 ## Serde: JSON, TOML, YAML
 
 `[v, problem] = guatiao.serde.parse(text, format, 'ReadDataUris', tf,

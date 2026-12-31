@@ -67,6 +67,7 @@
   X(redact)                                                                    \
   X(unredact)                                                                  \
   X(destinations_changed)                                                      \
+  X(secret_places)                                                             \
   X(wire_encode)                                                               \
   X(wire_decode)                                                               \
   X(wire_read)                                                                 \
