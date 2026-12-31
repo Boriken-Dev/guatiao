@@ -97,6 +97,8 @@ class Marked extends FormWords {
   @override
   String notOffered(String label) => _m('not offered $label');
   @override
+  String defaultChoice(String label) => _m('default choice $label');
+  @override
   String get none => _m('none');
   @override
   String get byDefault => _m('by default');
@@ -187,7 +189,7 @@ final _schema = {
       'x-section': 'net',
     },
     'pick': {
-      ..._word(['one', 'two']),
+      ..._word(['one', 'two'], byDefault: 'two'),
       'title': 'Pick',
       'x-section': 'net',
     },

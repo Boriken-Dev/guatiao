@@ -151,6 +151,10 @@ class FormWords {
   /// the choice is shown.
   String notOffered(String label) => '$label (not offered now)';
 
+  /// The choice that is a field's default, [label] being how the choice is
+  /// shown, on the radio button that stands while the field holds nothing.
+  String defaultChoice(String label) => '$label (default)';
+
   /// A list of choices' empty entry.
   String get none => 'None';
 

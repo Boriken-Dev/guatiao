@@ -1186,6 +1186,14 @@ class _RadioChoice extends StatelessWidget {
       return at < offered ? shown : form.words.notOffered(shown);
     }
 
+    final unset = form.unsetOf(path, schema);
+    // The choice that stands while nothing is held: its own row says so, and
+    // no row for nothing is drawn. Not where the app names that state with a
+    // word of its own, nor for a secret, whose default is not told.
+    final standing = schema.hasDefault && unset == null && !secret
+        ? _heldIndex(schema.defaultValue, schema.choices!)
+        : null;
+
     return _Titled(
       key: form.keyAt('form-field-', path),
       form: form,
@@ -1197,10 +1205,10 @@ class _RadioChoice extends StatelessWidget {
           needsFormInput(form.model, path, schema, required: required),
       children: [
         RadioGroup<int>(
-          groupValue: current ?? -1,
+          groupValue: current ?? standing ?? -1,
           onChanged: (at) {
             if (!editable) return;
-            if (at == null || at < 0) {
+            if (at == null || at < 0 || at == standing) {
               form.model.remove(path);
             } else {
               form.model.setValue(path, values[at]);
@@ -1209,7 +1217,7 @@ class _RadioChoice extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!required)
+              if (!required && standing == null)
                 RadioListTile<int>(
                   key: form.keyAt('form-choice-', path, '-none'),
                   value: -1,
@@ -1217,7 +1225,7 @@ class _RadioChoice extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    form.unsetOf(path, schema) ??
+                    unset ??
                         _defaultText(
                           form,
                           path,
@@ -1238,15 +1246,31 @@ class _RadioChoice extends StatelessWidget {
                     enabled: editable && reason == null,
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(label(at)),
+                    title: Text(
+                      at == standing
+                          ? form.words.defaultChoice(label(at))
+                          : label(at),
+                    ),
                     subtitle: _under(
                       reason == null ? null : form.prose(context, reason, null),
                       form.choiceDetail(path, schema, values[at]),
                     ),
                   );
-                  return reason == null
-                      ? tile
-                      : Tooltip(message: FormProse.plain(reason), child: tile);
+                  if (reason == null) return tile;
+                  final greyed = Tooltip(
+                    message: FormProse.plain(reason),
+                    child: tile,
+                  );
+                  // A group lets Tab reach its chosen button alone, which here
+                  // takes no focus: it is shown chosen in a group of its own,
+                  // so Tab reaches the others.
+                  return current == null && at == standing
+                      ? RadioGroup<int>(
+                          groupValue: at,
+                          onChanged: (_) {},
+                          child: greyed,
+                        )
+                      : greyed;
                 }(),
             ],
           ),
