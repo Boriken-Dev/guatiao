@@ -165,6 +165,7 @@ pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::valu
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::link::Link::on_end(&self, impl core::ops::function::FnOnce() + core::marker::Send + 'static)
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>
@@ -891,6 +892,7 @@ pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::valu
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
+pub fn guatiao_source_remote::link::Link::on_end(&self, impl core::ops::function::FnOnce() + core::marker::Send + 'static)
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>

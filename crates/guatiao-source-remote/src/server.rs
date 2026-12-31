@@ -880,7 +880,9 @@ impl Server {
     /// link that has ended already is made none. An `Err` ends the link: the
     /// peer is told the server could not serve it, and nothing of the error,
     /// which [`serve`](PerLinkServer::serve) returns. The registry is
-    /// dropped once its link has ended and no call of the peer's runs.
+    /// dropped once its link has ended and no call of the peer's runs. A
+    /// call waiting in a provider keeps the registry, and
+    /// [`Link::on_end`](crate::Link::on_end) is how to wake it.
     pub fn for_each_link<F, E>(make: F, kinds: Kinds, options: LinkOptions) -> PerLinkServer
     where
         F: Fn(&Link) -> Result<Registry, E> + Send + Sync + 'static,

@@ -412,6 +412,8 @@ struct State {
     running: BTreeMap<u64, Arc<AtomicBool>>,
     exports: BTreeMap<u64, Arc<Export>>,
     next_export: u64,
+    /// Run once the link has ended, in the order they were given.
+    on_end: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 /// How many cancelled calls are remembered for their late answers.
@@ -961,6 +963,7 @@ impl Link {
                 running: BTreeMap::new(),
                 exports: BTreeMap::new(),
                 next_export: 0,
+                on_end: Vec::new(),
             }),
             read_max: options.max_frame,
             send_max: theirs.max_frame,
@@ -1111,6 +1114,39 @@ impl Link {
         self.inner.close_from_here();
     }
 
+    /// Runs `f` once when the link has ended, whichever way: this side
+    /// ([`end`](Self::end), the link dropped,
+    /// [`Server::end_links`](crate::Server::end_links)), the peer's
+    /// goodbye, a lost connection, a protocol error.
+    ///
+    /// It runs also while a call of the peer's still runs in a provider,
+    /// and does not wait for that call. If the link has ended already,
+    /// `f` runs at once, on the calling thread. It runs with no lock of
+    /// this crate held, so it may call the link ([`alive`](Self::alive),
+    /// [`why`](Self::why), even `on_end`).
+    ///
+    /// Several may be given; each runs once, in the order given. A panic
+    /// in one keeps neither the others nor the rest of the end from
+    /// happening.
+    ///
+    /// `f` should hold what it wakes, not the [`Link`] itself: a closure
+    /// owning the only handle would keep the link from ending by being
+    /// dropped.
+    pub fn on_end(&self, f: impl FnOnce() + Send + 'static) {
+        let pending = {
+            let mut state = lock(&self.inner.state);
+            if state.alive {
+                state.on_end.push(Box::new(f));
+                None
+            } else {
+                Some(f)
+            }
+        };
+        if let Some(pending) = pending {
+            pending();
+        }
+    }
+
     /// One round trip with nothing in it: how long the link takes.
     pub fn ping(&self) -> Result<Duration, ProviderError> {
         let started = Instant::now();
@@ -1216,7 +1252,7 @@ impl Inner {
 
     /// Ends the link once, whoever notices first.
     pub(crate) fn end(self: &Arc<Self>, why: &str) {
-        let (calls, exports) = {
+        let (calls, exports, ended) = {
             let mut state = lock(&self.state);
             if !state.alive {
                 return;
@@ -1234,6 +1270,7 @@ impl Inner {
             (
                 core::mem::take(&mut state.calls),
                 core::mem::take(&mut state.exports),
+                core::mem::take(&mut state.on_end),
             )
         };
         let why = self.why();
@@ -1247,6 +1284,14 @@ impl Inner {
             close();
         }
         self.gate.try_with(|w| w.shutdown());
+        // After the transport is shut, before anything the link served is
+        // dropped: a closure may still call the link, and one that wakes a
+        // provider does so while that call still holds the registry.
+        for wake in ended {
+            // A panic in one has already been reported; it stops neither
+            // the others nor the rest of this end.
+            let _ = catch_unwind(AssertUnwindSafe(wake));
+        }
         // Every object held for the peer goes here, on this thread.
         drop(exports);
         self.handler.ended(self);
