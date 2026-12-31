@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   key that names the tag or a declared key throws `BadValue`. Write such
   files again.
 
+- **The value classes read an IP address.** A `type` beside an `anyOf`
+  that only narrows it (`format`, `pattern`, lengths, bounds), which is how
+  Rust's `IpAddr` is described, is that type, optional or not; before, the
+  schema and every class holding one were refused.
+
+- **The `toString` of a value class shows no secret held in a list or a
+  map.** Where the values' schema is marked `x-sensitive` or `writeOnly`, a
+  list prints how many it has, and a map or `openKeys` its keys. A field
+  whose schema is marked through a `$ref` or inside its optional `anyOf`
+  prints `[sensitive]` too. Files written before stay valid; write them
+  again to get this.
+
+- **A value class compiles and compares right whatever its keys are
+  named.** A key `other` made `==` compare the wrong things, and a key
+  `int`, `bool`, `double`, `override` or `identical` made a file that does
+  not compile; those five now name a field with a `_` after it.
+
 - **The build hook runs again when a workspace's `Cargo.toml` or
   `Cargo.lock` changes.** It watched the crates' own manifests and sources
   alone, so a dependency revision moved in the workspace left the old library
@@ -45,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   written again.
 
 ### Added
+
+- **The value classes read an untagged choice of several kinds** (`anyOf`
+  of a text and a list of texts, say): the field is `Object?`, read and
+  written as it is, or the one Dart type every choice makes. Before, such a
+  schema was refused. Files written before stay valid.
 
 - `Registry.registerCore()` registers providers from the native library the
   binding already uses and reports a missing entry point or refusal immediately.

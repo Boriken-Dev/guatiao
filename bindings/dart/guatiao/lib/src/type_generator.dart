@@ -229,6 +229,7 @@ final class _Generator {
   final List<String?> _declarations = [];
   final Map<String, String> _names = {};
   final Map<String, _Type> _defTypes = {};
+
   /// The definitions being typed that make no class, each with how many
   /// untagged choices were being typed when it was entered.
   final Map<String, int> _building = {};
@@ -568,8 +569,7 @@ final class _Generator {
     final usesTime = _usesTime;
     _choices++;
     final types = [
-      for (final i in arms)
-        typeOf(any[i], '$path/anyOf/$i', '${hint}Choice$i'),
+      for (final i in arms) typeOf(any[i], '$path/anyOf/$i', '${hint}Choice$i'),
     ];
     _choices--;
     final plain = [for (final t in types) t.inner ?? t];
@@ -847,9 +847,7 @@ final class _Generator {
       final map = schema is Map
           ? schema.cast<String, Object?>()
           : const <String, Object?>{};
-      fields.add(
-        _Field(name, key, type, required.contains(key), _doc(map)),
-      );
+      fields.add(_Field(name, key, type, required.contains(key), _doc(map)));
     }
     final values = s['additionalProperties'];
     if (values != null && values != false) {

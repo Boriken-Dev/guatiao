@@ -425,8 +425,11 @@ write now.
   variant's arm that leaves its keys open (`additionalProperties` `true` or
   a schema beside `properties`) keeps them in a map, `openKeys`, read and
   written back; writing one that names the tag or a declared key is refused.
-  Constructs with no Dart type (a tuple, a union of several kinds) are
-  refused naming where. Plain Dart, on the web too.
+  An IP address is its text, and an untagged choice of several kinds is
+  `Object?`, read and written as it is, unless every choice makes one Dart
+  type. `toString` prints nothing marked secret, in a list or a map either.
+  A construct with no Dart type (a tuple) is refused naming where. Files
+  written before stay valid. Plain Dart, on the web too.
 - **`schema::unredact`, the write-back half of `redact`.** A form that
   showed a value through `redact` returns the placeholder wherever the
   person left a secret alone; `unredact(schema, &submitted, &stored,

@@ -434,7 +434,10 @@ void main() {
       final shown = '$settings';
       expect(shown, isNot(contains('hunter')));
       expect(shown, contains('tokens: [2 sensitive], '));
-      expect(shown, contains('credentials: {db: [sensitive], web: [sensitive]}'));
+      expect(
+        shown,
+        contains('credentials: {db: [sensitive], web: [sensitive]}'),
+      );
       expect(shown, contains('master: [sensitive], '));
       expect(
         '${settings.vault}',
@@ -1109,10 +1112,7 @@ void main() {
             },
             {'type': 'null'},
           ]),
-          'e': choice([
-            <String, Object?>{},
-            <String, Object?>{},
-          ]),
+          'e': choice([<String, Object?>{}, <String, Object?>{}]),
           'f': choice([
             {'type': 'string', 'format': 'date'},
             {'type': 'string'},
@@ -1137,8 +1137,10 @@ void main() {
       ]) {
         expect(text, contains(field));
       }
-      expect(RegExp(r'^(final class|enum) ', multiLine: true)
-          .allMatches(text), hasLength(2));
+      expect(
+        RegExp(r'^(final class|enum) ', multiLine: true).allMatches(text),
+        hasLength(2),
+      );
       expect(text, isNot(contains('time.dart')));
       expect(text, isNot(contains('typed_data')));
     });
@@ -1225,7 +1227,10 @@ void main() {
           },
           'i': {r'$ref': r'#/$defs/Keys'},
           'j': {
-            'anyOf': [list, {'type': 'null'}],
+            'anyOf': [
+              list,
+              {'type': 'null'},
+            ],
           },
         }),
         r'$defs': {

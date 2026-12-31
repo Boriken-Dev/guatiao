@@ -655,7 +655,7 @@ texts, a `sealed class` per `x-variant-tag` with a `final class` per arm
 
 - `const Name({required ..})`, final fields, named by the key in
   lowerCamelCase (`soft_max` is `softMax`; a Dart reserved word or a name
-  the class itself uses gets a trailing `_`: `class_`);
+  the class itself uses gets a trailing `_`: `class_`, `int_`, `override_`);
 - `Name.fromValue(Ref value)` and `Name.fromDart(Object? plain, [path])`,
   strict: a missing required field or a node of another kind throws
   `BadValue` naming its path (`$.limits['cpu'].max: expected an integer,
@@ -663,8 +663,12 @@ texts, a `sealed class` per `x-variant-tag` with a `final class` per arm
   declare are ignored, unless it leaves the record open (below);
 - `toDart()` (plain `Map`/`List` data, an absent optional left out) and
   `toValue()` (a `Value` to close);
-- `==`, `hashCode` (lists and maps by contents) and `toString` (a field the
-  schema marks `x-sensitive` or `writeOnly` prints `[sensitive]`).
+- `==`, `hashCode` (lists and maps by contents) and `toString`, which prints
+  nothing the schema marks `x-sensitive` or `writeOnly`: a marked field
+  prints `[sensitive]`, a list holding a marked value at any depth how many
+  it has (`[2 sensitive]`), and such a map, `openKeys` included, its keys
+  (`{db: [sensitive]}`). A record in a list or a map prints through its own
+  class.
 
 An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
 `x-enum-labels` are the constants' doc comments.
@@ -684,10 +688,13 @@ An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
 | `oneOf` with `x-variant-tag` | a sealed class and one subclass per arm |
 | `type: [T, "null"]`, `anyOf: [T, null]`, `enum` with `null` | `T?` (a required one is written as `null`, an optional one left out) |
 | `$ref: "#/$defs/Name"`, a lone `allOf` | that definition's type |
+| `type` beside an `anyOf` that only narrows it, each arm naming `format`, `pattern`, lengths or bounds alone (an IP address) | what `type` makes |
+| any other `anyOf` of several schemas (an untagged enum) | the one Dart type they all make, else `Object?` as for any value; every arm must be one this reads, and a definition may hold itself through such a choice |
 | any value: `true`, `{}`, or only words about it (`description`, `default`, an `x-` key) | `Object?`: plain Dart as `Ref.toDart()` answers it, read and written as it is; so `Map<String, Object?>` for an `object` with `additionalProperties: {}` or neither fields nor values named, `List<Object?>` for an `array` with `items: {}` or none |
 
-A field holding any value compares by its contents and prints `[any
-value]`: no schema says whether a secret is in it.
+A field holding any value, a choice of several kinds included, compares by
+its contents and prints `[any value]`: no one schema says whether a secret
+is in it.
 
 **Open keys.** A record, or a variant's arm, with `properties` and
 `additionalProperties` `true` or a schema keeps the keys it declares no
@@ -696,17 +703,18 @@ name for in `openKeys` (`openKeys_` beside a declared field of that name):
 field is. Reading never puts a declared key or the tag there, and refuses a
 value of another kind by its path (`$.job.retries`); `toDart()` and
 `toValue()` throw `BadValue` for an open key that names the tag or a
-declared key. `toString` prints what a map field of those values would:
-`x-sensitive` on the values' schema does not hide them. With
+declared key. `toString` prints what a map field of those values would, so
+only the keys where the values' schema marks them secret. With
 `additionalProperties: false`, or none, there is no such member.
 
 Refused: a tuple
-(`prefixItems`), an `anyOf` of several alternatives, a `oneOf` without
-`x-variant-tag`, an `enum` or `const` that is not text, a remote `$ref`, a
-`$ref` cycle through no class, an arm that pins no `const` tag, two names
-that make one Dart name, a class named as a core type (`String`). The
-generated file holds no bounds check: the schema's `minimum`, `pattern` and
-the like are the server's to enforce.
+(`prefixItems`), a `type` list of several types, an `anyOf` of `null` alone,
+a `oneOf` without `x-variant-tag`, an `enum` or `const` that is not text, a
+remote `$ref`, a `$ref` cycle through no class and no untagged choice, an
+arm that pins no `const` tag, two names that make one Dart name, a class
+named as a core type (`String`). The generated file holds no bounds check:
+the schema's `minimum`, `pattern` and the like are the server's to
+enforce.
 
 ## time: dates, times, instants, spans, exact lengths
 
