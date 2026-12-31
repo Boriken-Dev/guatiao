@@ -62,6 +62,7 @@ program test_schema
   call unredacts_untouched_secrets()
   call marks_what_binds_a_secret()
   call no_secret_follows_a_changed_destination()
+  call secrets_stand_where_the_vectors_say()
   call finish('schema')
 
 contains
@@ -209,6 +210,49 @@ contains
       end if
     end do
     call check(refusals > 0, 'some are refused')
+  end subroutine
+
+  ! The shared vectors every language runs; every secret starts with s3cret.
+  subroutine secrets_stand_where_the_vectors_say()
+    type(guatiao_value) :: file, cases, one, schema, value, hidden, places, place
+    type(guatiao_secret_place), allocatable :: found(:)
+    character(:), allocatable :: text, name, mark, got, want, shown
+    logical :: declared
+    integer :: i, k, st
+    call read_file(repo_path('crates/guatiao/tests/vectors/secret_places.json'), text)
+    call guatiao_parse(text, GUATIAO_FORMAT_JSON, file)
+    cases = file%key('cases')
+    call check(cases%length() > 0, 'there are cases')
+    do i = 1, cases%length()
+      one = cases%item(i)
+      call one%get_key('name', name)
+      call one%get_key('placeholder', mark)
+      schema = one%key('schema')
+      value = one%key('value')
+      call guatiao_secret_places(schema, value, found)
+      call check(allocated(found), name // ': answered')
+      if (.not. allocated(found)) cycle
+      places = one%key('places')
+      call check(size(found) == places%length(), name // ': how many')
+      shown = ''
+      do k = 1, min(size(found), places%length())
+        place = places%item(k)
+        call place%get_key('key', want)
+        call check_text(found(k)%key, want, name // ': key')
+        call place%get_key('declared', declared)
+        call check(found(k)%declared .eqv. declared, name // ': declared')
+        shown = shown // found(k)%key
+      end do
+      call check(index(shown, 's3cret') == 0, name // ': no secret in the answer')
+      call guatiao_redact(schema, value, mark, hidden)
+      call guatiao_emit(hidden, GUATIAO_FORMAT_JSON, got)
+      place = one%key('redacted')
+      call guatiao_emit(place, GUATIAO_FORMAT_JSON, want)
+      call check_text(got, want, name // ': redacted')
+    end do
+    print '(i0, a)', cases%length(), ' secret_places cases ran'
+    call guatiao_secret_places(guatiao_of(5), value, found, st)
+    call check_status(st, GUATIAO_ERR_WRONG_KIND, 'a schema that is no map')
   end subroutine
 
   subroutine check_bounds(got, want, what)

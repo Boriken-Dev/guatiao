@@ -16,7 +16,8 @@ module guatiao_schema
   private
 
   public :: guatiao_validate, guatiao_redact, guatiao_unredact, guatiao_bound, &
-            guatiao_destinations_changed, guatiao_schema_builder, &
+            guatiao_destinations_changed, guatiao_secret_place, guatiao_secret_places, &
+            guatiao_schema_builder, &
             guatiao_object_schema, guatiao_config, &
             guatiao_schema_of, guatiao_decode_config
 
@@ -27,6 +28,15 @@ module guatiao_schema
   type :: guatiao_bound
     character(:), allocatable :: key
     character(:), allocatable :: by
+  end type
+
+  !> One place a value holds a secret, or something nothing describes: its
+  !> path (`relays[0].key`, empty for the whole value; list indexes are from
+  !> 0) and whether the schema marks a secret there (`.false.` where nothing
+  !> describes the value, which may be no secret at all). Never a value.
+  type :: guatiao_secret_place
+    character(:), allocatable :: key
+    logical :: declared = .false.
   end type
 
   !> An object schema built field by field: `{"type": "object",
@@ -226,6 +236,52 @@ contains
           msg = 'guatiao: the schema is not a map'
         else
           msg = 'guatiao: the values could not be compared'
+        end if
+      end if
+    end if
+    call gt_report(st, msg, stat, errmsg)
+  end subroutine
+
+  !> Where the secrets of `value` stand: every place `guatiao_redact`
+  !> replaces, in the document's order, as `places`. For a host that keeps
+  !> secrets apart from its settings. `key` is the path, empty for the whole
+  !> value; `declared` is `.true.` where the schema marks a secret and
+  !> `.false.` where nothing describes the value (a key it does not declare,
+  !> a value no arm takes, a map or a list where a scalar is named), which
+  !> the host may decide by a rule of its own. A place is listed whatever it
+  !> holds, a null included; a secret that is a map or a list is one place.
+  !> Paths and flags only, never a value. Local `$ref`s are followed.
+  !> `GUATIAO_ERR_WRONG_KIND` for a schema that is not a map.
+  recursive subroutine guatiao_secret_places(schema, value, places, stat, errmsg)
+    type(guatiao_value), intent(in) :: schema, value
+    type(guatiao_secret_place), allocatable, intent(out) :: places(:)
+    integer, intent(out), optional :: stat
+    character(:), allocatable, intent(inout), optional :: errmsg
+    type(c_ptr) :: ps, pv, out
+    integer :: st, i
+    character(:), allocatable :: msg
+    type(guatiao_value) :: answer, one
+    call gt_need(GT_CORE, st, msg)
+    if (st == GUATIAO_OK) then
+      ps = gt_node(schema)
+      pv = gt_node(value)
+      if (.not. c_associated(ps) .or. .not. c_associated(pv)) then
+        st = GUATIAO_ERR_NOT_FOUND
+        msg = 'guatiao: nothing to look in'
+      else
+        call gt_new_owned(answer, gt_default_alloc(), out)
+        st = gt_schema_secret_places(ps, pv, gt_default_alloc(), out)
+        if (st == GUATIAO_OK) then
+          allocate (places(answer%length()))
+          do i = 1, size(places)
+            one = answer%item(i)
+            call one%get_key('key', places(i)%key)
+            call one%get_key('declared', places(i)%declared)
+          end do
+        else if (st == GUATIAO_ERR_WRONG_KIND) then
+          msg = 'guatiao: the schema is not a map'
+        else
+          msg = 'guatiao: the secrets could not be placed'
         end if
       end if
     end if

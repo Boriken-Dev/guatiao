@@ -321,7 +321,7 @@ module guatiao_c
     character(len=8) :: feature
   end type
 
-  type(gt_export), parameter :: gt_core_exports(96) = [ &
+  type(gt_export), parameter :: gt_core_exports(97) = [ &
     gt_export('guatiao_alloc_default              ', 1, ''), &
     gt_export('guatiao_alloc_wiping               ', 1, ''), &
     gt_export('guatiao_alloc_is_wiping            ', 1, ''), &
@@ -354,6 +354,7 @@ module guatiao_c
     gt_export('guatiao_schema_redact              ', 5, ''), &
     gt_export('guatiao_schema_unredact            ', 7, ''), &
     gt_export('guatiao_schema_destinations_changed', 6, ''), &
+    gt_export('guatiao_schema_secret_places       ', 4, ''), &
     gt_export('guatiao_date_parse                 ', 4, ''), &
     gt_export('guatiao_date_format                ', 3, ''), &
     gt_export('guatiao_date_normalize             ', 4, ''), &
@@ -629,6 +630,14 @@ module guatiao_c
       type(c_ptr), value :: submitted
       type(c_ptr), value :: stored
       type(gt_str), value :: placeholder
+      type(c_ptr), value :: alloc
+      type(c_ptr), value :: out
+      integer(c_int32_t) :: r
+    end function
+    function guatiao_schema_secret_places_i(schema, value, alloc, out) bind(c) result(r)
+      import :: c_int32_t, c_ptr
+      type(c_ptr), value :: schema
+      type(c_ptr), value :: value
       type(c_ptr), value :: alloc
       type(c_ptr), value :: out
       integer(c_int32_t) :: r
@@ -1143,6 +1152,7 @@ module guatiao_c
   procedure(guatiao_schema_redact_i), pointer :: gt_schema_redact => null()
   procedure(guatiao_schema_unredact_i), pointer :: gt_schema_unredact => null()
   procedure(guatiao_schema_destinations_changed_i), pointer :: gt_schema_destinations_changed => null()
+  procedure(guatiao_schema_secret_places_i), pointer :: gt_schema_secret_places => null()
   procedure(guatiao_date_parse_i), pointer :: gt_date_parse => null()
   procedure(guatiao_date_format_i), pointer :: gt_date_format => null()
   procedure(guatiao_date_normalize_i), pointer :: gt_date_normalize => null()
@@ -1248,6 +1258,7 @@ contains
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_redact'), gt_schema_redact)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_unredact'), gt_schema_unredact)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_destinations_changed'), gt_schema_destinations_changed)
+    call c_f_procpointer(gt_dl_sym(h, 'guatiao_schema_secret_places'), gt_schema_secret_places)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_parse'), gt_date_parse)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_format'), gt_date_format)
     call c_f_procpointer(gt_dl_sym(h, 'guatiao_date_normalize'), gt_date_normalize)

@@ -257,6 +257,17 @@ people may keep a secret on a change, or when secrets are kept apart from
 the settings. When a form can change the provider its settings belong to,
 refuse every placeholder yourself. The rule: `docs/encodings.md`.
 
+`call guatiao_secret_places(schema, value, places, stat, errmsg)` says where the
+secrets stand: `places` is an allocatable array of `type(guatiao_secret_place)`,
+every place `guatiao_redact` replaces, in the document's order. `key` is the
+path (`relays[0].key`, indexes from 0, empty for the whole value) and `declared`
+whether the schema marks a secret there (`.false.` where nothing describes the
+value: an undeclared key, a value no arm takes, a container where a scalar is
+named; the host may decide it by a rule of its own). A null is a place, a secret
+holding a map or a list is one. No value is in it. For a host that keeps secrets
+apart from its settings, taking each out when they are saved.
+`GUATIAO_ERR_WRONG_KIND` for a schema that is not a map.
+
 ## Values on the wire, and channels
 
 The wire encoding is a tag byte per node, LEB128 lengths, a number as
