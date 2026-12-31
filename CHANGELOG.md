@@ -2409,6 +2409,9 @@ write now.
 
 ### Changed
 
+- `unredact` puts a stored secret back only where `redact` hides it in the
+  result. A placeholder moved into an arm of an `anyOf` that does not mark it
+  is refused, and `destinations_changed` lists it.
 - **`guatiao-remote-server` seats waiting handshakes by source address**
   (IPv4 address, IPv6 `/64`, or a source of its own per local or
   shared-memory connection), through cabuya's `places::Lobby`, with

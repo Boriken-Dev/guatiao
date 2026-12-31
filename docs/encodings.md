@@ -705,7 +705,9 @@ What honours the marks:
   a map or a list where a `null` or something else is stored) is refused,
   since nobody can have meant it literally; so is one standing for a block
   that was hidden whole, wherever the schema describes no text that may be
-  the placeholder. Redacting a value and unredacting the
+  the placeholder; and so is one whose secret the submitted value would
+  show, as when another arm of an `anyOf` describes it now and does not mark
+  it. Redacting a value and unredacting the
   unchanged result returns the value. **A schema that marks no destination
   lets a stored secret follow a changed address**: the next section.
 - **A form.** The form a schema implies shows a marked text field with

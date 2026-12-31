@@ -78,7 +78,8 @@ impl core::fmt::Display for Bound {
 ///   changed destination binds, once, with that destination;
 /// - each named secret (`x-secret-name`) a changed destination binds, and
 ///   each whose name changed, which is then its own cause;
-/// - each placeholder nothing is stored for, with no destination.
+/// - each placeholder nothing is stored for, or whose secret the submitted
+///   value would show, with no destination.
 ///
 /// So everything [`unredact`](super::unredact) would refuse is here, and
 /// an empty list means it refuses nothing. This refuses nothing itself:
@@ -713,7 +714,7 @@ fn redacted_alike(arms: &[&Value], value: &Value) -> Result<bool, ValueError> {
 }
 
 /// Whether the place `at` is `entry` or inside it.
-fn holds_place(entry: &str, at: &str) -> bool {
+pub(super) fn holds_place(entry: &str, at: &str) -> bool {
     entry.is_empty()
         || at
             .strip_prefix(entry)
@@ -851,6 +852,8 @@ pub(super) fn changes(
                 // Neither has a name for a held secret, so only a named one
                 // differs.
                 Some(secret.at.clone())
+            } else if restored.shown.contains(&secret.at) {
+                None
             } else {
                 continue;
             };

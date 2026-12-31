@@ -269,8 +269,9 @@ pub unsafe extern "C" fn guatiao_schema_redact(
 /// list of maps `{key, by}`, each a path as `guatiao_schema_validate`
 /// spells one, never a value. `by` is the destination that changed, and is
 /// left out where `stored` has nothing at the placeholder's position (a key
-/// it lacks, another arm, an element that pairs with nothing). Free it with
-/// `guatiao_value_free`.
+/// it lacks, another arm, an element that pairs with nothing) and where the
+/// submitted value would show the secret there (an arm that does not mark
+/// it). Free it with `guatiao_value_free`.
 ///
 /// `GUATIAO_ERR_BAD_VALUE` too for a placeholder that is not UTF-8 or a tree
 /// nested past `GUATIAO_MAX_DEPTH`; `GUATIAO_ERR_WRONG_KIND` for a schema

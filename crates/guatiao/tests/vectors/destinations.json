@@ -3533,6 +3533,148 @@
       "placeholder": "***",
       "changed": [],
       "value": {"rows": [{"host": "q", "key": "s3cret-bbbb"}]}
+    },
+    {
+      "name": "a secret is not put back into an arm that shows it",
+      "schema": {
+        "properties": {"auth": {
+          "anyOf": [
+            {
+              "properties": {
+                "kind": {"const": "a"},
+                "note": {"type": "string"},
+                "token": {"type": "string", "x-sensitive": true}
+              },
+              "type": "object",
+              "required": ["kind"]
+            },
+            {
+              "properties": {"kind": {"const": "b"}, "token": {"type": "string"}},
+              "type": "object",
+              "required": ["kind"]
+            }
+          ]
+        }},
+        "type": "object"
+      },
+      "stored": {"auth": {"kind": "a", "token": "s3cret-1"}},
+      "submitted": {"auth": {"kind": "b", "token": "***"}},
+      "placeholder": "***",
+      "changed": [{"key": "auth.token"}],
+      "refused": [{"key": "auth.token"}]
+    },
+    {
+      "name": "a secret is put back into the arm that hides it, another field changed",
+      "schema": {
+        "properties": {"auth": {
+          "anyOf": [
+            {
+              "properties": {
+                "kind": {"const": "a"},
+                "note": {"type": "string"},
+                "token": {"type": "string", "x-sensitive": true}
+              },
+              "type": "object",
+              "required": ["kind"]
+            },
+            {
+              "properties": {"kind": {"const": "b"}, "token": {"type": "string"}},
+              "type": "object",
+              "required": ["kind"]
+            }
+          ]
+        }},
+        "type": "object"
+      },
+      "stored": {"auth": {"kind": "a", "note": "x", "token": "s3cret-1"}},
+      "submitted": {"auth": {"kind": "a", "note": "y", "token": "***"}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"auth": {"kind": "a", "note": "y", "token": "s3cret-1"}}
+    },
+    {
+      "name": "a secret is not put back into an arm that shows it, in one entry of a list",
+      "schema": {
+        "properties": {
+          "rows": {
+            "items": {
+              "properties": {
+                "auth": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "kind": {"const": "a"},
+                        "note": {"type": "string"},
+                        "token": {"type": "string", "x-sensitive": true}
+                      },
+                      "type": "object",
+                      "required": ["kind"]
+                    },
+                    {
+                      "properties": {"kind": {"const": "b"}, "token": {"type": "string"}},
+                      "type": "object",
+                      "required": ["kind"]
+                    }
+                  ]
+                },
+                "name": {"type": "string", "x-identity": true}
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "stored": {"rows": [{"auth": {"kind": "a", "token": "s3cret-1"}, "name": "p"}, {"auth": {"kind": "a", "token": "s3cret-2"}, "name": "q"}]},
+      "submitted": {"rows": [{"auth": {"kind": "a", "token": "***"}, "name": "p"}, {"auth": {"kind": "b", "token": "***"}, "name": "q"}]},
+      "placeholder": "***",
+      "changed": [{"key": "rows[1].auth.token"}],
+      "refused": [{"key": "rows[1].auth.token"}]
+    },
+    {
+      "name": "a secret put back where no arm takes the value is hidden whole, and stays",
+      "schema": {
+        "properties": {"auth": {
+          "anyOf": [
+            {
+              "properties": {
+                "kind": {"const": "a"},
+                "note": {"type": "string"},
+                "token": {"type": "string", "x-sensitive": true}
+              },
+              "type": "object",
+              "required": ["kind"]
+            },
+            {
+              "properties": {"kind": {"const": "b"}, "token": {"type": "string"}},
+              "type": "object",
+              "required": ["kind"]
+            }
+          ]
+        }},
+        "type": "object"
+      },
+      "stored": {"auth": {"kind": "a", "token": "s3cret-1"}},
+      "submitted": {"auth": {"kind": "c", "token": "***"}},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"auth": {"kind": "c", "token": "s3cret-1"}}
+    },
+    {
+      "name": "null for the stored value refuses every placeholder, undeclared keys included",
+      "schema": {
+        "properties": {
+          "host": {"type": "string", "x-destination": true},
+          "password": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object"
+      },
+      "stored": null,
+      "submitted": {"extra": "***", "host": "a", "password": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "extra"}, {"key": "password"}],
+      "refused": [{"key": "extra"}, {"key": "password"}]
     }
   ]
 }
