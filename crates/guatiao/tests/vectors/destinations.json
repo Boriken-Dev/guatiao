@@ -3675,6 +3675,74 @@
       "placeholder": "***",
       "changed": [{"key": "extra"}, {"key": "password"}],
       "refused": [{"key": "extra"}, {"key": "password"}]
+    },
+    {
+      "name": "a mark on a whole record: a field with no mark of its own is a change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
+      "submitted": {"extra": 1, "key": "***", "note": "m", "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "extra", "by": ""}, {"key": "key", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "key", "by": ""}, {"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: a key the schema does not declare is a change",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
+      "submitted": {"extra": 2, "key": "***", "note": "n", "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "extra", "by": ""}, {"key": "key", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "key", "by": ""}, {"key": "token", "by": ""}]
+    },
+    {
+      "name": "a mark on a whole record: given back as it was shown",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
+      "submitted": {"extra": "***", "key": "***", "note": "n", "token": "***"},
+      "placeholder": "***",
+      "changed": [],
+      "value": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"}
+    },
+    {
+      "name": "a mark on a whole record: a secret typed new is a change to the others",
+      "schema": {
+        "properties": {
+          "key": {"type": "string", "x-sensitive": true},
+          "note": {"type": "string"},
+          "token": {"type": "string", "x-sensitive": true}
+        },
+        "type": "object",
+        "x-destination": true
+      },
+      "stored": {"extra": 1, "key": "s3cret-1", "note": "n", "token": "s3cret-2"},
+      "submitted": {"extra": 1, "key": "s3cret-9", "note": "n", "token": "***"},
+      "placeholder": "***",
+      "changed": [{"key": "extra", "by": ""}, {"key": "key", "by": ""}, {"key": "token", "by": ""}],
+      "refused": [{"key": "token", "by": ""}]
     }
   ]
 }

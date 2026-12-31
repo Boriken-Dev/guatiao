@@ -798,6 +798,13 @@ relay with no `key` of its own is sent the shared one, so its `url` binds
 A new entry with no secret of its own asks for the shared one again. So do
 not mark an address no secret is sent to.
 
+**Any change at all.** A host that cannot rely on a schema's author to mark
+every destination puts `x-destination: true` on the whole object, in its own
+copy of the schema. Everything in the object then counts: a field with no
+mark, and a key the schema does not declare. The cause named is the object's
+own path, empty text for the whole document. A secret typed new is a change
+of the object too, so the others left in it are asked for again.
+
 **What `"origin"` compares.** The scheme and the host without regard to
 letter case, the user part and the port as written. A default port written
 out (`https://h` and `https://h:443`) is a change, and so are two spellings
