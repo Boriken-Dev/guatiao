@@ -29,8 +29,14 @@ pub(crate) const MAX_TABLE: usize = 64 * 1024;
 
 /// Below this no pointer addresses anything: the low 64 KiB, which Windows
 /// never maps and Linux's default `mmap_min_addr` keeps unmapped, so a
-/// small offset from null faults rather than reading something.
-const LOW_UNMAPPED: usize = 0x1_0000;
+/// small offset from null faults rather than reading something. A wasm
+/// function pointer is a small index into the module's table and its memory
+/// starts at 0, so there only null is refused.
+const LOW_UNMAPPED: usize = if cfg!(target_family = "wasm") {
+    1
+} else {
+    0x1_0000
+};
 
 /// Why a descriptor was refused: which part of it, and what was wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
