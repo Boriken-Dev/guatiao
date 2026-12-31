@@ -14,6 +14,12 @@ write now.
 
 ### Added
 
+- **A link over a WebSocket the program accepted itself.**
+  `guatiao_source_remote::transport::ws::from_channel` makes a
+  `Connection` of an open channel, such as one over a socket an HTTP server
+  gave up to coqui-transport-web's `Answer`, so a web page and its
+  WebSocket share a port; `ws::limits()` are the bounds to make the channel
+  with.
 - **`guatiao_flutter`: form drawing chosen per field.**
   `IntakeFormView(framed:)` says which fields `frame` draws around, and
   `unsetChoice` is now a function of the field's slot in place of a `bool`

@@ -280,6 +280,8 @@ webtransport::WtConnect::local_addr(self, SocketAddr) -> WtConnect   // the same
 transport::FrameRead::set_max_frame_after(&mut self, messages: usize, bytes: usize) -> bool   // stage the read bound by position (default false: cannot); the link calls it with (1, max_frame) before the WELCOME where a PROOF follows
 transport::FrameRead::set_read_ahead(&mut self, frames: usize) -> io::Result<()>   // frames a message transport holds ahead of the reader (default Err(Unsupported): none to set); WebSocket and WebTransport channels start at 1, the link sets 64 once the peer is admitted
 ws::WsListen::accept() -> io::Result<tcp::Accepted>
+ws::limits() -> coqui_transport_web::Limits   // what to make a channel with for from_channel
+ws::from_channel(channel: impl coqui_transport_web::Channel + 'static, peer: &str, encrypted: bool) -> Connection
 ws::{WsConnect::new("wss://host:port/path").tls(&TlsConfig)?, WsListen::bind_tls(addr, &TlsConfig)?}   // ws + tls
 rdma::{RdmaConnect::new("host:port").port(RdmaPort).timeout(d), RdmaListen::bind(addr, Acl)?.port(RdmaPort)}   // rdma
 rdma::{RdmaListen::from_listener(TcpListener, Acl)?, RdmaListen::accept() -> io::Result<tcp::Accepted>}   // set up on the first read
@@ -539,6 +541,20 @@ rdma::{RdmaPort::first(), RdmaPort::named("rxe0").port(1).gid_index(1), devices(
   by the address the listener is bound to, and refuses every client only on
   a wildcard bind. A `wss://` URL without TLS given is `Unsupported`;
   `ws://` with it, `InvalidInput`.
+- **A channel the program opened** (`ws::from_channel`): for a socket an
+  HTTP server accepted and gave up (coqui-transport-web's
+  `websocket::Answer::channel`, `Frames::Binary`). Make it with
+  `ws::limits()`: a channel reads as soon as it is open, so what it read
+  before the call is held under its own limits; the call sets the largest
+  message (64 KiB) and the read-ahead (1) on it, and the link raises both
+  once the peer is admitted. `encrypted` is `true` only when TLS runs
+  under it and ends in this process, presenting this side's certificate
+  (`Taken::tls` is `Some`): a server runs `Trust::ServerTls` on it, where
+  the client sends its key proof or token. A plain socket, or one behind a
+  proxy that ends the TLS, is `false`. No access control list applies, and
+  no peer is named (`peer_id()` `None`), so `Trust::Secure` is refused. A
+  project depending on coqui-transport-web for `Answer` names it at this
+  crate's revision.
 - **Shared memory**: the client creates the file (`/dev/shm`, else the
   temporary directory; `0600`; removed once mapped on Unix, deleted with
   its last handle on Windows), sends its path once over the local

@@ -8,7 +8,8 @@
 //! with no length in front. A listener admits peers by an access control
 //! list as [`TcpListen`](super::tcp::TcpListen) does, by address, before
 //! the upgrade; a connection upgrades on its first read, on the thread
-//! serving it.
+//! serving it. A program whose HTTP server shares the port makes its own
+//! channel and gives it to [`from_channel`].
 //!
 //! coqui-transport-web runs the TLS of a `wss://` link itself, from a rustls
 //! configuration, and reports the certificate each side presented
@@ -32,11 +33,11 @@ use std::sync::OnceLock;
 
 use coqui_net_acl::{Acl, Outcome};
 use coqui_transport_web::websocket::{Dialer as WsDialer, Frames, Listener, ServerTls};
-use coqui_transport_web::{Channel, Dialer as _, Failure, Kind, ListenFault};
+use coqui_transport_web::{Channel, Dialer as _, Failure, Kind, Limits, ListenFault};
 use url::Url;
 
 use super::tcp::{Accepted, CONNECT_TIMEOUT, bind_address};
-use super::web::{Open, Refused, Shared, connection, io_error, limits, names_local, not_built};
+use super::web::{Open, Refused, Shared, connection, io_error, names_local, not_built};
 use super::{Connect, Connection};
 
 /// How often a listener looks up from waiting for a connection to report
@@ -503,6 +504,49 @@ impl WsListen {
             }
         }
     }
+}
+
+/// The bounds to make a channel with before [`from_channel`] takes it:
+/// coqui-transport-web's, with the largest message the handshake's until the
+/// link raises it and one message read ahead until the peer is admitted, so a
+/// peer not yet proved makes this side hold one small message.
+pub fn limits() -> Limits {
+    super::web::limits()
+}
+
+/// A [`Connection`] over a WebSocket channel already open, such as one over a
+/// socket an HTTP server accepted and gave up (coqui-transport-web's
+/// `websocket::Answer::channel`), for
+/// [`Server::serve`](crate::Server::serve).
+///
+/// Make the channel with [`limits`] and `Frames::Binary`. A channel reads as
+/// soon as it is open, so what it read before this call was judged, and is
+/// held, under the limits it was made with. This call sets the largest message
+/// and the read-ahead to [`limits`]'s, which holds for everything read
+/// afterwards; the link raises both once the peer is admitted.
+///
+/// `peer` names the other end in words ([`Link::peer`](crate::Link::peer)).
+///
+/// `encrypted` is `true` only when TLS runs under the channel and ends in this
+/// process, having presented this side's certificate to the peer: with
+/// `Answer::channel`, when `Taken::tls` is `Some`. It is what lets a server
+/// run the link at server TLS ([`Trust::ServerTls`](crate::Trust::ServerTls)),
+/// where a client sends its key proof or its token over this channel. A plain
+/// socket is `false`, one behind a proxy that ends the TLS too.
+///
+/// No access control list applies: who may connect is for the caller to
+/// decide before it hands the channel over. The peer is not named
+/// ([`Link::peer_id`](crate::Link::peer_id) is `None`), whatever certificate
+/// it presented, so a link at mutual TLS
+/// ([`Trust::Secure`](crate::Trust::Secure)) is refused.
+pub fn from_channel(channel: impl Channel + 'static, peer: &str, encrypted: bool) -> Connection {
+    let limits = limits();
+    channel.set_max_message(limits.max_message);
+    // `Unsupported` from a channel that reads nothing ahead.
+    let _ = channel.set_pending(limits.pending);
+    let shared = Shared::new(encrypted, false, false);
+    shared.open(Arc::new(channel));
+    connection(shared, None, peer.to_string())
 }
 
 #[cfg(test)]

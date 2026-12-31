@@ -350,6 +350,36 @@ accepts keep failing (out of file descriptors, say) says so once a minute
 and pauses between attempts, from 5 ms up to a second while the failures
 last.
 
+### A socket an HTTP server accepted
+
+A program that serves a web page and the page's WebSocket on one port
+does not use `WsListen`. Its HTTP server answers the request and gives up
+the socket, coqui-transport-web (`websocket::{Answer, Taken}`) makes a
+channel of it, and `ws::from_channel` (feature `ws`) makes a link's
+connection of the channel:
+
+```rust
+let channel = answer.channel(taken, ws::limits(), Frames::Binary)?;
+let conn = ws::from_channel(channel, &format!("page at {from}"), encrypted);
+let link = server.serve(conn)?;   // on a thread of this connection's own
+```
+
+- **Make the channel with `ws::limits()`.** A channel reads as soon as it
+  is open, so what it read before `from_channel` is held under the limits
+  it was made with. `ws::limits()` hold a peer that has not proved itself
+  to one message of 64 KiB, as `WsListen` does.
+- **`encrypted`** is `true` only when TLS runs under the channel and ends
+  in the program itself, presenting the server's certificate
+  (`Taken::tls` is `Some`). It lets the link run at server TLS, where the
+  client sends its key proof or token over that channel. A plain socket is
+  `false`, and so is one behind a proxy that ends the TLS.
+- **Who may connect** is the program's to decide before its `101`: no
+  access control list applies, and nothing limits how many handshakes wait
+  at once. coqui-transport-web's notes say how a server open to strangers
+  waits for a peer's first bytes before it makes the channel.
+- The peer is not named (`Link::peer_id()` is `None`), so mutual TLS is
+  not served this way.
+
 ## Transports
 
 | transport | reach | a call (local, provisional) |

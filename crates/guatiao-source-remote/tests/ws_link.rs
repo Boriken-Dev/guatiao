@@ -8,17 +8,27 @@
 
 #![cfg(feature = "ws")]
 
+extern crate alloc;
+
 mod common;
 
 use core::time::Duration;
+use std::io::Write as _;
+use std::net::{TcpListener, TcpStream};
 
+#[cfg(feature = "tls")]
+use alloc::sync::Arc;
 use common::Ear;
+use coqui_transport_web::Limits;
+use coqui_transport_web::websocket::{Answer, Channel, Frames, Taken};
 use greeter_kind::Greeter;
 use guatiao::Map;
 use guatiao::library::Registry;
 use guatiao_source_remote::transport::Connect as _;
 use guatiao_source_remote::transport::tcp::Accepted;
-use guatiao_source_remote::transport::ws::{WsConnect, WsListen};
+#[cfg(feature = "tls")]
+use guatiao_source_remote::transport::tls::{Identity, TlsConfig};
+use guatiao_source_remote::transport::ws::{self, WsConnect, WsListen};
 use guatiao_source_remote::{LinkOptions, RemoteSource, Server, Trust};
 
 const KEY: &[u8] = b"test-key";
@@ -816,4 +826,200 @@ fn a_stranger_behind_a_junk_proof_has_one_message_read_ahead() {
         "the server took {held} bytes behind a PROOF it had not checked, {raised} reading 64 messages \
          of {MESSAGE} ahead: it reads more than one ahead"
     );
+}
+
+/// What a program's HTTP server does with a WebSocket request on `stream`:
+/// reads it, answers `101`, and takes the connection over as a channel.
+fn take_over<S: std::io::Read + std::io::Write>(
+    mut stream: S,
+    taken: impl FnOnce(S) -> Taken,
+    limits: Limits,
+) -> Channel {
+    // A byte at a time, so nothing past the request is read.
+    let mut request = Vec::new();
+    let mut byte = [0u8; 1];
+    while !request.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        request.push(byte[0]);
+    }
+    let request = String::from_utf8(request).unwrap();
+    let header = |name: &'static str| {
+        request
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(move |(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+    };
+    let key = header("sec-websocket-key").next().expect("a key");
+    let answer = Answer::to(key.as_bytes(), header("sec-websocket-protocol"));
+    let mut response = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {}\r\n",
+        answer.accept()
+    );
+    if let Some(protocol) = answer.protocol() {
+        response += &format!("Sec-WebSocket-Protocol: {protocol}\r\n");
+    }
+    response += "\r\n";
+    stream.write_all(response.as_bytes()).unwrap();
+    stream.flush().unwrap();
+    answer
+        .channel(taken(stream), limits, Frames::Binary)
+        .unwrap()
+}
+
+fn plain(tcp: TcpStream) -> Taken {
+    Taken {
+        tcp,
+        tls: None,
+        read: Vec::new(),
+    }
+}
+
+/// A server behind a listener of its own, standing for an HTTP server's
+/// port; answers the port.
+fn serve_taken(server: Server) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        while let Ok((tcp, from)) = listener.accept() {
+            let server = server.clone();
+            std::thread::spawn(move || {
+                let channel = take_over(tcp, plain, ws::limits());
+                let conn = ws::from_channel(channel, &format!("page at {from}"), false);
+                let _ = server.serve(conn);
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn a_socket_taken_over_from_an_http_server_carries_a_link() {
+    let server = common::server(LinkOptions::new(Trust::Trusted).key(KEY));
+    let port = serve_taken(server.clone());
+    let source = over_ws(port, LinkOptions::new(Trust::Trusted).key(KEY));
+    let (registry, refused) = refresh(source);
+    assert!(refused.is_empty(), "{refused:?}");
+    let greeter = registry
+        .offers::<dyn Greeter>()
+        .next()
+        .unwrap()
+        .shared()
+        .unwrap();
+    assert_eq!(greeter.shout("page"), "HELLO, PAGE");
+    // A call back over the same socket.
+    let ear = Ear::new();
+    greeter.greet_into("page", &mut ear.twin()).unwrap();
+    assert_eq!(*ear.heard.lock().unwrap(), ["hello, page", "twice"]);
+    assert_eq!(server.links(), 1);
+}
+
+#[test]
+fn a_wrong_key_over_a_socket_taken_over_is_refused() {
+    let server = common::server(LinkOptions::new(Trust::Trusted).key(KEY));
+    let port = serve_taken(server.clone());
+    let (registry, refused) = refresh(over_ws(
+        port,
+        LinkOptions::new(Trust::Trusted).key(b"other"),
+    ));
+    assert_eq!(registry.offers::<dyn Greeter>().count(), 0);
+    assert!(
+        refused
+            .iter()
+            .any(|r| r.contains("does not hold this link's key")),
+        "{refused:?}"
+    );
+    assert_eq!(server.links(), 0);
+}
+
+/// A channel made with limits of its own is held to the handshake's bound
+/// from `from_channel` on: a message past it is refused, though the reader
+/// that asks for it allows more.
+#[test]
+fn a_channel_made_with_other_limits_is_held_to_the_handshake_bound() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    client
+        .write_all(
+            b"GET / HTTP/1.1\r\nHost: h\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        )
+        .unwrap();
+    let (tcp, _) = listener.accept().unwrap();
+    let channel = take_over(tcp, plain, Limits::default());
+    let mut conn = ws::from_channel(channel, "a page", false);
+    // A masked binary message of 256 KiB, under the channel's own 1 MiB.
+    let mut message = vec![0x82, 0xff];
+    message.extend_from_slice(&(256u64 << 10).to_be_bytes());
+    message.extend_from_slice(&[0; 4]);
+    message.resize(message.len() + (256 << 10), 0);
+    let sending = std::thread::spawn(move || {
+        // The server may close before all of it went.
+        let _ = client.write_all(&message);
+        client
+    });
+    // The channel reads ahead of its reader, so the message is judged first.
+    std::thread::sleep(Duration::from_millis(500));
+    let mut frame = Vec::new();
+    let read = conn.reader.read_frame(&mut frame, 1 << 20);
+    assert_eq!(
+        read.map_err(|e| e.kind()),
+        Err(std::io::ErrorKind::InvalidData)
+    );
+    drop(conn);
+    drop(sending.join().unwrap());
+}
+
+/// TLS the program ran itself before taking the socket over: the link runs
+/// at server TLS, the client's key proof over it.
+#[cfg(feature = "tls")]
+#[test]
+fn a_tls_socket_taken_over_carries_a_link_at_server_tls() {
+    let identity = Identity::generate().unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(coqui_peer_tls::crypto_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(identity.certificate_chain(), identity.private_key_der())
+        .unwrap();
+    let config = Arc::new(config);
+    let server = common::server(LinkOptions::new(Trust::ServerTls).key(KEY));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        while let Ok((mut tcp, _)) = listener.accept() {
+            let mut session = rustls::ServerConnection::new(config.clone()).unwrap();
+            while session.is_handshaking() {
+                session.complete_io(&mut tcp).unwrap();
+            }
+            let server = server.clone();
+            std::thread::spawn(move || {
+                let channel = take_over(
+                    rustls::StreamOwned::new(session, tcp),
+                    |stream| Taken {
+                        tcp: stream.sock,
+                        tls: Some(stream.conn),
+                        read: Vec::new(),
+                    },
+                    ws::limits(),
+                );
+                let _ = server.serve(ws::from_channel(channel, "a page", true));
+            });
+        }
+    });
+    let client = TlsConfig::new(Identity::generate().unwrap())
+        .server_tls()
+        .pins([identity.fingerprint()]);
+    let source = RemoteSource::new(
+        Box::new(
+            WsConnect::new(&format!("wss://127.0.0.1:{port}/remote"))
+                .tls(&client)
+                .unwrap(),
+        ),
+        LinkOptions::new(Trust::ServerTls).key(KEY),
+    );
+    let (registry, refused) = refresh(source);
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!(registry.offers::<dyn Greeter>().count(), 1);
 }
