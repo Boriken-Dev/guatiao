@@ -147,13 +147,25 @@ String _about(
       PositionStep(:final key) => key,
     };
     if (at != null && at.isOpenMap) {
-      final name = _keyLabel(form, holder, at, key);
+      final values = at.values;
+      final name = _mapEntryName(
+        form,
+        holder,
+        at,
+        values ?? FieldSchema(const {}),
+        key,
+      );
       named.add((said) => form.words.namedProblem(name, said));
-      at = at.values;
+      at = values;
     } else if (step is PositionStep) {
       final position = step.position + 1;
-      named.add((said) => form.words.entryProblem(position, said));
       at = at == null ? null : entriesOf(at) ?? at.oneOrManyArm?.items;
+      final name = form.entryName(here, at ?? FieldSchema(const {}));
+      named.add(
+        (said) => name == null
+            ? form.words.entryProblem(position, said)
+            : form.words.namedProblem(name, said),
+      );
     } else {
       final member = at == null ? null : _memberNamed(model, holder, at, key);
       final name = member == null

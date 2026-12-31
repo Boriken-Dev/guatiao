@@ -2376,6 +2376,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                     (open != null && entry == null) ||
                     isHeldWhole(model, entryPath(path, at));
                 final shown = hidden ? _mask : label(entry);
+                final named = form.entryName(entryPath(path, at), items);
                 return _Aside(
                   key: form.keyAt('form-focus-', entryPath(path, at)),
                   child: form.focusAt(
@@ -2395,7 +2396,9 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                                 schema: widget.schema,
                               )
                             : null,
-                        deleteButtonTooltipMessage: hidden
+                        deleteButtonTooltipMessage: named != null
+                            ? words.remove(named)
+                            : hidden
                             ? words.removeEntry(at + 1)
                             : words.remove(shown),
                       ),
@@ -2621,7 +2624,9 @@ class _ListOfGroups extends StatelessWidget {
             owner: path,
             schema: items,
             position: at,
-            title: form.words.entry(form.nameOf(path, schema), at + 1),
+            title:
+                form.entryName(entryPath(path, at), items) ??
+                form.words.entry(form.nameOf(path, schema), at + 1),
             lock: form.removeLock(path, at, ids.length),
             onRemove: editable ? () => model.removeFromList(path, at) : null,
             moves: ids.length > 1,
@@ -2986,7 +2991,19 @@ class _NameChoiceState extends State<_NameChoice> {
   }
 }
 
-/// What the entry under [key] of the map at [path] is called.
+/// What the entry under [key] of the map at [path], holding [values], is
+/// called: by the app, else by its key.
+String _mapEntryName(
+  _FormContext form,
+  String path,
+  FieldSchema schema,
+  FieldSchema values,
+  String key,
+) =>
+    form.entryName(keyedPath(path, key), values) ??
+    _keyLabel(form, path, schema, key);
+
+/// What the key [key] of the map at [path] is called.
 String _keyLabel(
   _FormContext form,
   String path,
@@ -3053,7 +3070,7 @@ class _MapOfValues extends StatelessWidget {
                       child: _detailed(
                         _keyDetail(form, path, schema, key),
                         Text(
-                          _keyLabel(form, path, schema, key),
+                          _mapEntryName(form, path, schema, values, key),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -3064,7 +3081,7 @@ class _MapOfValues extends StatelessWidget {
                       child: _EntryText(
                         form: form,
                         path: keyedPath(path, key),
-                        name: _keyLabel(form, path, schema, key),
+                        name: _mapEntryName(form, path, schema, values, key),
                         schema: values,
                         editable:
                             editable &&
@@ -3075,7 +3092,9 @@ class _MapOfValues extends StatelessWidget {
                     _AsideButton(
                       tooltip:
                           _plain(form.lockReason(keyedPath(path, key))) ??
-                          form.words.remove(_keyLabel(form, path, schema, key)),
+                          form.words.remove(
+                            _mapEntryName(form, path, schema, values, key),
+                          ),
                       icon: const Icon(Icons.delete_outline),
                       onPressed:
                           editable &&
@@ -3240,7 +3259,7 @@ class _MapOfGroups extends StatelessWidget {
             owner: path,
             schema: values,
             entryKey: key,
-            title: _keyLabel(form, path, schema, key),
+            title: _mapEntryName(form, path, schema, values, key),
             detail: _keyDetail(form, path, schema, key),
             lock: form.lockReason(keyedPath(path, key)),
             onRemove: editable ? () => model.removeFromMap(path, key) : null,

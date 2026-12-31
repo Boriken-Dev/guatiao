@@ -233,6 +233,15 @@ class FormWords {
   /// The entry at [position] (from 1) of the list titled [title].
   String entry(String title, int position) => '$title $position';
 
+  /// What the entry at [path] of a list or a map is called, whose schema is
+  /// [field] (the list's `items`, the map's values), or `null` to keep
+  /// [entry]'s words or the map's key. It is the entry's title, what its
+  /// buttons to move and take it out name, and what a problem in it is named
+  /// by above it; a list of plain values still shows each value, and names
+  /// it here in its button alone. Asked as it is drawn, so a name made from
+  /// what is typed follows it; what is secret is the app's to leave out.
+  String? entryOf(String path, String fieldPath, FieldSchema field) => null;
+
   /// Adding an entry to the list or map titled [title].
   String addTo(String title) => 'Add to $title';
 

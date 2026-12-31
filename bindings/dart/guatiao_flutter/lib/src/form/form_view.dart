@@ -684,6 +684,10 @@ class _FormContext {
   /// The path being gone to.
   ValueListenable<String?> get seeking => view._seeking;
 
+  /// The app's name for the entry at [path], of [schema], or `null`.
+  String? entryName(String path, FieldSchema schema) =>
+      words.entryOf(path, fieldPath(path), schema);
+
   /// Runs [add], what a press of the person's does to [model], and tells the
   /// view's `onAdded` of the entry it added.
   T adds<T>(FormModel model, T Function() add) {
@@ -965,7 +969,7 @@ class _At extends StatelessWidget {
       shown = _EntryText(
         form: form,
         path: path,
-        name: _keyLabel(form, owner, schema, key),
+        name: _mapEntryName(form, owner, schema, values, key),
         schema: values,
         editable: form.canEdit(owner, schema) && form.canEdit(path, values),
         reason: form.unavailable[path],
