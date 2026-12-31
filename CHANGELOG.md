@@ -20,6 +20,12 @@ write now.
   gave up to coqui-transport-web's `Answer`, so a web page and its
   WebSocket share a port; `ws::limits()` are the bounds to make the channel
   with.
+- **A registry for each link.**
+  `guatiao_source_remote::Server::for_each_link` answers a `PerLinkServer`,
+  whose registry a function of the program's makes for each link once its
+  peer has passed the handshake, and which is dropped when the link has
+  ended and no call of it runs. A registry that cannot be made ends the
+  link, `serve` answering the new `LinkError::Registry`.
 - **`guatiao_flutter`: form drawing chosen per field.**
   `IntakeFormView(framed:)` says which fields `frame` draws around, and
   `unsetChoice` is now a function of the field's slot in place of a `bool`

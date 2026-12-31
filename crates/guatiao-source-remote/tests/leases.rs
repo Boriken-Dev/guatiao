@@ -16,9 +16,11 @@ use core::time::Duration;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use common::{CHATS, Ear, eventually, pair};
+use common::{CHATS, Ear, Memory, eventually, pair};
 use greeter_kind::{Greeter, Listener, Wide};
 use guatiao::Status;
+use guatiao_source_remote::protocol::catalog::Catalog;
+use guatiao_source_remote::{LinkOptions, RemoteSource, Trust};
 
 /// The tests count one server's conversations: one at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -84,6 +86,30 @@ fn losing_the_link_ends_every_hold_on_both_sides() {
     assert_eq!(e.status, Status::GUATIAO_ERR_GONE);
     drop(conversation);
     assert_eq!(source.objects_out(), 0);
+}
+
+#[test]
+fn a_library_opened_as_the_link_ends_is_not_left_held() {
+    let server = common::server(LinkOptions::new(Trust::Local));
+    let source = RemoteSource::new(
+        Box::new(Memory(server.clone())),
+        LinkOptions::new(Trust::Local),
+    );
+    let link = source.link().expect("connected");
+    let catalog = Catalog::from_value(&link.list().expect("listed")).expect("a catalog");
+    let library = &catalog.libraries[0];
+    let (id, stamp) = (library.id.clone(), library.stamp.clone());
+
+    // The server's OPEN waits for its registry while the link ends.
+    let registry = server.registry();
+    let opening = std::thread::spawn(move || link.open(&id, &stamp));
+    std::thread::sleep(Duration::from_millis(100));
+    server.end_links();
+    drop(registry);
+    assert!(opening.join().unwrap().is_err());
+
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(server.links_holding(), 0);
 }
 
 #[test]

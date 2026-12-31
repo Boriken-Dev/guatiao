@@ -4,7 +4,8 @@
 
 //! guatiao providers called across a process, a machine or a network.
 //!
-//! A **server** ([`Server`]) serves a registry's providers; a **host** adds
+//! A **server** ([`Server`]) serves a registry's providers, one to every
+//! link or one made for each ([`PerLinkServer`]); a **host** adds
 //! a [`RemoteSource`] (or, in any language, this crate's library file with
 //! `add_source_file`) and, after `refresh()`, sees the peer's providers as
 //! ordinary ones, called through tables built at run time from the kinds'
@@ -45,7 +46,7 @@ pub use client::RemoteSource;
 pub use config::{RemoteSettings, TlsDifference};
 pub use link::{Link, LinkError, LinkOptions};
 pub use protocol::Trust;
-pub use server::Server;
+pub use server::{PerLinkServer, Server};
 
 /// The kinds a [`Server`] serves, read from their descriptions
 /// (`guatiao-bridge`).

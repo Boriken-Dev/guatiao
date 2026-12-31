@@ -350,6 +350,37 @@ accepts keep failing (out of file descriptors, say) says so once a minute
 and pauses between attempts, from 5 ms up to a second while the failures
 last.
 
+### A registry for each link
+
+`Server::new` serves one registry to every client. A program that gives
+each client state of its own, ending when the client goes, makes the
+registry per link with `Server::for_each_link` and calls `serve` on the
+one server for every connection it accepts:
+
+```rust
+let server = Server::for_each_link(
+    |link: &Link| make_registry(link.peer()),   // Result<Registry, E: Display>
+    kinds,
+    options,
+);
+let link = server.serve(conn)?;                 // on a thread of this connection's own
+```
+
+- **The registry is made once the peer has passed the handshake**, so a
+  peer that fails it (a wrong key or token) is made none. It is made once
+  for each link, on the thread that called `serve`, holding up no other
+  link; what the client asks first waits for it, within the client's own
+  timeout.
+- **When it cannot be made**, the link is ended. The client's requests
+  answer `GUATIAO_ERR_GONE`, saying the server could not serve the link and
+  nothing of why; `serve` answers `LinkError::Registry` with the error's
+  text. A panic ends the link too.
+- **The registry is dropped** with everything in it once its link has ended
+  and no call of the peer's runs in it.
+- **`links`, `end_links`, `links_holding`, `objects_out` and `refresh`**
+  answer for all links together. There is no `registry()`: a program that
+  wants to reach a link's providers keeps what it put in them.
+
 ### A socket an HTTP server accepted
 
 A program that serves a web page and the page's WebSocket on one port

@@ -227,6 +227,11 @@ pub enum LinkError {
     /// The peer failed this side's trust check, or this build cannot run
     /// the level asked.
     Trust(String),
+    /// A server that makes a registry for each link
+    /// ([`Server::for_each_link`](crate::Server::for_each_link)) could not
+    /// make this link's, in the words of the function that makes them. The
+    /// peer is told none of them.
+    Registry(String),
 }
 
 impl core::fmt::Display for LinkError {
@@ -236,6 +241,7 @@ impl core::fmt::Display for LinkError {
             LinkError::Protocol(e) => write!(f, "the peer is not speaking this protocol: {e}"),
             LinkError::Refused { why, .. } => write!(f, "the peer refused the link: {why}"),
             LinkError::Trust(why) => f.write_str(why),
+            LinkError::Registry(why) => write!(f, "no registry was made for the link: {why}"),
         }
     }
 }
@@ -267,6 +273,7 @@ impl From<LinkError> for ProviderError {
             LinkError::Protocol(_) => Status::GUATIAO_ERR_BAD_VALUE,
             LinkError::Refused { status, .. } => *status,
             LinkError::Trust(_) => Status::GUATIAO_ERR_BAD_VALUE,
+            LinkError::Registry(_) => Status::GUATIAO_ERR_INTERNAL,
         };
         ProviderError::new(status, &e.to_string())
     }
@@ -335,7 +342,17 @@ pub(crate) trait Handler: Send + Sync + 'static {
     fn ended(&self, link: &Arc<Inner>) {
         let _ = link;
     }
+
+    /// What must live while a call of the peer's runs on `link`: taken as
+    /// the call starts, dropped once it has been answered.
+    fn hold(&self, link: &Arc<Inner>) -> Option<Keep> {
+        let _ = link;
+        None
+    }
 }
+
+/// What [`Handler::hold`] answers.
+pub(crate) type Keep = Arc<dyn core::any::Any + Send + Sync>;
 
 /// A side that serves nothing: a host's end of a link.
 pub(crate) struct Nothing;
@@ -1157,6 +1174,11 @@ impl Inner {
         lock(&self.state).why.clone()
     }
 
+    /// Whether the link still runs.
+    pub(crate) fn alive(&self) -> bool {
+        lock(&self.state).alive
+    }
+
     fn alive_or_gone(&self) -> Result<(), ProviderError> {
         let state = lock(&self.state);
         if state.alive {
@@ -1171,11 +1193,16 @@ impl Inner {
     /// pipe, and a shared-memory link's bell on Windows) only the peer
     /// closing its end ends a read blocked here.
     pub(crate) fn close_from_here(self: &Arc<Self>) {
-        let why = "this side closed the link";
+        self.close_saying(0, "this side closed the link");
+    }
+
+    /// [`close_from_here`](Inner::close_from_here) with `why` for the peer,
+    /// and `status` in the GOODBYE that carries it.
+    pub(crate) fn close_saying(self: &Arc<Self>, status: u32, why: &str) {
         if lock(&self.state).alive {
             let mut out = Vec::new();
             if (Frame::Goodbye {
-                status: 0,
+                status,
                 message: why,
             })
             .encode(&mut out, usize::MAX)
@@ -1997,6 +2024,7 @@ impl Inner {
             return;
         }
         let secret = Cell::new(false);
+        let _held = self.handler.hold(self);
         self.answering(call, || {
             let cancelled = Arc::new(AtomicBool::new(false));
             lock(&self.state)

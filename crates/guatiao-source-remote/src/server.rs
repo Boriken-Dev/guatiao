@@ -9,14 +9,15 @@
 //! A link lists the catalog, opens a library (which holds its providers
 //! for that link until it closes the library or the link ends), and calls
 //! their tables through the descriptions. A provider of a kind with no
-//! description is not served.
+//! description is not served. A [`PerLinkServer`] serves each link from a
+//! registry of its own, made once the link's peer passed the handshake.
 
 #![forbid(unsafe_code)]
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use guatiao::library::kind::InstantiateError;
 use guatiao::library::kind::{
@@ -28,7 +29,9 @@ use guatiao::{Status, Value};
 use guatiao_bridge::Kinds;
 use guatiao_libffi::Libffi;
 
-use crate::link::{Handler, Inner, Instance, Link, LinkError, LinkOptions, Proxies, Setup, Table};
+use crate::link::{
+    Handler, Inner, Instance, Keep, Link, LinkError, LinkOptions, Proxies, Setup, Table,
+};
 use crate::lock;
 use crate::protocol::catalog::{Catalog, LibraryEntry, ProviderEntry, TableEntry};
 use crate::transport::Connection;
@@ -192,18 +195,100 @@ struct TableKey {
     kind: String,
 }
 
-struct ServerInner {
+/// A registry as it is served: what its catalog and tables are made from.
+struct Scope {
     registry: Mutex<Registry>,
     known: Mutex<Known>,
     callers: Mutex<BTreeMap<String, Arc<Caller>>>,
-    proxies: Proxies,
     /// Per library key, how many times it has loaded while served: part
     /// of its stamp.
     generations: Mutex<BTreeMap<String, u64>>,
     ids: Mutex<(BTreeMap<TableKey, u64>, u64)>,
+}
+
+/// What one link is served from, from its handshake until it ends.
+struct Served {
+    state: Mutex<Made>,
+    changed: Condvar,
+}
+
+enum Made {
+    /// The link's registry is being made.
+    Making,
+    Ready(Arc<Scope>),
+    /// The link has ended: it is served nothing.
+    Ended,
+}
+
+impl Served {
+    fn new(made: Made) -> Arc<Served> {
+        Arc::new(Served {
+            state: Mutex::new(made),
+            changed: Condvar::new(),
+        })
+    }
+
+    /// The registry made for the link; dropped here if the link has ended.
+    fn made(&self, scope: Arc<Scope>) {
+        let unused = {
+            let mut state = lock(&self.state);
+            if matches!(*state, Made::Making) {
+                *state = Made::Ready(scope);
+                None
+            } else {
+                Some(scope)
+            }
+        };
+        self.changed.notify_all();
+        drop(unused);
+    }
+
+    /// What the link is served from, if it is now.
+    fn now(&self) -> Option<Arc<Scope>> {
+        match &*lock(&self.state) {
+            Made::Ready(scope) => Some(Arc::clone(scope)),
+            Made::Making | Made::Ended => None,
+        }
+    }
+
+    /// As [`now`](Served::now), waiting while the registry is being made.
+    fn wait(&self) -> Result<Arc<Scope>, ProviderError> {
+        let mut state = lock(&self.state);
+        loop {
+            match &*state {
+                Made::Ready(scope) => return Ok(Arc::clone(scope)),
+                Made::Ended => return Err(ended_link()),
+                Made::Making => {
+                    state = self
+                        .changed
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+            }
+        }
+    }
+
+    fn end(&self) {
+        let held = core::mem::replace(&mut *lock(&self.state), Made::Ended);
+        self.changed.notify_all();
+        // Outside the lock: the last holder of a link's registry drops it.
+        drop(held);
+    }
+}
+
+fn ended_link() -> ProviderError {
+    ProviderError::new(Status::GUATIAO_ERR_GONE, "the link ended")
+}
+
+/// A running link, and what it is served from.
+type Live = (Arc<Link>, Arc<Served>);
+
+/// What every link of a server shares, whatever it is served from.
+struct ServerInner {
+    proxies: Proxies,
     links: Mutex<BTreeMap<usize, Opened>>,
     /// Every link running, kept until it ends.
-    live: Mutex<BTreeMap<usize, Arc<Link>>>,
+    live: Mutex<BTreeMap<usize, Live>>,
     /// Connections in their handshake, each by its closer, under a number
     /// of its own; and the last number given.
     handshaking: Mutex<(BTreeMap<u64, Closer>, u64)>,
@@ -219,6 +304,7 @@ struct ServerInner {
 #[derive(Clone)]
 pub struct Server {
     inner: Arc<ServerInner>,
+    scope: Arc<Scope>,
     options: LinkOptions,
 }
 
@@ -227,6 +313,28 @@ impl core::fmt::Debug for Server {
         f.debug_struct("Server")
             .field("options", &self.options)
             .field("links", &lock(&self.inner.links).len())
+            .finish()
+    }
+}
+
+/// What makes a link's registry, its error in words.
+type Make = dyn Fn(&Link) -> Result<Registry, String> + Send + Sync;
+
+/// Providers served over links, each link from a registry of its own
+/// ([`Server::for_each_link`]).
+#[derive(Clone)]
+pub struct PerLinkServer {
+    inner: Arc<ServerInner>,
+    make: Arc<Make>,
+    kinds: Arc<Kinds>,
+    options: LinkOptions,
+}
+
+impl core::fmt::Debug for PerLinkServer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("PerLinkServer")
+            .field("options", &self.options)
+            .field("links", &self.inner.links())
             .finish()
     }
 }
@@ -260,7 +368,17 @@ fn link_key(link: &Arc<Inner>) -> usize {
     Arc::as_ptr(link).addr()
 }
 
-impl ServerInner {
+impl Scope {
+    fn new(registry: Registry, kinds: Kinds) -> Scope {
+        Scope {
+            registry: Mutex::new(registry),
+            known: Mutex::new(Known::new(kinds)),
+            callers: Mutex::new(BTreeMap::new()),
+            generations: Mutex::new(BTreeMap::new()),
+            ids: Mutex::new((BTreeMap::new(), 0)),
+        }
+    }
+
     fn caller(&self, kind: &Arc<KindDescription>) -> Result<Arc<Caller>, ProviderError> {
         let mut callers = lock(&self.callers);
         if let Some(c) = callers.get(kind.name()) {
@@ -388,7 +506,8 @@ impl ServerInner {
         })
     }
 
-    fn hold(&self, library: &str, stamp: &str) -> Result<HeldTables, ProviderError> {
+    /// The tables a link holds for one library, as it opens it.
+    fn tables_of(&self, library: &str, stamp: &str) -> Result<HeldTables, ProviderError> {
         let registry = lock(&self.registry);
         let loaded = registry
             .loaded()
@@ -429,72 +548,10 @@ impl ServerInner {
         }
         Ok(held)
     }
-}
 
-impl Handler for ServerInner {
-    fn list(&self, link: &Arc<Inner>) -> Result<Value, ProviderError> {
-        let catalog = self.catalog()?;
-        // The link reads the objects of every kind its catalog lists.
-        self.give_kinds(link);
-        Ok(catalog.to_value())
-    }
-
-    fn open(&self, link: &Arc<Inner>, library: &str, stamp: &str) -> Result<(), ProviderError> {
-        let held = self.hold(library, stamp)?;
-        self.give_kinds(link);
-        link.note_kinds(held.iter().map(|(_, _, t)| Arc::clone(t.kind())).collect());
-        let mut links = lock(&self.links);
-        let opened = links.entry(link_key(link)).or_default();
-        let key = (library.to_string(), stamp.to_string());
-        if opened.libraries.contains_key(&key) {
-            return Ok(());
-        }
-        let ids = held.iter().map(|(id, _, _)| *id).collect();
-        for (id, at, table) in held {
-            opened.tables.insert(id, table);
-            opened.origins.insert(id, at);
-        }
-        opened.libraries.insert(key, ids);
-        Ok(())
-    }
-
-    fn close(&self, link: &Arc<Inner>, library: &str, stamp: &str) {
-        let dropped = {
-            let mut links = lock(&self.links);
-            let Some(opened) = links.get_mut(&link_key(link)) else {
-                return;
-            };
-            let ids = opened
-                .libraries
-                .remove(&(library.to_string(), stamp.to_string()))
-                .unwrap_or_default();
-            ids.into_iter()
-                .filter_map(|id| {
-                    opened.origins.remove(&id);
-                    opened.tables.remove(&id)
-                })
-                .collect::<Vec<_>>()
-        };
-        drop(dropped);
-    }
-
-    fn instantiate(
-        &self,
-        link: &Arc<Inner>,
-        table: u64,
-        config: &Value,
-    ) -> Result<Instance, ProviderError> {
-        // Only a provider of a library this link opened.
-        let at = lock(&self.links)
-            .get(&link_key(link))
-            .and_then(|o| o.origins.get(&table))
-            .cloned()
-            .ok_or_else(|| {
-                ProviderError::new(
-                    Status::GUATIAO_ERR_NOT_FOUND,
-                    "no such table on this link: the library is not open, or has gone",
-                )
-            })?;
+    /// Builds an instance of the provider `at` names from `config`, with a
+    /// table of it for each kind it serves.
+    fn instantiate(&self, at: &TableKey, config: &Value) -> Result<Instance, ProviderError> {
         // The registry is locked only to find the provider: building an
         // instance runs its code, which may be slow or call back here.
         let (view, served) = {
@@ -576,14 +633,7 @@ impl Handler for ServerInner {
         Ok(made)
     }
 
-    fn table(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<dyn Table>> {
-        lock(&self.links)
-            .get(&link_key(link))
-            .and_then(|o| o.tables.get(&id))
-            .cloned()
-    }
-
-    fn table_kind(&self, _link: &Arc<Inner>, id: u64) -> Option<Arc<KindDescription>> {
+    fn table_kind(&self, id: u64) -> Option<Arc<KindDescription>> {
         let kind = lock(&self.ids)
             .0
             .iter()
@@ -592,43 +642,215 @@ impl Handler for ServerInner {
         self.kinds().get(&kind).cloned()
     }
 
-    fn ended(&self, link: &Arc<Inner>) {
-        let opened = lock(&self.links).remove(&link_key(link));
-        drop(opened);
-        let live = lock(&self.live).remove(&link_key(link));
-        drop(live);
+    fn refresh(&self) -> Refreshed {
+        let refreshed = lock(&self.registry).refresh();
+        let mut generations = lock(&self.generations);
+        for served in &refreshed.loaded {
+            *generations.entry(served.key.clone()).or_insert(0) += 1;
+        }
+        refreshed
     }
 }
 
-/// Lets a link's handler be the server's own, shared state.
-struct Handle(Arc<ServerInner>);
+/// One link's handler: what the server shares, and what this link is served
+/// from.
+struct Handle {
+    server: Arc<ServerInner>,
+    served: Arc<Served>,
+}
 
 impl Handler for Handle {
     fn list(&self, link: &Arc<Inner>) -> Result<Value, ProviderError> {
-        self.0.list(link)
+        let scope = self.served.wait()?;
+        let catalog = scope.catalog()?;
+        // The link reads the objects of every kind its catalog lists.
+        scope.give_kinds(link);
+        Ok(catalog.to_value())
     }
+
     fn open(&self, link: &Arc<Inner>, library: &str, stamp: &str) -> Result<(), ProviderError> {
-        self.0.open(link, library, stamp)
+        let scope = self.served.wait()?;
+        let held = scope.tables_of(library, stamp)?;
+        scope.give_kinds(link);
+        link.note_kinds(held.iter().map(|(_, _, t)| Arc::clone(t.kind())).collect());
+        let mut links = lock(&self.server.links);
+        // A link is marked ended before what it opened is taken: nothing is
+        // added behind that.
+        if !link.alive() {
+            return Err(ended_link());
+        }
+        let opened = links.entry(link_key(link)).or_default();
+        let key = (library.to_string(), stamp.to_string());
+        if opened.libraries.contains_key(&key) {
+            return Ok(());
+        }
+        let ids = held.iter().map(|(id, _, _)| *id).collect();
+        for (id, at, table) in held {
+            opened.tables.insert(id, table);
+            opened.origins.insert(id, at);
+        }
+        opened.libraries.insert(key, ids);
+        Ok(())
     }
+
     fn close(&self, link: &Arc<Inner>, library: &str, stamp: &str) {
-        self.0.close(link, library, stamp);
+        let dropped = {
+            let mut links = lock(&self.server.links);
+            let Some(opened) = links.get_mut(&link_key(link)) else {
+                return;
+            };
+            let ids = opened
+                .libraries
+                .remove(&(library.to_string(), stamp.to_string()))
+                .unwrap_or_default();
+            ids.into_iter()
+                .filter_map(|id| {
+                    opened.origins.remove(&id);
+                    opened.tables.remove(&id)
+                })
+                .collect::<Vec<_>>()
+        };
+        drop(dropped);
     }
+
     fn instantiate(
         &self,
         link: &Arc<Inner>,
         table: u64,
         config: &Value,
     ) -> Result<Instance, ProviderError> {
-        self.0.instantiate(link, table, config)
+        // Only a provider of a library this link opened.
+        let at = lock(&self.server.links)
+            .get(&link_key(link))
+            .and_then(|o| o.origins.get(&table))
+            .cloned()
+            .ok_or_else(|| {
+                ProviderError::new(
+                    Status::GUATIAO_ERR_NOT_FOUND,
+                    "no such table on this link: the library is not open, or has gone",
+                )
+            })?;
+        self.served.wait()?.instantiate(&at, config)
     }
+
     fn table(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<dyn Table>> {
-        self.0.table(link, id)
+        lock(&self.server.links)
+            .get(&link_key(link))
+            .and_then(|o| o.tables.get(&id))
+            .cloned()
     }
-    fn table_kind(&self, link: &Arc<Inner>, id: u64) -> Option<Arc<KindDescription>> {
-        self.0.table_kind(link, id)
+
+    fn table_kind(&self, _link: &Arc<Inner>, id: u64) -> Option<Arc<KindDescription>> {
+        self.served.now()?.table_kind(id)
     }
+
+    fn hold(&self, _link: &Arc<Inner>) -> Option<Keep> {
+        self.served.now().map(|scope| scope as Keep)
+    }
+
     fn ended(&self, link: &Arc<Inner>) {
-        self.0.ended(link);
+        let opened = lock(&self.server.links).remove(&link_key(link));
+        drop(opened);
+        self.served.end();
+        let live = lock(&self.server.live).remove(&link_key(link));
+        drop(live);
+    }
+}
+
+impl ServerInner {
+    fn new() -> Arc<ServerInner> {
+        Arc::new(ServerInner {
+            proxies: Proxies::new(),
+            links: Mutex::new(BTreeMap::new()),
+            live: Mutex::new(BTreeMap::new()),
+            handshaking: Mutex::new((BTreeMap::new(), 0)),
+            ends: AtomicU64::new(0),
+            #[cfg(test)]
+            between: Mutex::new(None),
+        })
+    }
+
+    /// Sets up a link over `conn`, served from `served`, and keeps it.
+    fn serve(
+        self: &Arc<Self>,
+        mut conn: Connection,
+        options: &LinkOptions,
+        served: &Arc<Served>,
+        kinds: Arc<Kinds>,
+    ) -> Result<Arc<Link>, LinkError> {
+        let ends = self.ends.load(Ordering::Acquire);
+        #[cfg(test)]
+        if let Some(between) = &*lock(&self.between) {
+            between();
+        }
+        let n = conn.closer.take().map(|close| {
+            let close: Closer = Arc::from(close);
+            let n = {
+                let mut handshaking = lock(&self.handshaking);
+                handshaking.1 += 1;
+                let n = handshaking.1;
+                handshaking.0.insert(n, Arc::clone(&close));
+                n
+            };
+            // An `end_links` that counted itself before the closer was kept
+            // may have looked for it before too.
+            if self.ends.load(Ordering::Acquire) != ends {
+                close();
+            }
+            conn.closer = Some(Box::new(move || close()));
+            n
+        });
+        let held = Handshaking { inner: self, n };
+        let link = Link::server(
+            conn,
+            options,
+            Setup {
+                handler: Arc::new(Handle {
+                    server: Arc::clone(self),
+                    served: Arc::clone(served),
+                }),
+                proxies: self.proxies.clone(),
+                kinds,
+                name: "guatiao-source-remote server".to_string(),
+            },
+        );
+        drop(held);
+        let link = Arc::new(link?);
+        let key = link_key(link.inner());
+        lock(&self.live).insert(key, (Arc::clone(&link), Arc::clone(served)));
+        if self.ends.load(Ordering::Acquire) != ends {
+            // `end_links` ran while its handshake did, and may have missed it.
+            link.end();
+        }
+        if !link.alive() {
+            // It ended before it was kept: nothing will remove it now.
+            let gone = lock(&self.live).remove(&key);
+            drop(gone);
+        }
+        Ok(link)
+    }
+
+    fn end_links(&self) {
+        self.ends.fetch_add(1, Ordering::AcqRel);
+        let live = core::mem::take(&mut *lock(&self.live));
+        for (link, _) in live.values() {
+            link.end();
+        }
+        let handshaking: Vec<_> = lock(&self.handshaking).0.values().cloned().collect();
+        for close in handshaking {
+            close();
+        }
+    }
+
+    fn links(&self) -> usize {
+        lock(&self.live).len()
+    }
+
+    fn links_holding(&self) -> usize {
+        lock(&self.links)
+            .values()
+            .filter(|o| !o.libraries.is_empty())
+            .count()
     }
 }
 
@@ -641,20 +863,33 @@ impl Server {
     /// described by neither.
     pub fn new(registry: Registry, kinds: Kinds, options: LinkOptions) -> Server {
         Server {
-            inner: Arc::new(ServerInner {
-                registry: Mutex::new(registry),
-                known: Mutex::new(Known::new(kinds)),
-                callers: Mutex::new(BTreeMap::new()),
-                proxies: Proxies::new(),
-                generations: Mutex::new(BTreeMap::new()),
-                ids: Mutex::new((BTreeMap::new(), 0)),
-                links: Mutex::new(BTreeMap::new()),
-                live: Mutex::new(BTreeMap::new()),
-                handshaking: Mutex::new((BTreeMap::new(), 0)),
-                ends: AtomicU64::new(0),
-                #[cfg(test)]
-                between: Mutex::new(None),
-            }),
+            inner: ServerInner::new(),
+            scope: Arc::new(Scope::new(registry, kinds)),
+            options,
+        }
+    }
+
+    /// Serves each link from a registry of its own, which `make` makes once
+    /// the link's peer has passed the handshake, and never for one that
+    /// failed it. Kinds are served as [`new`](Server::new) serves them, each
+    /// link's registry deciding for itself those `kinds` does not give.
+    ///
+    /// `make` runs once for a link, on the thread that called
+    /// [`serve`](PerLinkServer::serve), with no lock held: other links are
+    /// set up and served meanwhile, and the peer's requests wait for it. A
+    /// link that has ended already is made none. An `Err` ends the link: the
+    /// peer is told the server could not serve it, and nothing of the error,
+    /// which [`serve`](PerLinkServer::serve) returns. The registry is
+    /// dropped once its link has ended and no call of the peer's runs.
+    pub fn for_each_link<F, E>(make: F, kinds: Kinds, options: LinkOptions) -> PerLinkServer
+    where
+        F: Fn(&Link) -> Result<Registry, E> + Send + Sync + 'static,
+        E: core::fmt::Display,
+    {
+        PerLinkServer {
+            inner: ServerInner::new(),
+            make: Arc::new(move |link: &Link| make(link).map_err(|e| e.to_string())),
+            kinds: Arc::new(kinds),
             options,
         }
     }
@@ -667,105 +902,142 @@ impl Server {
     /// Sets up a link over `conn` and serves it on its own threads. The
     /// server keeps the link until either side ends it, or
     /// [`end_links`](Server::end_links) does, during its handshake too.
-    pub fn serve(&self, mut conn: Connection) -> Result<Arc<Link>, LinkError> {
-        let ends = self.inner.ends.load(Ordering::Acquire);
-        #[cfg(test)]
-        if let Some(between) = &*lock(&self.inner.between) {
-            between();
-        }
-        let n = conn.closer.take().map(|close| {
-            let close: Closer = Arc::from(close);
-            let n = {
-                let mut handshaking = lock(&self.inner.handshaking);
-                handshaking.1 += 1;
-                let n = handshaking.1;
-                handshaking.0.insert(n, Arc::clone(&close));
-                n
-            };
-            // An `end_links` that counted itself before the closer was kept
-            // may have looked for it before too.
-            if self.inner.ends.load(Ordering::Acquire) != ends {
-                close();
-            }
-            conn.closer = Some(Box::new(move || close()));
-            n
-        });
-        let held = Handshaking {
-            inner: &self.inner,
-            n,
-        };
-        let link = Link::server(
-            conn,
-            &self.options,
-            Setup {
-                handler: Arc::new(Handle(Arc::clone(&self.inner))),
-                proxies: self.inner.proxies.clone(),
-                kinds: self.inner.kinds(),
-                name: "guatiao-source-remote server".to_string(),
-            },
-        );
-        drop(held);
-        let link = Arc::new(link?);
-        let key = link_key(link.inner());
-        lock(&self.inner.live).insert(key, Arc::clone(&link));
-        if self.inner.ends.load(Ordering::Acquire) != ends {
-            // `end_links` ran while its handshake did, and may have missed it.
-            link.end();
-        }
-        if !link.alive() {
-            // It ended before it was kept: nothing will remove it now.
-            lock(&self.inner.live).remove(&key);
-        }
-        Ok(link)
+    pub fn serve(&self, conn: Connection) -> Result<Arc<Link>, LinkError> {
+        let served = Served::new(Made::Ready(Arc::clone(&self.scope)));
+        self.inner
+            .serve(conn, &self.options, &served, self.scope.kinds())
     }
 
     /// Ends every link, and every connection still in its handshake: their
     /// calls in flight answer `GONE`, and a handshake waiting on a silent
     /// client ends at once, on every transport.
     pub fn end_links(&self) {
-        self.inner.ends.fetch_add(1, Ordering::AcqRel);
-        let live = core::mem::take(&mut *lock(&self.inner.live));
-        for link in live.values() {
-            link.end();
-        }
-        let handshaking: Vec<_> = lock(&self.inner.handshaking).0.values().cloned().collect();
-        for close in handshaking {
-            close();
-        }
+        self.inner.end_links();
     }
 
     /// How many links are running.
     pub fn links(&self) -> usize {
-        lock(&self.inner.live).len()
+        self.inner.links()
     }
 
     /// Refreshes the registry's sources. A library that loads again is
     /// served under a new stamp, so a host refreshing next opens it anew.
     pub fn refresh(&self) -> Refreshed {
-        let refreshed = lock(&self.inner.registry).refresh();
-        let mut generations = lock(&self.inner.generations);
-        for served in &refreshed.loaded {
-            *generations.entry(served.key.clone()).or_insert(0) += 1;
-        }
-        refreshed
+        self.scope.refresh()
     }
 
     /// The registry, locked: load, register or retire through it.
     pub fn registry(&self) -> MutexGuard<'_, Registry> {
-        lock(&self.inner.registry)
+        lock(&self.scope.registry)
     }
 
     /// How many links have libraries open.
     pub fn links_holding(&self) -> usize {
-        lock(&self.inner.links)
-            .values()
-            .filter(|o| !o.libraries.is_empty())
-            .count()
+        self.inner.links_holding()
     }
 
     /// Handles this server's providers hold on its peers' objects.
     pub fn objects_out(&self) -> usize {
         self.inner.proxies.live()
+    }
+}
+
+/// Ends the link when `make` panics, so it does not stay up with its peer
+/// waiting for a registry nobody will make.
+struct EndIfPanicking<'a>(&'a Link);
+
+impl Drop for EndIfPanicking<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.end();
+        }
+    }
+}
+
+impl PerLinkServer {
+    /// The options its links are set up with.
+    pub fn options(&self) -> &LinkOptions {
+        &self.options
+    }
+
+    /// Sets up a link over `conn`, makes its registry and serves it on its
+    /// own threads; returns once the registry is made. The handshake and the
+    /// making run on the calling thread, so give each connection a thread of
+    /// its own. [`LinkError::Registry`] when the registry could not be made,
+    /// the link ended.
+    pub fn serve(&self, conn: Connection) -> Result<Arc<Link>, LinkError> {
+        let served = Served::new(Made::Making);
+        let link = self
+            .inner
+            .serve(conn, &self.options, &served, Arc::clone(&self.kinds))?;
+        if !link.alive() {
+            return Ok(link);
+        }
+        let made = {
+            let _panics = EndIfPanicking(&link);
+            (self.make)(&link)
+        };
+        match made {
+            Ok(registry) => {
+                served.made(Arc::new(Scope::new(registry, (*self.kinds).clone())));
+                Ok(link)
+            }
+            Err(why) => {
+                link.inner().close_saying(
+                    Status::GUATIAO_ERR_INTERNAL.into(),
+                    "the server could not serve this link",
+                );
+                Err(LinkError::Registry(why))
+            }
+        }
+    }
+
+    /// As [`Server::end_links`].
+    pub fn end_links(&self) {
+        self.inner.end_links();
+    }
+
+    /// How many links are running, those whose registry is being made too.
+    pub fn links(&self) -> usize {
+        self.inner.links()
+    }
+
+    /// How many links have libraries open.
+    pub fn links_holding(&self) -> usize {
+        self.inner.links_holding()
+    }
+
+    /// Handles the providers of every link's registry hold on the peers'
+    /// objects.
+    pub fn objects_out(&self) -> usize {
+        self.inner.proxies.live()
+    }
+
+    /// Refreshes the sources of every running link's registry, one after
+    /// another, and answers what all of them changed, as
+    /// [`Server::refresh`] does for its one.
+    pub fn refresh(&self) -> Refreshed {
+        let scopes: Vec<_> = lock(&self.inner.live)
+            .values()
+            .filter_map(|(_, served)| served.now())
+            .collect();
+        let mut all = Refreshed::default();
+        for scope in scopes {
+            let Refreshed {
+                loaded,
+                retired,
+                skipped,
+                refused,
+                notes,
+                ..
+            } = scope.refresh();
+            all.loaded.extend(loaded);
+            all.retired.extend(retired);
+            all.skipped.extend(skipped);
+            all.refused.extend(refused);
+            all.notes.extend(notes);
+        }
+        all
     }
 }
 

@@ -115,6 +115,10 @@ server.serve(conn: Connection) -> Result<Arc<Link>, LinkError>   // handshake he
 server.refresh() -> Refreshed        // a library that loads again gets a new stamp
 server.registry() -> MutexGuard<Registry>
 server.end_links(); server.links(); server.links_holding(); server.objects_out()   // end_links: every connection in its handshake too, at once
+Server::for_each_link(make, kinds, options) -> PerLinkServer   // Clone; a registry for each link
+//   make: Fn(&Link) -> Result<Registry, E: Display> + Send + Sync + 'static
+per_link.serve(conn) -> Result<Arc<Link>, LinkError>   // handshake, then make, on the calling thread
+per_link.options(); per_link.refresh(); per_link.end_links(); per_link.links(); per_link.links_holding(); per_link.objects_out()
 ```
 
 Serves every provider of a kind described either by `kinds` or by a
@@ -130,6 +134,18 @@ where the longer begins, ending where one of its generations ends, and
 is served through the known description, as far as it reaches.
 The catalog's `kinds` lists each description once, written from it: the
 given ones in name order, then each a provider adds as it is learned.
+
+**A registry for each link** (`Server::for_each_link`): `make` runs once
+for a link whose peer passed the handshake, never for one that failed it
+or that ended before it could run, on the thread that called `serve`; the
+peer's LIST and OPEN wait for it, and no other link does. When it answers
+an error the link is ended, the peer told only that the server could not
+serve it (`GUATIAO_ERR_GONE` there), and `serve` answers
+`LinkError::Registry(text)`; when it panics the link is ended and the panic
+goes on. The registry and all in it are dropped once the link has ended and
+no call of the peer's runs. `refresh`, `links`, `end_links`,
+`links_holding` and `objects_out` answer for all links; there is no
+`registry()`. A kind a provider describes is learned for its link alone.
 
 Binary `guatiao-remote-server` (`--stdio` | `--listen tcp://ADDR | tls://ADDR | quic://ADDR | ws://ADDR | wss://ADDR | https://ADDR | local://NAME | shm://NAME | rdma://ADDR`,
 `--security none|server-tls|mutual-tls`, `--range CIDR`..., `--acl PATH`, `--key-file`,
