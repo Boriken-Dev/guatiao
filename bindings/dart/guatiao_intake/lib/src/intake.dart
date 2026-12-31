@@ -186,8 +186,10 @@ Value forSchema(Ref schema, {Pointer<guatiao_alloc>? alloc}) {
 }
 
 /// The form a provider's settings are shown with: the one it declares in
-/// its [meta] under [providerFormKey], or else the one its configuration
-/// [schema] implies, as [forSchema] makes it.
+/// its [meta] under [providerFormKey], laid over the one its configuration
+/// [schema] implies, as [forSchema] makes it: hint by hint, so a declared
+/// form names only what it adds or changes. Either alone when the other is
+/// missing.
 ///
 /// [schema] and [meta] are what the registry answers for the provider
 /// (`providerConfig` and `providerMeta`, or the `config` and `meta` of an
@@ -240,8 +242,8 @@ Value? providerForm(
   }
 }
 
-/// The form to show the field at [path] with: the one [form] assigns, or
-/// the one its schema implies.
+/// The form to show the field at [path] with: the one [form] assigns, laid
+/// over the one its schema implies.
 ///
 /// `null` when the path names no field, or names one with no members and
 /// no form assigned -- a text is shown by a control, not by a form.

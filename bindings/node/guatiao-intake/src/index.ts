@@ -212,8 +212,8 @@ export function forSchema(schema: unknown): Value {
 
 /**
  * The form a provider's settings are shown with: the one it declares in its
- * `meta` under `providerFormKey`, or else the one its configuration `schema`
- * implies (`forSchema`).
+ * `meta` under `providerFormKey`, laid over the one its configuration `schema`
+ * implies (`forSchema`); either alone when the other is missing.
  *
  * `schema` and `meta` are what the registry answers for the provider
  * (`providerConfig` and `providerMeta`, or the `config` and `meta` of an
@@ -249,8 +249,8 @@ export function providerForm(schema: unknown, meta: unknown): Value | null {
 }
 
 /**
- * The form to show the field at `path` with: the one `form` assigns, or
- * the one its schema implies. `undefined` when the path names no field, or
+ * The form to show the field at `path` with: the one `form` assigns, laid
+ * over the one its schema implies. `undefined` when the path names no field, or
  * one with no members and no form. A `Value` the caller closes.
  */
 export function formFor(form: unknown, schema: unknown, path: string): Value | undefined {

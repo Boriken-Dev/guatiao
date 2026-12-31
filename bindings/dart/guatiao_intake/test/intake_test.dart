@@ -317,7 +317,7 @@ void main() {
     });
   });
 
-  test('a provider is shown with its own form, else its schema\'s', () {
+  test('a provider is shown with its own form over its schema\'s', () {
     const schema = <String, Object?>{
       'type': 'object',
       'properties': <String, Object?>{
@@ -340,7 +340,13 @@ void main() {
       }
     }
 
-    expect(shown(schema, {intake.providerFormKey: declared}), declared);
+    // Declared, over the implied: the secret stays masked.
+    expect(shown(schema, {intake.providerFormKey: declared}), {
+      ...declared,
+      'fields': {
+        'token': {'widget': 'password'},
+      },
+    });
     final implied = shown(schema, null)! as Map;
     expect(implied['sections'], [
       {'id': 'account'},

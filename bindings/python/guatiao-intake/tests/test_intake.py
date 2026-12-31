@@ -377,7 +377,8 @@ def test_a_providers_form_is_its_own_else_the_one_its_schema_implies():
     form = intake.provider_form(schema, {intake.PROVIDER_FORM_KEY: declared, "other": 1})
     assert form is not None
     with form:
-        assert form.to_python() == declared
+        # Declared, over the implied: the secret stays masked.
+        assert form.to_python() == {**declared, "fields": {"token": {"widget": "password"}}}
 
     form = intake.provider_form(schema, None)
     assert form is not None

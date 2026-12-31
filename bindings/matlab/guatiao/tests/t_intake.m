@@ -7,7 +7,7 @@ function cases = t_intake()
     'checking a form and laying it out', @check_layout
     'a path names one place inside a value', @paths
     'a form made out of a schema', @forms
-    'a provider''s form is its own, else the one its schema implies', @provider_forms
+    'a provider''s form is its own over the one its schema implies', @provider_forms
     'the flat projection', @flat
     'redaction', @redaction
     'a stored secret does not follow a changed destination', @destinations
@@ -241,7 +241,10 @@ function provider_forms()
     '"token": {"type": "string", "x-sensitive": true}}}']);
   meta = guatiao.serde.parse(['{"form": {"sections": [{"id": "account", "title": "Account"}]}, "other": 1}']);
   form = guatiao.intake.provider_form(schema, meta);
-  expect_equal(form.data(), struct('sections', {{struct('id', 'account', 'title', 'Account')}}));
+  % Declared, over the implied: the secret stays masked.
+  own = form.data();
+  expect_equal(own.sections, {struct('id', 'account', 'title', 'Account')});
+  expect_equal(own.fields.token.widget, 'password');
   form.close();
 
   implied = guatiao.intake.provider_form(schema, []);

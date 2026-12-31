@@ -122,7 +122,7 @@ end
     close(s)
 end
 
-@testset "a provider's form is its own, else the one its schema implies" begin
+@testset "a provider's form is its own over the one its schema implies" begin
     schema = Dict("type" => "object", "properties" => Dict(
         "user" => Dict("type" => "string", "x-section" => "account"),
         "token" => Dict("type" => "string", "x-sensitive" => true)))
@@ -130,7 +130,9 @@ end
 
     form = Intake.provider_form(schema, Dict(Intake.PROVIDER_FORM_KEY => declared, "other" => 1))
     @test form !== nothing
-    @test form[] == declared
+    # Declared, over the implied: the secret stays masked.
+    @test form[]["sections"] == declared["sections"]
+    @test form[]["fields"]["token"]["widget"] == "password"
     close(form)
 
     form = Intake.provider_form(schema, nothing)

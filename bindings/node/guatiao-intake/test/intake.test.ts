@@ -209,9 +209,10 @@ describe('providerForm', () => {
   };
   const declared = { sections: [{ id: 'account', title: 'Account' }] };
 
-  it('is the form a provider declares, else the one its schema implies', () => {
+  it('is the form a provider declares, over the one its schema implies', () => {
     using own = intake.providerForm(schema, { [intake.providerFormKey]: declared, other: 1 })!;
-    expect(own.toJS()).toEqual(declared);
+    // Declared, over the implied: the secret stays masked.
+    expect(own.toJS()).toEqual({ ...declared, fields: { token: { widget: 'password' } } });
 
     using implied = intake.providerForm(schema, null)!;
     const made = implied.toJS<{ sections: unknown[]; fields: { token: { widget: string } } }>();

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The form a schema implies, for when nobody wrote one.
+//! The form a schema implies, and a written one laid over it.
 //!
 //! **An object is a form.** A renderer handed a schema and no form
 //! should not have to invent the grouping itself — the schema already
@@ -30,6 +30,23 @@
 //! `format` is a name in [`format`](crate::vocab::format) the widget of
 //! that name. Anything else would be this crate guessing.
 //!
+//! # A written form lies over the implied one
+//!
+//! [`provider_form`] and [`form_for`] answer a written form over the one
+//! the schema implies, so it names only what it adds or changes:
+//!
+//! - a field's hints are the implied ones, with each hint the written form
+//!   gives in its place, hint by hint;
+//! - a field's sub-form (`form`) is laid over the implied sub-form by this
+//!   same rule;
+//! - the sections are the written ones, or the implied ones where the
+//!   written form has no `sections`;
+//! - what is written is kept as written, a hint or a member of the form the
+//!   vocabulary does not know included.
+//!
+//! Nothing written is dropped or refused: what is wrong in it, such as a
+//! field the schema does not have, is [`check`](crate::check)'s to report.
+//!
 //! # Empty is complete
 //!
 //! For a schema whose fields name no section at all, the created form is
@@ -40,12 +57,14 @@
 
 use guatiao::schema::read::{FieldRef, Kind, SchemaRef};
 use guatiao::value::alloc::Alloc;
+use guatiao::value::convert::{TryAsMut, TryAsRef};
 use guatiao::value::error::{MAX_DEPTH, ValueError};
 use guatiao::value::types::{Map, Value};
 
 use crate::build::{Form, Hints, Section};
 use crate::judge::member_schema;
 use crate::read::FormRef;
+use crate::vocab;
 
 /// The form a schema implies.
 ///
@@ -86,48 +105,53 @@ pub fn for_field(field: FieldRef<'_>, alloc: Alloc) -> Option<Result<Value, Valu
     Some(build(members, alloc, 0))
 }
 
-/// The form to show the field at `path` with: **the one assigned, or the
-/// one its schema implies**.
+/// The form to show the field at `path` with: **the one assigned, laid
+/// over the one its schema implies**
+/// (see [the rule](self#a-written-form-lies-over-the-implied-one)).
 ///
 /// This is the question a renderer actually asks. A form may assign a
-/// sub-form to a field ([`Hints::form`](crate::Hints::form)), and
-/// assignment wins — somebody wrote it down. Where nobody did, the
-/// schema still says enough to group the member's fields, so the answer
-/// is [`for_field`] rather than nothing.
+/// sub-form to a field ([`Hints::form`](crate::Hints::form)). Where nobody
+/// did, the schema still says enough to group the member's fields, so the
+/// answer is [`for_field`] rather than nothing. A form assigned where the
+/// schema has no members is answered as written.
 ///
-/// `None` when the path names no field, or names one with no members and
-/// no form assigned to it.
+/// `None` when the path names no field, or names one with no members, and
+/// no form is assigned to it.
 ///
 /// **What comes back is owned**, in `alloc`, whichever way it was
-/// reached: an assigned form is copied out of the document rather than
-/// borrowed from it, so a caller holds one kind of thing.
+/// reached: it borrows from neither the form nor the schema.
 pub fn form_for(
     form: FormRef<'_>,
     schema: SchemaRef<'_>,
     path: &str,
     alloc: Alloc,
 ) -> Option<Result<Value, ValueError>> {
-    if let Some(assigned) = form.hints(path).form() {
-        return Some(assigned.as_value().clone_in(alloc));
+    let implied = crate::flat::resolve(schema, path).and_then(|field| for_field(field, alloc));
+    match (form.hints(path).form(), implied) {
+        (None, implied) => implied,
+        (Some(assigned), None) => Some(assigned.as_value().clone_in(alloc)),
+        (Some(assigned), Some(implied)) => {
+            Some(implied.and_then(|implied| lay_over(assigned.as_value(), &implied, alloc)))
+        }
     }
-    for_field(crate::flat::resolve(schema, path)?, alloc)
 }
 
 /// The form a provider's settings are shown with: **the one it declares**
 /// in its `meta` under [`PROVIDER_FORM_KEY`](crate::PROVIDER_FORM_KEY),
-/// **or the one its configuration schema implies** ([`for_schema`]) when
-/// it declares none. The question a settings screen asks of every
-/// provider a registry lists, before any is built.
+/// **laid over the one its configuration schema implies** ([`for_schema`];
+/// see [the rule](self#a-written-form-lies-over-the-implied-one)). The
+/// question a settings screen asks of every provider a registry lists,
+/// before any is built.
 ///
 /// `schema` and `meta` are what the registry answers for the provider
-/// (`Provider::config_schema` and `Provider::meta`), either one absent.
-/// **What is malformed is skipped, as a host reading it by hand skips
-/// it** (`meta.get(PROVIDER_FORM_KEY).and_then(FormRef::new)`): a value
-/// under the key that is not a map is no form, and the schema's implied
-/// one is answered; a schema that is not a map implies none. `Ok(None)`
-/// when that leaves nothing to show: no configuration and no form. A
-/// declared form is not checked against the schema here;
-/// [`check`](crate::check) does that.
+/// (`Provider::config_schema` and `Provider::meta`), either one absent:
+/// with no schema the declared form is answered alone, with no declared
+/// form the implied one. **What is malformed is skipped, as a host reading
+/// it by hand skips it** (`meta.get(PROVIDER_FORM_KEY).and_then(FormRef::new)`):
+/// a value under the key that is not a map is no form, and a schema that is
+/// not a map implies none. `Ok(None)` when that leaves nothing to show: no
+/// configuration and no form. A declared form is not checked against the
+/// schema here; [`check`](crate::check) does that.
 ///
 /// **What comes back is owned**, in `alloc`, whichever way it was
 /// reached.
@@ -143,13 +167,79 @@ pub fn provider_form(
     let declared = meta
         .and_then(|m| m.get(crate::PROVIDER_FORM_KEY))
         .and_then(FormRef::new);
-    if let Some(form) = declared {
-        return form.as_value().clone_in(alloc).map(Some);
+    let implied = schema
+        .and_then(SchemaRef::new)
+        .map(|schema| for_schema(schema, alloc))
+        .transpose()?;
+    match (declared, implied) {
+        (Some(form), Some(implied)) => lay_over(form.as_value(), &implied, alloc).map(Some),
+        (Some(form), None) => form.as_value().clone_in(alloc).map(Some),
+        (None, implied) => Ok(implied),
     }
-    match schema.and_then(SchemaRef::new) {
-        None => Ok(None),
-        Some(schema) => for_schema(schema, alloc).map(Some),
+}
+
+/// `written` over `implied`, by the module's rule. `implied` is a form
+/// [`build`] made, which bounds how deep this recurses.
+///
+/// A `fields` written in the wrong shape stays as written, with nothing
+/// added to it. Laying the result over `implied` again
+/// changes nothing.
+fn lay_over(written: &Value, implied: &Value, alloc: Alloc) -> Result<Value, ValueError> {
+    let mut out = written.clone_in(alloc)?;
+    let (Some(form), Some(implied)) = (
+        TryAsMut::<Map>::try_as_mut(&mut out),
+        TryAsRef::<Map>::try_as_ref(implied),
+    ) else {
+        return Ok(out);
+    };
+
+    if let Some(sections) = implied.get(vocab::SECTIONS)
+        && !form.contains_key(vocab::SECTIONS)
+    {
+        form.set_in(vocab::SECTIONS, sections.clone_in(alloc)?, alloc)?;
     }
+
+    if let Some(theirs) = implied
+        .get(vocab::FIELDS)
+        .and_then(TryAsRef::<Map>::try_as_ref)
+    {
+        if !form.contains_key(vocab::FIELDS) {
+            form.set_in(vocab::FIELDS, Map::new_in(alloc), alloc)?;
+        }
+        if let Some(fields) = form
+            .get_mut(vocab::FIELDS)
+            .and_then(TryAsMut::<Map>::try_as_mut)
+        {
+            for entry in theirs.entries() {
+                match fields.get_mut(entry.key()) {
+                    Some(hints) => lay_hints(hints, entry.value(), alloc)?,
+                    None => fields.set_in(entry.key(), entry.value().clone_in(alloc)?, alloc)?,
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One field's hints: each implied hint the written ones do not give, and
+/// the implied sub-form under the written one.
+fn lay_hints(written: &mut Value, implied: &Value, alloc: Alloc) -> Result<(), ValueError> {
+    let (Some(hints), Some(implied)) = (
+        TryAsMut::<Map>::try_as_mut(written),
+        TryAsRef::<Map>::try_as_ref(implied),
+    ) else {
+        return Ok(());
+    };
+    for entry in implied.entries() {
+        match hints.get_mut(entry.key()) {
+            Some(form) if entry.key() == vocab::FORM => {
+                *form = lay_over(form, entry.value(), alloc)?;
+            }
+            Some(_) => {}
+            None => hints.set_in(entry.key(), entry.value().clone_in(alloc)?, alloc)?,
+        }
+    }
+    Ok(())
 }
 
 /// One level, bounded: a schema whose members nest each other past the

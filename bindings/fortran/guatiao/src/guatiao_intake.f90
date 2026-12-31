@@ -223,7 +223,7 @@ contains
   end subroutine
 
   !> The form a provider's settings are shown with: the one it declares in
-  !> its `meta` under GUATIAO_INTAKE_PROVIDER_FORM_KEY, or else the one its
+  !> its `meta` under GUATIAO_INTAKE_PROVIDER_FORM_KEY, laid over the one its
   !> configuration `schema` implies, as guatiao_intake_for_schema makes it.
   !>
   !> `schema` and `meta` are what the registry answers for the provider
@@ -269,7 +269,7 @@ contains
   end subroutine
 
   !> The form to show the field at `path` with: the one `form` assigns,
-  !> or the one its schema implies; absent when there is none.
+  !> laid over the one its schema implies; absent when there is none.
   recursive subroutine guatiao_intake_form_for(form, schema, path, sub, stat, errmsg)
     type(guatiao_value), intent(in) :: form, schema
     character(*), intent(in), target :: path

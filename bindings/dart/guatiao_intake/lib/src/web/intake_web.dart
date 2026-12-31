@@ -124,8 +124,8 @@ Value forSchema(Ref schema, {Address? alloc}) {
 }
 
 /// The form a provider's settings are shown with: its own under
-/// [providerFormKey] in [meta], else the one [schema] implies, else
-/// `null`; each a [Ref], plain Dart data or `null`, what is not a map
+/// [providerFormKey] in [meta] laid over the one [schema] implies, either
+/// alone, else `null`; each a [Ref], plain Dart data or `null`, what is not a map
 /// skipped. The caller owns what comes back and closes it.
 Value? providerForm(Object? schema, Object? meta, {Address? alloc}) {
   final m = library();

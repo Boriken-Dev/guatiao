@@ -629,3 +629,46 @@ fn validate_texts_names_the_key_and_never_quotes_the_text() {
     assert_eq!(status, Status::GUATIAO_OK);
     assert!(is_absent(&ok), "an accepted store leaves the slot absent");
 }
+
+#[test]
+fn a_written_form_is_answered_over_the_implied_one() {
+    use guatiao_intake::exports::{guatiao_intake_form_for, guatiao_intake_provider_form};
+
+    let member = KindBuilder::map(vec![
+        FieldBuilder::new("key", KindBuilder::string()).sensitive(),
+    ]);
+    let schema = SchemaBuilder::new()
+        .field(FieldBuilder::new("tls", member))
+        .finish()
+        .expect("it builds");
+    let written = Form::new()
+        .field(
+            "tls",
+            Hints::new().form(Form::new().field("key", Hints::new().placeholder("k"))),
+        )
+        .finish()
+        .expect("it builds");
+    let mut meta = Map::new();
+    meta.set("form", written.clone());
+    let meta = V::from(meta);
+    let alloc = Alloc::rust();
+
+    let mut whole = V::from(true);
+    // SAFETY: every argument is a live value and `whole` is writable.
+    let status =
+        unsafe { guatiao_intake_provider_form(&schema, &meta, alloc.as_raw(), &mut whole) };
+    assert_eq!(status, Status::GUATIAO_OK);
+    let mut under = V::from(true);
+    // SAFETY: as above.
+    let status = unsafe {
+        guatiao_intake_form_for(&written, &schema, key("tls"), alloc.as_raw(), &mut under)
+    };
+    assert_eq!(status, Status::GUATIAO_OK);
+
+    let sub = guatiao_intake::FormRef::new(&under).expect("a form");
+    assert_eq!(sub.hints("key").widget(), "password");
+    assert_eq!(sub.hints("key").placeholder(), "k");
+    let whole = guatiao_intake::FormRef::new(&whole).expect("a form");
+    let nested = whole.hints("tls").form().expect("a sub-form");
+    assert_eq!(*nested.as_value(), under);
+}

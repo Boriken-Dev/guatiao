@@ -69,8 +69,8 @@ inline result<value> try_for_schema(view schema, const guatiao_alloc* alloc = de
 }
 
 /// The form a provider's settings are shown with: the one it declares in
-/// its `meta` under `provider_form_key`, or else the one its configuration
-/// `schema` implies (`try_for_schema`).
+/// its `meta` under `provider_form_key`, laid over the one its configuration
+/// `schema` implies (`try_for_schema`); either alone when the other is missing.
 ///
 /// `schema` and `meta` are what the registry answers for the provider
 /// (`provider_config` and `provider_meta`, or `entry["config"]` and
@@ -84,8 +84,8 @@ inline result<value> try_provider_form(view schema, view meta, const guatiao_all
   return detail::answer(guatiao_intake_provider_form(schema.raw(), meta.raw(), alloc, &out), out, "no form");
 }
 
-/// The form to show the field at `path` with: the one `form` assigns, or
-/// the one its schema implies; ABSENT for a field with neither, or a path
+/// The form to show the field at `path` with: the one `form` assigns, laid
+/// over the one its schema implies; ABSENT for a field with neither, or a path
 /// naming no field.
 inline result<value> try_form_for(view form, view schema, std::string_view path,
                                   const guatiao_alloc* alloc = default_alloc()) {

@@ -240,8 +240,8 @@ def provider_form(
     alloc: "ffi.Alloc | None" = None,
 ) -> "Value | None":
     """The form a provider's settings are shown with: the one it declares
-    in its `meta` under `PROVIDER_FORM_KEY`, or the one its configuration
-    `schema` implies (`for_schema`) when it declares none.
+    in its `meta` under `PROVIDER_FORM_KEY`, laid over the one its
+    configuration `schema` implies (`for_schema`); either alone.
 
     `schema` and `meta` are what the registry answers for the provider
     (`provider_config` and `provider_meta`, or the `config` and `meta` of
@@ -291,7 +291,7 @@ def form_for(
     alloc: "ffi.Alloc | None" = None,
 ) -> "Value | None":
     """The form to show the field at `path` with: the one `form` assigns,
-    or the one its schema implies.
+    laid over the one its schema implies.
 
     `None` when the path names no field, or names one with no members and
     no form assigned -- a text is shown by a control, not by a form.

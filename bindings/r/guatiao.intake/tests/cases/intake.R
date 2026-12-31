@@ -102,7 +102,7 @@ case("the flat projection", with_library({
   expect_error(value_data(host), "guatiao_closed")
 }))
 
-case("a provider's form is its own, else the one its schema implies", with_library({
+case("a provider's form is its own over the one its schema implies", with_library({
   schema <- list(type = "object", properties = list(
     user = list(type = "string", `x-section` = "account"),
     token = list(type = "string", `x-sensitive` = TRUE)))
@@ -110,7 +110,9 @@ case("a provider's form is its own, else the one its schema implies", with_libra
 
   form <- intake_provider_form(schema, setNames(list(declared, 1L), c(intake_provider_form_key, "other")))
   expect_true(!is.null(form))
-  expect_equal(value_data(form), declared)
+  # Declared, over the implied: the secret stays masked.
+  expect_equal(value_data(form)$sections, declared$sections)
+  expect_equal(value_data(form)$fields$token$widget, "password")
   close(form)
 
   form <- intake_provider_form(schema, NULL)

@@ -42,7 +42,7 @@ intake_provider_form_key
 \code{intake_for_schema}: a value. \code{intake_form_for} and
 \code{intake_unflatten}: a value, or \code{NULL} for nothing there.
 \code{intake_provider_form}: the form a provider declares in its \code{meta} under
-\code{intake_provider_form_key}, else the one its \code{schema} implies (a value),
+\code{intake_provider_form_key}, laid over the one its \code{schema} implies (a value),
 or \code{NULL} when it declares none and takes no configuration; what is not a
 map is skipped.
 \code{intake_flat_keys}: a character vector. \code{intake_flatten}: a named

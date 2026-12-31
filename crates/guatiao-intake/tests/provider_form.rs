@@ -9,8 +9,14 @@
 #![cfg(feature = "derive")]
 
 use guatiao::library::Registry;
-use guatiao::{Alloc, Map, Value};
-use guatiao_intake::{Form, FormRef, PROVIDER_FORM_KEY, Screen, provider_form};
+use guatiao::schema::read::SchemaRef;
+use guatiao::schema::{FieldBuilder, KindBuilder, SchemaBuilder};
+use guatiao::value::read::str_or;
+use guatiao::{Alloc, Map, TryAsRef, Value};
+use guatiao_intake::{
+    Form, FormBuilder, FormError, FormRef, Hints, PROVIDER_FORM_KEY, Screen, Section, check,
+    for_schema, form_for, provider_form,
+};
 
 #[guatiao::kind]
 pub trait Dial: Send + Sync {
@@ -157,5 +163,179 @@ fn what_is_malformed_is_skipped_as_a_host_reading_it_by_hand_skips_it() {
     assert_eq!(
         provider_form(Some(&Value::from("a schema")), None, Alloc::rust()),
         Ok(None)
+    );
+}
+
+/// A secret, two paths and a member with a secret of its own, in two
+/// sections.
+fn login() -> Value {
+    let tls = KindBuilder::map(vec![
+        FieldBuilder::new("ca", KindBuilder::string()).option("format", "file-path"),
+        FieldBuilder::new("passphrase", KindBuilder::string()).sensitive(),
+    ]);
+    SchemaBuilder::new()
+        .field(FieldBuilder::new("user", KindBuilder::string()).section("account"))
+        .field(FieldBuilder::new("password", KindBuilder::string()).sensitive())
+        .field(
+            FieldBuilder::new("key", KindBuilder::string())
+                .option("format", "file-path")
+                .section("files"),
+        )
+        .field(FieldBuilder::new("tls", tls))
+        .finish()
+        .expect("it builds")
+}
+
+fn shown(schema: &Value, form: Value) -> Value {
+    let mut meta = Map::new();
+    meta.set(PROVIDER_FORM_KEY, form);
+    provider_form(Some(schema), Some(&meta), Alloc::rust())
+        .expect("a form")
+        .expect("there is one")
+}
+
+fn sections(form: FormRef<'_>) -> Vec<(&str, &str)> {
+    form.sections().map(|s| (s.id(), s.label())).collect()
+}
+
+#[test]
+fn a_written_hint_leaves_the_implied_ones_in_place() {
+    let schema = login();
+    let written = Form::new()
+        .field("password", Hints::new().placeholder("yours"))
+        .field(
+            "key",
+            Hints::new().widget("text").option("rowTitle", "name"),
+        )
+        .option("x-own", 7i64)
+        .finish()
+        .expect("it builds");
+    let shown = shown(&schema, written);
+    let form = FormRef::new(&shown).expect("a form");
+
+    assert_eq!(form.hints("password").widget(), "password");
+    assert_eq!(form.hints("password").placeholder(), "yours");
+    assert_eq!(form.hints("key").widget(), "text", "the written one");
+    assert_eq!(
+        form.hints("key")
+            .extra("rowTitle")
+            .and_then(TryAsRef::<str>::try_as_ref),
+        Some("name")
+    );
+    assert!(form.extra("x-own").is_some());
+    let tls = form.hints("tls").form().expect("the implied sub-form");
+    assert_eq!(tls.hints("ca").widget(), "file");
+    assert_eq!(tls.hints("passphrase").widget(), "password");
+    check(SchemaRef::new(&schema).expect("a schema"), form).expect("it fits");
+}
+
+#[test]
+fn a_written_sub_form_lies_over_the_implied_one_and_form_for_answers_the_same() {
+    let schema = login();
+    let written = Form::new()
+        .field(
+            "tls",
+            Hints::new()
+                .widget("dialog")
+                .form(Form::new().field("ca", Hints::new().placeholder("ca.pem"))),
+        )
+        .finish()
+        .expect("it builds");
+    let shown = shown(&schema, written.clone());
+    let form = FormRef::new(&shown).expect("a form");
+    assert_eq!(form.hints("tls").widget(), "dialog");
+    let tls = form.hints("tls").form().expect("a sub-form");
+    assert_eq!(tls.hints("ca").widget(), "file");
+    assert_eq!(tls.hints("ca").placeholder(), "ca.pem");
+    assert_eq!(tls.hints("passphrase").widget(), "password");
+
+    let asked = form_for(
+        FormRef::new(&written).expect("a form"),
+        SchemaRef::new(&schema).expect("a schema"),
+        "tls",
+        Alloc::rust(),
+    )
+    .expect("assigned")
+    .expect("it builds");
+    assert_eq!(asked, *tls.as_value());
+}
+
+#[test]
+fn written_sections_stand_alone_and_the_implied_ones_where_none_are_written() {
+    let schema = login();
+    let written = Form::new()
+        .section(Section::new("files").label("Files"))
+        .section(Section::new("extra").label("Extra"))
+        .finish()
+        .expect("it builds");
+    let once = shown(&schema, written);
+    let form = FormRef::new(&once).expect("a form");
+    assert_eq!(sections(form), [("files", "Files"), ("extra", "Extra")]);
+
+    let hinted = Form::new()
+        .field("user", Hints::new().placeholder("ada"))
+        .finish()
+        .expect("it builds");
+    let hinted = shown(&schema, hinted);
+    let form = FormRef::new(&hinted).expect("a form");
+    assert_eq!(sections(form), [("account", ""), ("files", "")]);
+
+    // Laid over again, nothing changes.
+    assert_eq!(shown(&schema, once.clone()), once);
+    // And over nothing written, the implied form is what is answered.
+    let implied =
+        for_schema(SchemaRef::new(&schema).expect("a schema"), Alloc::rust()).expect("it builds");
+    assert_eq!(
+        shown(&schema, Form::new().finish().expect("empty")),
+        implied
+    );
+}
+
+#[test]
+fn what_is_wrong_in_a_written_form_is_left_for_check() {
+    let schema = login();
+    let s = SchemaRef::new(&schema).expect("a schema");
+    let unknown = Form::new()
+        .field("nonesuch", Hints::new().widget("text"))
+        .finish()
+        .expect("it builds");
+    let unknown = shown(&schema, unknown);
+    assert!(matches!(
+        check(s, FormRef::new(&unknown).expect("a form")),
+        Err(FormError::UnknownField { .. })
+    ));
+
+    // The wrong shape stays as written, with nothing added under it.
+    let wrong = Form::new()
+        .option("sections", "none")
+        .option("fields", Value::from("none"))
+        .finish()
+        .expect("it builds");
+    assert_eq!(shown(&schema, wrong.clone()), wrong);
+    let mut fields = Map::new();
+    fields.set("password", "hidden");
+    let odd = Form::new()
+        .option("fields", fields)
+        .finish()
+        .expect("it builds");
+    let odd = shown(&schema, odd);
+    let held = TryAsRef::<Map>::try_as_ref(&odd)
+        .and_then(|m| m.get("fields"))
+        .and_then(TryAsRef::<Map>::try_as_ref)
+        .expect("a map");
+    assert_eq!(str_or(held.get("password"), ""), "hidden");
+}
+
+#[test]
+fn with_no_schema_the_written_form_is_answered_alone() {
+    let written = Form::new()
+        .field("anything", Hints::new().widget("text"))
+        .finish()
+        .expect("it builds");
+    let mut meta = Map::new();
+    meta.set(PROVIDER_FORM_KEY, written.clone());
+    assert_eq!(
+        provider_form(None, Some(&meta), Alloc::rust()),
+        Ok(Some(written))
     );
 }

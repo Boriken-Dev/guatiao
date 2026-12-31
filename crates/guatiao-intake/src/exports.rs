@@ -363,16 +363,25 @@ pub unsafe extern "C" fn guatiao_intake_for_schema(
 
 /// The form a provider's settings are shown with: **the one it declares**
 /// in its `meta` under `"form"` (`GUATIAO_INTAKE_PROVIDER_FORM_KEY`),
-/// **or the one its configuration schema implies** when it declares none,
-/// as `guatiao_intake_for_schema` makes it.
+/// **laid over the one its configuration schema implies**, as
+/// `guatiao_intake_for_schema` makes it.
+///
+/// Laid over: a field's hints are the implied ones with each hint the
+/// declared form gives in its place, hint by hint; a field's sub-form
+/// (`form`) is laid over the implied sub-form the same way; the sections
+/// are the declared ones, or the implied ones where it has no `sections`;
+/// and what the form declares is kept as written, what this library
+/// does not know included. So a declared form names only what it adds or
+/// changes.
 ///
 /// `schema` and `meta` are what the registry answers for the provider:
 /// `guatiao_registry_provider_config` and `guatiao_registry_provider_meta`,
 /// or the `config` and `meta` of one map `guatiao_registry_catalog` lists.
-/// Either may be null, or ABSENT. **What is malformed is skipped**, as a
-/// host reading the key by hand skips it: a `meta` that is not a map, or a
-/// value under the key that is not one, is no form, and the schema's
-/// implied form is answered; a `schema` that is not a map implies none.
+/// Either may be null, or ABSENT: with no schema the declared form is
+/// answered alone. **What is malformed is skipped**, as a host reading the
+/// key by hand skips it: a `meta` that is not a map, or a value under the
+/// key that is not one, is no form, and the schema's implied form is
+/// answered; a `schema` that is not a map implies none.
 /// **A provider left with neither is not an error**: `out` stays ABSENT
 /// and the status is `GUATIAO_OK`, since there is nothing to configure. A
 /// declared form is not checked against the schema here;
@@ -418,11 +427,12 @@ pub unsafe extern "C" fn guatiao_intake_provider_form(
 }
 
 /// The form to show the field at `path` with: **the one the form
-/// assigns, or the one its schema implies**.
+/// assigns, laid over the one its schema implies**, as
+/// `guatiao_intake_provider_form` lays a declared form.
 ///
-/// The question a renderer asks. Assignment wins, because somebody wrote
-/// it down; where nobody did, the member's schema still groups its
-/// fields.
+/// The question a renderer asks. Where nobody assigned a form, the
+/// member's schema still groups its fields; one assigned where the schema
+/// has no members is answered as written.
 ///
 /// **A field with no form and no members is not an error**: `out` is left
 /// ABSENT and the status is `GUATIAO_OK`, which is what a lookup that

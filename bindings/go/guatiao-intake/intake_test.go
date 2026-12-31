@@ -335,7 +335,12 @@ func TestAProvidersFormIsItsOwnElseTheOneItsSchemaImplies(t *testing.T) {
 	}
 	defer own.Close()
 	var got map[string]any
-	if err := own.Decode(&got); err != nil || !reflect.DeepEqual(got, declared) {
+	// Declared, over the implied: the secret stays masked.
+	want := map[string]any{
+		"sections": declared["sections"],
+		"fields":   map[string]any{"token": map[string]any{"widget": "password"}},
+	}
+	if err := own.Decode(&got); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v %v", got, err)
 	}
 

@@ -155,8 +155,8 @@ end
     provider_form(schema, meta) -> Union{Value,Nothing}
 
 The form a provider's settings are shown with: the one it declares in its
-`meta` under `PROVIDER_FORM_KEY`, or else the one its configuration
-`schema` implies (`for_schema`).
+`meta` under `PROVIDER_FORM_KEY`, laid over the one its configuration
+`schema` implies (`for_schema`); either alone when the other is missing.
 
 `schema` and `meta` are what the registry answers for the provider
 (`Guatiao.provider_config` and `Guatiao.provider_meta`, or the `"config"`
@@ -183,8 +183,8 @@ end
 """
     form_for(form, schema, path) -> Union{Value,Nothing}
 
-The form to show the field at `path` with: the one `form` assigns, or
-the one its schema implies; `nothing` for a path naming no field, or a
+The form to show the field at `path` with: the one `form` assigns, laid
+over the one its schema implies; `nothing` for a path naming no field, or a
 field with no members and no form assigned.
 """
 function form_for(form, schema, path::AbstractString)

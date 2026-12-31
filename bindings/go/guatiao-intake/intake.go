@@ -201,7 +201,7 @@ func ForSchema(schema any) (*guatiao.Value, error) {
 }
 
 // ProviderForm is the form a provider's settings are shown with: the one
-// it declares in its meta under ProviderFormKey, or else the one its
+// it declares in its meta under ProviderFormKey, laid over the one its
 // configuration schema implies, as ForSchema makes it.
 //
 // schema and meta are what the registry answers for the provider

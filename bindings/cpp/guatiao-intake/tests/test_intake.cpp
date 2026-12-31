@@ -163,9 +163,10 @@ void provider_forms() {
         item::map({{"sections", item::list({item::map({{"id", "account"}, {"title", "Account"}})})}})));
     guatiao::value meta = MUST(guatiao::try_make(item::map({{intake::provider_form_key, declared}, {"other", 1}})));
 
-    // The one a provider declares.
+    // The one a provider declares, over the implied: the secret stays masked.
     guatiao::value own = MUST(intake::try_provider_form(schema, meta));
-    CHECK(own == declared);
+    CHECK(own["sections"] == declared["sections"]);
+    CHECK(own["fields"]["token"]["widget"].string_or("") == "password");
 
     // None declared: the one its schema implies.
     guatiao::value made = MUST(intake::try_provider_form(schema, guatiao::view{}));

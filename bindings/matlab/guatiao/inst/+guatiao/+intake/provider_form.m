@@ -4,8 +4,8 @@
 
 function form = provider_form(schema, meta)
 % The form a provider's settings are shown with, as a new guatiao.Value: the
-% one it declares in its `meta` under guatiao.intake.provider_form_key(), or
-% else the one its configuration `schema` implies (for_schema).
+% one it declares in its `meta` under guatiao.intake.provider_form_key(), laid
+% over the one its configuration `schema` implies (for_schema).
 %
 % `schema` and `meta` are what the registry answers for the provider
 % (provider_config and provider_meta, or the `config` and `meta` fields of an
