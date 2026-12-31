@@ -48,6 +48,17 @@
       "additionalProperties": false
     },
     "class": {"type": "string"},
+    "include": {"$ref": "#/$defs/Patterns"},
+    "exclude": {"anyOf": [{"$ref": "#/$defs/Patterns"}, {"type": "null"}]},
+    "rules": {"type": "array", "items": {"$ref": "#/$defs/Patterns"}},
+    "match": {
+      "type": "object",
+      "properties": {"name": {"type": "string"}},
+      "required": ["name"],
+      "additionalProperties": {"$ref": "#/$defs/Patterns"}
+    },
+    "label": {"anyOf": [{"type": "string"}, {"type": "string", "minLength": 1}]},
+    "tree": {"$ref": "#/$defs/Tree"},
     "address": {
       "type": "string",
       "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}]
@@ -94,6 +105,18 @@
   "required": ["host", "level", "auth", "limits", "fallback", "quota"],
   "additionalProperties": false,
   "$defs": {
+    "Patterns": {
+      "anyOf": [
+        {"type": "string"},
+        {"type": "array", "items": {"type": "string"}}
+      ]
+    },
+    "Tree": {
+      "anyOf": [
+        {"type": "string"},
+        {"type": "array", "items": {"$ref": "#/$defs/Tree"}}
+      ]
+    },
     "Level": {
       "type": "string",
       "description": "How much is logged.",

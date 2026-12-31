@@ -274,6 +274,56 @@ void main() {
       );
     });
 
+    test('an untagged choice is read and written as it is', () {
+      final Map<String, Object?> given = {
+        ..._minimal(),
+        'include': 'a*',
+        'exclude': ['b*', 'c*'],
+        'rules': [
+          'd',
+          ['e'],
+        ],
+        'match': {
+          'name': 'm',
+          'path': ['f'],
+          'user': 'g',
+        },
+        'label': 'h',
+        'tree': [
+          'i',
+          ['j'],
+        ],
+      };
+      final settings = _read(given);
+      final Object? include = settings.include;
+      final List<Object?>? rules = settings.rules;
+      final Map<String, Object?> open = settings.match!.openKeys;
+      final String? label = settings.label;
+      expect(include, 'a*');
+      expect(settings.exclude, ['b*', 'c*']);
+      expect(rules, hasLength(2));
+      expect(open.keys, ['path', 'user']);
+      expect(label, 'h');
+      expect(settings.toDart(), given);
+
+      final value = settings.toValue();
+      addTearDown(value.close);
+      final back = Settings.fromValue(value);
+      expect(back, settings);
+      expect(back.hashCode, settings.hashCode);
+      expect(
+        _read({
+              ...given,
+              'exclude': ['b*', 'x'],
+            }) ==
+            settings,
+        isFalse,
+      );
+      expect(_read({..._minimal(), 'exclude': null}).exclude, isNull);
+      expect('$settings', contains('include: [any value]'));
+      expect('$settings', contains('label: h'));
+    });
+
     test('a value no schema describes is not shown by toString', () {
       final settings = _read({
         ..._minimal(),
@@ -649,7 +699,7 @@ void main() {
       );
     });
 
-    test('a tuple, an anyOf of several, a oneOf with no tag', () {
+    test('a tuple, a choice with an arm that cannot be read, a oneOf', () {
       expect(
         _refusedSchema(
           _root({
@@ -664,18 +714,36 @@ void main() {
         ),
         contains('#/properties/x/prefixItems'),
       );
+      for (final (arm, why) in [
+        ({'minimum': 3}, 'no `type`'),
+        ({r'$ref': r'#/$defs/Missing'}, 'names no definition'),
+        ({'type': 'wombat'}, 'wombat'),
+      ]) {
+        expect(
+          _refusedSchema(
+            _root({
+              'x': {
+                'anyOf': [
+                  {'type': 'string'},
+                  arm,
+                ],
+              },
+            }),
+          ),
+          allOf(contains('#/properties/x/anyOf/1'), contains(why)),
+        );
+      }
       expect(
         _refusedSchema(
           _root({
             'x': {
               'anyOf': [
-                {'type': 'string'},
-                {'type': 'integer'},
+                {'type': 'null'},
               ],
             },
           }),
         ),
-        allOf(contains('#/properties/x/anyOf'), contains('2 alternatives')),
+        contains('#/properties/x/anyOf'),
       );
       expect(
         _refusedSchema(
@@ -931,6 +999,122 @@ void main() {
       ]) {
         expect(text, contains(field));
       }
+    });
+
+    test('an untagged choice: one Dart type, or any value and no class', () {
+      Object? choice(List<Object?> arms) => {'anyOf': arms};
+      final text = generateTypes({
+        ..._root({
+          'a': choice([
+            {'type': 'string'},
+            {'type': 'string', 'maxLength': 3},
+          ]),
+          'b': choice([
+            {r'$ref': r'#/$defs/Pair'},
+            {r'$ref': r'#/$defs/Pair'},
+            {'type': 'null'},
+          ]),
+          'c': choice([
+            {'type': 'string'},
+            {
+              'type': ['string', 'null'],
+            },
+          ]),
+          'd': choice([
+            {'type': 'string'},
+            {
+              'type': 'object',
+              'properties': {
+                'day': {'type': 'string', 'format': 'date'},
+                'raw': {'type': 'bytes'},
+                'mode': {
+                  'enum': ['on'],
+                },
+              },
+            },
+            {'type': 'null'},
+          ]),
+          'e': choice([
+            <String, Object?>{},
+            <String, Object?>{},
+          ]),
+          'f': choice([
+            {'type': 'string', 'format': 'date'},
+            {'type': 'string'},
+          ]),
+        }),
+        r'$defs': {
+          'Pair': {
+            'type': 'object',
+            'properties': {
+              'x': {'type': 'boolean'},
+            },
+          },
+        },
+      });
+      for (final field in [
+        'final String? a;',
+        'final Pair? b;',
+        'final String? c;',
+        'final Object? d;',
+        'final Object? e;',
+        'final Object? f;',
+      ]) {
+        expect(text, contains(field));
+      }
+      expect(RegExp(r'^(final class|enum) ', multiLine: true)
+          .allMatches(text), hasLength(2));
+      expect(text, isNot(contains('time.dart')));
+      expect(text, isNot(contains('typed_data')));
+    });
+
+    test('a definition that is a choice holding itself', () {
+      // Whichever of the two is defined first.
+      final tree = {
+        'anyOf': [
+          {'type': 'string'},
+          {r'$ref': r'#/$defs/Many'},
+        ],
+      };
+      final many = {
+        'type': 'array',
+        'items': {r'$ref': r'#/$defs/Tree'},
+      };
+      for (final defs in [
+        {'Tree': tree, 'Many': many},
+        {'Many': many, 'Tree': tree},
+      ]) {
+        for (final first in ['Tree', 'Many']) {
+          final text = generateTypes({
+            ..._root({
+              first: {r'$ref': '#/\$defs/$first'},
+            }),
+            r'$defs': defs,
+          });
+          expect(
+            text,
+            contains(
+              first == 'Tree'
+                  ? 'final Object? tree;'
+                  : 'final List<Object?>? many;',
+            ),
+          );
+        }
+      }
+      expect(
+        _refusedSchema({
+          ..._root({
+            'x': {r'$ref': r'#/$defs/Loop'},
+          }),
+          r'$defs': {
+            'Loop': {
+              'type': 'array',
+              'items': {r'$ref': r'#/$defs/Loop'},
+            },
+          },
+        }),
+        contains('cycle'),
+      );
     });
 
     test('a root that is a reference to a definition', () {

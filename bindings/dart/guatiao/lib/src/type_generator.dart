@@ -10,14 +10,16 @@ import 'value.dart' if (dart.library.js_interop) 'web/value_web.dart' show Ref;
 /// answers) or a [Ref] onto one; it is the vocabulary guatiao's `Schema`
 /// derive writes: `properties` and `required`, `$defs` and local `$ref`,
 /// `enum` with `x-enum-labels`, `oneOf` with `x-variant-tag`, `anyOf` or a
-/// type list with `null` for an optional, `additionalProperties` for a map
+/// type list with `null` for an optional, `anyOf` of several kinds for an
+/// untagged choice, `additionalProperties` for a map
 /// and, beside `properties`, for a record's open keys, `x-sensitive`. The
 /// root, and each entry of `$defs`, becomes a class (an object), an enum
 /// (text with `enum`) or a sealed class (a variant). [name] is the root's
 /// class, else its `title`.
 ///
-/// A construct this does not read throws a [FormatException] naming where
-/// it is (`#/properties/port`), never a field typed `Object?`.
+/// A field is `Object?` where the schema accepts any value or a choice of
+/// several kinds. A construct this does not read throws a [FormatException]
+/// naming where it is (`#/properties/port`).
 ///
 /// The text is not formatted: it starts with `// dart format off`.
 String generateTypes(
@@ -203,7 +205,10 @@ final class _Generator {
   final List<String?> _declarations = [];
   final Map<String, String> _names = {};
   final Map<String, _Type> _defTypes = {};
-  final Set<String> _building = {};
+  /// The definitions being typed that make no class, each with how many
+  /// untagged choices were being typed when it was entered.
+  final Map<String, int> _building = {};
+  var _choices = 0;
   var _fresh = 0;
   var _usesBytes = false;
   var _usesTime = false;
@@ -360,9 +365,13 @@ final class _Generator {
     final s = schema.cast<String, Object?>();
     final hint = _className(key, path);
     if (_shapeOf(s) == null) {
-      if (!_building.add(key)) {
+      final entered = _building[key];
+      if (entered != null) {
+        // A cycle through an untagged choice is read there as any value.
+        if (_choices > entered) return _Type.any;
         _refuse(path, 'a reference cycle through no class');
       }
+      _building[key] = _choices;
       try {
         return _defTypes[key] = typeOf(s, path, hint);
       } finally {
@@ -454,19 +463,17 @@ final class _Generator {
           arms.add(i);
         }
       }
-      if (arms.length != 1) {
-        _refuse(
-          '$path/anyOf',
-          'an `anyOf` of ${arms.length} alternatives is not read: only an '
-              'optional (one schema and `null`) is',
-        );
+      if (arms.isEmpty) {
+        _refuse('$path/anyOf', 'an `anyOf` with no schema but `null`');
       }
-      final t = typeOf(
-        any[arms.single],
-        '$path/anyOf/${arms.single}',
-        hint,
-        defName: defName,
-      );
+      final t = arms.length == 1
+          ? typeOf(
+              any[arms.single],
+              '$path/anyOf/${arms.single}',
+              hint,
+              defName: defName,
+            )
+          : _choice(any, arms, path, hint);
       return hasNull ? _nullable(t) : t;
     }
     if (s.containsKey('const')) {
@@ -507,6 +514,38 @@ final class _Generator {
       default:
         _refuse('$path/type', 'the type `$type` is not read');
     }
+  }
+
+  /// The type of an untagged choice, the [arms] of the `anyOf` [any]: the
+  /// one Dart type they all make, else any value. Every arm must be one this
+  /// reads.
+  _Type _choice(List<Object?> any, List<int> arms, String path, String hint) {
+    // What typing the arms declares is dropped with them.
+    final declared = _declarations.length;
+    final names = _names.keys.toSet();
+    final defTypes = _defTypes.keys.toSet();
+    final rootType = _rootType;
+    final usesBytes = _usesBytes;
+    final usesTime = _usesTime;
+    _choices++;
+    final types = [
+      for (final i in arms)
+        typeOf(any[i], '$path/anyOf/$i', '${hint}Choice$i'),
+    ];
+    _choices--;
+    final plain = [for (final t in types) t.inner ?? t];
+    final first = plain.first;
+    // `Object` is what an optional any value wraps.
+    if (first.dart != 'Object' && plain.every((t) => t.dart == first.dart)) {
+      return types.any((t) => t.nullable) ? _nullable(first) : first;
+    }
+    _declarations.length = declared;
+    _names.removeWhere((name, _) => !names.contains(name));
+    _defTypes.removeWhere((key, _) => !defTypes.contains(key));
+    _rootType = rootType;
+    _usesBytes = usesBytes;
+    _usesTime = usesTime;
+    return _Type.any;
   }
 
   _Type _string(Map<String, Object?> s, String path) {

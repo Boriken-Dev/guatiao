@@ -35,6 +35,12 @@ final class Settings {
     this.root,
     this.tls,
     this.class_,
+    this.include,
+    this.exclude,
+    this.rules,
+    this.match,
+    this.label,
+    this.tree,
     this.address,
     this.peer,
     this.options,
@@ -105,6 +111,12 @@ final class Settings {
       root: g.optional(map, 'root', path, Node.fromDart),
       tls: g.optional(map, 'tls', path, SettingsTls.fromDart),
       class_: g.optional(map, 'class', path, g.readString),
+      include: g.optional<Object?>(map, 'include', path, g.readAny),
+      exclude: g.optional<Object?>(map, 'exclude', path, g.readAny),
+      rules: g.optional(map, 'rules', path, g.listOf(g.readAny)),
+      match: g.optional(map, 'match', path, SettingsMatch.fromDart),
+      label: g.optional(map, 'label', path, g.readString),
+      tree: g.optional<Object?>(map, 'tree', path, g.readAny),
       address: g.optional(map, 'address', path, g.readString),
       peer: g.optional<String?>(map, 'peer', path, g.nullable(g.readString)),
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
@@ -161,6 +173,18 @@ final class Settings {
 
   final String? class_;
 
+  final Object? include;
+
+  final Object? exclude;
+
+  final List<Object?>? rules;
+
+  final SettingsMatch? match;
+
+  final String? label;
+
+  final Object? tree;
+
   final String? address;
 
   final String? peer;
@@ -201,6 +225,12 @@ final class Settings {
     if (root case final v?) 'root': v.toDart(),
     if (tls case final v?) 'tls': v.toDart(),
     'class': ?class_,
+    'include': ?include,
+    'exclude': ?exclude,
+    'rules': ?rules,
+    if (match case final v?) 'match': v.toDart(),
+    'label': ?label,
+    'tree': ?tree,
     'address': ?address,
     'peer': ?peer,
     'options': ?options,
@@ -239,6 +269,12 @@ final class Settings {
           g.equal(root, other.root) &&
           g.equal(tls, other.tls) &&
           g.equal(class_, other.class_) &&
+          g.equal(include, other.include) &&
+          g.equal(exclude, other.exclude) &&
+          g.equal(rules, other.rules) &&
+          g.equal(match, other.match) &&
+          g.equal(label, other.label) &&
+          g.equal(tree, other.tree) &&
           g.equal(address, other.address) &&
           g.equal(peer, other.peer) &&
           g.equal(options, other.options) &&
@@ -272,6 +308,12 @@ final class Settings {
     root,
     tls,
     class_,
+    include,
+    exclude,
+    rules,
+    match,
+    label,
+    tree,
     address,
     peer,
     options,
@@ -305,6 +347,12 @@ final class Settings {
       'root: $root, '
       'tls: $tls, '
       'class_: $class_, '
+      'include: [any value], '
+      'exclude: [any value], '
+      'rules: [any value], '
+      'match: $match, '
+      'label: $label, '
+      'tree: [any value], '
       'address: $address, '
       'peer: $peer, '
       'options: [any value], '
@@ -634,6 +682,60 @@ final class SettingsTls {
       'pins: $pins)';
 }
 
+final class SettingsMatch {
+  const SettingsMatch({
+    required this.name,
+    this.openKeys = const {},
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsMatch.fromValue(guatiao.Ref value) =>
+      SettingsMatch.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsMatch.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return SettingsMatch(
+      name: g.required(map, 'name', path, g.readString),
+      openKeys: g.readOpenKeys(map, const {'name'}, path, g.readAny),
+    );
+  }
+
+  final String name;
+
+  /// The keys the schema declares no name for, each with its value.
+  final Map<String, Object?> openKeys;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'name': name,
+    ...g.checkOpenKeys(openKeys, const {'name'}),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsMatch &&
+          g.equal(name, other.name) &&
+          g.equal(openKeys, other.openKeys);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsMatch,
+    name,
+    openKeys,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsMatch(name: $name, '
+      'openKeys: [any value])';
+}
+
 final class SettingsPlugin {
   const SettingsPlugin({
     required this.name,
@@ -806,7 +908,7 @@ final class SettingsJobLimited extends SettingsJob {
   @override
   Map<String, Object?> toDart() => {
     'kind': 'limited',
-    ...{for (final e15 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e15.key: e15.value.toDart()},
+    ...{for (final e19 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e19.key: e19.value.toDart()},
   };
 
   @override
