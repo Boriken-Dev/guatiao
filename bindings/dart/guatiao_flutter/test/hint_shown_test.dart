@@ -54,7 +54,7 @@ void main() {
     await show(
       tester,
       obj({
-        'port': {'type': 'integer', 'title': 'Port', 'default': 5},
+        'port': {'type': 'integer', 'title': 'Port', 'default': 8080},
         'note': {'type': 'string', 'title': 'Note', 'default': 'hello'},
         'town': {
           'type': 'string',
@@ -65,9 +65,9 @@ void main() {
         'dir': {'type': 'string', 'title': 'Dir'},
         'limit': {
           'title': 'Limit',
-          'default': 10,
+          'default': 1234.5,
           'anyOf': [
-            {'type': 'integer'},
+            {'type': 'number'},
             {
               'enum': ['none'],
             },
@@ -103,11 +103,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
     for (final (key, label, hint) in [
-      ('form-field-port', 'Port', 'Default: 5'),
+      ('form-field-port', 'Port', 'Default: 8080'),
       ('form-field-note', 'Note', 'Default: hello'),
       ('form-field-town', 'Town', 'Default: ponce'),
       ('form-field-dir', 'Dir', '/srv'),
-      ('form-field-limit', 'Limit', 'Default: 10'),
+      ('form-field-limit', 'Limit', 'Default: 1234.5'),
       ('form-add-tags', 'Add to Tags', 'one tag'),
       ('form-field-auth.file', 'File', 'Default: id'),
     ]) {

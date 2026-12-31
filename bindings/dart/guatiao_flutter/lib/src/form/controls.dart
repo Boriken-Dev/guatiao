@@ -190,7 +190,8 @@ String? _defaultText(
           final String text => form.choiceLabel(path, schema, text),
           final num number when schema.choices?.contains(number) ?? false =>
             form.choiceLabel(path, schema, number),
-          final num number => words.number(number),
+          final num number => number.toString(),
+          final BigInt number => number.toString(),
           final bool on => on ? words.switchedOn : words.switchedOff,
           final List<Object?> list when list.isNotEmpty => words.several([
             for (final item in list)
