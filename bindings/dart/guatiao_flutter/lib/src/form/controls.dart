@@ -1836,6 +1836,39 @@ class _VariantChoice extends StatelessWidget {
   final _Control control;
   final _FormContext form;
 
+  /// The controls of the shown fields of [arm], which [control]'s field
+  /// holds, by key, in the arm's order.
+  static List<(String, _Control)> armFields(
+    _FormContext form,
+    _Control control,
+    VariantArm arm,
+  ) {
+    final model = form.model;
+    final path = control.path;
+    final fields = <(String, _Control)>[];
+    for (final key in arm.memberKeys) {
+      final relative = memberPath(control.relativeKey, key);
+      if (!model.isVisible(control.scopePath, relative, control.scopeSchema)) {
+        continue;
+      }
+      fields.add((
+        key,
+        _Control(
+          key: ValueKey('form-control-$key'),
+          form: form,
+          scopePath: control.scopePath,
+          scopeSchema: control.scopeSchema,
+          relativeKey: relative,
+          path: memberPath(path, key),
+          schema: arm.schema.member(key)!,
+          hints: model.hints(control.scopePath, relative, control.scopeSchema),
+          required: armRequiredAt(model, path, arm, key),
+        ),
+      ));
+    }
+    return fields;
+  }
+
   @override
   Widget build(BuildContext context) {
     final path = control.path;
@@ -1856,38 +1889,10 @@ class _VariantChoice extends StatelessWidget {
     // A new arm drops the fields it does not declare, so the choice waits
     // while something under the variant is unavailable.
     final dropsLocked = form.unavailableUnder(path);
-    final fields = <Widget>[];
-    if (current != null) {
-      final arm = arms[current];
-      for (final key in arm.memberKeys) {
-        final relative = memberPath(control.relativeKey, key);
-        if (!model.isVisible(
-          control.scopePath,
-          relative,
-          control.scopeSchema,
-        )) {
-          continue;
-        }
-        final full = memberPath(path, key);
-        fields.add(
-          _Control(
-            key: ValueKey('form-control-$key'),
-            form: form,
-            scopePath: control.scopePath,
-            scopeSchema: control.scopeSchema,
-            relativeKey: relative,
-            path: full,
-            schema: arm.schema.member(key)!,
-            hints: model.hints(
-              control.scopePath,
-              relative,
-              control.scopeSchema,
-            ),
-            required: armRequiredAt(model, path, arm, key),
-          ),
-        );
-      }
-    }
+    final fields = <Widget>[
+      if (current != null && !control.choiceOnly)
+        for (final (_, field) in armFields(form, control, arms[current])) field,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2853,8 +2858,31 @@ class _ListOfGroups extends StatelessWidget {
   }
 }
 
-/// One entry of a list or a map of groups: the form's own drawing, or the
-/// app's from its [FormEntrySlot], under [key], which follows the entry.
+/// The choice and fields of the entry of variants at [path], whose schema is
+/// [schema]: a variant field's own, with no holder to take hints or
+/// visibility from.
+_Control _variantEntry(
+  _FormContext form,
+  String path,
+  FieldSchema schema, {
+  bool choiceOnly = false,
+}) => _Control(
+  key: ValueKey('form-control-${schema.variantTag}'),
+  form: form,
+  scopePath: path,
+  scopeSchema: schema,
+  relativeKey: '',
+  path: path,
+  schema: schema,
+  hints: form.model.hints(path, '', schema),
+  required: entryRequiredAt(form.model, path, schema),
+  entry: true,
+  choiceOnly: choiceOnly,
+);
+
+/// One entry of a list or a map of groups or of variants: the form's own
+/// drawing, or the app's from its [FormEntrySlot], under [key], which follows
+/// the entry.
 Widget _entry(
   BuildContext context,
   _FormContext form, {
@@ -2899,7 +2927,10 @@ Widget _entry(
       onPressed: remove,
     ),
   ];
-  final sections = _membersOf(form, path, schema);
+  final variant = schema.variantTag;
+  final sections = variant == null
+      ? _membersOf(form, path, schema)
+      : const <_Members>[];
   final reason = form.unavailable[path];
   final standard = _Entry(
     form: form,
@@ -2907,7 +2938,9 @@ Widget _entry(
     detail: detail,
     reason: reason,
     buttons: buttons,
-    child: _Fields(form: form, path: path, schema: schema, sections: sections),
+    child: variant == null
+        ? _Fields(form: form, path: path, schema: schema, sections: sections)
+        : _variantEntry(form, path, schema),
   );
   final builder = form.entryBuilder;
   if (builder == null) {
@@ -2918,6 +2951,21 @@ Widget _entry(
   }
   final members = <String, Widget>{};
   final advanced = <String, Widget>{};
+  if (variant != null) {
+    final choice = _variantEntry(form, path, schema, choiceOnly: true);
+    members[variant] = choice;
+    final arm = schema.variantArm(form.model.variantName(path, schema));
+    if (arm != null) {
+      for (final (name, control) in _VariantChoice.armFields(
+        form,
+        choice,
+        arm,
+      )) {
+        if (_standsAside(form.model, control.path)) continue;
+        members[name] = control;
+      }
+    }
+  }
   for (final (group: _, members: shown) in sections) {
     for (final (name, control, folded) in shown) {
       if (_standsAside(form.model, memberPath(path, name))) continue;

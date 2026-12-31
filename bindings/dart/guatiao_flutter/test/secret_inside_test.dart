@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A secret inside an entry a field draws whole is not drawn.
+// A secret inside an entry of a list, a map or one-or-many is not drawn.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,7 +45,7 @@ void main() {
     expect(find.byTooltip(RegExp(_held)), findsNothing);
   }
 
-  testWidgets('a list of variants leaves it out of each chip', (tester) async {
+  testWidgets('a list of variants keeps it in its own box', (tester) async {
     final m = await show(
       tester,
       obj({
@@ -58,10 +58,8 @@ void main() {
         ],
       },
     );
-    expect(chips(tester), [
-      '{kind: token, host: h1}',
-      '{kind: none, host: h2}',
-    ]);
+    expect(chips(tester), isEmpty);
+    expect(field('all[0].secret'), findsOneWidget);
     saysNothing(tester);
     expect(m.read('all[0].secret'), _held);
   });
@@ -87,9 +85,7 @@ void main() {
     }
   });
 
-  testWidgets('a map of variants says that one is held, and keeps it', (
-    tester,
-  ) async {
+  testWidgets('a map of variants keeps it in its own box', (tester) async {
     final m = await show(
       tester,
       obj({
@@ -99,11 +95,12 @@ void main() {
         'all': {'a': _entry},
       },
     );
+    expect(field('all[a].secret'), findsOneWidget);
     saysNothing(tester);
     expect(m.read('all[a].secret'), _held);
   });
 
-  testWidgets('entries that mark none are drawn whole', (tester) async {
+  testWidgets('an arm that marks none shows it in its box', (tester) async {
     await show(
       tester,
       obj({
@@ -113,6 +110,7 @@ void main() {
         'all': [_entry],
       },
     );
-    expect(chips(tester), ['{kind: token, host: h1, secret: $_held}']);
+    final box = tester.widget<EditableText>(textIn('all[0].secret'));
+    expect(box.controller.text, _held);
   });
 }

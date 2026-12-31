@@ -545,15 +545,33 @@ class FormModel extends ChangeNotifier {
       final shape = shapeAt(this, at);
       if (shape == null) break;
       final field = shape.field;
-      if (field != null) {
-        if (_isContainer(at, field.schema)) {
-          places.add((path: at, isEntry: false));
-        }
-      } else {
+      if (field == null) {
         places.add((path: at, isEntry: fieldAt(this, at) == null));
+      } else if (_isContainer(at, field.schema)) {
+        places.add((path: at, isEntry: field.entry));
       }
     }
     return places;
+  }
+
+  /// Whether [path] is that of an entry of a list or a map, not of a field.
+  bool _isEntry(String path) {
+    if (path.isEmpty) return false;
+    if (parsePath(path).last is PositionStep) return true;
+    final owner = ownerPath(path);
+    return owner.isNotEmpty && field(owner)?.isOpenMap == true;
+  }
+
+  /// Whether the entry of variants at [path], of [at], must hold an arm:
+  /// all but one that may be `null` and has no `default`.
+  bool _entryRequired(String path, FieldSchema at) {
+    final owner = field(ownerPath(path));
+    final raw =
+        owner?.node[parsePath(path).last is PositionStep
+            ? 'items'
+            : 'additionalProperties'];
+    final node = raw is Map ? _nodeOf(raw) : at.node;
+    return !_nullWhenUnset(path, true, node, at);
   }
 
   /// Whether the field at [path], of [schema], is one that holds others.
@@ -586,6 +604,8 @@ class FormModel extends ChangeNotifier {
     FieldSchema? at,
   ]) {
     if (_hasSecret(field.node)) return true;
+    // An entry of variants, which no form gives hints of its own.
+    if (key.isEmpty) return false;
     final own = _ownPart(memberPath(path, key)) ?? _ownPart(_join(path, key));
     if (own != null &&
         (_hasSecret(own.scope.schemaJson) ||
@@ -1270,7 +1290,8 @@ class FormModel extends ChangeNotifier {
   /// what is shown, which ends the pass.
   bool _askPass(PartFor partFor) {
     for (final visit in _walk()) {
-      if (visit.depth >= _deepest) continue;
+      // An entry is the list's or the map's to hold, not a part's.
+      if (visit.entry || visit.depth >= _deepest) continue;
       final answer = partFor(_slotOf(visit, words));
       if (_closed) return false;
       if (_apply(visit, answer) || _askAgain) return true;
@@ -1280,9 +1301,10 @@ class FormModel extends ChangeNotifier {
 
   /// Every field that shows now, at any depth, in the order a view draws
   /// them, folded or scrolled away included; a hidden field and what is under
-  /// it are not. The entries of a list or a map of values or of variants are
-  /// no fields of their own. A group holding nothing lists its fields:
-  /// [holds] of its [ownerPath] says whether it is there.
+  /// it are not. The entries of a list or a map of values are no fields of
+  /// their own; an entry of a list or a map of variants is one, its choice,
+  /// followed by the fields of the arm it holds. A group holding nothing
+  /// lists its fields: [holds] of its [ownerPath] says whether it is there.
   ///
   /// Each slot is the model's own: its `problem` is the model's issue, it
   /// has no `note`, and it is `enabled` unless `readOnly`, whatever a view
@@ -2505,14 +2527,27 @@ class FormModel extends ChangeNotifier {
       }
       if (typed) continue;
       final held = _at(path);
+      // An entry of variants answers for itself where no arm is walked, so
+      // a `null` there is judged as a value.
       final unset =
           held == null ||
           held.tag == guatiao.Tag.absent ||
           (held.tag == guatiao.Tag.nullValue &&
-              _refuses(visit.node, held, visit.descends, root: visit.root));
+              _refuses(
+                visit.node,
+                held,
+                visit.descends && !visit.entry,
+                root: visit.root,
+              ));
       if (unset) {
         if (_needsValue(path, visit.required, visit.schema, node: visit.node)) {
           found[path] = words.needed(visit.schema);
+        }
+        continue;
+      }
+      if (visit.entry) {
+        if (_entryProblem(visit, held, placeholderBytes) case final problem?) {
+          found[path] = problem;
         }
         continue;
       }
@@ -2692,6 +2727,7 @@ class FormModel extends ChangeNotifier {
       required String relative,
       required Map<String, Object?> root,
       required int depth,
+      bool entry = false,
     }) {
       final part = _parts[path];
       final own = part == null || part.beside ? null : part.compiled;
@@ -2714,14 +2750,16 @@ class FormModel extends ChangeNotifier {
               (schema.numberArm != null && schema.wordArm != null));
       // A part not ready holds what it holds, unread.
       final waiting = part?.answer != null && part!.compiled == null;
+      bool walked(FieldSchema? entries) =>
+          entries != null && (entries.hasMembers || entries.variantTag != null);
       final descends =
           !whole &&
           !waiting &&
           (variant ||
               (memberArm != null && isMap) ||
               schema.hasMembers ||
-              (schema.isList && items != null && items.hasMembers) ||
-              (schema.isOpenMap && values != null && values.hasMembers));
+              (schema.isList && walked(items)) ||
+              (schema.isOpenMap && walked(values)));
       out.add(
         _Visit(
           path: path,
@@ -2745,6 +2783,7 @@ class FormModel extends ChangeNotifier {
           relative: relative,
           depth: depth,
           part: part,
+          entry: entry,
         ),
       );
       // A ready part's fields are walked while it holds nothing yet too.
@@ -2773,6 +2812,29 @@ class FormModel extends ChangeNotifier {
             );
           }
         }
+      }
+
+      // An entry of a list or a map, of [scope] and declared as [raw]. One
+      // of variants is a variant field of its own, which no holder's form
+      // gives hints or hides.
+      void entryAt(String at, FieldSchema scope, Object? raw) {
+        if (scope.variantTag == null) {
+          members(at, scope, inner);
+          return;
+        }
+        visit(
+          at,
+          raw is Map ? _nodeOf(raw) : scope.node,
+          scope,
+          required: _entryRequired(at, scope),
+          hidden: false,
+          scopePath: at,
+          scopeSchema: scope,
+          relative: '',
+          root: inner,
+          depth: innerDepth,
+          entry: true,
+        );
       }
 
       if (variant) {
@@ -2805,13 +2867,17 @@ class FormModel extends ChangeNotifier {
       } else if (schema.isList) {
         if (isList) {
           for (var at = 0; at < held!.asList().length; at++) {
-            members(entryPath(path, at), items!, inner);
+            entryAt(entryPath(path, at), items!, schema.node['items']);
           }
         }
       } else if (isMap) {
         // Drawn with the entries a host holds, which the map may lack.
         for (final key in asDrawn ? mapKeys(path) : held!.asMap().keys) {
-          members(keyedPath(path, key), values!, inner);
+          entryAt(
+            keyedPath(path, key),
+            values!,
+            schema.node['additionalProperties'],
+          );
         }
       }
     }
@@ -2872,6 +2938,25 @@ class FormModel extends ChangeNotifier {
     } finally {
       checked.close();
     }
+  }
+
+  /// Why the entry of variants [visit], holding [held], is refused, or
+  /// `null`. One holding a map without the tag (a new one is an empty map)
+  /// needs an arm chosen; one that is no map, or names no arm, is judged
+  /// whole. With an arm, its fields answer each for itself.
+  String? _entryProblem(
+    _Visit visit,
+    guatiao.Ref held,
+    List<int>? placeholder,
+  ) {
+    final tag = visit.schema.variantTag!;
+    if (held.tag == guatiao.Tag.map && !held.asMap().keys.contains(tag)) {
+      return words.needed(visit.schema);
+    }
+    final name = variantName(visit.path, visit.schema);
+    if (visit.schema.variantArm(name) != null) return null;
+    if (placeholder != null && _isText(held, placeholder)) return null;
+    return _refusal(visit.node, held, false, root: visit.root);
   }
 
   /// Whether an unset field needs a value of its own.
@@ -3448,7 +3533,7 @@ Map<String, FieldSchema> fieldsDrawn(FormModel model) {
         schema.isBytes ||
         schema.memberArm != null ||
         schema.oneOrManyArm != null ||
-        (values != null && values.hasMembers) ||
+        (values != null && (values.hasMembers || values.variantTag != null)) ||
         model._heldNow(path)) {
       continue;
     }
@@ -3471,6 +3556,7 @@ Judgement judgementOf(FormModel model, Map<String, String> given) =>
   String scopePath,
   String relative,
   bool required,
+  bool entry,
 })?
 fieldAt(FormModel model, String path) {
   for (final visit in model._walk(asDrawn: true)) {
@@ -3482,12 +3568,18 @@ fieldAt(FormModel model, String path) {
       scopePath: visit.scopePath,
       relative: visit.relative,
       required: visit.required,
+      entry: visit.entry,
     );
   }
   return null;
 }
 
 /// Whether [model] was closed, and has nothing left to read.
+
+/// Whether the entry of variants at [path] of [model], of [schema], must
+/// hold an arm.
+bool entryRequiredAt(FormModel model, String path, FieldSchema schema) =>
+    model._entryRequired(path, schema);
 
 /// What the entries of a list field are: a list's own, or those of the list
 /// arm of a union.
@@ -3506,12 +3598,13 @@ typedef _FieldAt = ({
   String scopePath,
   String relative,
   bool required,
+  bool entry,
 });
 
 /// What a view of the one path [at] draws there, one of the three, or `null`
 /// where nothing stands: the members of a group or of an entry of a list or a
-/// map of groups; a field by its own control; the box of an entry of a map of
-/// values.
+/// map of groups; a field by its own control, an entry of variants among
+/// them; the box of an entry of a map of values.
 ({FieldSchema? members, _FieldAt? field, FieldSchema? value})? shapeAt(
   FormModel model,
   String at,
@@ -3867,6 +3960,10 @@ String nameOfField(
   final said = words.textOf(path, model.fieldPath(path), schema);
   if (said?.title case final title?) return title;
   if (schema.title.isNotEmpty) return schema.title;
+  // An entry of variants is its choice, which its tag names.
+  if (schema.variantTag case final tag? when model._isEntry(path)) {
+    return _written(tag);
+  }
   return switch (parsePath(path).last) {
     KeyStep(:final key) => _written(key),
     PositionStep() => '',
@@ -4287,9 +4384,13 @@ class _Visit {
     required this.relative,
     required this.depth,
     required this.part,
+    required this.entry,
   });
 
   final String path;
+
+  /// Whether it is an entry of a list or a map of variants, not a field.
+  final bool entry;
 
   /// Its schema as its holder declares it, a part aside.
   final FieldSchema declared;

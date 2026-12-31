@@ -94,7 +94,8 @@ typedef EntryBuilder = Widget Function(
 /// stays when it is the default.
 typedef NewEntry = Object? Function(FormFieldSlot field);
 
-/// One entry of a list or a map of groups, as the form would draw it.
+/// One entry of a list or a map of groups or of variants, as the form would
+/// draw it.
 ///
 /// It holds no value: what the entry holds is read through [model] at
 /// [path], and a secret in it only through its members' controls.
@@ -149,7 +150,9 @@ class FormEntrySlot {
 
   /// The controls of its shown members, by key, in the order the form lays
   /// them out, each drawn as anywhere else (`fieldBuilder` and `frame`
-  /// apply); a part's members standing beside its field are among them.
+  /// apply); a part's members standing beside its field are among them. Of
+  /// an entry of variants: its choice, by the tag, whose slot has the
+  /// entry's [path], then the fields of the arm it holds.
   final Map<String, Widget> members;
 
   /// The shown members folded behind "more settings", which [members]
@@ -999,7 +1002,7 @@ class _At extends StatelessWidget {
     final model = form.model;
     final shape = shapeAt(model, path);
     if (shape == null) return const SizedBox.shrink();
-    final Widget shown;
+    Widget shown;
     if (shape.field case final field?) {
       shown = _Control(
         form: form,
@@ -1010,7 +1013,17 @@ class _At extends StatelessWidget {
         schema: field.schema,
         hints: model.hints(field.scopePath, field.relative, field.scopeSchema),
         required: field.required,
+        entry: field.entry,
       );
+      // An entry of variants, drawn as a place and greyed as one.
+      if (field.entry) {
+        final reason = form.unavailableReason(path);
+        shown = form.focusAt(
+          path,
+          reason == null ? shown : _Greyed(form, path, reason, shown),
+          entry: true,
+        );
+      }
     } else if (shape.value case final values?) {
       final owner = ownerPath(path);
       final schema = fieldAt(model, owner)!.schema;
@@ -1298,10 +1311,20 @@ class _Control extends StatelessWidget {
     required this.schema,
     required this.hints,
     required this.required,
+    this.entry = false,
+    this.choiceOnly = false,
     super.key,
   });
 
   final _FormContext form;
+
+  /// Whether it is the choice and fields of an entry of variants, whose
+  /// reason for being unavailable the entry says.
+  final bool entry;
+
+  /// Whether a variant draws its choice and leaves its fields out, as a
+  /// caller placing them by itself wants.
+  final bool choiceOnly;
 
   /// The record, group or entry the field is a member of, and its schema:
   /// where its hints and visibility are asked.
@@ -1376,7 +1399,7 @@ class _Control extends StatelessWidget {
           : _Group(drawing, path, schema);
     } else if (schema.isList) {
       final items = schema.items ?? FieldSchema(const {});
-      control = items.hasMembers
+      control = items.hasMembers || items.variantTag != null
           ? _ListOfGroups(drawing, slot, items)
           : _ListOfValues(
               drawing,
@@ -1393,7 +1416,7 @@ class _Control extends StatelessWidget {
       control = _ReadOnlyListUnion(drawing, path, schema, hints);
     } else if (schema.isOpenMap) {
       final values = schema.values ?? FieldSchema(const {});
-      control = values.hasMembers
+      control = values.hasMembers || values.variantTag != null
           ? _MapOfGroups(drawing, slot, values)
           : _MapOfValues(drawing, path, schema, values, required: required);
     } else if (schema.isBool &&
@@ -1528,7 +1551,7 @@ class _Control extends StatelessWidget {
     }
     // The reason shows on the field it names; what is under it is only
     // disabled.
-    final reason = form.unavailable[path];
+    final reason = entry ? null : form.unavailable[path];
     final standard = Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: reason == null ? shown : _Greyed(form, path, reason, shown),

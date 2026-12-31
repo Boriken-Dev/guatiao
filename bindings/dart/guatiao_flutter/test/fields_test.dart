@@ -186,6 +186,8 @@ void main() {
       'auth.token',
       'auth.who',
       'vs',
+      'vs[0]',
+      'vs[0].h',
       'mixed',
       'mixed.m',
     ]);
