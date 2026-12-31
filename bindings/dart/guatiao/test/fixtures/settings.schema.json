@@ -54,7 +54,32 @@
       "additionalProperties": {}
     },
     "steps": {"type": "array", "items": {}},
-    "extra": {"description": "Whatever the caller keeps here."}
+    "extra": {"description": "Whatever the caller keeps here."},
+    "plugin": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "open_keys": {"type": "boolean"}
+      },
+      "required": ["name"],
+      "additionalProperties": true
+    },
+    "job": {
+      "type": "object",
+      "x-variant-tag": "kind",
+      "oneOf": [
+        {
+          "properties": {"kind": {"const": "done"}, "ticket": {"type": "string"}},
+          "required": ["kind", "ticket"],
+          "additionalProperties": {"type": "integer"}
+        },
+        {
+          "properties": {"kind": {"const": "limited"}},
+          "required": ["kind"],
+          "additionalProperties": {"$ref": "#/$defs/Limit"}
+        }
+      ]
+    }
   },
   "required": ["host", "level", "auth", "limits", "fallback", "quota"],
   "additionalProperties": false,

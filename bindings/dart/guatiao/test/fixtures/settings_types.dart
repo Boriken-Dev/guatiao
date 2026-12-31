@@ -38,6 +38,8 @@ final class Settings {
     this.options,
     this.steps,
     this.extra,
+    this.plugin,
+    this.job,
   });
 
   /// Reads [value], a node of a value: refused when a required
@@ -104,6 +106,8 @@ final class Settings {
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
       steps: g.optional(map, 'steps', path, g.listOf(g.readAny)),
       extra: g.optional<Object?>(map, 'extra', path, g.readAny),
+      plugin: g.optional(map, 'plugin', path, SettingsPlugin.fromDart),
+      job: g.optional(map, 'job', path, SettingsJob.fromDart),
     );
   }
 
@@ -161,6 +165,10 @@ final class Settings {
   /// Whatever the caller keeps here.
   final Object? extra;
 
+  final SettingsPlugin? plugin;
+
+  final SettingsJob? job;
+
   /// This as plain Dart: a map of what is written.
   Map<String, Object?> toDart() => {
     'host': host,
@@ -188,6 +196,8 @@ final class Settings {
     'options': ?options,
     'steps': ?steps,
     'extra': ?extra,
+    if (plugin case final v?) 'plugin': v.toDart(),
+    if (job case final v?) 'job': v.toDart(),
   };
 
   /// This as a value.
@@ -221,7 +231,9 @@ final class Settings {
           g.equal(class_, other.class_) &&
           g.equal(options, other.options) &&
           g.equal(steps, other.steps) &&
-          g.equal(extra, other.extra);
+          g.equal(extra, other.extra) &&
+          g.equal(plugin, other.plugin) &&
+          g.equal(job, other.job);
 
   @override
   int get hashCode => g.hashAll([
@@ -251,6 +263,8 @@ final class Settings {
     options,
     steps,
     extra,
+    plugin,
+    job,
   ]);
 
   @override
@@ -279,7 +293,9 @@ final class Settings {
       'class_: $class_, '
       'options: [any value], '
       'steps: [any value], '
-      'extra: [any value])';
+      'extra: [any value], '
+      'plugin: $plugin, '
+      'job: $job)';
 }
 
 /// How much is logged.
@@ -600,4 +616,196 @@ final class SettingsTls {
   String toString() =>
       'SettingsTls(cert: $cert, '
       'pins: $pins)';
+}
+
+final class SettingsPlugin {
+  const SettingsPlugin({
+    required this.name,
+    this.openKeys,
+    this.openKeys_ = const {},
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsPlugin.fromValue(guatiao.Ref value) =>
+      SettingsPlugin.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsPlugin.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return SettingsPlugin(
+      name: g.required(map, 'name', path, g.readString),
+      openKeys: g.optional(map, 'open_keys', path, g.readBool),
+      openKeys_: g.readOpenKeys(
+        map,
+        const {'name', 'open_keys'},
+        path,
+        g.readAny,
+      ),
+    );
+  }
+
+  final String name;
+
+  final bool? openKeys;
+
+  /// The keys the schema declares no name for, each with its value.
+  final Map<String, Object?> openKeys_;
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart() => {
+    'name': name,
+    'open_keys': ?openKeys,
+    ...g.checkOpenKeys(openKeys_, const {'name', 'open_keys'}),
+  };
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsPlugin &&
+          g.equal(name, other.name) &&
+          g.equal(openKeys, other.openKeys) &&
+          g.equal(openKeys_, other.openKeys_);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsPlugin,
+    name,
+    openKeys,
+    openKeys_,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsPlugin(name: $name, '
+      'openKeys: $openKeys, '
+      'openKeys_: [any value])';
+}
+
+sealed class SettingsJob {
+  const SettingsJob();
+
+  /// Reads [value], a node of a value: refused when its tag is not
+  /// one of the arms or an arm's fields are not what the schema says.
+  factory SettingsJob.fromValue(guatiao.Ref value) =>
+      SettingsJob.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsJob.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    return switch (g.readTag(map, 'kind', path, ['done', 'limited'])) {
+      'done' => SettingsJobDone.fromDart(plain, path),
+      'limited' => SettingsJobLimited.fromDart(plain, path),
+      _ => throw StateError('unreachable'),
+    };
+  }
+
+  /// This as plain Dart: a map of what is written.
+  Map<String, Object?> toDart();
+
+  /// This as a value.
+  guatiao.Value toValue() => guatiao.Value.fromDart(toDart());
+}
+
+final class SettingsJobDone extends SettingsJob {
+  const SettingsJobDone({
+    required this.ticket,
+    this.openKeys = const {},
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsJobDone.fromValue(guatiao.Ref value) =>
+      SettingsJobDone.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsJobDone.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    g.expectTag(map, 'kind', 'done', path);
+    return SettingsJobDone(
+      ticket: g.required(map, 'ticket', path, g.readString),
+      openKeys: g.readOpenKeys(map, const {'kind', 'ticket'}, path, g.readInt),
+    );
+  }
+
+  final String ticket;
+
+  /// The keys the schema declares no name for, each with its value.
+  final Map<String, int> openKeys;
+
+  /// This as plain Dart: a map of what is written.
+  @override
+  Map<String, Object?> toDart() => {
+    'kind': 'done',
+    'ticket': ticket,
+    ...g.checkOpenKeys(openKeys, const {'kind', 'ticket'}),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsJobDone &&
+          g.equal(ticket, other.ticket) &&
+          g.equal(openKeys, other.openKeys);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsJobDone,
+    ticket,
+    openKeys,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsJobDone(ticket: $ticket, '
+      'openKeys: $openKeys)';
+}
+
+final class SettingsJobLimited extends SettingsJob {
+  const SettingsJobLimited({
+    this.openKeys = const {},
+  });
+
+  /// Reads [value], a node of a value: refused when a required
+  /// field is missing or a field is not what the schema says.
+  factory SettingsJobLimited.fromValue(guatiao.Ref value) =>
+      SettingsJobLimited.fromDart(value.toDart());
+
+  /// Reads [plain], what `Ref.toDart()` answers, at [path].
+  factory SettingsJobLimited.fromDart(Object? plain, [String path = r'$']) {
+    final map = g.readMap(plain, path);
+    g.expectTag(map, 'kind', 'limited', path);
+    return SettingsJobLimited(
+      openKeys: g.readOpenKeys(map, const {'kind'}, path, Limit.fromDart),
+    );
+  }
+
+  /// The keys the schema declares no name for, each with its value.
+  final Map<String, Limit> openKeys;
+
+  /// This as plain Dart: a map of what is written.
+  @override
+  Map<String, Object?> toDart() => {
+    'kind': 'limited',
+    ...{for (final e14 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e14.key: e14.value.toDart()},
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SettingsJobLimited &&
+          g.equal(openKeys, other.openKeys);
+
+  @override
+  int get hashCode => g.hashAll([
+    SettingsJobLimited,
+    openKeys,
+  ]);
+
+  @override
+  String toString() =>
+      'SettingsJobLimited(openKeys: $openKeys)';
 }

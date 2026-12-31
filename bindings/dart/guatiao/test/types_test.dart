@@ -453,6 +453,162 @@ void main() {
     });
   });
 
+  group('the open keys of a record', () {
+    final Map<String, Object?> plugin = {
+      'name': 'p',
+      'open_keys': true,
+      'theme': 'dark',
+      'nested': {
+        'on': [null, 1.5],
+      },
+    };
+    final Map<String, Object?> done = {
+      'kind': 'done',
+      'ticket': 't',
+      'retries': 2,
+    };
+    final Map<String, Object?> limited = {
+      'kind': 'limited',
+      'cpu': {'max': 4},
+      'mem.max': {'max': 64, 'soft_max': 32},
+    };
+
+    test('are read and written back, beside the fields and the tag', () {
+      for (final job in [done, limited]) {
+        final given = {..._minimal(), 'plugin': plugin, 'job': job};
+        final settings = _read(given);
+        expect(settings.toDart(), given);
+        final value = settings.toValue();
+        addTearDown(value.close);
+        final back = Settings.fromValue(value);
+        expect(back, settings);
+        expect(back.hashCode, settings.hashCode);
+      }
+    });
+
+    test('never hold a declared key or the tag', () {
+      final read = SettingsPlugin.fromDart(plugin);
+      expect(read.openKeys, isTrue);
+      expect(read.openKeys_.keys, ['theme', 'nested']);
+      expect((SettingsJob.fromDart(done) as SettingsJobDone).openKeys, {
+        'retries': 2,
+      });
+      expect((SettingsJob.fromDart(limited) as SettingsJobLimited).openKeys, {
+        'cpu': const Limit(max: 4),
+        'mem.max': const Limit(max: 64, softMax: 32),
+      });
+    });
+
+    test('are none unless given', () {
+      expect(const SettingsPlugin(name: 'p').openKeys_, isEmpty);
+      expect(const SettingsPlugin(name: 'p').toDart(), {'name': 'p'});
+      expect(const SettingsJobDone(ticket: 't').openKeys, isEmpty);
+      expect(const SettingsJobLimited().toDart(), {'kind': 'limited'});
+    });
+
+    test('count in comparing and hashing', () {
+      final one = SettingsJob.fromDart(done);
+      final other = SettingsJob.fromDart({...done, 'retries': 3});
+      expect(one == other, isFalse);
+      expect(one.hashCode == other.hashCode, isFalse);
+      expect(one, const SettingsJobDone(ticket: 't', openKeys: {'retries': 2}));
+      expect(
+        SettingsPlugin.fromDart(plugin) ==
+            SettingsPlugin.fromDart({...plugin, 'theme': 'light'}),
+        isFalse,
+      );
+    });
+
+    test('are printed, unless no schema describes them', () {
+      expect(
+        '${SettingsJob.fromDart(done)}',
+        'SettingsJobDone(ticket: t, openKeys: {retries: 2})',
+      );
+      expect(
+        '${SettingsPlugin.fromDart({'name': 'p', 'password': 'hunter2'})}',
+        'SettingsPlugin(name: p, openKeys: null, openKeys_: [any value])',
+      );
+    });
+
+    test('of another kind are refused with their path', () {
+      final message = _refused(
+        () => _read({
+          ..._minimal(),
+          'job': {...done, 'retries': 'hunter2'},
+        }),
+      );
+      expect(message, r'$.job.retries: expected an integer, found text');
+      expect(
+        _refused(
+          () => _read({
+            ..._minimal(),
+            'job': {
+              'kind': 'limited',
+              'cpu': {'max': 'x'},
+            },
+          }),
+        ),
+        r'$.job.cpu.max: expected an integer, found text',
+      );
+    });
+
+    test('naming the tag or a declared key are not written', () {
+      for (final key in ['kind', 'ticket']) {
+        final job = SettingsJobDone(ticket: 't', openKeys: {key: 1});
+        expect(_refused(job.toDart), contains("'$key'"));
+        expect(_refused(job.toValue), contains("'$key'"));
+      }
+      // A declared field left out is a declared key all the same.
+      const plugin = SettingsPlugin(name: 'p', openKeys_: {'open_keys': 'x'});
+      expect(_refused(plugin.toDart), contains("'open_keys'"));
+      expect(
+        _refused(
+          () => const SettingsJobLimited(
+            openKeys: {'kind': Limit(max: 1)},
+          ).toDart(),
+        ),
+        contains("'kind'"),
+      );
+    });
+
+    test('are a member only where the schema leaves the record open', () {
+      Map<String, Object?> record(Object? values) => {
+        'title': 'Root',
+        'type': 'object',
+        'properties': {
+          'a': {'type': 'string'},
+        },
+        'additionalProperties': ?values,
+      };
+      expect(_generated(record(null)), _generated(record(false)));
+      expect(_generated(record(false)), isNot(contains('openKeys')));
+      for (final any in [true, <String, Object?>{}]) {
+        expect(
+          _generated(record(any)),
+          contains('final Map<String, Object?> openKeys;'),
+        );
+      }
+      expect(
+        _generated(
+          record({
+            'type': 'object',
+            'properties': {
+              'b': {'type': 'string'},
+            },
+          }),
+        ),
+        allOf(
+          contains('final Map<String, RootOpenValue> openKeys;'),
+          contains('final class RootOpenValue {'),
+        ),
+      );
+      expect(
+        _refusedSchema(record({'minimum': 3})),
+        allOf(contains('#/additionalProperties'), contains('no `type`')),
+      );
+    });
+  });
+
   group('a schema the generator cannot type', () {
     test('a bound with no type, an object of nothing', () {
       expect(

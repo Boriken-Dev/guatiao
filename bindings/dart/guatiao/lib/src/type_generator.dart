@@ -10,10 +10,11 @@ import 'value.dart' if (dart.library.js_interop) 'web/value_web.dart' show Ref;
 /// answers) or a [Ref] onto one; it is the vocabulary guatiao's `Schema`
 /// derive writes: `properties` and `required`, `$defs` and local `$ref`,
 /// `enum` with `x-enum-labels`, `oneOf` with `x-variant-tag`, `anyOf` or a
-/// type list with `null` for an optional, `additionalProperties` for a map,
-/// `x-sensitive`. The root, and each entry of `$defs`, becomes a class
-/// (an object), an enum (text with `enum`) or a sealed class (a variant).
-/// [name] is the root's class, else its `title`.
+/// type list with `null` for an optional, `additionalProperties` for a map
+/// and, beside `properties`, for a record's open keys, `x-sensitive`. The
+/// root, and each entry of `$defs`, becomes a class (an object), an enum
+/// (text with `enum`) or a sealed class (a variant). [name] is the root's
+/// class, else its `title`.
 ///
 /// A construct this does not read throws a [FormatException] naming where
 /// it is (`#/properties/port`), never a field typed `Object?`.
@@ -130,7 +131,15 @@ final class _Type {
 }
 
 final class _Field {
-  _Field(this.name, this.key, this.type, this.required, this.doc, this.secret);
+  _Field(this.name, this.key, this.type, this.required, this.doc, this.secret)
+    : open = null;
+
+  /// The map of a record's open keys: it has no key of its own.
+  _Field.openKeys(this.name, this.type, this.open)
+    : key = '',
+      required = true,
+      doc = 'The keys the schema declares no name for, each with its value.',
+      secret = false;
 
   final String name;
   final String key;
@@ -139,8 +148,22 @@ final class _Field {
   final String? doc;
   final bool secret;
 
+  /// Set on the open keys member alone.
+  final _OpenKeys? open;
+
   /// Whether the Dart field is `T?`.
   bool get optional => !required || type.nullable;
+}
+
+/// What reading and writing the open keys of a record takes.
+final class _OpenKeys {
+  _OpenKeys(this.declared, this.read);
+
+  /// The keys that are never open ones, as a Dart set literal.
+  final String declared;
+
+  /// An expression: the `Reader` of one open key's value.
+  final String read;
 }
 
 final class _Generator {
@@ -538,7 +561,11 @@ final class _Generator {
     if (values == false) {
       _refuse(path, 'an object with neither fields nor values has no type');
     }
-    final item = typeOf(values, '$path/additionalProperties', '${hint}Value');
+    return _mapOf(typeOf(values, '$path/additionalProperties', '${hint}Value'));
+  }
+
+  /// A map of text keys to [item].
+  _Type _mapOf(_Type item) {
     final e = 'e${_fresh++}';
     final w = item.write('$e.value');
     return _Type(
@@ -714,6 +741,24 @@ final class _Generator {
         ),
       );
     }
+    final values = s['additionalProperties'];
+    if (values != null && values != false) {
+      final item = typeOf(
+        values,
+        '$path/additionalProperties',
+        '${className}OpenValue',
+      );
+      fields.add(
+        _Field.openKeys(
+          _memberName('open_keys', path, seen.keys.toSet()),
+          _mapOf(item),
+          _OpenKeys(
+            'const {${properties.keys.map(_lit).join(', ')}}',
+            item.read,
+          ),
+        ),
+      );
+    }
     return fields;
   }
 
@@ -736,7 +781,11 @@ final class _Generator {
     } else {
       b.writeln('  const $className({');
       for (final f in fields) {
-        b.writeln('    ${f.required ? 'required ' : ''}this.${f.name},');
+        b.writeln(
+          f.open != null
+              ? '    this.${f.name} = const {},'
+              : '    ${f.required ? 'required ' : ''}this.${f.name},',
+        );
       }
       b.writeln('  });');
     }
@@ -766,14 +815,21 @@ final class _Generator {
     } else {
       b.writeln('    return $className(');
       for (final f in fields) {
-        final call = f.required ? 'required' : 'optional';
+        final open = f.open;
+        final call = open != null
+            ? 'readOpenKeys'
+            : f.required
+            ? 'required'
+            : 'optional';
         // `optional` answers `T?`: a nullable type is named, or the field's
         // own type would be read as `T`.
         final typeArgument = !f.required && f.type.nullable
             ? '<${f.type.dart}>'
             : '';
         final head = '      ${f.name}: g.$call$typeArgument(';
-        final args = ['map', _lit(f.key), 'path', f.type.read];
+        final args = open != null
+            ? ['map', open.declared, 'path', open.read]
+            : ['map', _lit(f.key), 'path', f.type.read];
         final one = '$head${args.join(', ')}),';
         if (one.length <= 80) {
           b.writeln(one);
@@ -803,7 +859,11 @@ final class _Generator {
       );
     if (tag != null) b.writeln('    ${_lit(tag.$1)}: ${_lit(tag.$2)},');
     for (final f in fields) {
-      if (f.required) {
+      final open = f.open;
+      if (open != null) {
+        final checked = 'g.checkOpenKeys(${f.name}, ${open.declared})';
+        b.writeln('    ...${f.type.write(checked)},');
+      } else if (f.required) {
         b.writeln('    ${_lit(f.key)}: ${f.type.write(f.name)},');
       } else {
         final inner = f.type.inner ?? f.type;

@@ -69,6 +69,32 @@ T? optional<T>(
   Reader<T> read,
 ) => map.containsKey(key) ? read(map[key], at(path, key)) : null;
 
+/// The open keys of the record [map]: every entry whose key is not among
+/// [declared] (its fields, and a variant's tag), each value read by [read].
+Map<String, T> readOpenKeys<T>(
+  Map<String, Object?> map,
+  Set<String> declared,
+  String path,
+  Reader<T> read,
+) => {
+  for (final MapEntry(:key, :value) in map.entries)
+    if (!declared.contains(key)) key: read(value, at(path, key)),
+};
+
+/// [open], a record's open keys, to be written beside its fields; refused
+/// when one of them is among [declared], which would replace that member.
+Map<String, T> checkOpenKeys<T>(Map<String, T> open, Set<String> declared) {
+  for (final key in declared) {
+    if (open.containsKey(key)) {
+      throw BadValue(
+        Status.badValue.code,
+        "the open key '$key' names a declared field or the tag",
+      );
+    }
+  }
+  return open;
+}
+
 /// A reader that answers `null` for a null node and defers to [read]
 /// otherwise.
 Reader<T?> nullable<T>(Reader<T> read) =>
