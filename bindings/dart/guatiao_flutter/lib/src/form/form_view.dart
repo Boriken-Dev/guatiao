@@ -169,6 +169,9 @@ class FormEntrySlot {
 /// Hears Enter pressed in the one-line field at [path].
 typedef FieldSubmitted = void Function(String path);
 
+/// Hears that the person added an entry, reached by [path].
+typedef EntryAdded = void Function(String path);
+
 /// Asks the person for the bytes of the field at [path], whose schema is
 /// [field] (its `contentMediaType` says what they are); `null` when they
 /// chose nothing.
@@ -214,6 +217,7 @@ class IntakeFormView extends StatefulWidget {
     this.frame,
     this.unsetChoice = false,
     this.onSubmitted,
+    this.onAdded,
     this.prose,
     this.initialFocusPath,
     this.onInitialFocusResult,
@@ -307,6 +311,14 @@ class IntakeFormView extends StatefulWidget {
   /// Hears Enter in a one-line field; a text area takes Enter as a new
   /// line, and the box adding an entry adds it.
   final FieldSubmitted? onSubmitted;
+
+  /// Called with the path of each entry the person adds in this view (a
+  /// list's Add, an add box, an offered chip, a new key), from the press
+  /// itself once the model has told its listeners, never while building: a
+  /// page pushed in it comes in the same frame as the entry. Not called for
+  /// a refused add, nor for what the app adds through the model. For a
+  /// one-or-many field, the first entry's path is the field's own.
+  final EntryAdded? onAdded;
 
   /// Draws the helps, notes and reasons, which may hold code between
   /// backticks; without it each is a [FormProse]. A problem is drawn as it
@@ -671,6 +683,15 @@ class _FormContext {
 
   /// The path being gone to.
   ValueListenable<String?> get seeking => view._seeking;
+
+  /// Runs [add], what a press of the person's does to [model], and tells the
+  /// view's `onAdded` of the entry it added.
+  T adds<T>(FormModel model, T Function() add) {
+    final (answer, path) = addedBy(model, add);
+    // Read now: a dialog keeps the context it was opened with.
+    if (path != null && view.mounted) view.widget.onAdded?.call(path);
+    return answer;
+  }
 
   /// [child], as where [path] is gone to.
   /// A window of the form's own is opening, a dialog group or a menu: the add

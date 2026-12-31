@@ -315,6 +315,9 @@ class FormModel extends ChangeNotifier {
 
   FormWords _spoken;
 
+  /// The path of the entry last added, for [addedBy].
+  String? _added;
+
   /// The last refusal [addTextToList] or [addToMap] answered.
   Worded? _answered;
 
@@ -1948,7 +1951,7 @@ class FormModel extends ChangeNotifier {
       }
       _checkWhole(path, owner!);
       _changed();
-      return added;
+      return _added = added;
     }
     final added = entryPath(path, ids.length);
     if (_at(path)?.tag != guatiao.Tag.list) _put(path, <Object?>[]);
@@ -1956,7 +1959,7 @@ class FormModel extends ChangeNotifier {
     _wrote(added);
     _ids[path] = [...ids, _nextId++];
     _changed();
-    return added;
+    return _added = added;
   }
 
   /// Adds [text], read as [at] says each entry holds, to the end of the
@@ -2191,6 +2194,7 @@ class FormModel extends ChangeNotifier {
     _put(keyedPath(path, key), value);
     _wrote(keyedPath(path, key));
     _changed();
+    _added = keyedPath(path, key);
     return null;
   }
 
@@ -3263,6 +3267,14 @@ void drawnAddBox(
   TextEditingController box,
   Worded? Function(String path, String text) take,
 ) => (box as _AddText).take = take;
+
+/// What [add] answers, and the path of the entry it added to [model], or
+/// `null` where it added none.
+(T, String?) addedBy<T>(FormModel model, T Function() add) {
+  model._added = null;
+  final answer = add();
+  return (answer, model._added);
+}
 
 /// [said], which an add to [model] answered, as it is kept: the model's own
 /// refusal when it says the same, which each reader says anew, else [said].

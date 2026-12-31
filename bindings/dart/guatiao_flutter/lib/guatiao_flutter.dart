@@ -25,6 +25,7 @@ export 'src/form/form_model.dart'
 export 'src/form/form_view.dart'
     show
         ChoicesFor,
+        EntryAdded,
         EntryBuilder,
         FieldBuilder,
         FieldChoices,

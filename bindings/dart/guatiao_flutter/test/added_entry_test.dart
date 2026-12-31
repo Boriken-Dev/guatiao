@@ -5,6 +5,7 @@
 // What an add answers, and what a view tells of it.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guatiao_flutter/guatiao_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'harness.dart';
 
@@ -17,8 +18,174 @@ final _oneOrMany = {
   ],
 };
 
+final _schema = obj({
+  'sources': {
+    'type': 'array',
+    'items': obj({'name': _text}),
+  },
+  'tags': {'type': 'array', 'items': _text},
+  'counts': {
+    'type': 'array',
+    'items': {'type': 'integer'},
+  },
+  'colors': {
+    'type': 'array',
+    'items': {
+      'enum': ['red', 'green'],
+    },
+  },
+  'one': _oneOrMany,
+  'env': {'type': 'object', 'additionalProperties': _text},
+  'named': {
+    'type': 'object',
+    'additionalProperties': obj({'name': _text}),
+  },
+  'fixed': {
+    'type': 'object',
+    'propertyNames': {
+      'enum': ['a', 'b'],
+    },
+    'additionalProperties': _text,
+  },
+});
+
+Finder _addBox(String path) => find.byKey(Key('form-add-$path'));
+
+Future<void> _enter(WidgetTester tester, String path, String text) async {
+  await tester.enterText(_addBox(path), text);
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pump();
+}
+
 void main() {
   setUpAll(setUpGuatiao);
+
+  testWidgets('onAdded hears what each control adds', (tester) async {
+    final added = <String>[];
+    // Whether the entry was there, and listeners told, at each call.
+    var told = 0;
+    final seen = <bool>[];
+    late final FormModel model;
+    model = await show(
+      tester,
+      _schema,
+      onAdded: (path) {
+        added.add(path);
+        seen.add(model.read(path) != null && told > 0);
+        told = 0;
+      },
+    );
+    model.addListener(() => told++);
+
+    await tester.tap(_addBox('sources'));
+    await _enter(tester, 'tags', 'a');
+    await _enter(tester, 'counts', '4');
+    await tester.tap(find.byKey(const Key('form-offer-colors-red')));
+    await tester.pump();
+    await _enter(tester, 'one', 'x');
+    await _enter(tester, 'one', 'y');
+    await _enter(tester, 'env', 'PATH');
+    await _enter(tester, 'named', 'first');
+    await tester.tap(_addBox('fixed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('b').last);
+    await tester.pumpAndSettle();
+
+    expect(added, [
+      'sources[0]',
+      'tags[0]',
+      'counts[0]',
+      'colors[0]',
+      'one',
+      'one[1]',
+      'env[PATH]',
+      'named[first]',
+      'fixed[b]',
+    ]);
+    expect(seen, everyElement(isTrue));
+  });
+
+  testWidgets('onAdded hears an add box left for another field', (
+    tester,
+  ) async {
+    final added = <String>[];
+    await show(tester, _schema, onAdded: added.add);
+    await tester.enterText(_addBox('tags'), 'a');
+    await tester.tap(_addBox('env'));
+    await tester.pumpAndSettle();
+    expect(added, ['tags[0]']);
+  });
+
+  testWidgets('onAdded is not told of a refused add, or of the app\'s own', (
+    tester,
+  ) async {
+    final added = <String>[];
+    final model = await show(
+      tester,
+      _schema,
+      value: {
+        'env': {'PATH': 'kept'},
+      },
+      onAdded: added.add,
+    );
+    await _enter(tester, 'env', 'PATH');
+    await _enter(tester, 'counts', 'many');
+    model.addToList('tags', 'a');
+    model.addToMap('env', 'HOME', '/h');
+    expect(model.addTextToList('tags', 'b'), isNull);
+    await tester.pump();
+    await tester.enterText(_addBox('tags'), 'c');
+    expect(model.commitPendingEntries().keys, ['counts', 'env']);
+    await tester.pump();
+    expect(model.read('tags'), ['a', 'b', 'c']);
+    expect(added, isEmpty);
+  });
+
+  testWidgets('a page pushed in onAdded comes in one frame', (tester) async {
+    for (final group in [false, true]) {
+      final navigator = GlobalKey<NavigatorState>();
+      final list = {
+        'type': 'array',
+        'items': obj({'name': _text}),
+      };
+      final model = FormModel(
+        schema: obj({
+          'group': obj({'list': list}),
+        }),
+        form: {
+          'fields': {
+            if (group) 'group': {'widget': 'dialog'},
+          },
+        },
+      );
+      addTearDown(model.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          navigatorKey: navigator,
+          home: Scaffold(
+            body: IntakeFormView(
+              model: model,
+              onAdded: (path) => navigator.currentState!.push(
+                PageRouteBuilder<void>(
+                  pageBuilder: (_, _, _) =>
+                      Scaffold(body: IntakeFormView(model: model, at: path)),
+                  transitionDuration: Duration.zero,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (group) {
+        await tester.tap(find.byKey(const Key('form-open-group')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(_addBox('group.list'));
+      await tester.pump();
+      expect(field('group.list[0].name'), findsOneWidget, reason: '$group');
+    }
+  });
 
   test('addToList answers the path of what it added', () {
     final model = FormModel(

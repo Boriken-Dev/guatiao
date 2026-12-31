@@ -2161,9 +2161,10 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
       final model = _model;
       final adding = _adding;
       final route = _route;
+      final form = this.form;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!model.isClosed && !_covered(route)) {
-          takeAddBox(model, adding);
+          form.adds(model, () => takeAddBox(model, adding));
         }
       });
     }
@@ -2214,7 +2215,7 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
 
   void _edited(String _) => editedAddBox(_adding);
 
-  void _commit() => takeAddBox(_model, _adding);
+  void _commit() => form.adds(_model, () => takeAddBox(_model, _adding));
 }
 
 class _ListOfValues extends StatefulWidget {
@@ -2420,10 +2421,13 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                         _plain(reason) ??
                         (closed == null ? app?.details[value] : detail(value)),
                     onPressed: editable && reason == null
-                        ? () => model.addToList(
-                            path,
-                            value,
-                            schema: widget.schema,
+                        ? () => form.adds(
+                            model,
+                            () => model.addToList(
+                              path,
+                              value,
+                              schema: widget.schema,
+                            ),
                           )
                         : null,
                   ),
@@ -2637,7 +2641,10 @@ class _ListOfGroups extends StatelessWidget {
             child: TextButton.icon(
               key: form.keyAt('form-add-', path),
               onPressed: editable
-                  ? () => model.addToList(path, form.entryBegun(slot))
+                  ? () => form.adds(
+                      model,
+                      () => model.addToList(path, form.entryBegun(slot)),
+                    )
                   : null,
               icon: const Icon(Icons.add),
               label: Text(form.words.addTo(form.nameOf(path, schema))),
@@ -2931,12 +2938,13 @@ class _NameChoiceState extends State<_NameChoice> {
   void _picked(String? name) {
     if (name == null) return;
     final _NameChoice(:form, :path, :onAdd) = widget;
-    final refused = onAdd?.call(path, name);
+    final route = ModalRoute.of(context);
+    final refused = form.adds(form.model, () => onAdd?.call(path, name));
     // It holds nothing: the next name is picked from the same place.
     _choice.currentState?.reset();
     // What the person does next is in the new entry, and with the last name
-    // this goes away besides.
-    if (refused == null) {
+    // this goes away besides. Not under a page `onAdded` opened.
+    if (refused == null && route?.isCurrent != false) {
       unawaited(form.view._focusField(keyedPath(path, name)));
     }
   }
