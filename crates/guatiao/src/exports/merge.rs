@@ -41,7 +41,10 @@ use crate::value::merge::{MergeError, MergeMode, MergeOptions, MergeOverrides};
 use crate::value::status::Status;
 use crate::value::types::{Map, Number, Str, Text, Value};
 
-/// Shallow: top-level keys replace, nested maps are not recursed into.
+/// Shallow: top-level keys replace, nested maps are not recursed into, and
+/// a list is overwritten by position. Two maps at one index become one, so a
+/// later layer that leaves an entry out, or moves one, gives what stands
+/// there the keys it does not name, a password among them.
 pub const GUATIAO_MERGE_SIMPLE: u32 = 1;
 /// Recursive maps, lists extended with unique items.
 pub const GUATIAO_MERGE_DEEP: u32 = 2;
@@ -49,7 +52,8 @@ pub const GUATIAO_MERGE_DEEP: u32 = 2;
 pub const GUATIAO_MERGE_SUBSTITUTE: u32 = 3;
 
 /// `mergelists`: [`GUATIAO_MERGE_DEEP`] merges map elements of a list by
-/// position rather than appending them.
+/// position rather than appending them, with what
+/// [`GUATIAO_MERGE_SIMPLE`] says of two maps at one index.
 pub const GUATIAO_MERGE_OPT_MERGELISTS: u32 = 1;
 
 /// One per-path mode override: what the *declarer* of an option knows

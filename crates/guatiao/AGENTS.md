@@ -1577,7 +1577,10 @@ MergeMode::{Simple, Deep, Substitute}
 - **Deep** — recursive maps, lists union.
 
 `MergeOptions::new().with_mergelists(true)` merges map elements of a list
-by position; **off by default**. `MergeOverrides` is a `path -> mode`
+by position; **off by default**. By position, there and in `Simple`, two
+maps at one index become one: a later layer that leaves an entry out, or
+moves one, gives what stands there the keys it does not name, a password
+among them. A list of records wants `Substitute`. `MergeOverrides` is a `path -> mode`
 lookup for per-key control, and `schema::merge` reads the same thing from
 a schema's own `x-merge` annotation (`merge_overrides`, `merge_options`,
 `merge_with_schema`, each a `Result`: a schema nested past `MAX_DEPTH` is

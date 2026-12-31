@@ -106,7 +106,10 @@ use crate::value::walk;
 pub enum MergeMode {
     /// Shallow: top-level keys replace, nested maps are **not** recursed
     /// into, and a list is overwritten element by element with the
-    /// earlier list's excess surviving.
+    /// earlier list's excess surviving. Two maps at one index become one:
+    /// a later layer that leaves an entry out, or moves one, gives what
+    /// stands there the keys it does not name, a password among them. For a
+    /// list of records use [`MergeMode::Substitute`].
     ///
     /// The discriminants are **frozen**, which is why they are explicit
     /// and why they are not in declaration order. They cross a boundary
@@ -139,7 +142,10 @@ pub struct MergeOptions {
     /// **Off by default.** On, two maps
     /// at the same index merge only when at least one key overlaps: two
     /// maps with nothing in common are two records that happen to be
-    /// adjacent, not one record described twice.
+    /// adjacent, not one record described twice. An overlap does not say
+    /// that they are one record: a later layer that leaves an entry out, or
+    /// moves one, gives what stands there the keys it does not name, a
+    /// password among them.
     pub mergelists: bool,
 }
 

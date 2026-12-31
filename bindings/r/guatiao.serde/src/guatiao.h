@@ -239,7 +239,10 @@ typedef struct guatiao_entry guatiao_entry;
 #define GUATIAO_VERIFY_SAME_THREAD 1
 
 /*
- Shallow: top-level keys replace, nested maps are not recursed into.
+ Shallow: top-level keys replace, nested maps are not recursed into, and
+ a list is overwritten by position. Two maps at one index become one, so a
+ later layer that leaves an entry out, or moves one, gives what stands
+ there the keys it does not name, a password among them.
  */
 #define GUATIAO_MERGE_SIMPLE 1
 
@@ -255,7 +258,8 @@ typedef struct guatiao_entry guatiao_entry;
 
 /*
  `mergelists`: [`GUATIAO_MERGE_DEEP`] merges map elements of a list by
- position rather than appending them.
+ position rather than appending them, with what
+ [`GUATIAO_MERGE_SIMPLE`] says of two maps at one index.
  */
 #define GUATIAO_MERGE_OPT_MERGELISTS 1
 
