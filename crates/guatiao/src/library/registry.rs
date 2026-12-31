@@ -33,15 +33,17 @@ use std::path::{Path, PathBuf};
 
 use super::key::{KeyError, KeyFields, KeyTemplate};
 use super::kind::{Kind, KindMismatch, Offer, Remote};
+#[cfg(feature = "loader")]
+use super::raw::Origin;
 use super::raw::{
-    EntryFn, Host, HostBlock, Lease, LibraryView, LocalLibrary, MapError, Opened, Origin,
-    ProviderView, ReadError, ReadFile, Rejected, Shared, Snapshot, SnapshotEntry,
+    EntryFn, Host, HostBlock, Lease, LibraryView, LocalLibrary, Opened, ProviderView, Rejected,
+    Shared, Snapshot, SnapshotEntry,
 };
-use super::scan::{Admitted, Reprobe};
-use super::verify::{Allowance, Checked, Role, Unsupported, Verified, Verify};
 use crate::value::alloc::Alloc;
-use crate::value::status::Status;
 use crate::value::types::Text;
+
+#[cfg(feature = "loader")]
+pub(crate) mod files;
 
 /// Where the platform's loader looks for the libraries a loaded file
 /// imports: on Windows, the DLLs a plugin links, such as `guatiao.dll` or
@@ -61,6 +63,7 @@ use crate::value::types::Text;
 /// `-Wl,-rpath,$ORIGIN` finds what it ships beside itself, as
 /// [`Library`](ImportSearch::Library) has it on Windows; on macOS, an
 /// import named `@rpath/...` and a run path of `@loader_path` do the same.
+#[cfg(feature = "loader")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ImportSearch {
     /// The library's own directory, the host's executable's directory,
@@ -87,12 +90,13 @@ pub enum ImportSearch {
     Path,
 }
 
-/// Why a file could not be loaded.
+/// Why a library could not be loaded or registered.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LoadError {
     /// The operating system refused to map it, or it is not a library at
     /// all. Carries what the loader said.
+    #[cfg(feature = "loader")]
     Open {
         /// The file.
         path: PathBuf,
@@ -157,7 +161,9 @@ pub enum LoadError {
     /// imports that the registry maps first ([`Role::Import`]); nothing of
     /// either was mapped and none of their initialisers ran.
     ///
+    /// [`Verify`]: super::Verify
     /// [`Role::Import`]: super::Role::Import
+    #[cfg(feature = "loader")]
     Refused {
         /// The file the check refused: the one loaded, or the import, where
         /// it was found.
@@ -171,6 +177,9 @@ pub enum LoadError {
     /// check failed, and the reason names the [`Allowance`] that
     /// would allow it; or the placement cannot work here (no sealed
     /// anonymous file, no `/proc`, the foreign loader).
+    ///
+    /// [`Allowance`]: super::Allowance
+    #[cfg(feature = "loader")]
     Unverifiable {
         /// The file.
         path: PathBuf,
@@ -182,6 +191,7 @@ pub enum LoadError {
 impl core::fmt::Display for LoadError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            #[cfg(feature = "loader")]
             LoadError::Open { path, reason } => {
                 write!(f, "{} could not be loaded: {reason}", path.display())
             }
@@ -209,6 +219,7 @@ impl core::fmt::Display for LoadError {
                 "{} loaded but lists no providers, so nothing was registered",
                 path.display()
             ),
+            #[cfg(feature = "loader")]
             LoadError::Refused {
                 path,
                 sha256,
@@ -218,6 +229,7 @@ impl core::fmt::Display for LoadError {
                 "{} ({sha256}) was refused by the host's check: {reason}",
                 path.display()
             ),
+            #[cfg(feature = "loader")]
             LoadError::Unverifiable { path, reason } => {
                 write!(f, "{} could not be verified: {reason}", path.display())
             }
@@ -245,6 +257,7 @@ impl core::error::Error for LoadError {
 pub enum Skipped {
     /// It mapped, but exported no entry symbol. Not a library, and not an
     /// error: a directory of libraries may hold anything.
+    #[cfg(feature = "loader")]
     NoEntrySymbol,
     /// Its entry point answered null, which is a library saying it has
     /// nothing for this host.
@@ -286,6 +299,7 @@ pub enum Skipped {
     /// extension is simply not a library. Reported rather than dropped,
     /// because somebody looking for a plugin that did not appear needs to
     /// see that the file was considered.
+    #[cfg(feature = "loader")]
     NotExaminable,
     /// It is a library, and it speaks an envelope version this host does
     /// not. Names the version it declared, so the remedy — rebuild one
@@ -297,6 +311,7 @@ pub enum Skipped {
     /// It is a library, and a scan rule kept it out **before it was
     /// mapped**, by what it declared. Names the rule, so a person looking
     /// for it sees which one.
+    #[cfg(feature = "loader")]
     Filtered {
         /// The rule, as written.
         by: String,
@@ -306,6 +321,7 @@ pub enum Skipped {
     /// a host adds one with
     /// [`add_source_file`](Registry::add_source_file). Read before
     /// mapping it.
+    #[cfg(feature = "loader")]
     Source {
         /// What it says it serves.
         serves: String,
@@ -316,6 +332,7 @@ pub enum Skipped {
 impl core::fmt::Display for Skipped {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            #[cfg(feature = "loader")]
             Skipped::NoEntrySymbol => f.write_str("not a guatiao library"),
             Skipped::DeclinedThisHost => f.write_str("declined this host"),
             Skipped::AlreadyLoaded { from } => write!(f, "already loaded from {}", from.display()),
@@ -324,13 +341,16 @@ impl core::fmt::Display for Skipped {
                 "its provider `{id}` is already registered by {}",
                 from.display()
             ),
+            #[cfg(feature = "loader")]
             Skipped::NotExaminable => f.write_str("could not be read as a library file"),
             Skipped::UnsupportedAbi { declared } => write!(
                 f,
                 "built for envelope ABI {declared}, and this host speaks {}",
                 super::desc::ABI_VERSION
             ),
+            #[cfg(feature = "loader")]
             Skipped::Filtered { by } => write!(f, "kept out by `{by}`"),
+            #[cfg(feature = "loader")]
             Skipped::Source { serves } => {
                 write!(
                     f,
@@ -341,7 +361,7 @@ impl core::fmt::Display for Skipped {
     }
 }
 
-/// What one [`Registry::load_file`] did.
+/// The result of loading or registering a library.
 ///
 /// Two outcomes rather than `Option`, because "nothing happened" has
 /// several readings a caller acts on differently: a file that is not a
@@ -612,7 +632,7 @@ impl Provider {
 /// One library that was loaded, and what it offered.
 #[derive(Debug)]
 pub struct Loaded {
-    /// The file it came from.
+    /// The file or registration name it came from.
     pub path: PathBuf,
     /// What this registry filed it under, from the host's library
     /// template. Two libraries rendering one key are the same library as
@@ -636,331 +656,22 @@ pub struct Loaded {
     /// Whatever else the library declared, or `None`. A copy in this
     /// process's own heap.
     pub meta: Option<crate::value::types::Map>,
-    /// `path` resolved once at load time, for the dedup that runs before
-    /// anything is opened. Falls back to `path` when it cannot be resolved.
-    canonical: PathBuf,
-    /// The mapping, when this registry made one. Dropping it leaves the
-    /// library mapped; only `unload` closes it.
-    origin: Origin,
     /// What every handle into this library holds: its tables, copied,
     /// and the parts of a library the host built.
     lease: Arc<Lease>,
-    /// Its say in being unmapped, or `None` for a library that declares
-    /// none. See [`LibraryInfo::unload`](super::desc::LibraryInfo::unload).
+    #[cfg(feature = "loader")]
+    origin: Origin,
+    #[cfg(feature = "loader")]
     unload: Option<unsafe extern "C" fn() -> crate::value::status::Status>,
-    /// The file it was mapped from, or `None` for a library that came from
-    /// no file.
-    file: Option<LibraryFile>,
-    /// What verified loading did for it, or `None` when the registry had
-    /// no [`Verify`] when it loaded.
-    verified: Option<Verified>,
-}
-
-/// What a library file was when it was mapped: enough to tell later that
-/// the file at its path is still that file, unchanged. Device and inode on
-/// unix, volume serial and file index on Windows; size and last write on
-/// both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Identity {
-    volume: u64,
-    index: u64,
-    size: u64,
-    modified: (i64, i64),
-}
-
-impl Identity {
-    /// The identity of an open file.
-    #[cfg(unix)]
-    fn of(file: &std::fs::File) -> Result<Identity, std::io::Error> {
-        use std::os::unix::fs::MetadataExt as _;
-        let m = file.metadata()?;
-        Ok(Identity {
-            volume: m.dev(),
-            index: m.ino(),
-            size: m.size(),
-            modified: (m.mtime(), m.mtime_nsec()),
-        })
-    }
-
-    /// The identity of an open file.
-    #[cfg(windows)]
-    fn of(file: &std::fs::File) -> Result<Identity, std::io::Error> {
-        let info = winapi_util::file::information(file)?;
-        let written = info.last_write_time().unwrap_or(0);
-        Ok(Identity {
-            volume: info.volume_serial_number(),
-            index: info.file_index(),
-            size: info.file_size(),
-            modified: (i64::try_from(written).unwrap_or(i64::MAX), 0),
-        })
-    }
-
-    /// No identity where the platform names none.
-    #[cfg(not(any(unix, windows)))]
-    fn of(_file: &std::fs::File) -> Result<Identity, std::io::Error> {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "this platform names no file identity",
-        ))
-    }
-
-    /// The identity of the file at `path`.
-    fn at(path: &Path) -> Result<Identity, std::io::Error> {
-        Identity::of(&std::fs::File::open(path)?)
-    }
-}
-
-/// A library file: its absolute path and its identity at load, known only
-/// when it was the same immediately before and after the mapping. No
-/// handle is held.
-#[derive(Debug)]
-struct LibraryFile {
-    path: PathBuf,
-    /// The identity, or why it is not known.
-    identity: Result<Identity, String>,
-    /// The digest once read.
-    digest: std::sync::Mutex<Option<String>>,
-}
-
-impl LibraryFile {
-    /// What a load of `path` saw, from the identities taken before and
-    /// after the mapping.
-    fn new(
-        path: PathBuf,
-        before: Result<Identity, std::io::Error>,
-        after: Result<Identity, std::io::Error>,
-    ) -> LibraryFile {
-        let identity = match (before, after) {
-            (Ok(before), Ok(after)) if before == after => Ok(before),
-            (Ok(_), Ok(_)) => Err("the file changed while it was being loaded".to_string()),
-            (Err(e), _) | (_, Err(e)) => Err(format!(
-                "the file could not be examined when it loaded: {e}"
-            )),
-        };
-        LibraryFile {
-            path,
-            identity,
-            digest: std::sync::Mutex::new(None),
-        }
-    }
-
-    /// `sha256:` and 64 lowercase hex digits of the file at the path, read
-    /// while it is still the file that was loaded, and then kept.
-    fn digest(&self) -> Result<String, std::io::Error> {
-        use core::fmt::Write as _;
-        use sha2::Digest as _;
-        use std::io::Read as _;
-
-        let changed = || std::io::Error::other("the file changed since it was loaded");
-        // A poisoned lock guards nothing broken: the cache is set last.
-        let mut cached = self
-            .digest
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(done) = &*cached {
-            return Ok(done.clone());
-        }
-        let loaded = self
-            .identity
-            .as_ref()
-            .map_err(|why| std::io::Error::other(format!("no digest can be vouched for: {why}")))?;
-        let mut file = std::fs::File::open(&self.path)?;
-        if Identity::of(&file)? != *loaded {
-            return Err(changed());
-        }
-        let mut hasher = sha2::Sha256::new();
-        let mut buf = alloc::vec![0u8; 64 * 1024];
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => hasher.update(&buf[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-        let mut text = String::with_capacity(7 + 64);
-        text.push_str("sha256:");
-        for byte in hasher.finalize() {
-            // Writing to a `String` cannot fail.
-            let _ = write!(text, "{byte:02x}");
-        }
-        // Written to while it was read: the bytes hashed are of no one
-        // state of the file.
-        if Identity::of(&file)? != *loaded {
-            return Err(changed());
-        }
-        *cached = Some(text.clone());
-        Ok(text)
-    }
+    #[cfg(feature = "loader")]
+    file: Option<files::FileRecord>,
 }
 
 impl Loaded {
-    /// The SHA-256 of the file this library was mapped from, as `sha256:`
-    /// and 64 lowercase hex digits, or `None` for a library that came from
-    /// no file: one the host registered, or one a source served.
-    ///
-    /// At load the registry maps the file by its absolute path and records
-    /// the file's identity (device and inode on unix, volume and file index
-    /// on Windows, with its size and last write) from that path just before
-    /// and just after the mapping; no handle is kept. The first time a host
-    /// asks, the file at that path is opened, its identity checked against
-    /// the recorded one, hashed in full on the calling thread, and checked
-    /// again; only then is the digest kept. So **a digest is answered only
-    /// for the file that was loaded, unchanged**; a file replaced or
-    /// written since is an error, never another file's digest. What it says
-    /// is what was loaded, not whether it should have been: a host that
-    /// pins libraries by digest checks the bytes before it loads them.
-    ///
-    /// # Errors
-    ///
-    /// "the file changed since it was loaded" when the identity differs;
-    /// the reason when the identity could not be recorded at load (the file
-    /// could not be examined, or changed during the load); the I/O error of
-    /// a read. Only a success is kept, so a later call asks again.
-    ///
-    /// A library loaded under the registry's [`Verify`] answers the digest
-    /// of the bytes that were checked and mapped, without opening the file
-    /// again.
-    pub fn digest(&self) -> Result<Option<String>, std::io::Error> {
-        if let Some(verified) = &self.verified {
-            return Ok(Some(verified.sha256.clone()));
-        }
-        self.file.as_ref().map(LibraryFile::digest).transpose()
-    }
-
-    /// What verified loading did for this library: the digest of the bytes
-    /// checked and mapped, and the allowances that applied. `None` when the
-    /// registry had no [`Verify`] when it loaded.
-    pub fn verified(&self) -> Option<&Verified> {
-        self.verified.as_ref()
-    }
-
     /// Everything a library [`KeyTemplate`] can name.
     fn fields(&self) -> KeyFields<'_> {
         KeyFields::library(&self.id, &self.version).with_source(&self.source)
     }
-
-    /// Whether the registry closes it once nothing uses it: a mapping, or
-    /// a library a source served.
-    pub(crate) fn closes(&self) -> bool {
-        self.origin.closes()
-    }
-
-    /// Whether a source served it.
-    pub(crate) fn is_served(&self) -> bool {
-        self.origin.is_served()
-    }
-
-    /// Its say in being unmapped, for `unload` to ask.
-    pub(crate) fn unload_slot(
-        &self,
-    ) -> Option<unsafe extern "C" fn() -> crate::value::status::Status> {
-        self.unload
-    }
-
-    /// The lease every handle into it holds.
-    pub(crate) fn lease(&self) -> &Arc<Lease> {
-        &self.lease
-    }
-}
-
-/// A file read under a [`Verify`]'s hold and hashed: the bytes to map, and
-/// what verified loading did for it so far.
-#[derive(Debug)]
-pub(crate) struct ReadChecked {
-    /// The bytes, and what holds them.
-    pub(crate) file: ReadFile,
-    /// Their SHA-256.
-    pub(crate) digest: [u8; 32],
-    /// The digest as text, and the allowances that applied.
-    pub(crate) verified: Verified,
-}
-
-impl ReadChecked {
-    /// Shows the bytes to `verify`'s check as `role`.
-    fn check(&self, path: &Path, verify: &Verify, role: Role) -> Result<(), LoadError> {
-        let checked = Checked {
-            path,
-            bytes: &self.file.bytes,
-            sha256: &self.digest,
-            role,
-        };
-        verify.check(&checked).map_err(|reason| LoadError::Refused {
-            path: path.to_path_buf(),
-            sha256: self.verified.sha256.clone(),
-            reason,
-        })
-    }
-}
-
-/// Reads the file at `path` in full, held as `verify` places it, and hashes
-/// it.
-fn read_hashed(path: &Path, verify: &Verify) -> Result<ReadChecked, LoadError> {
-    let file = super::raw::read_file(path, verify).map_err(|e| match e {
-        ReadError::Io(e) => LoadError::Open {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        },
-        ReadError::Unheld(reason) => LoadError::Unverifiable {
-            path: path.to_path_buf(),
-            reason,
-        },
-    })?;
-    let allowances = if file.unheld() {
-        vec![Allowance::Unheld]
-    } else {
-        Vec::new()
-    };
-    let digest = super::verify::sha256(&file.bytes);
-    let sha256 = super::verify::digest_text(&digest);
-    Ok(ReadChecked {
-        file,
-        digest,
-        verified: Verified {
-            sha256,
-            copy: None,
-            reused: false,
-            allowances,
-        },
-    })
-}
-
-impl LoadError {
-    /// The same error, naming `path` as the file.
-    fn at(self, path: &Path) -> LoadError {
-        let path = path.to_path_buf();
-        match self {
-            LoadError::Open { reason, .. } => LoadError::Open { path, reason },
-            #[cfg(guatiao_foreign)]
-            LoadError::Foreign { error, .. } => LoadError::Foreign { path, error },
-            LoadError::Unverifiable { reason, .. } => LoadError::Unverifiable { path, reason },
-            LoadError::Refused { sha256, reason, .. } => LoadError::Refused {
-                path,
-                sha256,
-                reason,
-            },
-            other => other,
-        }
-    }
-}
-
-/// A library this registry mapped, retired and has not closed yet: kept
-/// until no handle holds its lease and its slot agrees.
-#[derive(Debug)]
-struct Leaving {
-    key: String,
-    lease: Arc<Lease>,
-    origin: Origin,
-    unload: Option<unsafe extern "C" fn() -> crate::value::status::Status>,
-}
-
-/// One library leaving the registry: its record, and what `retire` or
-/// `unload` decides the fate of.
-pub(crate) struct Taken {
-    pub(crate) retired: Retired,
-    pub(crate) origin: Origin,
-    pub(crate) lease: Arc<Lease>,
-    pub(crate) unload: Option<unsafe extern "C" fn() -> crate::value::status::Status>,
 }
 
 /// What one library taking its leave came to.
@@ -996,6 +707,7 @@ pub enum UnloadError {
     /// what it handed out. It is left as it was;
     /// [`unload_unchecked`](Registry::unload_unchecked) is the host
     /// insisting.
+    #[cfg(feature = "loader")]
     NotSupported {
         /// The library key.
         key: String,
@@ -1006,6 +718,7 @@ pub enum UnloadError {
     /// — and the library is left exactly as it was. Drop them, or retire
     /// it and let [`collect`](Registry::collect) close it once they are
     /// gone.
+    #[cfg(feature = "loader")]
     Busy {
         /// The library key.
         key: String,
@@ -1014,6 +727,7 @@ pub enum UnloadError {
     },
     /// The library's own `unload` slot refused, and the library is left
     /// exactly as it was: registered and mapped.
+    #[cfg(feature = "loader")]
     Refused {
         /// The library key.
         key: String,
@@ -1022,6 +736,7 @@ pub enum UnloadError {
     },
     /// The loader could not close the mapping. The library is retired
     /// either way, and the handle is given up.
+    #[cfg(feature = "loader")]
     Close {
         /// The library key.
         key: String,
@@ -1038,16 +753,20 @@ impl core::fmt::Display for UnloadError {
                 f,
                 "`{key}` is linked into this binary and cannot be unmapped"
             ),
+            #[cfg(feature = "loader")]
             UnloadError::NotSupported { key } => write!(
                 f,
                 "`{key}` has no unload slot, so it does not support being unloaded"
             ),
+            #[cfg(feature = "loader")]
             UnloadError::Busy { key, leases } => {
                 write!(f, "`{key}` is still in use: {leases} handle(s) hold it")
             }
+            #[cfg(feature = "loader")]
             UnloadError::Refused { key, status } => {
                 write!(f, "`{key}` refused to be unloaded ({status:?})")
             }
+            #[cfg(feature = "loader")]
             UnloadError::Close { key, reason } => write!(
                 f,
                 "`{key}` was retired and its mapping could not be closed: {reason}"
@@ -1063,6 +782,7 @@ impl core::error::Error for UnloadError {}
 /// A statically linked host has no dynamic linker; with `static-dlopen`
 /// (part of `load`) it loads through the system's own instead, started
 /// inside the process (`library::foreign`).
+#[cfg(feature = "loader")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Dlopen {
@@ -1081,6 +801,7 @@ pub enum Dlopen {
     Foreign,
 }
 
+#[cfg(feature = "loader")]
 impl Dlopen {
     /// `Auto` decided for this build: `Foreign` or `System`.
     pub const fn resolved(self) -> Dlopen {
@@ -1150,16 +871,8 @@ pub struct Registry {
     /// is the HOST's opinion. Absent means 0, so an unranked provider
     /// sorts below any raised one and alongside every other unranked one.
     priorities: BTreeMap<String, i32>,
-    /// Where a file this registry opens has its imports found.
-    import_search: ImportSearch,
-    /// The host's check over every file this registry opens, or `None`.
-    verify: Option<Verify>,
-    /// Which loader opens a file.
-    dlopen: Dlopen,
-    /// How the foreign loader starts, if this registry is the first to
-    /// start it; `None` shares the running one, whatever its settings.
-    #[cfg(guatiao_foreign)]
-    foreign: Option<super::foreign::Settings>,
+    #[cfg(feature = "loader")]
+    files: files::FileSettings,
     /// What the services read. This is the strong handle; the block holds
     /// a weak one, so dropping the registry is what makes it `GONE`.
     shared: Arc<Shared>,
@@ -1168,10 +881,13 @@ pub struct Registry {
     /// The blocks scoped to a set of kinds, one per set, leaked on first use.
     scoped: BTreeMap<Vec<String>, &'static HostBlock>,
     /// Libraries retired and not yet closed, oldest first.
-    leaving: Vec<Leaving>,
+    #[cfg(feature = "loader")]
+    leaving: Vec<files::Leaving>,
     /// The sources the host added, each with what it opened.
+    #[cfg(feature = "loader")]
     pub(crate) sources: Vec<super::source::SourceState>,
     /// The directories the host watches, each with what it saw.
+    #[cfg(feature = "loader")]
     pub(crate) watched: Vec<super::source::WatchState>,
 }
 
@@ -1198,16 +914,16 @@ impl Registry {
             providers: Vec::new(),
             by_key: BTreeMap::new(),
             priorities: BTreeMap::new(),
-            import_search: ImportSearch::default(),
-            verify: None,
-            dlopen: Dlopen::default(),
-            #[cfg(guatiao_foreign)]
-            foreign: None,
+            #[cfg(feature = "loader")]
+            files: files::FileSettings::default(),
             shared: Arc::new(Shared::default()),
             block: None,
             scoped: BTreeMap::new(),
+            #[cfg(feature = "loader")]
             leaving: Vec::new(),
+            #[cfg(feature = "loader")]
             sources: Vec::new(),
+            #[cfg(feature = "loader")]
             watched: Vec::new(),
         }
     }
@@ -1247,7 +963,7 @@ impl Registry {
     /// widens it. A host that trusts every library uses
     /// [`host`](Registry::host); one that does not names the kinds each
     /// source's libraries may reach with
-    /// [`scope_source`](Registry::scope_source). The set is sorted and
+    /// `scope_source`. The set is sorted and
     /// deduplicated, and an empty one sees nothing. A block is leaked like
     /// [`host`](Registry::host)'s, once per distinct set.
     pub fn host_scoped(&mut self, kinds: &[&str]) -> Host {
@@ -1278,7 +994,7 @@ impl Registry {
     /// for is not. A key this registry holds shadows the same key of a
     /// peer, and an earlier peer's shadows a later one's. A host's scope
     /// ([`host_scoped`](Registry::host_scoped),
-    /// [`scope_source`](Registry::scope_source)) is read over the peers'
+    /// `scope_source`) is read over the peers'
     /// providers too, so a scoped library reaches no more than it did.
     /// Nothing is copied: a peer's later loads and unloads show at once, a
     /// provider answered is pinned in the peer's library, and a peer that is
@@ -1376,131 +1092,6 @@ impl Registry {
         self.priorities.get(id).copied().unwrap_or(0)
     }
 
-    /// Where every file this registry opens from now on has its imports
-    /// found: [`load_file`](Registry::load_file), a scan, a watched
-    /// directory and [`add_source_file`](Registry::add_source_file).
-    /// [`ImportSearch::Library`] unless the host says otherwise; what is
-    /// already open stays as it was opened.
-    pub fn set_import_search(&mut self, search: ImportSearch) {
-        self.import_search = search;
-    }
-
-    /// Where a file this registry opens has its imports found.
-    pub fn import_search(&self) -> ImportSearch {
-        self.import_search
-    }
-
-    /// Checks every file this registry opens from now on with `verify`,
-    /// or stops checking with `None` (the default):
-    /// [`load_file`](Registry::load_file), a scan, a watched directory,
-    /// [`add_source_file`](Registry::add_source_file) and the files a
-    /// source reads through its host. What is already open stays as it was
-    /// opened. A copy directory named relative to the current directory is
-    /// made absolute here.
-    ///
-    /// Each file is read once, hashed, shown to the check as [`Checked`],
-    /// and mapped from those same bytes; a refusal maps nothing
-    /// ([`LoadError::Refused`]). A library whose digest is already loaded
-    /// is [`Skipped::AlreadyLoaded`] before anything is checked or mapped.
-    /// What it costs is paid per file at load, never per call: one read of
-    /// the whole file (held in memory meanwhile), one SHA-256, the check,
-    /// and then for a held file on Linux one copy into a sealed anonymous
-    /// file kept for the mapping's life, or for
-    /// [`Placement::Copy`](super::Placement::Copy) one write of the copy
-    /// (none when it is reused) and one read and SHA-256 of it. A library
-    /// mapped through `/proc/self/fd` is named so in debuggers and
-    /// backtraces; one whose imports sit beside it (`RUNPATH $ORIGIN`) does
-    /// not find them that way on Linux, nor beside a copy anywhere.
-    ///
-    /// # Errors
-    ///
-    /// [`Unsupported`] for a placement this platform cannot offer, and
-    /// nothing changes: [`Placement::Held`](super::Placement::Held)
-    /// outside Windows and Linux.
-    pub fn set_verify(&mut self, verify: Option<Verify>) -> Result<(), Unsupported> {
-        if let Some(verify) = &verify {
-            verify.offered()?;
-        }
-        let verify = verify.map(Verify::absolute);
-        let published = core::mem::replace(
-            &mut *self
-                .shared
-                .verify
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            verify.clone(),
-        );
-        // Let go outside the lock: the last copy releases what the check
-        // owns, which must not wait on a read.
-        drop(published);
-        self.verify = verify;
-        Ok(())
-    }
-
-    /// Makes this thread the one a check bound to its thread answers on.
-    pub(crate) fn verify_answers_here(&self) {
-        if let Some(verify) = &self.verify {
-            verify.answer_here();
-        }
-    }
-
-    /// Whether this registry checks the files it opens.
-    pub fn verifies(&self) -> bool {
-        self.verify.is_some()
-    }
-
-    /// The setting, for a load to use while the registry changes.
-    pub(crate) fn verify_setting(&self) -> Option<Verify> {
-        self.verify.clone()
-    }
-
-    /// Reads `path` under `verify`'s hold, hashes it and runs the check as
-    /// `role`: the bytes to map, and what verified loading did so far.
-    pub(crate) fn read_checked(
-        &self,
-        path: &Path,
-        verify: &Verify,
-        role: Role,
-    ) -> Result<ReadChecked, LoadError> {
-        let read = read_hashed(path, verify)?;
-        read.check(path, verify, role)?;
-        Ok(read)
-    }
-
-    /// Which loader opens every file this registry opens from now on:
-    /// [`load_file`](Registry::load_file), a scan and a watched directory.
-    /// [`Dlopen::Auto`] unless the host says otherwise; what is already
-    /// open stays as it was opened.
-    pub fn set_dlopen(&mut self, dlopen: Dlopen) {
-        self.dlopen = dlopen;
-    }
-
-    /// Which loader this registry opens files with.
-    pub fn dlopen(&self) -> Dlopen {
-        self.dlopen
-    }
-
-    /// How the foreign loader (`static-dlopen`) starts, when this registry
-    /// is the first in the process to need it. A registry told nothing
-    /// shares the one running, or starts it with its defaults; one told
-    /// these settings refuses to load through a loader started with other
-    /// ones ([`foreign::Error::AlreadyStarted`](super::foreign::Error::AlreadyStarted)).
-    #[cfg(guatiao_foreign)]
-    pub fn set_foreign_settings(&mut self, settings: super::foreign::Settings) {
-        self.foreign = Some(settings);
-    }
-
-    /// The loader a file is opened with, `Auto` resolved.
-    fn opener(&self) -> super::raw::Opener<'_> {
-        match self.dlopen.resolved() {
-            #[cfg(guatiao_foreign)]
-            Dlopen::Foreign => super::raw::Opener::Foreign(self.foreign.as_ref()),
-            #[cfg(not(guatiao_foreign))]
-            Dlopen::Foreign => super::raw::Opener::Foreign(None),
-            _ => super::raw::Opener::System,
-        }
-    }
-
     /// Every provider serving one kind, best first.
     ///
     /// **`(priority DESC, key ASC)`**. The key tiebreak is deliberate:
@@ -1531,7 +1122,7 @@ impl Registry {
     /// on disk, because two builds then render two keys.
     ///
     /// With `%id` and a directory scan, **which** build survives is the
-    /// scan's order: [`scan_dir`](super::scan::scan_dir) visits names in
+    /// scan's order: `scan_dir` visits names in
     /// byte order and the first to claim a key keeps it. That is not
     /// version order: of `libfoo-1.2.0` and `libfoo-1.10.0` a descending
     /// scan loads 1.2.0. A host wanting the newest uses `"%id@%version"`,
@@ -1607,183 +1198,11 @@ impl Registry {
         &self.key
     }
 
-    /// A path as the dedup compares it: resolved, or itself when it
-    /// cannot be.
-    fn canonical(path: &Path) -> PathBuf {
-        path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-    }
-
-    /// Where this library is already loaded from, by canonical path.
-    ///
-    /// Asked **before** opening anything, because it is the one dedup that
-    /// costs no `dlopen` — and mapping a library is irreversible.
-    fn loaded_from_path(&self, path: &Path) -> Option<&Loaded> {
-        let want = Registry::canonical(path);
-        self.loaded.iter().find(|l| l.canonical == want)
-    }
-
-    /// Loads one file the caller named.
-    ///
-    /// [`Loading::Skipped`] is an **answer**, not a failure: the file is
-    /// not a library, the library declined this host, or it is one this
-    /// registry already has. That is why a caller can hand this every file
-    /// in a directory without pre-filtering by name, and why a repeat is
-    /// cheap rather than loud — a host's search path and the directory
-    /// beside its executable are routinely the same place.
-    ///
-    /// **Mapping a library runs its static initialisers**, which may do
-    /// anything, including abort the process. Name files you are willing
-    /// to run.
-    ///
-    /// A library's entry point may ask its [`Host`] what is loaded: it
-    /// sees every library registered before it, and not itself. A
-    /// provider that needs a peer offered by a library loaded later looks
-    /// it up from a vtable call, not from `describe`.
-    pub fn load_file(&mut self, path: &Path) -> Result<Loading<'_>, LoadError> {
-        self.load_from(path, "")
-    }
-
-    /// [`load_file`](Registry::load_file) for a file `source` found.
-    pub(crate) fn load_from(
-        &mut self,
-        path: &Path,
-        source: &str,
-    ) -> Result<Loading<'_>, LoadError> {
-        self.load_admitted(path, source, None)
-    }
-
-    /// [`load_from`](Registry::load_from) for a file a scan or a watched
-    /// directory admitted by what its path's probe declared: verified
-    /// loading compares that with what the bytes it reads declare.
-    pub(crate) fn load_admitted(
-        &mut self,
-        path: &Path,
-        source: &str,
-        admitted: Option<Admitted<'_>>,
-    ) -> Result<Loading<'_>, LoadError> {
-        self.collect();
-        // By path first: the only dedup that can happen without loading.
-        if let Some(already) = self.loaded_from_path(path) {
-            let from = already.path.clone();
-            return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
-        }
-
-        // The entry point runs with nothing of this registry borrowed or
-        // locked: the host it reads is the leaked block, and what the
-        // block answers is the last published snapshot.
-        let host = self.host();
-        // One absolute path for the mapping and for `Loaded::digest`: a bare
-        // name is the file in the current directory on every platform, not
-        // whatever the loader's own search finds.
-        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        if let Some(verify) = self.verify.clone() {
-            return self.load_verified(path, &absolute, source, host, &verify, admitted);
-        }
-        let before = Identity::at(&absolute);
-        let opened = super::raw::open_library(&absolute, host, self.import_search, self.opener())
-            .map_err(|e| match e {
-            super::raw::OpenError::Text(reason) => LoadError::Open {
-                path: path.to_path_buf(),
-                reason,
-            },
-            #[cfg(guatiao_foreign)]
-            super::raw::OpenError::Foreign(error) => LoadError::Foreign {
-                path: path.to_path_buf(),
-                error,
-            },
-        })?;
-        let after = Identity::at(&absolute);
-        let file = LibraryFile::new(absolute, before, after);
-        self.absorb_file(path, source, opened, Some(file), None)
-    }
-
-    /// [`load_admitted`](Registry::load_admitted) under `verify`: read and
-    /// hash the file at `absolute`, skip a digest already loaded, re-probe
-    /// what a scan admitted, run the check, and map the bytes read.
-    fn load_verified(
-        &mut self,
-        path: &Path,
-        absolute: &Path,
-        source: &str,
-        host: Host,
-        verify: &Verify,
-        admitted: Option<Admitted<'_>>,
-    ) -> Result<Loading<'_>, LoadError> {
-        if self.dlopen.resolved() == Dlopen::Foreign {
-            return Err(LoadError::Unverifiable {
-                path: path.to_path_buf(),
-                reason: "verified loading maps through the platform's own loader, and this \
-                         registry opens files with the foreign loader"
-                    .to_string(),
-            });
-        }
-        let mut read = read_hashed(absolute, verify).map_err(|e| e.at(path))?;
-        if let Some(already) = self.loaded.iter().find(|l| {
-            l.verified
-                .as_ref()
-                .is_some_and(|v| v.sha256 == read.verified.sha256)
-        }) {
-            let from = already.path.clone();
-            return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
-        }
-        if let Some(admitted) = admitted {
-            let allow = verify.allows(Allowance::ChangedDeclaration);
-            match super::scan::reprobe(&read.file.bytes, admitted, allow) {
-                Reprobe::Same => {}
-                Reprobe::Changed(Ok(())) => {
-                    read.verified.allowances.push(Allowance::ChangedDeclaration);
-                }
-                Reprobe::Changed(Err(skipped)) => return Ok(Loading::Skipped(skipped)),
-                Reprobe::Refused(reason) => {
-                    return Err(LoadError::Unverifiable {
-                        path: path.to_path_buf(),
-                        reason,
-                    });
-                }
-            }
-        }
-        read.check(path, verify, Role::Library)?;
-        let ReadChecked {
-            file,
-            digest,
-            mut verified,
-        } = read;
-        let (opened, placed) =
-            super::raw::open_read(absolute, file, verify, &digest, host, self.import_search)
-                .map_err(|e| match e {
-                    MapError::Open(reason) => LoadError::Open {
-                        path: path.to_path_buf(),
-                        reason,
-                    },
-                    MapError::Unverifiable(reason) => LoadError::Unverifiable {
-                        path: path.to_path_buf(),
-                        reason,
-                    },
-                    MapError::Refused {
-                        path,
-                        sha256,
-                        reason,
-                    } => LoadError::Refused {
-                        path,
-                        sha256,
-                        reason,
-                    },
-                })?;
-        verified.copy = placed.copy;
-        verified.reused = placed.reused;
-        for allowance in placed.allowances {
-            if !verified.allowances.contains(&allowance) {
-                verified.allowances.push(allowance);
-            }
-        }
-        self.absorb_file(path, source, opened, None, Some(verified))
-    }
-
     /// Registers a library the host **links** rather than loads: its
     /// providers are compiled into the host, and `describe` is what its
     /// entry point would have called.
     ///
-    /// The same absorb as [`load_file`](Registry::load_file) — the same
+    /// The same absorb as `load_file` — the same
     /// keys, the same dedup, the same refusals, the same `Loaded` record
     /// — over a descriptor that came from this process instead of a
     /// file. `name` stands in for the path in every report (`<name>`),
@@ -1810,7 +1229,7 @@ impl Registry {
     ) -> Result<Loading<'_>, LoadError> {
         self.collect();
         let path = PathBuf::from(format!("<{name}>"));
-        if let Some(already) = self.loaded_from_path(&path) {
+        if let Some(already) = self.loaded.iter().find(|loaded| loaded.path == path) {
             let from = already.path.clone();
             return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
         }
@@ -1826,7 +1245,7 @@ impl Registry {
     /// same absorb, keys, dedup, refusals and `<name>` path.
     ///
     /// **Handing over an entry point is choosing to run it**, as naming a
-    /// file is for [`load_file`](Registry::load_file): `entry` is called
+    /// file is for `load_file`: `entry` is called
     /// with this registry's host block and answers null or a descriptor
     /// well-formed for its own `struct_size` that lives for the process --
     /// exactly what a loaded library's entry point promises, and read under
@@ -1834,7 +1253,7 @@ impl Registry {
     pub fn register_entry(&mut self, name: &str, entry: EntryFn) -> Result<Loading<'_>, LoadError> {
         self.collect();
         let path = PathBuf::from(format!("<{name}>"));
-        if let Some(already) = self.loaded_from_path(&path) {
+        if let Some(already) = self.loaded.iter().find(|loaded| loaded.path == path) {
             let from = already.path.clone();
             return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
         }
@@ -1851,20 +1270,24 @@ impl Registry {
         source: &str,
         opened: Opened,
     ) -> Result<Loading<'_>, LoadError> {
-        self.absorb_file(path, source, opened, None, None)
+        self.absorb_record(
+            path,
+            source,
+            opened,
+            #[cfg(feature = "loader")]
+            None,
+        )
     }
 
-    /// [`absorb`](Registry::absorb) for a library mapped from `file`, kept
-    /// with its record when it is loaded, and what verified loading did.
-    fn absorb_file(
+    fn absorb_record(
         &mut self,
         path: &Path,
         source: &str,
         opened: Opened,
-        file: Option<LibraryFile>,
-        verified: Option<Verified>,
+        #[cfg(feature = "loader")] file: Option<files::FileRecord>,
     ) -> Result<Loading<'_>, LoadError> {
         let (lib, mut origin) = match opened {
+            #[cfg(feature = "loader")]
             Opened::NoEntrySymbol => return Ok(Loading::Skipped(Skipped::NoEntrySymbol)),
             Opened::Declined => return Ok(Loading::Skipped(Skipped::DeclinedThisHost)),
             Opened::Rejected(Rejected::UnsupportedAbi { declared }) => {
@@ -1882,8 +1305,10 @@ impl Registry {
             id,
             version,
             meta,
+            #[cfg(feature = "loader")]
             unload,
             providers: views,
+            ..
         } = lib;
 
         // By KEY after: the same library staged at two paths is the same
@@ -1895,6 +1320,7 @@ impl Registry {
             .render(KeyFields::library(&id, &version).with_source(source));
         if let Some(already) = self.loaded.iter().find(|l| *l.key == *library_key) {
             let from = already.path.clone();
+            #[cfg(feature = "loader")]
             self.pass_over(origin);
             return Ok(Loading::Skipped(Skipped::AlreadyLoaded { from }));
         }
@@ -1908,6 +1334,7 @@ impl Registry {
         // is the host's template failing, refused before anything is
         // recorded so the registry is left exactly as it was.
         if views.is_empty() {
+            #[cfg(feature = "loader")]
             self.pass_over(origin);
             return Err(LoadError::Empty {
                 path: path.to_path_buf(),
@@ -1952,6 +1379,7 @@ impl Registry {
                     });
                 }
                 Some((_, first)) => {
+                    #[cfg(feature = "loader")]
                     self.pass_over(origin);
                     return Err(LoadError::Duplicate {
                         key,
@@ -1998,36 +1426,16 @@ impl Registry {
             providers: count,
             skipped,
             meta,
-            canonical: Registry::canonical(path),
-            origin,
             lease,
+            #[cfg(feature = "loader")]
+            origin,
+            #[cfg(feature = "loader")]
             unload,
+            #[cfg(feature = "loader")]
             file,
-            verified,
         });
         self.publish();
         Ok(Loading::Loaded(self.loaded.last().expect("just pushed")))
-    }
-
-    /// Gives up the handle of a file passed over after its entry point ran.
-    ///
-    /// A second handle to an image this registry already holds is closed:
-    /// the loader counted the open against that image, so closing is a
-    /// decrement and the image stays, and keeping it would leave `unload`
-    /// unable to unmap. Any other image keeps its mapping, since whatever
-    /// its entry point started may still address it.
-    fn pass_over(&self, origin: Origin) {
-        // Opened and not kept: the source hears of it at once.
-        if origin.is_served() {
-            let _ = origin.close();
-            return;
-        }
-        if self.loaded.iter().any(|l| l.origin.same_image(&origin)) {
-            // A failed close leaves the handle given up, which is `keep`.
-            let _ = origin.close();
-        } else {
-            origin.keep();
-        }
     }
 
     /// Takes one library out of this registry, **leaving it mapped**.
@@ -2055,72 +1463,45 @@ impl Registry {
     /// is dropped and the registry has let it go.
     pub fn retire(&mut self, key: &str) -> Result<Retired, UnloadError> {
         self.collect();
-        let taken = self.take_library(key)?;
-        if taken.origin.closes() {
-            self.leaving.push(Leaving {
-                key: taken.retired.key.clone(),
-                lease: taken.lease,
-                origin: taken.origin,
-                unload: taken.unload,
-            });
-        } else {
-            taken.origin.keep();
-        }
-        Ok(taken.retired)
+        let (providers, loaded) = self.remove_library(key)?;
+        #[cfg(feature = "loader")]
+        self.defer_close(key, loaded.origin, loaded.lease, loaded.unload);
+        #[cfg(not(feature = "loader"))]
+        drop(loaded.lease);
+        Ok(Retired {
+            key: key.to_string(),
+            id: loaded.id,
+            version: loaded.version,
+            providers,
+        })
     }
 
-    /// Closes every retired library nothing uses any more, and answers
-    /// their keys, oldest first.
-    ///
-    /// A library qualifies once no handle holds its lease. It is then
-    /// asked through its `unload` slot, and closed when it agrees; one
-    /// that refuses stays retired and mapped and is asked again next time,
-    /// and one with no slot promises nothing and stays mapped. Dropping a
-    /// handle never closes anything: the handle may be dropped while the
-    /// library's own code is on the stack.
+    /// Closes retired libraries once their leases and unload slots allow it.
+    /// Returns the keys of the libraries closed, oldest first.
     pub fn collect(&mut self) -> Vec<String> {
-        let mut closed = Vec::new();
-        let mut kept = Vec::new();
-        for leaving in core::mem::take(&mut self.leaving) {
-            // The registry's own entry is the only hold left.
-            if Arc::strong_count(&leaving.lease) > 1 {
-                kept.push(leaving);
-                continue;
-            }
-            // A served library with no slot of its own has its source's
-            // `close` as its promise; a mapped one with none promises nothing.
-            let agrees = match leaving.unload {
-                Some(ask) => super::raw::ask_unload(ask) == Status::GUATIAO_OK,
-                None => leaving.origin.is_served(),
-            };
-            if !agrees {
-                kept.push(leaving);
-                continue;
-            }
-            let Leaving {
-                key, lease, origin, ..
-            } = leaving;
-            drop(lease);
-            // A failed close leaves the handle given up, as `libloading`
-            // does; the library is gone from the registry either way.
-            let _ = origin.close();
-            closed.push(key);
+        #[cfg(feature = "loader")]
+        {
+            self.collect_files()
         }
-        self.leaving = kept;
-        closed
+        #[cfg(not(feature = "loader"))]
+        {
+            Vec::new()
+        }
     }
 
-    /// How many holds `loaded`'s lease has besides this registry's own:
-    /// its record, and the views of its providers it keeps. Asked once its
-    /// providers are unpublished, so the snapshot holds it no more.
-    pub(crate) fn holds_besides_own(&self, loaded: &Loaded) -> usize {
-        let lease = &loaded.lease;
-        let mine = self
-            .providers
-            .iter()
-            .filter(|p| p.view.hold.holds(lease))
-            .count();
-        Arc::strong_count(lease).saturating_sub(1 + mine)
+    /// Reports why a linked library cannot be unloaded.
+    ///
+    /// An unknown `key` returns [`UnloadError::NotFound`]. A registered
+    /// library returns [`UnloadError::Linked`] and can be removed with
+    /// [`retire`](Self::retire).
+    #[cfg(not(feature = "loader"))]
+    pub fn unload(&mut self, key: &str) -> Result<(), UnloadError> {
+        let key = key.to_string();
+        Err(if self.library(&key).is_some() {
+            UnloadError::Linked { key }
+        } else {
+            UnloadError::NotFound { key }
+        })
     }
 
     /// The record one library key answers to.
@@ -2134,7 +1515,7 @@ impl Registry {
 
     /// Removes a library and hands back its record, its mapping and its
     /// lease. Whoever calls decides what becomes of them.
-    pub(crate) fn take_library(&mut self, key: &str) -> Result<Taken, UnloadError> {
+    fn remove_library(&mut self, key: &str) -> Result<(usize, Loaded), UnloadError> {
         let at = self
             .loaded
             .iter()
@@ -2144,7 +1525,7 @@ impl Registry {
             })?;
         let one = self.loaded.remove(at);
 
-        // By path, which is what `absorb` recorded on every provider it
+        // By path, which is what `absorb_record` recorded on every provider it
         // took from this library and is unique per registered library.
         let before = self.providers.len();
         self.providers.retain(|p| p.from != one.path);
@@ -2159,17 +1540,7 @@ impl Registry {
             .collect();
         self.publish();
 
-        Ok(Taken {
-            retired: Retired {
-                key: key.to_string(),
-                id: one.id,
-                version: one.version,
-                providers,
-            },
-            origin: one.origin,
-            lease: one.lease,
-            unload: one.unload,
-        })
+        Ok((providers, one))
     }
 
     /// Every provider that speaks one kind, best first: `(priority DESC,
@@ -2293,9 +1664,9 @@ impl Registry {
         &self.loaded
     }
 
-    /// The library that offered `provider`: its key, version and
-    /// [`digest`](Loaded::digest). `None` for a provider this registry
-    /// does not hold.
+    /// The library that offered `provider`: its key, version and, for a
+    /// loaded file, digest. `None` for a provider this registry does not
+    /// hold.
     pub fn library_of(&self, provider: &Provider) -> Option<&Loaded> {
         // By lease, the one identity a library has that no path or loader
         // can share with another.
@@ -2313,38 +1684,8 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::raw::Hold;
+    use crate::library::raw::{Hold, Origin};
     use core::ffi::c_void;
-
-    #[test]
-    fn a_file_that_could_not_be_examined_at_load_has_no_digest_but_a_reason() {
-        let unseen = || std::io::Error::other("permission denied");
-        let same = Identity {
-            volume: 1,
-            index: 2,
-            size: 3,
-            modified: (4, 5),
-        };
-        for (before, after, why) in [
-            (
-                Err(unseen()),
-                Ok(same),
-                "the file could not be examined when it loaded: permission denied",
-            ),
-            (
-                Ok(same),
-                Ok(Identity { size: 9, ..same }),
-                "the file changed while it was being loaded",
-            ),
-        ] {
-            let file = LibraryFile::new(PathBuf::from("unused"), before, after);
-            let refused = file.digest().expect_err("nothing to vouch for");
-            assert_eq!(
-                refused.to_string(),
-                format!("no digest can be vouched for: {why}")
-            );
-        }
-    }
 
     fn provider(id: &str, version: Option<&str>) -> ProviderView {
         ProviderView {
@@ -2384,6 +1725,7 @@ mod tests {
     fn a_skip_reads_as_a_clause_after_the_file_name() {
         let from = PathBuf::from("first.so");
         let cases = [
+            #[cfg(feature = "loader")]
             (Skipped::NoEntrySymbol, "not a guatiao library".to_string()),
             (Skipped::DeclinedThisHost, "declined this host".to_string()),
             (
@@ -2397,6 +1739,7 @@ mod tests {
                 },
                 "its provider `acme_hello` is already registered by first.so".to_string(),
             ),
+            #[cfg(feature = "loader")]
             (
                 Skipped::NotExaminable,
                 "could not be read as a library file".to_string(),
@@ -2408,6 +1751,7 @@ mod tests {
                     crate::library::desc::ABI_VERSION
                 ),
             ),
+            #[cfg(feature = "loader")]
             (
                 Skipped::Filtered {
                     by: "kind=greeter".to_string(),
@@ -2430,6 +1774,7 @@ mod tests {
         let mut r = registry();
         let p = Path::new("a.so");
 
+        #[cfg(feature = "loader")]
         assert_eq!(
             r.absorb(p, "", Opened::NoEntrySymbol).unwrap().skipped(),
             Some(&Skipped::NoEntrySymbol)

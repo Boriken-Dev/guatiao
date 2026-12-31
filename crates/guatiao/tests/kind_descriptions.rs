@@ -8,11 +8,12 @@
 //! that is not a description. Each case is a library this binary links,
 //! written by hand as a C library would write it.
 
-#![cfg(feature = "load")]
+#![cfg(feature = "registry")]
 
 use std::sync::OnceLock;
 
 use guatiao::exports::kind::guatiao_kind_document_read;
+#[cfg(feature = "loader")]
 use guatiao::exports::library::{
     guatiao_registry_free, guatiao_registry_kind_descriptions, guatiao_registry_new,
     guatiao_registry_register_entry,
@@ -21,7 +22,9 @@ use guatiao::library::kind::KindDescription;
 use guatiao::library::{HostInfo, Kinds, LibraryInfo, ProviderInfo, Providers, Registry};
 use guatiao::value::status::Status;
 use guatiao::value::types::{MaybeNull, Str};
-use guatiao::{Alloc, List, Map, TryAsRef, Value};
+use guatiao::{Alloc, TryAsRef, Value};
+#[cfg(feature = "loader")]
+use guatiao::{List, Map};
 
 /// The greeter kinds, as the kind crate commits them.
 const COMMITTED: &str =
@@ -172,6 +175,7 @@ fn a_c_caller_reads_a_document_from_its_text() {
     assert_eq!(status, Status::GUATIAO_ERR_BAD_VALUE);
 }
 
+#[cfg(feature = "loader")]
 #[test]
 fn a_c_host_reads_the_document_or_absent_and_each_refusal_has_its_status() {
     let alloc = Alloc::rust().as_raw();

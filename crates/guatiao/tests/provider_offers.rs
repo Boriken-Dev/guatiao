@@ -7,7 +7,7 @@
 //! before the provider is asked, and a panic in an instance's `Drop`
 //! stopped at the boundary.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicI64, AtomicUsize, Ordering};

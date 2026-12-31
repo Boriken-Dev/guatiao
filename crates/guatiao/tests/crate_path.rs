@@ -9,7 +9,7 @@
 //! re-rooted expansion compiles and runs; that nothing in it is still
 //! rooted at `::guatiao` is asserted on the tokens, in `guatiao-derive`.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 /// What a kind crate does: re-export the crate its macros expand against.
 mod kinds {

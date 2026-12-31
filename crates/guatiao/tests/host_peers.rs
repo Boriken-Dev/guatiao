@@ -6,7 +6,7 @@
 //! their providers through its host, under the host's scope, and a registry
 //! that is gone answers nothing.
 
-#![cfg(feature = "load")]
+#![cfg(feature = "registry")]
 
 use guatiao::Status;
 use guatiao::library::kind::{LibraryParts, ProviderParts};

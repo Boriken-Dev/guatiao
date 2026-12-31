@@ -5,7 +5,7 @@
 //! `#[derive(Provider)]` and `guatiao::providers!`, in one process: the
 //! descriptor a derived type builds, and the library a line names.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 extern crate alloc;
 
 use guatiao::library::kind::{ProviderDecl, ProviderParts};

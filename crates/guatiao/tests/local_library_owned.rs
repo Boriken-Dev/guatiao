@@ -6,7 +6,7 @@
 //! kept while it is registered or a handle into it lives, freed after.
 //! Counted through an allocator the parts' schema and meta are built in.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 extern crate alloc;
 
 use core::ffi::c_void;

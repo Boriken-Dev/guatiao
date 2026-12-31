@@ -6,7 +6,7 @@
 //! the registry's copy, and what the library's descriptor named outlives
 //! the registry's own record for as long as the handle does.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 use core::ffi::c_void;
 

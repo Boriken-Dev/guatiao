@@ -6,7 +6,7 @@
 //! package and its type, read through `::core::env!`, so a crate's own
 //! `env!` in scope cannot change it.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 use greeter_kind::Counter;
 use guatiao::Alloc;

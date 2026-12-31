@@ -5,7 +5,7 @@
 //! What the macros write names every item it uses by its path: a kind, its
 //! values and its provider in a module with no prelude, which is stricter
 //! than the one a `no_std` crate has.
-#![cfg(all(feature = "derive", feature = "provider"))]
+#![cfg(all(feature = "registry", feature = "provider"))]
 
 #[no_implicit_prelude]
 mod bare {

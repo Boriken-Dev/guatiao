@@ -6,10 +6,9 @@
 //! providers serving those kinds, and an answer about any other is the
 //! answer about a provider that does not exist.
 
-#![cfg(feature = "load")]
+#![cfg(feature = "registry")]
 
-use core::ffi::c_void;
-
+#[cfg(feature = "loader")]
 use guatiao::exports::library::{
     guatiao_registry_free, guatiao_registry_host, guatiao_registry_host_scoped,
     guatiao_registry_new, guatiao_registry_scope_source,
@@ -200,6 +199,7 @@ fn a_scoped_host_follows_the_registry_and_is_gone_with_it() {
     assert_eq!(host.get("plain_p").err(), Some(Status::GUATIAO_ERR_GONE));
 }
 
+#[cfg(feature = "loader")]
 #[test]
 fn the_c_surface_hands_out_the_same_scoped_hosts() {
     // SAFETY: literal text and the default allocator.
@@ -239,9 +239,9 @@ fn the_c_surface_hands_out_the_same_scoped_hosts() {
     assert_eq!(status, Status::GUATIAO_ERR_NULL);
     // SAFETY: the handle is live and nothing else uses it.
     unsafe { guatiao_registry_free(reg) };
-    let _ = core::ptr::null::<c_void>();
 }
 
+#[cfg(feature = "loader")]
 #[test]
 fn an_unknown_source_cannot_be_scoped() {
     let mut registry = Registry::new("scoped", "1.0");

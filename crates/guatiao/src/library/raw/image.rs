@@ -810,11 +810,12 @@ unsafe fn check_table(
 /// [`close`](Origin::close) is the one path to the loader's close, taken
 /// by `unload` and for a skipped file that is a second handle to an image
 /// the registry already holds.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug)]
 pub(crate) enum Origin {
     /// A file this registry mapped and can close, and the loader's handle
     /// for its image: two opens of one image answer the same handle.
+    #[cfg(feature = "loader")]
     Mapped {
         library: core::mem::ManuallyDrop<libloading::Library>,
         image: usize,
@@ -826,15 +827,17 @@ pub(crate) enum Origin {
     /// and the descriptor's parts when the registry owns them.
     Linked(Option<Box<crate::library::kind::LibraryParts>>),
     /// A library a source opened: closing it tells the source.
+    #[cfg(feature = "loader")]
     Served(super::source::Served),
     /// A file the foreign loader opened (`static-dlopen`).
     #[cfg(guatiao_foreign)]
     Foreign(crate::library::foreign::Library),
 }
 
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 impl Origin {
     /// A mapping this registry holds.
+    #[cfg(feature = "loader")]
     pub(crate) fn mapped(library: libloading::Library, hold: super::verify::Hold) -> Origin {
         let (library, image) = image_of(library);
         Origin::Mapped {
@@ -845,6 +848,7 @@ impl Origin {
     }
 
     /// Whether there is a mapping to close at all.
+    #[cfg(feature = "loader")]
     pub(crate) fn is_mapped(&self) -> bool {
         #[cfg(guatiao_foreign)]
         if matches!(self, Origin::Foreign(_)) {
@@ -854,12 +858,14 @@ impl Origin {
     }
 
     /// Whether a source served it, and is told when it closes.
+    #[cfg(feature = "loader")]
     pub(crate) fn is_served(&self) -> bool {
         matches!(self, Origin::Served(_))
     }
 
     /// Whether the registry closes it once nothing uses it: a mapping, or
     /// a library a source served. A linked library is let go at its retire.
+    #[cfg(feature = "loader")]
     pub(crate) fn closes(&self) -> bool {
         self.is_mapped() || self.is_served()
     }
@@ -868,7 +874,9 @@ impl Origin {
     pub(crate) fn take_parts(&mut self) -> Option<Box<crate::library::kind::LibraryParts>> {
         match self {
             Origin::Linked(parts) => parts.take(),
+            #[cfg(feature = "loader")]
             Origin::Served(served) => served.parts.take(),
+            #[cfg(feature = "loader")]
             Origin::Mapped { .. } => None,
             #[cfg(guatiao_foreign)]
             Origin::Foreign(_) => None,
@@ -878,6 +886,7 @@ impl Origin {
     /// Whether both are handles to one image: a second open the loader
     /// counted against a mapping already held, as a hard link to a loaded
     /// file is on Linux.
+    #[cfg(feature = "loader")]
     pub(crate) fn same_image(&self, other: &Origin) -> bool {
         #[cfg(guatiao_foreign)]
         if let (Origin::Foreign(a), Origin::Foreign(b)) = (self, other) {
@@ -889,13 +898,9 @@ impl Origin {
         )
     }
 
-    /// Gives up the handle and leaves the mapping in place, so every
-    /// image address the library already handed out stays valid. What
-    /// dropping it does too; spelled out where that is the point.
-    pub(crate) fn keep(self) {}
-
     /// Closes the mapping, or tells the source its library is closed. A
     /// close error leaves the handle given up, as `libloading` does.
+    #[cfg(feature = "loader")]
     pub(crate) fn close(self) -> Result<(), String> {
         match self {
             // The hold goes after the close: the file stays as checked
@@ -937,10 +942,11 @@ fn image_of(library: libloading::Library) -> (libloading::Library, usize) {
 
 /// What opening one file came to. Four outcomes, because the registry
 /// reports each differently and a caller acts on each differently.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug)]
 pub(crate) enum Opened {
     /// It mapped, and exports no entry symbol: not a library.
+    #[cfg(feature = "loader")]
     NoEntrySymbol,
     /// Its entry point answered null: a library with nothing for this
     /// host.
@@ -1240,7 +1246,7 @@ pub(super) fn loader_words(e: &libloading::Error) -> String {
 
 /// What a library the host LINKS came to: its describe function's answer,
 /// read the way a loaded library's entry answer is read.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 pub(crate) fn open_local(described: Option<LocalLibrary<'_>>) -> Opened {
     let Some(described) = described else {
         return Opened::Declined;
@@ -1266,7 +1272,7 @@ pub(crate) fn open_local(described: Option<LocalLibrary<'_>>) -> Opened {
 
 /// What a library the host LINKS and that speaks C came to: its entry
 /// point's answer, read exactly as a loaded library's is.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 pub(crate) fn open_entry(entry: EntryFn, host: Host) -> Opened {
     // SAFETY: handing over an entry point is choosing to run it, as naming
     // a file is; its answer is null or a descriptor read under
@@ -1405,12 +1411,12 @@ impl crate::library::registry::Registry {
             self.publish_without(None);
             return Err(why);
         }
-        let taken = self.take_library(key)?;
-        drop(taken.lease);
-        taken.origin.close().map_err(|e| UnloadError::Close {
-            key: key.to_string(),
-            reason: e.to_string(),
-        })
+        self.take_for_close(key)?
+            .close()
+            .map_err(|e| UnloadError::Close {
+                key: key.to_string(),
+                reason: e.to_string(),
+            })
     }
 }
 

@@ -685,7 +685,7 @@ impl Registry {
         &self,
         path: &Path,
         verify: &super::Verify,
-    ) -> Result<super::registry::ReadChecked, SourceError> {
+    ) -> Result<super::registry::files::ReadChecked, SourceError> {
         self.read_checked(path, verify, Role::Source)
             .map_err(|e| match e {
                 LoadError::Refused {

@@ -9,7 +9,7 @@
 //! too; and one that implements neither `<Kind>Offers` nor `<Kind>Wrapper`
 //! is refused in words.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 extern crate alloc;
 

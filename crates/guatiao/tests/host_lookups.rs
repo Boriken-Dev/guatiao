@@ -9,7 +9,7 @@
 //! allocation no larger: the host's answers read every field this build
 //! knows and form no reference past them.
 
-#![cfg(feature = "load")]
+#![cfg(feature = "registry")]
 
 use guatiao::library::{
     HostInfo, KindTables, Kinds, LibraryInfo, ProviderInfo, Providers, Registry,

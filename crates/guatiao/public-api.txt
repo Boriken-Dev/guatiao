@@ -1773,18 +1773,15 @@ pub fn guatiao::library::registry::Registry::all_ranked(&self) -> impl core::ite
 pub fn guatiao::library::registry::Registry::available(&self, &str) -> impl core::iter::traits::iterator::Iterator<Item = &guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::best(&self, &str) -> core::option::Option<&guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::collect(&mut self) -> alloc::vec::Vec<alloc::string::String>
-pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
 pub fn guatiao::library::registry::Registry::host(&mut self) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_id(&self) -> &str
 pub fn guatiao::library::registry::Registry::host_scoped(&mut self, &[&str]) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_version(&self) -> &str
-pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
 pub fn guatiao::library::registry::Registry::key_template(&self) -> &guatiao::library::key::KeyTemplate
 pub fn guatiao::library::registry::Registry::keyed_by(&mut self, &str) -> core::result::Result<(), guatiao::library::key::KeyError>
 pub fn guatiao::library::registry::Registry::libraries_keyed_by(&mut self, &str) -> core::result::Result<(), guatiao::library::key::KeyError>
 pub fn guatiao::library::registry::Registry::library_key_template(&self) -> &guatiao::library::key::KeyTemplate
 pub fn guatiao::library::registry::Registry::library_of(&self, &guatiao::library::registry::Provider) -> core::option::Option<&guatiao::library::registry::Loaded>
-pub fn guatiao::library::registry::Registry::load_file(&mut self, &std::path::Path) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::loaded(&self) -> &[guatiao::library::registry::Loaded]
 pub fn guatiao::library::registry::Registry::mismatches<K: ?core::marker::Sized + guatiao::library::kind::Kind>(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&guatiao::library::registry::Provider, guatiao::library::kind::KindMismatch)> + '_
 pub fn guatiao::library::registry::Registry::new(&str, &str) -> guatiao::library::registry::Registry
@@ -1798,12 +1795,7 @@ pub fn guatiao::library::registry::Registry::register_entry(&mut self, &str, gua
 pub fn guatiao::library::registry::Registry::register_local<'a, L: core::convert::Into<guatiao::library::raw::LocalLibrary<'a>>>(&mut self, &str, impl core::ops::function::FnOnce(guatiao::library::raw::Host) -> core::option::Option<L>) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::remove_peer(&self, &guatiao::library::registry::Registry) -> bool
 pub fn guatiao::library::registry::Registry::retire(&mut self, &str) -> core::result::Result<guatiao::library::registry::Retired, guatiao::library::registry::UnloadError>
-pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
-pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
-pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
 pub fn guatiao::library::registry::Registry::set_priority(&mut self, &str, i32)
-pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
-pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 pub fn guatiao::library::registry::Registry::why_not(&self, &str) -> core::option::Option<guatiao::library::registry::WhyNot<'_>>
 pub fn guatiao::library::registry::Registry::with_alloc(&str, &str, core::option::Option<guatiao::value::alloc::Alloc>) -> guatiao::library::registry::Registry
 impl guatiao::library::registry::Registry
@@ -1815,6 +1807,15 @@ pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&st
 pub fn guatiao::library::registry::Registry::source_file_settings(&self, &std::path::Path) -> core::result::Result<guatiao::value::value::Value, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
+impl guatiao::library::registry::Registry
+pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
+pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
+pub fn guatiao::library::registry::Registry::load_file(&mut self, &std::path::Path) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
+pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
+pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
+pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
+pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
+pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 impl guatiao::library::registry::Registry
 pub fn guatiao::library::registry::Registry::unload(&mut self, &str) -> core::result::Result<(), guatiao::library::registry::UnloadError>
 pub unsafe fn guatiao::library::registry::Registry::unload_unchecked(&mut self, &str) -> core::result::Result<(), guatiao::library::registry::UnloadError>
@@ -3090,18 +3091,15 @@ pub fn guatiao::library::registry::Registry::all_ranked(&self) -> impl core::ite
 pub fn guatiao::library::registry::Registry::available(&self, &str) -> impl core::iter::traits::iterator::Iterator<Item = &guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::best(&self, &str) -> core::option::Option<&guatiao::library::registry::Provider>
 pub fn guatiao::library::registry::Registry::collect(&mut self) -> alloc::vec::Vec<alloc::string::String>
-pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
 pub fn guatiao::library::registry::Registry::host(&mut self) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_id(&self) -> &str
 pub fn guatiao::library::registry::Registry::host_scoped(&mut self, &[&str]) -> guatiao::library::raw::Host
 pub fn guatiao::library::registry::Registry::host_version(&self) -> &str
-pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
 pub fn guatiao::library::registry::Registry::key_template(&self) -> &guatiao::library::key::KeyTemplate
 pub fn guatiao::library::registry::Registry::keyed_by(&mut self, &str) -> core::result::Result<(), guatiao::library::key::KeyError>
 pub fn guatiao::library::registry::Registry::libraries_keyed_by(&mut self, &str) -> core::result::Result<(), guatiao::library::key::KeyError>
 pub fn guatiao::library::registry::Registry::library_key_template(&self) -> &guatiao::library::key::KeyTemplate
 pub fn guatiao::library::registry::Registry::library_of(&self, &guatiao::library::registry::Provider) -> core::option::Option<&guatiao::library::registry::Loaded>
-pub fn guatiao::library::registry::Registry::load_file(&mut self, &std::path::Path) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::loaded(&self) -> &[guatiao::library::registry::Loaded]
 pub fn guatiao::library::registry::Registry::mismatches<K: ?core::marker::Sized + guatiao::library::kind::Kind>(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&guatiao::library::registry::Provider, guatiao::library::kind::KindMismatch)> + '_
 pub fn guatiao::library::registry::Registry::new(&str, &str) -> guatiao::library::registry::Registry
@@ -3115,12 +3113,7 @@ pub fn guatiao::library::registry::Registry::register_entry(&mut self, &str, gua
 pub fn guatiao::library::registry::Registry::register_local<'a, L: core::convert::Into<guatiao::library::raw::LocalLibrary<'a>>>(&mut self, &str, impl core::ops::function::FnOnce(guatiao::library::raw::Host) -> core::option::Option<L>) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
 pub fn guatiao::library::registry::Registry::remove_peer(&self, &guatiao::library::registry::Registry) -> bool
 pub fn guatiao::library::registry::Registry::retire(&mut self, &str) -> core::result::Result<guatiao::library::registry::Retired, guatiao::library::registry::UnloadError>
-pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
-pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
-pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
 pub fn guatiao::library::registry::Registry::set_priority(&mut self, &str, i32)
-pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
-pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 pub fn guatiao::library::registry::Registry::why_not(&self, &str) -> core::option::Option<guatiao::library::registry::WhyNot<'_>>
 pub fn guatiao::library::registry::Registry::with_alloc(&str, &str, core::option::Option<guatiao::value::alloc::Alloc>) -> guatiao::library::registry::Registry
 impl guatiao::library::registry::Registry
@@ -3132,6 +3125,15 @@ pub fn guatiao::library::registry::Registry::scope_source(&mut self, &str, &[&st
 pub fn guatiao::library::registry::Registry::source_file_settings(&self, &std::path::Path) -> core::result::Result<guatiao::value::value::Value, guatiao::library::source::SourceError>
 pub fn guatiao::library::registry::Registry::sources(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn guatiao::library::registry::Registry::watch_dir(&mut self, &std::path::Path, guatiao::library::scan::ScanRules) -> core::result::Result<(), guatiao::library::source::SourceError>
+impl guatiao::library::registry::Registry
+pub fn guatiao::library::registry::Registry::dlopen(&self) -> guatiao::library::registry::Dlopen
+pub fn guatiao::library::registry::Registry::import_search(&self) -> guatiao::library::registry::ImportSearch
+pub fn guatiao::library::registry::Registry::load_file(&mut self, &std::path::Path) -> core::result::Result<guatiao::library::registry::Loading<'_>, guatiao::library::registry::LoadError>
+pub fn guatiao::library::registry::Registry::set_dlopen(&mut self, guatiao::library::registry::Dlopen)
+pub fn guatiao::library::registry::Registry::set_foreign_settings(&mut self, guatiao::library::foreign::Settings)
+pub fn guatiao::library::registry::Registry::set_import_search(&mut self, guatiao::library::registry::ImportSearch)
+pub fn guatiao::library::registry::Registry::set_verify(&mut self, core::option::Option<guatiao::library::verify::Verify>) -> core::result::Result<(), guatiao::library::verify::Unsupported>
+pub fn guatiao::library::registry::Registry::verifies(&self) -> bool
 impl guatiao::library::registry::Registry
 pub fn guatiao::library::registry::Registry::unload(&mut self, &str) -> core::result::Result<(), guatiao::library::registry::UnloadError>
 pub unsafe fn guatiao::library::registry::Registry::unload_unchecked(&mut self, &str) -> core::result::Result<(), guatiao::library::registry::UnloadError>

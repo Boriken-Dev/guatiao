@@ -96,10 +96,11 @@ extern crate alloc;
 // A `//` comment, never a `///`: see `merge` below.
 
 // A browser has no files to map and no symbols to look up: the loader
-// means nothing there, and turning it on is a mistake worth a clear error
-// rather than a link failure deep inside `libloading`.
+// needs a native target.
 #[cfg(all(feature = "loader", target_family = "wasm"))]
-compile_error!("the `load` feature maps libraries from files, which a wasm target cannot do");
+compile_error!(
+    "the `loader` feature maps libraries from files, which a wasm target cannot do. Use `registry` for linked libraries"
+);
 
 pub mod value;
 

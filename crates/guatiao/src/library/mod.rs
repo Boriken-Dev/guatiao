@@ -19,6 +19,13 @@
 //! credential store and a greeter without knowing anything about any of
 //! them.
 //!
+//! # Registering linked libraries
+//!
+//! The `registry` feature lets a host register linked libraries, rank and
+//! look up their providers, and retire them. It works on WebAssembly and
+//! adds no dependencies. The `loader` feature adds native file loading,
+//! scans, verified loading, sources and refresh, and the C registry exports.
+//!
 //! # Nothing here is a registry a library writes into
 //!
 //! The library is **asked** and answers. [`Registry`] is a value the host
@@ -86,10 +93,8 @@ pub mod notices;
 // macros, the host block. Listed in `tests/forbid_unsafe_per_module.rs`
 // with `kind/`'s files. A `//` comment, never a `///`.
 pub mod raw;
-// Loading is behind the `load` feature, so a library AUTHOR — who needs
-// the descriptors and the macro and never loads anything — builds with
-// no dependency at all. A `//` comment, never a `///`.
-#[cfg(feature = "loader")]
+// The registry of linked providers is independent of the file loader.
+#[cfg(feature = "registry")]
 pub mod registry;
 // Native libraries in a statically linked Linux host: the system's own
 // `ld.so` and C library, started inside the process (`static-dlopen`).
@@ -139,9 +144,10 @@ pub use raw::{
     typed_source_entry,
 };
 #[cfg(feature = "loader")]
+pub use registry::{Dlopen, ImportSearch};
+#[cfg(feature = "registry")]
 pub use registry::{
-    Dlopen, ImportSearch, LoadError, Loaded, Loading, Provider, Registry, Retired, Skipped,
-    UnloadError, WhyNot,
+    LoadError, Loaded, Loading, Provider, Registry, Retired, Skipped, UnloadError, WhyNot,
 };
 #[cfg(feature = "loader")]
 pub use scan::{

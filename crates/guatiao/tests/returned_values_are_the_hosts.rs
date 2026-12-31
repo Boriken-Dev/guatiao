@@ -7,7 +7,7 @@
 //! the original freed, so the host holds nothing of the provider's once
 //! the call returns. Counted through the provider's allocator.
 
-#![cfg(all(feature = "provider", feature = "load"))]
+#![cfg(all(feature = "provider", feature = "registry"))]
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicIsize, Ordering};

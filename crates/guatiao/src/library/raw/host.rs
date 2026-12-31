@@ -415,7 +415,7 @@ fn addressable<T>(raw: *const T) -> bool {
 /// **Leaked once per registry, never freed.** That is what lets a library
 /// keep the pointer; the registry itself may go, and the block then
 /// answers [`Status::GUATIAO_ERR_GONE`].
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug)]
 pub(crate) struct HostBlock {
     info: HostInfo<'static>,
@@ -434,7 +434,7 @@ pub(crate) struct HostBlock {
 
 /// What the registry publishes for its services to read: the providers
 /// it holds, already in its order, with each descriptor's address.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug, Default)]
 pub(crate) struct Snapshot {
     /// In `(priority DESC, key ASC)` order.
@@ -448,7 +448,7 @@ pub(crate) struct Snapshot {
 
 /// One provider as the services see it: the kinds it serves, and which
 /// descriptor of which of the snapshot's leases is its own.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug)]
 pub(crate) struct SnapshotEntry {
     pub(crate) kinds: Vec<String>,
@@ -458,7 +458,7 @@ pub(crate) struct SnapshotEntry {
     pub(crate) at: usize,
 }
 
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 impl Snapshot {
     /// The descriptor handed to a library that asks for `entry`, valid
     /// while this snapshot, or a pin, holds its lease.
@@ -485,19 +485,19 @@ impl Snapshot {
 // behind a lock, or reading it from several threads, is the ordinary
 // shape, and without these it could not. Declared here rather than
 // beside the types because this is the file allowed to say `unsafe`.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe impl Send for crate::library::registry::Registry {}
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe impl Sync for crate::library::registry::Registry {}
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe impl Send for crate::library::registry::Provider {}
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe impl Sync for crate::library::registry::Provider {}
 
 /// The state a registry shares with the block it leaked. The registry
 /// holds the `Arc`; the block holds a `Weak`, so dropping the registry is
 /// what makes every later lookup answer `GONE`.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     pub(crate) snapshot: std::sync::RwLock<Snapshot>,
@@ -507,10 +507,11 @@ pub(crate) struct Shared {
     peers: std::sync::RwLock<Vec<alloc::sync::Weak<Shared>>>,
     /// The registry's verified loading, which a library's `read_file`
     /// goes through: set with the registry's own.
+    #[cfg(feature = "loader")]
     pub(crate) verify: std::sync::RwLock<Option<crate::library::Verify>>,
 }
 
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 impl Shared {
     /// Adds `peer` to the registries this one answers for. A registry is
     /// never its own peer, and one is added once.
@@ -578,7 +579,7 @@ pub(crate) unsafe fn view_of_owned(text: &str) -> Str<'static> {
 /// The descriptor's text points into the block's own strings, and the
 /// services' `ctx` is the block itself, so nothing here borrows from the
 /// registry.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 pub(crate) fn leak_host_block(
     id: &str,
     version: &str,
@@ -613,7 +614,10 @@ pub(crate) fn leak_host_block(
             list_pinned: Some(services_list_pinned),
             pin: Some(services_pin),
             unpin: Some(services_unpin),
+            #[cfg(feature = "loader")]
             read_file: Some(services_read_file),
+            #[cfg(not(feature = "loader"))]
+            read_file: None,
         },
         id,
         version,
@@ -631,7 +635,7 @@ pub(crate) fn leak_host_block(
     }
 }
 
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 impl HostBlock {
     /// The descriptor a library is handed.
     pub(crate) fn host(&'static self) -> Host {
@@ -644,7 +648,7 @@ impl HostBlock {
 /// # Safety
 ///
 /// `ctx` is null or the `ctx` this crate wrote into a block it leaked.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe fn block_of<'a>(ctx: *mut c_void) -> Option<&'a HostBlock> {
     // SAFETY: the caller's contract; the block is never freed.
     unsafe { ctx.cast::<HostBlock>().as_ref() }
@@ -656,7 +660,7 @@ unsafe fn block_of<'a>(ctx: *mut c_void) -> Option<&'a HostBlock> {
 ///
 /// `ctx` is a leaked block's, `key` is readable for the call, `out` is
 /// null or writable.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_get(
     ctx: *mut c_void,
     key: Str,
@@ -671,7 +675,7 @@ unsafe extern "C" fn services_get(
 /// # Safety
 ///
 /// As [`services_get`].
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_get_pinned(
     ctx: *mut c_void,
     key: Str,
@@ -684,7 +688,7 @@ unsafe extern "C" fn services_get_pinned(
 /// # Safety
 ///
 /// As [`services_get`].
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe fn get_one(
     ctx: *mut c_void,
     key: Str,
@@ -753,7 +757,7 @@ unsafe fn get_one(
 ///
 /// `ctx` is a leaked block's, `kind` is readable, `out` addresses `cap`
 /// writable slots (or is null with `cap` zero), `total` is writable.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_list(
     ctx: *mut c_void,
     kind: Str,
@@ -770,7 +774,7 @@ unsafe extern "C" fn services_list(
 /// # Safety
 ///
 /// As [`services_list`].
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_list_pinned(
     ctx: *mut c_void,
     kind: Str,
@@ -785,7 +789,7 @@ unsafe extern "C" fn services_list_pinned(
 /// # Safety
 ///
 /// As [`services_list`].
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe fn list_all(
     ctx: *mut c_void,
     kind: Str,
@@ -857,7 +861,7 @@ unsafe fn list_all(
 ///
 /// `desc` came pinned from this block's `get_pinned` or `list_pinned`,
 /// and the caller holds a pin on it.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_pin(_ctx: *mut c_void, desc: *const ProviderInfo) {
     crate::exports::guard_with((), || {
         if !desc.is_null() {
@@ -872,7 +876,7 @@ unsafe extern "C" fn services_pin(_ctx: *mut c_void, desc: *const ProviderInfo) 
 /// # Safety
 ///
 /// As [`services_pin`]; the hold given back is the caller's.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_unpin(_ctx: *mut c_void, desc: *const ProviderInfo) {
     crate::exports::guard_with((), || {
         if !desc.is_null() {
@@ -887,7 +891,7 @@ unsafe extern "C" fn services_unpin(_ctx: *mut c_void, desc: *const ProviderInfo
 /// # Safety
 ///
 /// `ctx` is a leaked block's.
-#[cfg(feature = "loader")]
+#[cfg(feature = "registry")]
 unsafe extern "C" fn services_alloc(ctx: *mut c_void) -> *const crate::value::alloc::Allocator {
     crate::exports::guard_with(core::ptr::null(), || {
         // SAFETY: the caller's contract.

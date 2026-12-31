@@ -11,12 +11,17 @@
 //! Whether the mapping is genuinely gone after an unload is measured in
 //! `library_unmaps.rs`, which needs a process of its own.
 
-// The libraries are dev-dependencies, which a musl build of the tests does not have.
-#![cfg(all(feature = "load", not(target_env = "musl")))]
+// The tests that map a file also need `loader` and the example libraries, which are
+// dev-dependencies a musl build of the tests does not have.
+#![cfg(feature = "registry")]
 
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 use std::path::PathBuf;
 
-use guatiao::library::{LibraryInfo, Registry, Skipped, UnloadError};
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
+use guatiao::library::Skipped;
+use guatiao::library::{LibraryInfo, Registry, UnloadError};
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 use guatiao::value::status::Status;
 
 /// One load at a time across this binary's tests.
@@ -24,6 +29,7 @@ use guatiao::value::status::Status;
 /// These map and unmap the same file. A test unloading it while another
 /// is calling through a table it took from the same mapping would be
 /// reading freed code.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static LOADS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOADS
@@ -31,18 +37,21 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[path = "../../../testing/artifacts.rs"]
 mod artifacts;
 
 /// Where cargo put the example library. As `library_load.rs` finds it:
 /// from this binary's own path, because an integration test gets no
 /// `OUT_DIR` and the example is a dev-dependency already built beside us.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 fn library_path() -> PathBuf {
     artifacts::library("hello_library").expect("hello_library is built")
 }
 
 /// Retiring takes the library's providers with it, and the key is free
 /// again.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn retiring_takes_the_providers_and_frees_the_key() {
     let _one = one_at_a_time();
@@ -87,6 +96,7 @@ fn retiring_takes_the_providers_and_frees_the_key() {
 
 /// Only the retired library's providers leave; a second library keeps
 /// its own, and the key map still answers for them.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn retiring_one_library_leaves_the_others() {
     let _one = one_at_a_time();
@@ -110,6 +120,7 @@ fn retiring_one_library_leaves_the_others() {
 }
 
 /// An unknown key is `NotFound`, and nothing moves.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn retiring_an_unknown_key_changes_nothing() {
     let _one = one_at_a_time();
@@ -130,7 +141,6 @@ fn retiring_an_unknown_key_changes_nothing() {
 /// unmap, and retiring never unmaps anything.
 #[test]
 fn a_linked_library_retires() {
-    let _one = one_at_a_time();
     let mut registry = Registry::new("retire-tests", "1.0");
     registry
         .register_entry("cli", entry)
@@ -142,6 +152,7 @@ fn a_linked_library_retires() {
     let retired = registry.retire("linked_library").expect("it is loaded");
     assert_eq!(retired.providers, 1);
     assert!(registry.provider("linked_greeter").is_none());
+    assert!(registry.collect().is_empty());
 
     // And the name is free again, as a file's path would be.
     assert!(
@@ -155,6 +166,7 @@ fn a_linked_library_retires() {
 
 /// Retiring through the C surface answers the same, and an unknown key is
 /// `GUATIAO_ERR_NOT_FOUND`.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn the_c_surface_retires() {
     use guatiao::value::types::Str;
@@ -206,6 +218,7 @@ fn the_c_surface_retires() {
 }
 
 /// A library the host loaded twice under two keys, and retiring one.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn a_second_registration_of_the_same_file_is_still_skipped_until_it_retires() {
     let _one = one_at_a_time();
@@ -236,6 +249,7 @@ fn a_second_registration_of_the_same_file_is_still_skipped_until_it_retires() {
 
 /// The library says no while anything it allocated is still out, and yes
 /// once it is gone. Its `unload` slot is the only side that can know.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn a_library_with_values_outstanding_refuses_and_then_agrees() {
     let _one = one_at_a_time();
@@ -280,7 +294,6 @@ fn a_library_with_values_outstanding_refuses_and_then_agrees() {
 /// pretending.
 #[test]
 fn a_linked_library_cannot_be_unloaded() {
-    let _one = one_at_a_time();
     let mut registry = Registry::new("unload-tests", "1.0");
     registry
         .register_entry("cli", entry)
@@ -303,7 +316,6 @@ fn a_linked_library_cannot_be_unloaded() {
 /// An unknown key is `NOT_FOUND` before anything is asked.
 #[test]
 fn unloading_an_unknown_key_is_not_found() {
-    let _one = one_at_a_time();
     let mut registry = Registry::new("unload-tests", "1.0");
     // Nothing answers to the key, so nothing is asked.
     let why = registry.unload("nonesuch").expect_err("nothing answers");
@@ -312,6 +324,7 @@ fn unloading_an_unknown_key_is_not_found() {
 
 /// Unloading through the C surface: the library's refusal is
 /// `GUATIAO_ERR_WRONG_KIND`, an unknown key is `GUATIAO_ERR_NOT_FOUND`.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn the_c_surface_unloads() {
     use guatiao::value::types::Str;
@@ -364,6 +377,7 @@ fn the_c_surface_unloads() {
 
 /// Collecting through the C surface: a retired library nothing uses is
 /// closed and named in a list of keys; a second collect names nothing.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 #[test]
 fn the_c_surface_collects() {
     use guatiao::value::convert::TryAsRef;
@@ -430,6 +444,7 @@ fn the_c_surface_collects() {
 /// Read the way the crate documents a table: check the size the library
 /// compiled it at against a frozen floor, then project the slot through
 /// the raw pointer.
+#[cfg(all(feature = "loader", not(target_env = "musl")))]
 fn greet(registry: &Registry, name: &str) -> guatiao::Value {
     use guatiao::value::types::{Map, Text};
     use hello_library::GreeterVtable;

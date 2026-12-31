@@ -51,6 +51,9 @@ provider = ["derive", "guatiao-derive/provider"]
 # already has.
 c-header = ["dep:cbindgen"]
 
+# A registry of providers linked into the host.
+registry = []
+
 # `Registry::load_file` and `scan_dir`: mapping a library and calling its
 # entry point, and finding which files are worth mapping.
 # Off by default, so a library AUTHOR -- who needs the descriptors and the
@@ -68,7 +71,7 @@ c-header = ["dep:cbindgen"]
 # `load` is `loader` and `static-dlopen`: a host that wants the platform's
 # loader alone, and none of the foreign one, names `loader` instead.
 load = ["loader", "static-dlopen"]
-loader = ["dep:libloading", "dep:object", "dep:sha2", "dep:winapi-util"]
+loader = ["registry", "dep:libloading", "dep:object", "dep:sha2", "dep:winapi-util"]
 
 # A statically linked Linux host (a musl build) has no dynamic linker:
 # with this, the registry loads libraries through the system's own `ld.so`
