@@ -2409,6 +2409,9 @@ write now.
 
 ### Changed
 
+- A refused number's `expected` leaves out a limit that is only that of its
+  integer type, and says "of at least 1" and "of at most 9" where it said "no
+  less than 1" and "no greater than 9".
 - `unredact` puts a stored secret back only where `redact` hides it in the
   result. A placeholder moved into an arm of an `anyOf` that does not mark it
   is refused, and `destinations_changed` lists it.

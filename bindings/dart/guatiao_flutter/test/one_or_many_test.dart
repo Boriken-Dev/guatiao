@@ -508,7 +508,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(m.read('ports'), isA<guatiao.Absent>());
-      expect(find.text('Expects a number no less than 1.'), findsOneWidget);
+      expect(find.text('Expects a number of at least 1.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('form-add-codes')), 'ab');
       await tester.testTextInput.receiveAction(TextInputAction.done);

@@ -137,6 +137,75 @@
       }
     },
     {
+      "name": "a limit of the number's type alone is not said",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 0
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number of at least 1",
+        "keyword": "minimum",
+        "limit": 1
+      }
+    },
+    {
+      "name": "a limit of the number's type is said when it is broken",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 4294967296
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number between 1 and 4294967295",
+        "keyword": "maximum",
+        "limit": 4294967295
+      }
+    },
+    {
+      "name": "the least value of the number's type is not said",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "f": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 10
+          }
+        },
+        "additionalProperties": false
+      },
+      "value": {
+        "f": 11
+      },
+      "refusal": {
+        "key": "f",
+        "expected": "a number of at most 10",
+        "keyword": "maximum",
+        "limit": 10
+      }
+    },
+    {
       "name": "a number inside a range is accepted",
       "schema": {
         "type": "object",

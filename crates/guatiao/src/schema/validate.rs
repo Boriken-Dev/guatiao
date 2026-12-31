@@ -414,7 +414,7 @@ fn against(
             }
             let bounds = Bounds::read(own);
             if let Some(keyword) = bounds.broken(value) {
-                return Err(refused(key, bounds.describe(), by(own, keyword)));
+                return Err(refused(key, bounds.describe(keyword), by(own, keyword)));
             }
             // `-0` is zero, and an unsigned Rust type still refuses the
             // spelling: below a minimum of zero, a minus sign is refused.
@@ -425,7 +425,10 @@ fn against(
             {
                 return Err(refused(
                     key,
-                    format!("{}, written without a minus sign", bounds.describe()),
+                    format!(
+                        "{}, written without a minus sign",
+                        bounds.describe(vocab::MINIMUM)
+                    ),
                     by(own, vocab::MINIMUM),
                 ));
             }
@@ -449,7 +452,7 @@ fn against(
             };
             let bounds = Bounds::read(own);
             if let Some(keyword) = bounds.broken(value) {
-                return Err(refused(key, bounds.describe(), by(own, keyword)));
+                return Err(refused(key, bounds.describe(keyword), by(own, keyword)));
             }
             if let Some(step) = multiple_of
                 && !float_is_multiple(x, step)
@@ -616,17 +619,24 @@ impl<'a> Bounds<'a> {
         .map(|(_, _, keyword)| keyword)
     }
 
-    /// What a refusal says it wanted.
-    fn describe(&self) -> String {
-        if let (Some(lo), Some(hi), None, None) =
-            (self.min, self.max, self.exclusive_min, self.exclusive_max)
+    /// What a refusal by the bound `broken` says it wanted. Another bound
+    /// that is only the limit of an integer type is left out: nobody chose
+    /// it, and it tells a person nothing.
+    fn describe(&self, broken: &str) -> String {
+        let min = self
+            .min
+            .filter(|b| broken == vocab::MINIMUM || !is_width_limit(b));
+        let max = self
+            .max
+            .filter(|b| broken == vocab::MAXIMUM || !is_width_limit(b));
+        if let (Some(lo), Some(hi), None, None) = (min, max, self.exclusive_min, self.exclusive_max)
         {
             return format!("a number between {lo} and {hi}");
         }
         let parts: Vec<String> = [
-            self.min.map(|b| format!("no less than {b}")),
+            min.map(|b| format!("of at least {b}")),
             self.exclusive_min.map(|b| format!("greater than {b}")),
-            self.max.map(|b| format!("no greater than {b}")),
+            max.map(|b| format!("of at most {b}")),
             self.exclusive_max.map(|b| format!("less than {b}")),
         ]
         .into_iter()
@@ -638,6 +648,18 @@ impl<'a> Bounds<'a> {
             format!("a number {}", parts.join(" and "))
         }
     }
+}
+
+/// Whether `bound` is the least or the greatest value of an integer type of
+/// 32 bits or more, as a schema made from the type writes it.
+fn is_width_limit(bound: &str) -> bool {
+    macro_rules! any {
+        ($($t:ty),*) => {
+            $(bound == <$t>::MAX.to_string()
+                || (<$t>::MIN != 0 && bound == <$t>::MIN.to_string()))||*
+        };
+    }
+    any!(i32, u32, i64, u64, i128, u128)
 }
 
 /// A number as JSON writes one, read exactly: `0.digits` times ten to

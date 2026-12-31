@@ -1048,7 +1048,10 @@ order.
 
 **Of two limits read together, the one broken is named**: `5` against
 `{"minimum": 10, "maximum": 20}` is `minimum`, `10`, while `expected`
-stays "a number between 10 and 20". A refusal no keyword stands behind
+stays "a number between 10 and 20". A limit that is only that of an integer
+type of 32 bits or more is left out of `expected` unless it is the one
+broken: `0` against a `u32` of at least 1 expects "a number of at least 1".
+A refusal no keyword stands behind
 has neither `keyword` nor `limit`: a tree nested past the depth bound, an
 allocator that could not hold the value, a field whose schema declares no
 kind, a value under an open schema (`{}`) whose text starts like JSON and
