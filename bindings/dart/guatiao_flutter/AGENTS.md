@@ -17,8 +17,8 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 `IntakeFormView({required model, words, at = '', choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
-onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
-false, onSubmitted, onAdded, initialFocusPath, onInitialFocusResult,
+onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, framed,
+unsetChoice, onSubmitted, onAdded, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
 - `words` (`FormWords?`) is what this view draws and says, what a screen
@@ -31,7 +31,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
     of whoever reads it: two views of one model may be in two languages at
     once.
   - A `FormFieldSlot` or `FormEntrySlot` given to a builder (`fieldBuilder`,
-    `entryBuilder`, `frame`, `choicesFor`, `newEntry`) has its texts in the
+    `entryBuilder`, `frame`, `framed`, `choicesFor`, `unsetChoice`,
+    `newEntry`) has its texts in the
     view's words; one the model makes (`fields()`, `partFor`) and whatever
     the model answers itself (`issues`, `check`, `problemsIn`,
     `commitPendingEntries`, `addTextToList`, `addToMap`, `layout`) are in
@@ -213,6 +214,16 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   its border) and the frame draws them from the slot. A screen reader hears
   the title, help, problem and note from the control: put what the frame
   draws of them in an `ExcludeSemantics`, or they are heard twice.
+- `framed(field)` (`bool`) says which fields the `frame` draws around,
+  given each field's `FormFieldSlot` before its control is drawn: a field it
+  answers `false` for is drawn, and heard, as in a view with no `frame`.
+  `null`, the default, frames all; without a `frame` it is not asked. It is
+  called while drawing, so it changes nothing, and a field whose answer
+  changes draws its control anew: answer by what stays, as its path or
+  schema.
+- The box of a text or a number shows what stands for it while it is empty
+  (`Default: 5`, a placeholder, a held secret) without the focus: its label
+  stands over it. A box with nothing to show has its label inside.
 - `prose(context, text, style)` draws the helps (a section's too), notes and
   reasons, dialogs included, in place of `FormProse`, which draws the code
   between backticks as code (`` The `bw` program ``) and tells a screen
@@ -224,9 +235,13 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   `FormProse.partsOf(text)` splits. Only code spans are read, no other
   mark-up. A problem is drawn as it is written, since a backtick may be part
   of what it names, and so are titles.
-- `unsetChoice: true` draws an optional boolean as a choice of not set, on
-  and off (`FormWords.notSet`, `trueChoice`, `falseChoice`), for when a
-  value not given means something of its own.
+- `unsetChoice(field)` (`bool`) draws the optional booleans it answers
+  `true` for as a choice of not set, on and off (`FormWords.notSet`,
+  `trueChoice`, `falseChoice`), for when a value not given means something
+  of its own; the others, and all with `null`, the default, are switches.
+  It is asked for an optional boolean only, given its `FormFieldSlot`, and
+  called while drawing, so it changes nothing:
+  `unsetChoice: (field) => !field.schema.hasDefault`.
 - `onSubmitted(path)` hears Enter in a one-line field (text, number,
   number-or-word, a map entry's value, an open choice); a text area takes
   Enter as a new line. A box adding a list value or a map key takes the
@@ -310,8 +325,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
 - Typedefs `FormProseBuilder`, `ChoicesFor`, `CopySecret`, `EntryAdded`,
-  `EntryBuilder`, `FieldBuilder`, `FieldFrame`, `FieldSubmitted`, `NewEntry`, `PickBytes`,
-  `SaveBytes`.
+  `EntryBuilder`, `FieldBuilder`, `FieldFrame`, `FieldFramed`, `FieldSubmitted`,
+  `NewEntry`, `PickBytes`, `SaveBytes`, `UnsetChoice`.
 
 ### `FormWords`
 

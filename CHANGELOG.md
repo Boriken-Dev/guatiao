@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **`guatiao_flutter`: form drawing chosen per field.**
+  `IntakeFormView(framed:)` says which fields `frame` draws around, and
+  `unsetChoice` is now a function of the field's slot in place of a `bool`
+  (`true` becomes `(_) => true`). An empty box with a default or a placeholder
+  shows it without the focus.
 - **A hint by name in `#[form(..)]`.** `option("rowTitle", "name")` on a
   field, repeated for several, writes what `Hints::option` does; `widget`,
   `placeholder`, `unit`, `visible_when` and `form` keep their own spelling.

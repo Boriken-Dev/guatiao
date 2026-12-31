@@ -14,9 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   widgets without naming them, and the schema's sections unless it writes
   its own. `FormModel.forProvider` answers a provider's declared
   form the same way.
+- `IntakeFormView(unsetChoice:)` is a function of the field's slot
+  (`UnsetChoice`) in place of a `bool`, so one view holds switches and
+  choices of three: `unsetChoice: true` becomes `(_) => true`, and `false` is
+  left out.
 
 ### Added
 
+- `IntakeFormView(framed:)` says by the slot which fields `frame` draws
+  around; the others are drawn as in a view with no `frame`.
 - `IntakeFormView(onAdded:)` hears the path of each entry the person adds in
   that view, from the press, once the model holds it: an app may push a page of
   the new entry, `IntakeFormView(at: path)`, and both come in one frame.
@@ -72,6 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An empty box with a default or a placeholder shows it without the focus,
+  its label standing over it.
 - A group typed into and emptied again stayed as `{}`, so `check()` asked for
   its required fields and `value()` held it. It goes, unless the beginning had
   it, `setValue` wrote it or it is an entry of a list or a map.

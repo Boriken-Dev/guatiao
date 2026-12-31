@@ -101,7 +101,9 @@ is shown with, and the value being filled in kept as a guatiao value.
   control, given a `FormFieldSlot` that reads and sets its value; `frame`
   draws every field's title, help, note and problem around a bare control,
   which still tells a screen reader all four (exclude your drawing of them
-  from semantics). `choicesFor` answers choices for
+  from semantics), and `framed` says which fields it draws around.
+  `unsetChoice` says which optional booleans offer on, off and not set in
+  place of a switch. `choicesFor` answers choices for
   a slot, so they may depend on what the record holds. `entryBuilder`
   draws each entry of a list or map of groups from its members' controls
   and buttons, and the entry keeps its controls' state and focus as it

@@ -265,7 +265,9 @@ typed, folded and focused. It words what the library refused by the keyword
 that refused and its limit (`FormWords.invalid`, given a `FormRefusal`). An
 app draws fields its own way with `fieldBuilder` or `frame`, each given a
 `FormFieldSlot` that reads and sets the field's value; `choicesFor` answers a field's choices
-from that slot. An entry of a list or a map of groups is
+from that slot; `framed` says which fields the `frame`
+draws around, and `unsetChoice` which optional booleans offer on, off and not
+set in place of a switch. An entry of a list or a map of groups is
 drawn by `entryBuilder` from its members' controls and buttons, begun with
 what `newEntry` answers, and a field holding nothing is called what
 `FieldText.unset` says. The package's own `AGENTS.md` lists every
