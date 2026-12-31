@@ -3141,11 +3141,44 @@ class FormModel extends ChangeNotifier {
   void _dropPartsUnder(String path) =>
       _dropPartsWhere((key) => key != path && isAtOrUnder(key, path));
 
-  /// The longest field path [reason] names, for showing a refusal on its
-  /// field.
+  /// The longest path [reason] names, for showing a refusal where it is: a
+  /// field's, that of an entry a list or a map holds now, or that of a field
+  /// in such an entry. An index or a key that nothing holds leaves the longest
+  /// path that there is, such as the list's or the map's.
   String? fieldNamedIn(String reason) {
     final paths = <String>[];
-    void walk(String path, FieldSchema at) {
+    late final void Function(String, FieldSchema) walk;
+
+    void entries(String path, FieldSchema at) {
+      // The record is no entry's owner, and a closed model holds none.
+      if (path.isEmpty || _closed) return;
+      // A ready part drawn as the field's value says what its entries are;
+      // one that is not ready leaves them unread.
+      final state = _parts[path];
+      final drawn = state?.answer == null || state!.beside
+          ? at
+          : state.compiled?.schema;
+      if (drawn == null) return;
+      void entry(String here, FieldSchema? schema) {
+        paths.add(here);
+        if (schema != null) walk(here, schema);
+      }
+
+      if (drawn.isList || drawn.arms.any((arm) => arm.isList)) {
+        // A one-or-many field's single value is at the field's own path.
+        if (_at(path)?.tag != guatiao.Tag.list) return;
+        for (var position = 0; position < lengthOf(path); position++) {
+          entry(entryPath(path, position), entriesOf(drawn));
+        }
+      } else if (drawn.isOpenMap) {
+        for (final key in mapKeys(path)) {
+          entry(keyedPath(path, key), drawn.values);
+        }
+      }
+    }
+
+    walk = (path, at) {
+      entries(path, at);
       if (at.node['properties'] is! Map) {
         final arm = at.memberArm;
         if (arm != null) walk(path, arm);
@@ -3163,7 +3196,7 @@ class FormModel extends ChangeNotifier {
         paths.add(here);
         walk(here, at.member(key)!);
       }
-    }
+    };
 
     walk('', schema);
     for (final MapEntry(key: place, value: state) in _parts.entries) {
@@ -3181,13 +3214,60 @@ class FormModel extends ChangeNotifier {
       }
     }
     paths.sort((a, b) => b.length.compareTo(a.length));
+    // What is written in the brackets of a path is an index or a key, and
+    // names no field.
+    final keys = <(int, int)>[
+      if (reason.contains('['))
+        for (final path in paths)
+          for (final at in _namings(reason, path))
+            ..._bracketsFrom(reason, at + path.length),
+    ];
+    bool inKey(int at) => keys.any((key) => at >= key.$1 && at <= key.$2);
     for (final path in paths) {
-      if (RegExp('(^|[^A-Za-z0-9_.])${RegExp.escape(path)}(\$|[^A-Za-z0-9_])')
-          .hasMatch(reason)) {
-        return path;
-      }
+      if (_namings(reason, path).any((at) => !inKey(at))) return path;
     }
     return null;
+  }
+
+  static final _inName = RegExp(r'[A-Za-z0-9_]');
+  static final _segment = RegExp(r'[^.\[\]\s]+');
+
+  /// Where [reason] writes [path] whole: neither the end of a longer name or
+  /// path nor the beginning of a longer name.
+  static Iterable<int> _namings(String reason, String path) sync* {
+    for (
+      var at = reason.indexOf(path);
+      at >= 0;
+      at = reason.indexOf(path, at + 1)
+    ) {
+      final end = at + path.length;
+      if (at > 0 &&
+          (reason[at - 1] == '.' || _inName.hasMatch(reason[at - 1]))) {
+        continue;
+      }
+      if (end < reason.length && _inName.hasMatch(reason[end])) continue;
+      yield at;
+    }
+  }
+
+  /// The brackets of the path [reason] goes on to write from [at], each from
+  /// where it opens to where it closes.
+  static Iterable<(int, int)> _bracketsFrom(String reason, int at) sync* {
+    var next = at;
+    while (next < reason.length) {
+      if (reason[next] == '[') {
+        final close = closingBracket(reason, next);
+        if (close < 0) return;
+        yield (next, close);
+        next = close + 1;
+      } else if (reason[next] == '.') {
+        final member = _segment.matchAsPrefix(reason, next + 1);
+        if (member == null) return;
+        next = member.end;
+      } else {
+        return;
+      }
+    }
   }
 
   /// Releases the value and the schemas and forms held for it. The

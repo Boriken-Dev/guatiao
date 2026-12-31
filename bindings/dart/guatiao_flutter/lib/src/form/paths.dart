@@ -69,6 +69,22 @@ List<String> prefixesOf(String path) {
 /// The path of the entry under [key] of the map at [owner].
 String keyedPath(String owner, String key) => '$owner${_bracket(key)}';
 
+/// Where the bracket opened at [open] of [text] closes, its index or key
+/// written as a path writes one, or -1 where it does not.
+int closingBracket(String text, int open) {
+  var at = open + 1;
+  if (at >= text.length || text[at] != '"') return text.indexOf(']', at);
+  for (at += 1; at < text.length; at++) {
+    if (text[at] == r'\') {
+      at += 1;
+    } else if (text[at] == '"') {
+      final close = at + 1;
+      return close < text.length && text[close] == ']' ? close : -1;
+    }
+  }
+  return -1;
+}
+
 /// Whether [path] is [owner] or lies under it.
 bool isAtOrUnder(String path, String owner) =>
     path == owner ||
