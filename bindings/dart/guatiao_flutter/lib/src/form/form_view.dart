@@ -1430,6 +1430,7 @@ class _Control extends StatelessWidget {
         schema,
         choices,
         required,
+        hints: hints,
         secret: schema.sensitive || hints.masks,
       );
     } else if (schema.suggestions case final offered?) {
@@ -1450,6 +1451,7 @@ class _Control extends StatelessWidget {
           },
         ),
         required,
+        hints: hints,
         secret: schema.sensitive || hints.masks,
       );
     } else if (widget == 'slider' &&

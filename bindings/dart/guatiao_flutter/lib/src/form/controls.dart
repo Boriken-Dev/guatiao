@@ -172,6 +172,18 @@ String? _defaultHint(
   return shown == null ? null : form.unsetOf(path, schema) ?? shown;
 }
 
+/// What the empty box of the field at [path] shows: the placeholder of the
+/// app or the form, else what it shows for its default.
+String? _boxHint(
+  _FormContext form,
+  String path,
+  FieldSchema schema,
+  FieldHints hints, {
+  required bool secret,
+}) =>
+    form.placeholderOf(path, schema, hints) ??
+    _defaultHint(form, path, schema, secret: secret);
+
 /// How a field's default reads in an empty box.
 String? _defaultText(
   _FormContext form,
@@ -555,8 +567,7 @@ class _TextControlState extends State<_TextControl> {
     final held = _sensitive && _controller.text.isEmpty && model.holds(path);
     final hint = held
         ? words.secretHeld
-        : widget.form.placeholderOf(path, schema, widget.hints) ??
-              _defaultHint(widget.form, path, schema, secret: _sensitive);
+        : _boxHint(widget.form, path, schema, widget.hints, secret: _sensitive);
     final editable = widget.form.canEdit(widget.path, schema);
     if (!_sensitive) _sync.sync();
     final again = _again;
@@ -1290,6 +1301,7 @@ class _Picker extends StatefulWidget {
     this.schema,
     this.choices,
     this.required, {
+    required this.hints,
     required this.secret,
   });
 
@@ -1298,6 +1310,7 @@ class _Picker extends StatefulWidget {
   final FieldSchema schema;
   final FieldChoices choices;
   final bool required;
+  final FieldHints hints;
   final bool secret;
 
   @override
@@ -1486,6 +1499,13 @@ class _PickerState extends State<_Picker> {
               // The box follows a value the app sets, not what is typed.
               _sync.sync();
               final refused = form.choiceReason(path, typed.text);
+              final hint = _boxHint(
+                form,
+                path,
+                schema,
+                widget.hints,
+                secret: widget.secret,
+              );
               return Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
@@ -1511,24 +1531,14 @@ class _PickerState extends State<_Picker> {
                             path,
                             schema,
                             required: widget.required,
-                            hint: _defaultHint(
-                              form,
-                              path,
-                              schema,
-                              secret: widget.secret,
-                            ),
+                            hint: hint,
                           )
                         : _decoration(
                             form,
                             path,
                             schema,
                             required: widget.required,
-                            hint: _defaultHint(
-                              form,
-                              path,
-                              schema,
-                              secret: widget.secret,
-                            ),
+                            hint: hint,
                           ).copyWith(
                             errorText: _alsoRefused(
                               form.problemAt(path),
@@ -1654,10 +1664,11 @@ class _NumberOrWordState extends State<_NumberOrWord> {
               // With the word chosen the box stands for nothing.
               hint: lifted
                   ? null
-                  : _defaultHint(
+                  : _boxHint(
                       widget.form,
                       widget.path,
                       schema,
+                      widget.hints,
                       secret: secret,
                     ),
               suffix: widget.form.unitOf(widget.path, schema, widget.hints),
