@@ -62,7 +62,9 @@ use guatiao::value::error::{MAX_DEPTH, ValueError};
 use guatiao::value::types::{Map, Value};
 
 use crate::build::{Form, Hints, Section};
+use crate::flat::{into, name_of};
 use crate::judge::member_schema;
+use crate::path::Segment;
 use crate::read::FormRef;
 use crate::vocab;
 
@@ -115,6 +117,10 @@ pub fn for_field(field: FieldRef<'_>, alloc: Alloc) -> Option<Result<Value, Valu
 /// answer is [`for_field`] rather than nothing. A form assigned where the
 /// schema has no members is answered as written.
 ///
+/// A form is found however deep it is assigned: that of `list[0].listen` is
+/// the one the form of `list` assigns to `listen`. An entry of a list or of
+/// a map has its owner's form.
+///
 /// `None` when the path names no field, or names one with no members, and
 /// no form is assigned to it.
 ///
@@ -127,13 +133,49 @@ pub fn form_for(
     alloc: Alloc,
 ) -> Option<Result<Value, ValueError>> {
     let implied = crate::flat::resolve(schema, path).and_then(|field| for_field(field, alloc));
-    match (form.hints(path).form(), implied) {
+    match (assigned_to(form, schema, path), implied) {
         (None, implied) => implied,
         (Some(assigned), None) => Some(assigned.as_value().clone_in(alloc)),
         (Some(assigned), Some(implied)) => {
             Some(implied.and_then(|implied| lay_over(assigned.as_value(), &implied, alloc)))
         }
     }
+}
+
+/// The form assigned to the field at `path`, by `form` itself or by the form
+/// of a field above it. The outermost one that names it wins.
+fn assigned_to<'a>(form: FormRef<'a>, schema: SchemaRef<'_>, path: &str) -> Option<FormRef<'a>> {
+    if let Some(direct) = form.hints(path).form() {
+        return Some(direct);
+    }
+    let mut segments = crate::path::spelled(path, false)?.into_iter();
+    let first = name_of(&segments.next()?.0).into_owned();
+    let mut at = schema.find(&first)?;
+    // Each form that can name the field, with the key it does so by.
+    let mut naming = Vec::from([(form, first)]);
+    for (segment, _) in segments {
+        let entry = match at.kind() {
+            Kind::List { .. } | Kind::Tuple(_) | Kind::MapOf(_) => true,
+            Kind::Union(_) => matches!(segment, Segment::Index(_)),
+            _ => false,
+        };
+        at = into(at, &segment)?;
+        if entry {
+            continue;
+        }
+        let name = name_of(&segment);
+        let inner: Vec<_> = naming
+            .iter()
+            .filter_map(|(form, key)| Some((form.hints(key).form()?, name.to_string())))
+            .collect();
+        for (_, key) in &mut naming {
+            *key = format!("{key}.{name}");
+        }
+        naming.extend(inner);
+    }
+    naming
+        .into_iter()
+        .find_map(|(form, key)| form.hints(&key).form())
 }
 
 /// The form a provider's settings are shown with: **the one it declares**

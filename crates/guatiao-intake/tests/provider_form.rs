@@ -261,6 +261,58 @@ fn a_written_sub_form_lies_over_the_implied_one_and_form_for_answers_the_same() 
 }
 
 #[test]
+fn a_form_written_at_any_depth_is_found_by_the_path_of_its_field() {
+    let place = |name: &str| {
+        KindBuilder::map(vec![
+            FieldBuilder::new(name, KindBuilder::string()),
+            FieldBuilder::new("key", KindBuilder::string()).sensitive(),
+        ])
+    };
+    let front = || KindBuilder::map(vec![FieldBuilder::new("listen", place("address"))]);
+    let schema = SchemaBuilder::new()
+        .field(FieldBuilder::new("fronts", KindBuilder::list(front())))
+        .field(FieldBuilder::new("named", KindBuilder::map_of(front())))
+        .field(FieldBuilder::new("group", front()))
+        .field(FieldBuilder::new("flat", front()))
+        .finish()
+        .expect("it builds");
+    let listen = |hint: &str| Form::new().field("address", Hints::new().placeholder(hint));
+    let around = |hint: &str| {
+        Hints::new().form(Form::new().field("listen", Hints::new().form(listen(hint))))
+    };
+    let written = Form::new()
+        .field("fronts", around("in a list"))
+        .field("named", around("in a map"))
+        .field("group", around("in a group"))
+        .field("flat.listen", Hints::new().form(listen("by its path")))
+        .finish()
+        .expect("it builds");
+    let s = SchemaRef::new(&schema).expect("a schema");
+    let laid = shown(&schema, written.clone());
+    for form in [&written, &laid] {
+        let form = FormRef::new(form).expect("a form");
+        check(s, form).expect("it fits");
+        for (path, hint) in [
+            ("fronts[0].listen", "in a list"),
+            ("fronts[12].listen", "in a list"),
+            ("named[home].listen", "in a map"),
+            ("named[\"a.b\"].listen", "in a map"),
+            ("group.listen", "in a group"),
+            ("flat.listen", "by its path"),
+        ] {
+            let found = form_for(form, s, path, Alloc::rust())
+                .expect("members")
+                .expect("it builds");
+            let found = FormRef::new(&found).expect("a form");
+            assert_eq!(found.hints("address").placeholder(), hint, "{path}");
+            assert_eq!(found.hints("key").widget(), "password", "{path}");
+        }
+        assert!(form_for(form, s, "group.nonesuch", Alloc::rust()).is_none());
+        assert!(form_for(form, s, "fronts[0].listen.address", Alloc::rust()).is_none());
+    }
+}
+
+#[test]
 fn written_sections_stand_alone_and_the_implied_ones_where_none_are_written() {
     let schema = login();
     let written = Form::new()

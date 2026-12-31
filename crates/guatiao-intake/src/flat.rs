@@ -737,7 +737,7 @@ fn root<'a>(schema: SchemaRef<'a>, first: &Segment<'_>) -> Option<FieldRef<'a>> 
 }
 
 /// A segment as the text it names, for a container that is keyed.
-fn name_of<'a>(segment: &'a Segment<'_>) -> Cow<'a, str> {
+pub(crate) fn name_of<'a>(segment: &'a Segment<'_>) -> Cow<'a, str> {
     match segment {
         Segment::Field(name) => Cow::Borrowed(name),
         Segment::Key(key) => Cow::Borrowed(key.as_ref()),

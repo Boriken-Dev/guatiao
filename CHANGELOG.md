@@ -3218,6 +3218,10 @@ write now.
 
 ### Fixed
 
+- **A form written more than one level down is found.** `form_for`
+  (`guatiao_intake_form_for`) looked for a nested field's form in the outer
+  form alone, so the hints of `list[0].listen` were lost. It follows the forms
+  assigned on the way.
 - **`guatiao_flutter`: a group emptied again is as if never touched.** Typing
   into a group and emptying the field left it behind as `{}`, so `check()`
   asked for its required fields. It goes, and one around it, unless the

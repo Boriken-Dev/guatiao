@@ -966,6 +966,66 @@ void main() {
     });
   });
 
+  test('a form written more than one level down is read there', () {
+    final listen = {
+      'type': 'object',
+      'properties': {
+        'tls': {'type': 'boolean'},
+        'address': {'type': 'string'},
+        'certificate': {'type': 'string'},
+      },
+    };
+    final around = {
+      'form': {
+        'fields': {
+          'listen': {
+            'form': {
+              'fields': {
+                'address': {'placeholder': '[::]:443'},
+                'certificate': {
+                  'visibleWhen': {'field': 'tls', 'equals': true},
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    final m = FormModel(
+      schema: obj({
+        'fronts': {
+          'type': 'array',
+          'items': obj({'listen': listen}),
+        },
+        'group': obj({'listen': listen}),
+      }),
+      form: {
+        'fields': {'fronts': around, 'group': around},
+      },
+      value: {
+        'fronts': [
+          {
+            'listen': {'tls': false},
+          },
+          {
+            'listen': {'tls': true},
+          },
+        ],
+      },
+    );
+    addTearDown(m.dispose);
+    for (final path in [
+      'fronts[0].listen',
+      'fronts[1].listen',
+      'group.listen',
+    ]) {
+      expect(m.hints(path, 'address').placeholder, '[::]:443', reason: path);
+    }
+    expect(m.isVisible('fronts[0].listen', 'certificate'), isFalse);
+    expect(m.isVisible('fronts[1].listen', 'certificate'), isTrue);
+    expect(m.isVisible('group.listen', 'certificate'), isFalse);
+  });
+
   group('the value as shown', () {
     final hiding = {
       'fields': {
