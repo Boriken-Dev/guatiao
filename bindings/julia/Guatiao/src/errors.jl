@@ -87,6 +87,21 @@ Base.show(io::IO, b::Bound) =
     print(io, "'", b.key, "' ", b.by === nothing ? "(nothing is stored for it)" : "('$(b.by)' changed)")
 
 """
+    Guatiao.SecretPlace
+
+One place a value holds a secret, or something nothing describes, a path and a
+flag, never a value: `key` is the place's path (`relays[0].key`, empty for the
+whole value), `declared` whether the schema marks a secret there (`false` where
+nothing describes the value, which may be no secret at all).
+"""
+struct SecretPlace
+    key::String
+    declared::Bool
+end
+Base.show(io::IO, p::SecretPlace) =
+    print(io, "'", p.key, "' ", p.declared ? "(declared)" : "(not declared)")
+
+"""
     SecretsRefused
 
 The secrets [`unredact`](@ref) would not put back: `refused` holds a

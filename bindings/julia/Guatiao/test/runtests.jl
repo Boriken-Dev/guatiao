@@ -28,6 +28,9 @@ include("json.jl")
     @testset "destinations" begin
         include("destinations.jl")
     end
+    @testset "secret places" begin
+        include("secret_places.jl")
+    end
     @testset "typed" begin
         include("typed.jl")
     end

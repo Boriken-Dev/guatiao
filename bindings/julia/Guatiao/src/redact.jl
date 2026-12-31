@@ -122,6 +122,34 @@ function destinations_changed(schema, submitted, stored; placeholder::AbstractSt
     end
 end
 
+"""
+    secret_places(schema, value) -> Vector{Guatiao.SecretPlace}
+
+Where the secrets of `value` stand: every place [`redact`](@ref) replaces, in
+the document's order, as a [`Guatiao.SecretPlace`](@ref) each. For a host that
+keeps secrets apart from its settings.
+
+`key` is the path (`relays[0].key`), empty for the whole value; `declared` is
+`true` where the schema marks a secret and `false` where nothing describes the
+value (a key it does not declare, a value no arm takes, a map or a list where a
+scalar is named), which the host may decide by a rule of its own. A place is
+listed whatever it holds, a null included; a secret that is a map or a list is
+one place. Paths and flags only, never a value. Local `\$ref`s are followed.
+`WrongKind` for a schema that is not a map, `BadValue` for a tree nested too
+deep.
+"""
+function secret_places(schema, value; alloc::Ptr{GAlloc} = binding_alloc())
+    return with_reads((schema, value)) do ptrs
+        out = adopt(new_root(), alloc)
+        try
+            check(@held out guatiao_schema_secret_places(ptrs..., alloc, node_ptr(out)))
+            return SecretPlace[SecretPlace(item["key"], item["declared"]) for item in out[]]
+        finally
+            close(out)
+        end
+    end
+end
+
 "`f` with a node for each item: a node's own, or a tree built from plain data and closed after."
 function with_reads(f, items::Tuple)
     owned = Value[]

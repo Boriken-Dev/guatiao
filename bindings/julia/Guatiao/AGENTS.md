@@ -15,7 +15,7 @@ and called with `ccall`.
 
 | name | what |
 | --- | --- |
-| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `unredact`, `destinations_changed`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
+| `Guatiao` | `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`, `absent`, `decode`, `schema`, `@config`, `lower`, `redact`, `unredact`, `destinations_changed`, `secret_places`, `wiping_alloc`, `is_sensitive`, `reveal`, `wipe!`, `from_wire`, `to_wire`, `use_library`, the errors; dates and spans (`Timestamp`, `Span`, `Length`, `fromtext`, `totext`, `normalize`, `readlength`); `Registry`, `Instance`; `@kind`, `Lent`, `Taken`, `@sensitive`, `bind`; `@provider`, `Provider`, `Library`, `library_of`, `register_library` |
 | `Guatiao.Wire` | channels: `announce`, `send`, `close` (a frame), `Receiver`, `accept`, `Event`, `Refused` |
 | `Guatiao.FFI` | for a package over another guatiao library: `@cdef`, `surface!`, `find_library`, trees as root nodes |
 
@@ -23,7 +23,7 @@ JSON, TOML and YAML are the package `GuatiaoSerde`, forms
 `GuatiaoIntake`: each over its own library, built on `Guatiao.FFI`.
 
 Exported: `Value`, `ValueRef`, `MapRef`, `ListRef`, `NumberText`,
-`absent`, `decode`, `schema`, `redact`, `unredact`, `destinations_changed`, `wiping_alloc`, `is_sensitive`, `reveal`,
+`absent`, `decode`, `schema`, `redact`, `unredact`, `destinations_changed`, `secret_places`, `wiping_alloc`, `is_sensitive`, `reveal`,
 `wipe!`, `from_wire`, `to_wire`, `Wire`, `GuatiaoError`,
 `Unparsed`, `SecretsRefused`, `LibraryNotFound`, `MissingSymbol`, `FloorMismatch`,
 `Timestamp`, `Span`, `Length`, `Registry`,
@@ -259,6 +259,16 @@ Ask it when some people may keep a secret on a change, or when secrets are
 kept apart from the settings. When a form can change the provider its
 settings belong to, refuse every placeholder yourself. The rule:
 `docs/encodings.md`.
+
+`secret_places(schema, value)` answers where the secrets stand: the places
+`redact` replaces, in the document's order, as a `Vector{Guatiao.SecretPlace}`.
+`key` is the path (`relays[0].key`, empty for the whole value) and `declared`
+whether the schema marks a secret there (`false` where nothing describes the
+value: an undeclared key, a value no arm takes, a container where a scalar is
+named; the host may decide it by a rule of its own). A null is a place, and a
+secret holding a map or a list is one. No value is in it or in its `show`. For a
+host that keeps secrets apart from its settings, taking each out when they are
+saved. `WrongKind` for a schema that is not a map.
 
 - `wiping_alloc()`: the library's wiping allocator, kept for the process;
   every block freed through it is overwritten with zeros first. A wiping

@@ -30,7 +30,7 @@ include("described.jl")
 include("provide.jl")
 include("ffi.jl")
 
-export Value, ValueRef, MapRef, ListRef, NumberText, absent, decode, schema, redact, unredact, destinations_changed,
+export Value, ValueRef, MapRef, ListRef, NumberText, absent, decode, schema, redact, unredact, destinations_changed, secret_places,
     wiping_alloc, is_sensitive, reveal, wipe!,
     from_wire, to_wire, Wire,
     GuatiaoError, Unparsed, SecretsRefused, LibraryNotFound, MissingSymbol, FloorMismatch,
