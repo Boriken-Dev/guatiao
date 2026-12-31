@@ -561,6 +561,18 @@ configuration.
   `chooseVariant(path, schema, name)` pick an arm and drop what the new
   arm does not declare. A plain text or number field is checked against
   its own schema as it is typed.
+- Switching a variant's arm (`chooseVariant`, which the view's choice calls),
+  a name both arms declare alike keeps all it has, typed text included. One
+  they declare otherwise loses the text typed there, in its box or add box,
+  and what `keepSecret` would put back; its value stays where the new
+  declaration takes it, and goes where it does not. In a group, a list, a map
+  or a variant inside, each member or entry is kept or dropped the same way,
+  a key the new one does not declare and what is left empty going too, and
+  one that then breaks its own count (`minItems`, `maxProperties`) goes
+  whole. A secret never goes where it would not be one: not from
+  `x-sensitive` or `writeOnly` to a plain field, nor from a value holding a
+  secret to one judged whole. Where no arm was held, a name is taken as the
+  first arm declaring it a secret says, else the first declaring it.
 - A group (an object with `properties`) goes out again once nothing is left
   in it, the last field emptied or removed, or the last entry of a list or
   map in it taken out, and so does a group around it; a `null` the beginning
@@ -578,6 +590,14 @@ configuration.
   `title`, `help`, `fields`), `field(path)` a field's schema, `hints(path,
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
+- A path inside a variant is read by the arm the value holds, at every
+  variant on the way, in groups, in entries of lists and maps and in parts:
+  arms may declare one name in different ways, and `field(path)`, the view,
+  the hints, sections and every method taking a path follow the chosen one.
+  Where the value holds no arm there, or one the schema does not know, and
+  for a name the held arm does not declare, the first arm declaring it
+  answers. A `form` names a variant's field as `owner.member`, for every arm
+  alike.
 - `fields({FormWords? words})` (`List<FormFieldSlot>`): every field that shows now, at any
   depth, in the order a view draws them, folded, scrolled away or in a dialog
   not opened included. A hidden field and what is under it are not listed,

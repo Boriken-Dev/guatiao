@@ -3262,6 +3262,11 @@ write now.
   (`guatiao_intake_form_for`) looked for a nested field's form in the outer
   form alone, so the hints of `list[0].listen` were lost. It follows the forms
   assigned on the way.
+- **`guatiao_flutter`: variant arms that share a name.** A field inside a
+  variant is read by the arm the value holds, where it was read by the first
+  arm declaring the name, so a group of a later arm drew nothing. Choosing
+  another arm keeps under such a name only what stands there, and never puts
+  a secret into a plain field.
 - **`guatiao_flutter`: form hints and titles.** Secret defaults use a fixed
   mask, numeric box defaults use the spelling used for input, and closed
   dropdown empty entries use the hint style. Switch and checkbox subtitles

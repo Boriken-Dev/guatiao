@@ -93,6 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Where two arms of a variant declared one name in different ways, the field
+  was read by the first arm whichever was chosen: a group of a later arm drew
+  nothing, and a list, a map, a choice, a secret or a number took the other
+  arm's rules. It is read by the chosen arm, at any depth.
+- Choosing another arm kept whatever had the same name: a number stayed in a
+  text field, a typed text that did not read stayed as a problem, and a secret
+  of the old arm showed in a plain box. What the new arm declares otherwise
+  keeps only what stands under it, and a secret never goes to a plain field.
 - `FormModel.fieldNamedIn` answered `null` for a refusal naming a field inside
   an entry of a list or a map. It names the entry's field or the entry, at any
   depth; an index or a key that nothing holds names the list or the map.
