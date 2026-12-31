@@ -1897,13 +1897,16 @@ class FormModel extends ChangeNotifier {
   }
 
   /// Adds [value] to the end of the list at [path], making the list when
-  /// there is none. For a one-or-many field, one entry is written as the
-  /// value itself and two or more as a list.
-  void addToList(String path, Object? value, {FieldSchema? schema}) {
+  /// there is none, and answers the path of the entry added. For a
+  /// one-or-many field, one entry is written as the value itself and two or
+  /// more as a list: the first is reached by [path], until a second makes it
+  /// `path[0]`.
+  String addToList(String path, Object? value, {FieldSchema? schema}) {
     final owner = schema ?? field(path);
     final ids = entryIds(path);
     if (owner?.oneOrManyArm != null) {
       final held = _at(path);
+      var added = path;
       if (held == null ||
           held.tag == guatiao.Tag.absent ||
           held.tag == guatiao.Tag.nullValue ||
@@ -1912,9 +1915,9 @@ class FormModel extends ChangeNotifier {
         _wrote(path);
         _ids[path] = [_nextId++];
       } else if (held.tag == guatiao.Tag.list) {
-        final length = held.asList().length;
-        _put(entryPath(path, length), value);
-        _wrote(entryPath(path, length));
+        added = entryPath(path, held.asList().length);
+        _put(added, value);
+        _wrote(added);
         _ids[path] = [...ids, _nextId++];
       } else {
         final first = tree.isSensitive
@@ -1923,8 +1926,9 @@ class FormModel extends ChangeNotifier {
         try {
           _put(path, <Object?>[]);
           _put(entryPath(path, 0), first);
-          _put(entryPath(path, 1), value);
-          _wrote(entryPath(path, 1));
+          added = entryPath(path, 1);
+          _put(added, value);
+          _wrote(added);
         } finally {
           first.close();
         }
@@ -1932,14 +1936,15 @@ class FormModel extends ChangeNotifier {
       }
       _checkWhole(path, owner!);
       _changed();
-      return;
+      return added;
     }
-    final length = ids.length;
+    final added = entryPath(path, ids.length);
     if (_at(path)?.tag != guatiao.Tag.list) _put(path, <Object?>[]);
-    _put(entryPath(path, length), value);
-    _wrote(entryPath(path, length));
+    _put(added, value);
+    _wrote(added);
     _ids[path] = [...ids, _nextId++];
     _changed();
+    return added;
   }
 
   /// Adds [text], read as [at] says each entry holds, to the end of the
