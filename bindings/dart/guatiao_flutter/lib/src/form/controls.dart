@@ -2157,12 +2157,12 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   void dispose() {
     if (form.view._addBox == this) form.view._addBox = null;
     // Taken away by the press that left it: it adds once the tree is done.
-    if (_waiting && !isClosedModel(_model) && canAdd) {
+    if (_waiting && !_model.isClosed && canAdd) {
       final model = _model;
       final adding = _adding;
       final route = _route;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!isClosedModel(model) && !_covered(route)) {
+        if (!model.isClosed && !_covered(route)) {
           takeAddBox(model, adding);
         }
       });

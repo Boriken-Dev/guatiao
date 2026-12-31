@@ -390,6 +390,9 @@ class FormModel extends ChangeNotifier {
   var _nextId = 0;
   bool _closed = false;
 
+  /// Whether [close] has been called.
+  bool get isClosed => _closed;
+
   /// What will not read as its kind, or breaks a bound, by path.
   Map<String, String> get issues => issuesIn(this, words);
 
@@ -413,7 +416,7 @@ class FormModel extends ChangeNotifier {
       final last = parsePath(place).last;
       if (last is KeyStep) beside[last.key] = _besideOrder(compiled);
     }
-    final fieldPath = fieldPathIn(this, path);
+    final fieldPath = this.fieldPath(path);
     return [
       for (final group in intake.layout(scope.schema, scope.form))
         () {
@@ -514,6 +517,15 @@ class FormModel extends ChangeNotifier {
     if (resolved == null) return null;
     return FieldSchema((resolved.toDart() as Map).cast<String, Object?>());
   }
+
+  /// What [FormWords] takes as the `fieldPath` of [path]: [path] without
+  /// its list positions and map keys, `agents[1].env[PATH]` as
+  /// `agents.env`. Throws [FormatException] for a path with a `[` that is
+  /// off the grammar.
+  String fieldPath(String path) => fieldPathOf(
+    path,
+    (owner) => (owner.isEmpty ? schema : field(owner))?.isOpenMap ?? false,
+  );
 
   /// The form's hints for [key] (a member, or `owner.member` for a
   /// variant's field) of what is at [path].
@@ -1246,7 +1258,7 @@ class FormModel extends ChangeNotifier {
     final declared = visit.declared;
     final text = words.textOf(
       visit.path,
-      fieldPathIn(this, visit.path),
+      fieldPath(visit.path),
       declared,
     );
     return FormFieldSlot._(
@@ -3339,7 +3351,7 @@ fieldAt(FormModel model, String path) {
 }
 
 /// Whether [model] was closed, and has nothing left to read.
-bool isClosedModel(FormModel model) => model._closed;
+
 
 /// Whether a view of [model] draws something at [path], in a part closed or
 /// not: a field shown, or an entry of a list or a map.
@@ -3616,12 +3628,6 @@ void hearTyping(FormModel model, void Function() heard, void Function() hear) {
 bool isHeldPath(FormModel model, String path) =>
     model._held.any((held) => isAtOrUnder(held, path));
 
-/// What [FormWords] takes as the `fieldPath` of [path].
-String fieldPathIn(FormModel model, String path) => fieldPathOf(
-  path,
-  (owner) =>
-      (owner.isEmpty ? model.schema : model.field(owner))?.isOpenMap ?? false,
-);
 
 /// [FormModel.layout] in [words].
 List<FormGroup> layoutIn(
@@ -3646,7 +3652,7 @@ String nameOfField(
   FieldSchema schema,
   FormWords words,
 ) {
-  final said = words.textOf(path, fieldPathIn(model, path), schema);
+  final said = words.textOf(path, model.fieldPath(path), schema);
   if (said?.title case final title?) return title;
   if (schema.title.isNotEmpty) return schema.title;
   return switch (parsePath(path).last) {

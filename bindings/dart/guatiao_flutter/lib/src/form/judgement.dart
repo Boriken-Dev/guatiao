@@ -22,7 +22,7 @@ class Judgement {
   /// The problems of [given] not mended, by where each is now.
   Map<String, String> live(Map<String, String> given) {
     _judged.removeWhere((path, _) => !given.containsKey(path));
-    if (given.isEmpty || isClosedModel(model)) return const {};
+    if (given.isEmpty || model.isClosed) return const {};
     final now = standingOf(model);
     Map<String, Object>? drawn;
     final live = <String, String>{};

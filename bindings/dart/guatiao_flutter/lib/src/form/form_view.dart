@@ -732,7 +732,7 @@ class _FormContext {
   FormWords get words => view._wordsOf(model);
 
   /// What [FormWords] takes as the `fieldPath` of [path].
-  String fieldPath(String path) => fieldPathIn(model, path);
+  String fieldPath(String path) => model.fieldPath(path);
 
   /// The app's words for the field at [path].
   FieldText? textOf(String path, FieldSchema schema) =>

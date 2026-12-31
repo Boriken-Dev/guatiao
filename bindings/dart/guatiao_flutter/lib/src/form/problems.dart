@@ -28,7 +28,7 @@ class _Problems {
   /// The problems not mended, by where each is now.
   Map<String, String> live() {
     if (_live case final live?) return live;
-    final live = given.isEmpty || isClosedModel(model)
+    final live = given.isEmpty || model.isClosed
         ? const <String, String>{}
         : judgementOf(model, given).live(given);
     if (keeps) _live = live;
@@ -37,7 +37,7 @@ class _Problems {
 
   /// Where the problem given for [path] is now, its entry having moved, else
   /// [path] itself.
-  String nowAt(String path) => given.isEmpty || isClosedModel(model)
+  String nowAt(String path) => given.isEmpty || model.isClosed
       ? path
       : judgementOf(model, given).nowAt(path);
 
