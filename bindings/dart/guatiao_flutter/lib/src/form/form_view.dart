@@ -69,6 +69,11 @@ typedef FieldFrame = Widget Function(
   Widget control,
 );
 
+/// Whether the field [field] describes is drawn bare inside the view's
+/// `frame`. It is called while drawing: it changes nothing. A field whose
+/// answer changes draws its control anew.
+typedef FieldFramed = bool Function(FormFieldSlot field);
+
 /// Whether the optional boolean [field] describes is a choice of on, off or
 /// not set, in place of a switch. It is called while drawing: it changes
 /// nothing.
@@ -220,6 +225,7 @@ class IntakeFormView extends StatefulWidget {
     this.entryBuilder,
     this.newEntry,
     this.frame,
+    this.framed,
     this.unsetChoice,
     this.onSubmitted,
     this.onAdded,
@@ -308,6 +314,11 @@ class IntakeFormView extends StatefulWidget {
   /// Draws each field's title, help, note and problem around its control,
   /// which is then drawn bare but tells a screen reader all of them.
   final FieldFrame? frame;
+
+  /// Answers which fields [frame] draws around; a field it refuses is drawn
+  /// as in a view with no [frame]. Without it, every field. Called while
+  /// drawing, and only with a [frame].
+  final FieldFramed? framed;
 
   /// Answers which optional booleans are drawn as a choice of on, off or
   /// not set, for when a value not given means something of its own; without
@@ -585,6 +596,7 @@ class _IntakeFormViewState extends State<IntakeFormView> {
     entryBuilder: widget.entryBuilder,
     newEntry: widget.newEntry,
     frame: widget.frame,
+    framed: widget.framed,
     unsetChoice: widget.unsetChoice,
     onSubmitted: widget.onSubmitted,
     proseBuilder: widget.prose,
@@ -637,9 +649,11 @@ class _FormContext {
     required this.entryBuilder,
     required this.newEntry,
     required this.frame,
+    required this.framed,
     required this.unsetChoice,
     required this.onSubmitted,
     required this.proseBuilder,
+    this.bare = false,
   });
 
   final _IntakeFormViewState view;
@@ -657,6 +671,7 @@ class _FormContext {
   final EntryBuilder? entryBuilder;
   final NewEntry? newEntry;
   final FieldFrame? frame;
+  final FieldFramed? framed;
   final UnsetChoice? unsetChoice;
   final FieldSubmitted? onSubmitted;
 
@@ -735,8 +750,35 @@ class _FormContext {
       proseBuilder?.call(context, text, style) ??
       FormProse(text, style: style, maxLines: maxLines, overflow: overflow);
 
-  /// Whether controls are drawn bare, their texts left to a frame.
-  bool get bare => frame != null;
+  /// Whether the control being drawn is bare, its texts left to a frame.
+  /// Each field's control sets it for itself.
+  final bool bare;
+
+  /// This, drawing a control [bare] or not.
+  _FormContext asBare(bool bare) => bare == this.bare
+      ? this
+      : _FormContext(
+          view: view,
+          model: model,
+          choicesFor: choicesFor,
+          notes: notes,
+          enabled: enabled,
+          unavailable: unavailable,
+          unavailableChoices: unavailableChoices,
+          onPickBytes: onPickBytes,
+          onPickPath: onPickPath,
+          onSaveBytes: onSaveBytes,
+          copySecret: copySecret,
+          fieldBuilder: fieldBuilder,
+          entryBuilder: entryBuilder,
+          newEntry: newEntry,
+          frame: frame,
+          framed: framed,
+          unsetChoice: unsetChoice,
+          onSubmitted: onSubmitted,
+          proseBuilder: proseBuilder,
+          bare: bare,
+        );
 
   /// Whether [path] is what a view of one path is of and draws whole, with
   /// no title: a table, a list, a map or a part. One plain field keeps its
@@ -1296,19 +1338,23 @@ class _Control extends StatelessWidget {
     if (_standsAside(form.model, path)) {
       return SizedBox.shrink(key: form.keyAt('form-field-', path));
     }
+    // Said before the control is drawn: a bare one leaves its texts out.
+    final drawing = form.asBare(
+      form.frame != null && (form.framed?.call(slot) ?? true),
+    );
     Widget control;
     if (part != null) {
-      control = _PartControl(form, path, schema, part.answer, part.schema);
+      control = _PartControl(drawing, path, schema, part.answer, part.schema);
     } else if (schema.isBytes) {
-      control = _BytesControl(form, path, schema);
+      control = _BytesControl(drawing, path, schema);
     } else if (schema.variantTag != null) {
-      control = _VariantChoice(this);
+      control = _VariantChoice(this, drawing);
     } else if (schema.memberArm != null) {
-      control = _ArmChoice(form, path, schema);
+      control = _ArmChoice(drawing, path, schema);
     } else if (schema.oneOrManyArm case final arrayArm?) {
       final items = arrayArm.items ?? FieldSchema(const {});
       control = _ListOfValues(
-        form,
+        drawing,
         path,
         schema,
         items,
@@ -1319,30 +1365,30 @@ class _Control extends StatelessWidget {
     } else if (schema.numberArm != null &&
         schema.wordArm != null &&
         form.model.read(path) is! List) {
-      control = _NumberOrWord(form, path, schema, hints);
+      control = _NumberOrWord(drawing, path, schema, hints);
     } else if (schema.hasMembers) {
       control = widget == 'dialog'
-          ? _DialogGroup(form, path, schema)
-          : _Group(form, path, schema);
+          ? _DialogGroup(drawing, path, schema)
+          : _Group(drawing, path, schema);
     } else if (schema.isList) {
       final items = schema.items ?? FieldSchema(const {});
       control = items.hasMembers
-          ? _ListOfGroups(form, slot, items)
-          : _ListOfValues(form, path, schema, items, choices, hints: hints);
+          ? _ListOfGroups(drawing, slot, items)
+          : _ListOfValues(drawing, path, schema, items, choices, hints: hints);
     } else if (schema.arms.any((arm) => arm.isList) &&
         (form.model.read(path) is List ||
             !schema.arms.any((arm) => !arm.isList))) {
-      control = _ReadOnlyListUnion(form, path, schema, hints);
+      control = _ReadOnlyListUnion(drawing, path, schema, hints);
     } else if (schema.isOpenMap) {
       final values = schema.values ?? FieldSchema(const {});
       control = values.hasMembers
-          ? _MapOfGroups(form, slot, values)
-          : _MapOfValues(form, path, schema, values);
+          ? _MapOfGroups(drawing, slot, values)
+          : _MapOfValues(drawing, path, schema, values);
     } else if (schema.isBool &&
         !required &&
         (form.unsetChoice?.call(slot) ?? false)) {
       control = _Choice(
-        form,
+        drawing,
         path,
         schema,
         required,
@@ -1351,16 +1397,16 @@ class _Control extends StatelessWidget {
             value == true ? form.words.trueChoice : form.words.falseChoice,
       );
     } else if (schema.isBool) {
-      control = _Switch(form, path, schema, checkbox: widget == 'checkbox');
+      control = _Switch(drawing, path, schema, checkbox: widget == 'checkbox');
     } else if (schema.sensitive && schema.readOnly) {
-      control = _SecretView(form, path, schema, hints);
+      control = _SecretView(drawing, path, schema, hints);
     } else if (schema.choices != null) {
       control = widget == 'radio'
-          ? _RadioChoice(form, path, schema, required)
-          : _Choice(form, path, schema, required);
+          ? _RadioChoice(drawing, path, schema, required)
+          : _Choice(drawing, path, schema, required);
     } else if (choices != null) {
       control = _Picker(
-        form,
+        drawing,
         path,
         schema,
         choices,
@@ -1369,7 +1415,7 @@ class _Control extends StatelessWidget {
       );
     } else if (schema.suggestions case final offered?) {
       control = _Picker(
-        form,
+        drawing,
         path,
         schema,
         FieldChoices(
@@ -1390,10 +1436,10 @@ class _Control extends StatelessWidget {
     } else if (widget == 'slider' &&
         (schema.isInteger || schema.isNumber) &&
         schema.hasRange) {
-      control = _SliderControl(form, path, schema, hints);
+      control = _SliderControl(drawing, path, schema, hints);
     } else {
       control = _TextControl(
-        form,
+        drawing,
         path,
         schema,
         hints,
@@ -1407,22 +1453,22 @@ class _Control extends StatelessWidget {
         control is! _BytesControl &&
         control is! _PartControl) {
       if (isHeldWhole(form.model, path)) {
-        control = _HeldWhole(form, path, schema);
+        control = _HeldWhole(drawing, path, schema);
       } else if (isHeldCleared(form.model, path)) {
-        control = _HeldCleared(form, path, schema, control);
+        control = _HeldCleared(drawing, path, schema, control);
       }
     }
     control = _Drawn(control);
     final Widget shown;
     // A frame draws a title: none around what is drawn untitled.
-    if (form.frame case final frame? when !form.untitled(path)) {
+    if (drawing.bare && !form.untitled(path)) {
       final title = required ? words.requiredTitle(slot.title) : slot.title;
       final said = [
         FormProse.plain(slot.help),
         ?slot.problem,
         if (slot.note case final note?) FormProse.plain(note),
       ].where((text) => text.isNotEmpty).join('\n');
-      shown = frame(
+      shown = form.frame!(
         context,
         slot,
         Semantics(

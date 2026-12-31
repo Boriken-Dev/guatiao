@@ -1671,13 +1671,13 @@ class _ArmChoice extends StatelessWidget {
 /// A tagged variant (`x-variant-tag` and `oneOf`): which arm, then that
 /// arm's fields.
 class _VariantChoice extends StatelessWidget {
-  const _VariantChoice(this.control);
+  const _VariantChoice(this.control, this.form);
 
   final _Control control;
+  final _FormContext form;
 
   @override
   Widget build(BuildContext context) {
-    final form = control.form;
     final path = control.path;
     final schema = control.schema;
     final model = form.model;
