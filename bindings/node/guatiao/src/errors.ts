@@ -45,6 +45,20 @@ export interface Bound {
 }
 
 /**
+ * One place a value holds a secret, or something nothing describes. A path
+ * and a flag, never a value.
+ */
+export interface SecretPlace {
+  /** The place's path, `relays[0].key`; empty for the whole value. */
+  key: string;
+  /**
+   * `true` where the schema marks a secret; `false` where nothing describes
+   * the value, which may be no secret at all.
+   */
+  declared: boolean;
+}
+
+/**
  * The secrets `unredact` would not put back. `refused` holds a `Bound` for
  * each one to type again, in the document's order.
  */

@@ -10,7 +10,7 @@
  */
 
 import { SIZE, Tag } from './abi.js';
-import { type Bound, SecretsRefused, raiseForStatus } from './errors.js';
+import { type Bound, type SecretPlace, SecretsRefused, raiseForStatus } from './errors.js';
 import * as n from './native.js';
 import { type Value, adopt, withNodes } from './value.js';
 
@@ -134,6 +134,36 @@ export function destinationsChanged(
       return bounds(changed);
     } finally {
       changed.close();
+    }
+  });
+}
+
+/**
+ * Where the secrets of `value` stand: every place {@link redact} replaces, in
+ * the document's order, as `{ key, declared }`.
+ *
+ * For a host that keeps secrets apart from its settings. `key` is the path
+ * (`relays[0].key`), empty for the whole value; `declared` is `true` where
+ * the schema marks a secret and `false` where nothing describes the value (a
+ * key it does not declare, a value no arm takes, a map or a list where a
+ * scalar is named), which the host may decide by a rule of its own. A place
+ * is listed whatever it holds, a null included; a secret that is a map or a
+ * list is one place. Paths and flags only, never a value. Local `$ref`s are
+ * followed.
+ *
+ * `schema` and `value` are `Ref`s or plain data. `WrongKind` for a schema
+ * that is not a map, `BadValue` for a tree nested too deep.
+ */
+export function secretPlaces(schema: unknown, value: unknown): SecretPlace[] {
+  return withNodes([schema, value], ([s, v]) => {
+    const lib = n.core();
+    const slot = n.alloc(SIZE.value);
+    const places = adopt(slot, lib.alloc);
+    try {
+      raiseForStatus(lib.fn.guatiao_schema_secret_places!(s, v, lib.alloc, slot));
+      return (places.toJS() as SecretPlace[]).map(({ key, declared }) => ({ key, declared }));
+    } finally {
+      places.close();
     }
   });
 }

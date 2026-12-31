@@ -26,6 +26,7 @@ export {
   MissingSymbol,
   NotFound,
   NullArgument,
+  type SecretPlace,
   SecretsRefused,
   Unparsed,
   Unsupported,
@@ -40,7 +41,7 @@ export {
   type RegistrableLibrary,
   type ScanOptions,
 } from './registry.js';
-export { destinationsChanged, redact, unredact } from './schema.js';
+export { destinationsChanged, redact, secretPlaces, unredact } from './schema.js';
 export type { Check, Checked, Placement, Role, VerifyOptions, Allowance } from './verify.js';
 export {
   ListRef,
