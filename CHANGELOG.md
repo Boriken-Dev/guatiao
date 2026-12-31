@@ -22,8 +22,9 @@ write now.
 - **A hint by name in `#[form(..)]`.** `option("rowTitle", "name")` on a
   field, repeated for several, writes what `Hints::option` does; `widget`,
   `placeholder`, `unit`, `visible_when` and `form` keep their own spelling.
-- **`guatiao_flutter`: what a list on pages of its own needs.**
-  `IntakeFormView(onAdded:)` hears each entry the person adds,
+- **`guatiao_flutter`: entry paths and add notifications.**
+  `IntakeFormView(onAdded:)` reports the entry path and a required `pressed`
+  flag, true for explicit adds and false for adds on leaving a box.
   `FormModel.placesTo(path)` answers the pages that lead to a path, and
   `FormWords.entryOf` names an entry in the app's words. Also
   `FormModel.fieldPath` and `isClosed`, and `FormModel.addToList` answers the
@@ -32,7 +33,8 @@ write now.
   `IntakeFormView(words:)` draws one view in words of its own, others given
   on a rebuild appearing in that frame, open dialogs and menus included; two
   views of one model may be in two languages at once, and what the model
-  answers itself stays in `FormModel.words`.
+  answers itself uses `FormModel.words` by default. `FormModel.fields(words:)`
+  can give its titles, help and issues other words for one call.
 - Rust's `Instance::sibling` calls another kind on the same built provider instance, with destruction shared by its handles.
 - **`guatiao_flutter`: a form view of what is under one path.**
   `IntakeFormView(at: 'sources[3]')` draws a group's or an entry's members, a
@@ -3230,6 +3232,11 @@ write now.
   (`guatiao_intake_form_for`) looked for a nested field's form in the outer
   form alone, so the hints of `list[0].listen` were lost. It follows the forms
   assigned on the way.
+- **`guatiao_flutter`: form hints and titles.** Secret defaults use a fixed
+  mask, numeric box defaults use the spelling used for input, and closed
+  dropdown empty entries use the hint style. Switch and checkbox subtitles
+  use the text-box helper size by default. Titled radio, slider, bytes, list
+  and map controls mark values that still need input.
 - **`guatiao_flutter`: a group emptied again is as if never touched.** Typing
   into a group and emptying the field left it behind as `{}`, so `check()`
   asked for its required fields. It goes, and one around it, unless the

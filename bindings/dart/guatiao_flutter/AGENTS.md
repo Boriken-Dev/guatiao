@@ -33,7 +33,7 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   - A `FormFieldSlot` or `FormEntrySlot` given to a builder (`fieldBuilder`,
     `entryBuilder`, `frame`, `framed`, `choicesFor`, `unsetChoice`,
     `newEntry`) has its texts in the
-    view's words; one the model makes (`fields()`, `partFor`) and whatever
+    view's words; one the model makes (`fields()` by default, `partFor`) and whatever
     the model answers itself (`issues`, `check`, `problemsIn`,
     `commitPendingEntries`, `addTextToList`, `addToMap`, `layout`) are in
     `model.words`.
@@ -223,7 +223,14 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   schema.
 - The box of a text or a number shows what stands for it while it is empty
   (`Default: 5`, a placeholder, a held secret) without the focus: its label
-  stands over it. A box with nothing to show has its label inside.
+  stands over it. A box with nothing to show has its label inside. A numeric
+  default in a box uses its spelling for input. A secret's default is
+  displayed and announced with a fixed mask. Custom unset text is used as given.
+- A titled radio group, slider or bytes field marks a missing required value.
+  A list or map title is marked when more entries are needed to meet its
+  `minItems` or `minProperties`; one that may be empty is not marked.
+- Switch and checkbox messages have the size of the helper and error text
+  under a box, unless `ListTileTheme` supplies a subtitle style.
 - `prose(context, text, style)` draws the helps (a section's too), notes and
   reasons, dialogs included, in place of `FormProse`, which draws the code
   between backticks as code (`` The `bw` program ``) and tells a screen
@@ -254,16 +261,14 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   that finds the text added). Call `model.commitPendingEntries()` when
   saving: the box still has focus, or has not added yet, as Save runs.
 - A dropdown shows a long label (and a choice's detail and reason) whole, on
-  as many lines as it takes, open and closed. Which control a field gets
+  as many lines as it takes, open and closed. Its closed empty entry
+  uses the theme's hint style. Which control a field gets
   never depends on how long its labels are: ask for radio buttons with
   `widget: radio`.
-- `onAdded(path)` hears each entry the person adds in this view, with the new
-  entry's path: a list's Add, an add box, an offered chip, a map's new key
-  typed or picked. (A list or a map of variants takes its entries by these;
-  no control picks an arm to add one.) It is called from the press itself,
-  or as an add box left holding text adds, once the entry is in the model and
-  the model has told its listeners, never while building: a route pushed in
-  it, with `IntakeFormView(at: path)`, comes in the same frame as the entry.
+- `onAdded(path, {required bool pressed})` hears the path of each entry added
+  in the view. `pressed` is true for Add, Enter, an offered chip or a picked
+  map key, and false for text added on leaving an add box. It runs after the
+  model holds the entry and has told its listeners, outside build.
   Not called for a refused add, for `commitPendingEntries` or for anything
   else the app adds through the model. The first entry of a one-or-many field
   is the value itself, so its path is the field's.
@@ -542,7 +547,7 @@ configuration.
   `title`, `help`, `fields`), `field(path)` a field's schema, `hints(path,
   key, [schema])` (`FieldHints`: `widget`, `placeholder`, `unit`, `form`,
   `node`), `isVisible(path, key, [schema])`.
-- `fields()` (`List<FormFieldSlot>`): every field that shows now, at any
+- `fields({FormWords? words})` (`List<FormFieldSlot>`): every field that shows now, at any
   depth, in the order a view draws them, folded, scrolled away or in a dialog
   not opened included. A hidden field and what is under it are not listed,
   nor is a field a part stands beside (the part's members are). A `$ref` and
@@ -554,7 +559,8 @@ configuration.
   `required` and `sensitive` are what a `FieldBuilder` is given; the rest is
   the model's own, as for `partFor`: `problem` is the model's issue, no
   `note` or `toggle`, `enabled` unless `readOnly`, and nothing of a view's
-  `choicesFor`, `unavailable` or `enabled`.
+  `choicesFor`, `unavailable` or `enabled`. Titles, help and issues are in
+  `words`, falling back to `model.words`.
 - `openValue()` (`Map<String, Object?>`): what of `value()` is known to be no
   secret, in the same shape, for a draft kept or shown where a secret may not
   be. It is built from what each field says, never by cutting the whole. A

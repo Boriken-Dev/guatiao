@@ -23,14 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - `IntakeFormView(framed:)` says by the slot which fields `frame` draws
   around; the others are drawn as in a view with no `frame`.
-- `IntakeFormView(onAdded:)` hears the path of each entry the person adds in
-  that view, from the press, once the model holds it: an app may push a page of
-  the new entry, `IntakeFormView(at: path)`, and both come in one frame.
+- `IntakeFormView(onAdded:)` reports the new entry's path and a required
+  `pressed` flag. The flag is true for explicit adds and false for text added
+  when leaving an add box.
 - `FormModel.placesTo(path)`: the groups, lists, maps and entries a path is in,
   each one a view draws with `at:`.
 - `FormWords.entryOf(path, fieldPath, field)` names an entry of a list or a map:
   its title, its buttons and a problem in it.
 - `FormModel.fieldPath(path)` and `FormModel.isClosed`.
+- `FormModel.fields(words:)` can word its titles, help and issues for each call.
 - `FormModel.addToList` answers the path of the entry it added, where it
   answered nothing; an override of it answers a `String` too.
 - `IntakeFormView(words:)` says what that view draws and says in place of
@@ -78,6 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Secret default hints use a fixed mask, and numeric text-box defaults use
+  the spelling used for input.
+- Closed dropdown empty entries use the theme's hint style. Switch and
+  checkbox subtitles use the text-box helper size by default.
+- Titled radio, slider, bytes, list and map controls mark values that still
+  need input.
 - An empty box with a default or a placeholder shows it without the focus,
   its label standing over it.
 - A group typed into and emptied again stayed as `{}`, so `check()` asked for
