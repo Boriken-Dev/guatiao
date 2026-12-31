@@ -81,3 +81,29 @@ case("destinations: the shared vectors", with_library({
   expect_true(refusals > 0L, "has refusals")
   expect_error(destinations_changed(list(1), list(), list()), "guatiao_error")
 }))
+
+# Where a value's secrets stand: the shared vectors every language runs.
+
+case("secret places: the shared vectors", with_library({
+  file <- read_json(readLines(repo_file("crates", "guatiao", "tests", "vectors", "secret_places.json"),
+    encoding = "UTF-8"))
+  expect_true(length(file$cases) > 0, "has cases")
+  places_of <- function(list) data.frame(key = vapply(list, function(p) p$key, ""),
+    declared = vapply(list, function(p) p$declared, NA), stringsAsFactors = FALSE)
+  for (one in file$cases) {
+    a <- counting()
+    found <- secret_places(one$schema, one$value, alloc = a)
+    expect_equal(found, places_of(one$places), what = one$name)
+    expect_equal(live(a), 0, what = paste(one$name, "frees"))
+    hidden <- redact(one$schema, one$value, one$placeholder)
+    want <- value(one$redacted)
+    expect_equal(value_data(hidden, numbers = "text"), value_data(want, numbers = "text"), what = one$name)
+    close(want)
+    close(hidden)
+    # No value is in the answer; every secret of the file starts so.
+    shown <- paste(utils::capture.output(print(found), str(found)), collapse = " ")
+    expect_true(!grepl("s3cret", shown, fixed = TRUE), paste(one$name, "shows no secret"))
+  }
+  message(sprintf("%d secret_places cases ran", length(file$cases)))
+  expect_error(secret_places(list(1), list()), "guatiao_error")
+}))

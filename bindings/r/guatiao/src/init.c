@@ -87,6 +87,7 @@ SEXP C_revealed_info(SEXP);
 SEXP C_revealed_length(SEXP);
 SEXP C_revealed_slice(SEXP, SEXP);
 SEXP C_schema_validate(SEXP, SEXP);
+SEXP C_secret_places(SEXP, SEXP, SEXP);
 SEXP C_served_table(SEXP, SEXP, SEXP);
 SEXP C_table_floor_hash(SEXP);
 SEXP C_time_format(SEXP, SEXP);
@@ -192,6 +193,7 @@ static const R_CallMethodDef calls[] = {
     {"C_revealed_length", (DL_FUNC)(void (*)(void)) & C_revealed_length, 1},
     {"C_revealed_slice", (DL_FUNC)(void (*)(void)) & C_revealed_slice, 2},
     {"C_schema_validate", (DL_FUNC)(void (*)(void)) & C_schema_validate, 2},
+    {"C_secret_places", (DL_FUNC)(void (*)(void)) & C_secret_places, 3},
     {"C_served_table", (DL_FUNC)(void (*)(void)) & C_served_table, 3},
     {"C_table_floor_hash", (DL_FUNC)(void (*)(void)) & C_table_floor_hash, 1},
     {"C_time_format", (DL_FUNC)(void (*)(void)) & C_time_format, 2},

@@ -6,6 +6,7 @@
 \alias{redact}
 \alias{unredact}
 \alias{destinations_changed}
+\alias{secret_places}
 \alias{validate}
 \title{Schemas from S4 classes, typed reading, checks and redaction}
 \usage{
@@ -16,6 +17,7 @@ from_value(x, type)
 redact(schema, value, placeholder = "[redacted]", alloc = NULL)
 unredact(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL)
 destinations_changed(schema, submitted, stored, placeholder = "[redacted]", alloc = NULL)
+secret_places(schema, value, alloc = NULL)
 validate(schema, value)
 }
 \arguments{
@@ -41,6 +43,8 @@ class generator, invisibly. \code{field}: a field description.
 \code{from_value}: an object of \code{type}. \code{redact}, \code{unredact}: a new value.
 \code{destinations_changed}: a data frame with a row per secret and the columns
 \code{key} and \code{by}, both paths.
+\code{secret_places}: a data frame with a row per place and the columns \code{key}, a
+path, and \code{declared}, a logical.
 \code{validate}: \code{NULL} when the schema accepts the value, else the
 refusal as a list (\code{key}, \code{message}, \code{expected} or \code{known},
 and for a refused value \code{keyword}, the JSON Schema keyword that refused, and
@@ -85,6 +89,15 @@ stored. No value is in it.
 \code{destinations_changed} answers the same data frame and refuses nothing: every secret a
 changed destination binds, typed new or left alone, each name of a secret kept elsewhere
 (\code{x-secret-name}) that is bound or changed, and each placeholder nothing is stored for.
+
+\code{secret_places} answers where the secrets of \code{value} stand: every place
+\code{redact} replaces, in the document's order, for a host that keeps secrets apart from
+its settings. \code{key} is the path (\code{relays[0].key}), empty for the whole value;
+\code{declared} is \code{TRUE} where the schema marks a secret there and \code{FALSE} where
+nothing describes the value (an undeclared key, a value no arm takes, a map or a list where a
+scalar is named), which the host may decide by a rule of its own. A null is a place, and a
+secret that is a map or a list is one. No value is in it. A schema that is not a map is a
+\code{guatiao_error}.
 }
 \examples{
 if (nzchar(Sys.getenv("GUATIAO_LIBRARY"))) {

@@ -20,6 +20,14 @@ destinations_changed <- function(schema, submitted, stored, placeholder = "[reda
   .gt_bounds(.Call(C_destinations_changed, schema, submitted, stored, enc2utf8(placeholder), alloc))
 }
 
+# Where the secrets of `value` stand, a row each: `key` the path, empty for the
+# whole value, and `declared` FALSE where nothing describes the value there.
+secret_places <- function(schema, value, alloc = NULL) {
+  found <- .Call(C_secret_places, schema, value, alloc)
+  data.frame(key = vapply(found, function(p) p$key, ""),
+    declared = vapply(found, function(p) p$declared, NA), stringsAsFactors = FALSE)
+}
+
 # The [{key, by}] a refusal or a comparison wrote, a row each; `by` is NA
 # where nothing is stored for the placeholder.
 .gt_bounds <- function(found) {

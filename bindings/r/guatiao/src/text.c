@@ -391,6 +391,22 @@ SEXP C_destinations_changed(SEXP schema, SEXP submitted, SEXP stored, SEXP place
   return gt_read_and_free(&out, 0);
 }
 
+SEXP C_secret_places(SEXP schema, SEXP value, SEXP alloc) {
+  const guatiao_alloc *a = gt_alloc_arg(alloc);
+  guatiao_value ts, tv, out;
+  set_absent(&out);
+  const guatiao_value *s, *v;
+  gt_tree_args(schema, &ts, &s, value, &tv, &v, R_NilValue, NULL, NULL);
+  guatiao_status st = GT_CORE_FN(guatiao_schema_secret_places)(s, v, a, &out);
+  gt_free(&ts);
+  gt_free(&tv);
+  if (st) {
+    gt_free(&out);
+    gt_raise(st, st == GUATIAO_ERR_WRONG_KIND ? "the schema is not a map" : "the secrets could not be placed");
+  }
+  return gt_read_and_free(&out, 0);
+}
+
 SEXP C_schema_validate(SEXP schema, SEXP value) {
   guatiao_value ts, tv, err;
   set_absent(&err);

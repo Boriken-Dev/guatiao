@@ -293,6 +293,17 @@ kept apart from the settings. When a form can change the provider its
 settings belong to, refuse every placeholder yourself. The rule:
 `docs/encodings.md`.
 
+`secret_places(schema, value, alloc = NULL)` answers where the secrets stand:
+the places `redact` replaces, in the document's order, as a data frame of
+`key`, the path (`relays[0].key`, indexes from 0, empty for the whole value),
+and `declared`, whether the schema marks a secret there (`FALSE` where nothing
+describes the value: an undeclared key, a value no arm takes, a container where
+a scalar is named; the host may decide it by a rule of its own). A null is a
+place, and a secret holding a map or a list is one. No value is in it. For a
+host that keeps secrets apart from its settings, taking each out when they are
+saved. A schema that is not a map is a `guatiao_error` (`WrongKind`). Local
+`$ref`s are followed.
+
 ## Values as bytes, and channels
 
 `to_wire(x)` (a value, a view or R data) answers a raw vector in the wire
