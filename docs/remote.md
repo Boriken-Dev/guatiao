@@ -376,7 +376,8 @@ let link = server.serve(conn)?;                 // on a thread of this connectio
   nothing of why; `serve` answers `LinkError::Registry` with the error's
   text. A panic ends the link too.
 - **The registry is dropped** with everything in it once its link has ended
-  and no call of the peer's runs in it.
+  and no call of the peer's runs in it. A call waiting in a provider keeps
+  the registry; `Link::on_end` is how to wake it.
 - **`links`, `end_links`, `links_holding`, `objects_out` and `refresh`**
   answer for all links together. There is no `registry()`: a program that
   wants to reach a link's providers keeps what it put in them.

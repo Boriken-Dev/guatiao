@@ -26,6 +26,10 @@ write now.
   peer has passed the handshake, and which is dropped when the link has
   ended and no call of it runs. A registry that cannot be made ends the
   link, `serve` answering the new `LinkError::Registry`.
+- **A link tells the program it has ended.** `Link::on_end` runs a closure
+  once when the link ends, also while a call of the peer's still runs in a
+  provider, so a registry that call keeps can be woken. One given after the
+  link ended runs at once.
 - **`guatiao_flutter`: form drawing chosen per field.**
   `IntakeFormView(framed:)` says which fields `frame` draws around, and
   `unsetChoice` is now a function of the field's slot in place of a `bool`

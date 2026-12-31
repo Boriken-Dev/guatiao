@@ -143,7 +143,8 @@ an error the link is ended, the peer told only that the server could not
 serve it (`GUATIAO_ERR_GONE` there), and `serve` answers
 `LinkError::Registry(text)`; when it panics the link is ended and the panic
 goes on. The registry and all in it are dropped once the link has ended and
-no call of the peer's runs. `refresh`, `links`, `end_links`,
+no call of the peer's runs. A call waiting in a provider keeps the registry;
+`Link::on_end` wakes it. `refresh`, `links`, `end_links`,
 `links_holding` and `objects_out` answer for all links; there is no
 `registry()`. A kind a provider describes is learned for its link alone.
 
@@ -195,6 +196,7 @@ LinkOptions::new(Trust::{Local, Trusted, Secure, ServerTls})
 // defaults: 64 MiB frames, 64 calls, 30 s per call, 10 s handshake, 200 µs spin
 link.alive() link.why() link.peer() link.peer_id() link.datagrams() link.trust() link.list() link.open(id, stamp)
 link.close(id, stamp) link.kinds() link.ping() link.end()
+link.on_end(f: impl FnOnce() + Send + 'static)   // once when the link ends, also while a call of the peer's still runs
 LinkError::{Io, Protocol, Refused { status, why }, Trust}   // -> ProviderError
 ```
 
