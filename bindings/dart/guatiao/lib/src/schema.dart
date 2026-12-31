@@ -258,6 +258,62 @@ List<Bound> destinationsChanged(
   }
 }
 
+/// Where the secrets of [value] stand: every place [redact] replaces, in the
+/// document's order.
+///
+/// For a host that keeps secrets apart from its settings. [SecretPlace.key] is
+/// the path (`relays[0].key`), empty for the whole value;
+/// [SecretPlace.declared] is `true` where the schema marks a secret and
+/// `false` where nothing describes the value (a key it does not declare, a
+/// value no arm takes, a map or a list where a scalar is named), which the
+/// host may decide by a rule of its own. A place is listed whatever it holds,
+/// a null included; a secret that is a map or a list is one place. Paths and
+/// flags only, never a value. Local `$ref`s are followed.
+///
+/// [schema] and [value] are [Ref]s or [Value]s, or what [Value.fromDart]
+/// takes. Throws [WrongKind] for a schema that is not a map, [BadValue] for
+/// a tree nested too deep.
+List<SecretPlace> secretPlaces(
+  Object? schema,
+  Object? value, {
+  Pointer<guatiao_alloc>? alloc,
+}) {
+  final lib = native.core();
+  final allocator = alloc ?? lib.alloc;
+  final built = <Value>[];
+  Pointer<guatiao_value> nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = calloc<guatiao_value>();
+  var taken = false;
+  try {
+    final schemaNode = nodeOf(schema);
+    final valueNode = nodeOf(value);
+    checkStatus(
+      lib.bindings.guatiao_schema_secret_places(
+        schemaNode,
+        valueNode,
+        allocator,
+        out,
+      ),
+    );
+    taken = true;
+    return secretPlacesFrom(takeValue(out));
+  } finally {
+    if (!taken) {
+      lib.bindings.guatiao_value_free(out);
+      calloc.free(out);
+    }
+    for (final v in built) {
+      v.close();
+    }
+  }
+}
+
 /// Where [value] differs from [baseline], or from the schema's defaults
 /// when [baseline] is null.
 ///

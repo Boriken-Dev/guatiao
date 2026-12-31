@@ -152,6 +152,8 @@ files:
         name: guatiao_schema_differences
       c:@F@guatiao_schema_redact:
         name: guatiao_schema_redact
+      c:@F@guatiao_schema_secret_places:
+        name: guatiao_schema_secret_places
       c:@F@guatiao_schema_unredact:
         name: guatiao_schema_unredact
       c:@F@guatiao_schema_validate:

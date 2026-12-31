@@ -1914,6 +1914,36 @@ class GuatiaoBindings {
         )
       >();
 
+  int guatiao_schema_secret_places(
+    ffi.Pointer<guatiao_value> schema,
+    ffi.Pointer<guatiao_value> value,
+    ffi.Pointer<guatiao_alloc> alloc,
+    ffi.Pointer<guatiao_value> out,
+  ) {
+    return _guatiao_schema_secret_places(schema, value, alloc, out);
+  }
+
+  late final _guatiao_schema_secret_placesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          guatiao_status Function(
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_value>,
+            ffi.Pointer<guatiao_alloc>,
+            ffi.Pointer<guatiao_value>,
+          )
+        >
+      >('guatiao_schema_secret_places');
+  late final _guatiao_schema_secret_places = _guatiao_schema_secret_placesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_value>,
+          ffi.Pointer<guatiao_alloc>,
+          ffi.Pointer<guatiao_value>,
+        )
+      >();
+
   int guatiao_schema_unredact(
     ffi.Pointer<guatiao_value> schema,
     ffi.Pointer<guatiao_value> submitted,

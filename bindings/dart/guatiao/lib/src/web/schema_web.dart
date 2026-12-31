@@ -180,6 +180,46 @@ List<Bound> destinationsChanged(
   }
 }
 
+/// Where the secrets of [value] stand, writing no value; see the VM's
+/// `secretPlaces`, which this matches.
+List<SecretPlace> secretPlaces(
+  Object? schema,
+  Object? value, {
+  Address? alloc,
+}) {
+  final m = WasmModule.current;
+  final allocator = alloc ?? m.defaultAlloc;
+  final built = <Value>[];
+  Address nodeOf(Object? item) {
+    if (item is Ref) return item.requireNode();
+    final v = Value.fromDart(item);
+    built.add(v);
+    return v.pointer;
+  }
+
+  final out = m.alloc(valueSize);
+  var taken = false;
+  try {
+    final schemaNode = nodeOf(schema);
+    final valueNode = nodeOf(value);
+    checkStatus(
+      m.call('guatiao_schema_secret_places', [
+        schemaNode,
+        valueNode,
+        allocator,
+        out,
+      ]),
+    );
+    taken = true;
+    return secretPlacesFrom(takeValue(out));
+  } finally {
+    if (!taken) freeRoot(out);
+    for (final v in built) {
+      v.close();
+    }
+  }
+}
+
 /// Where [value] differs from [baseline], or from the schema's defaults;
 /// see the VM's `differences`, which this matches.
 Value differences(

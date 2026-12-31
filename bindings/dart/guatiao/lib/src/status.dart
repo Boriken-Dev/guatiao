@@ -81,6 +81,29 @@ final class Bound {
       : "'$key' ('$by' changed)";
 }
 
+/// One place a value holds a secret, or something nothing describes. A path
+/// and a flag, never a value.
+final class SecretPlace {
+  const SecretPlace(this.key, this.declared);
+
+  /// The place's path, `relays[0].key`; empty for the whole value.
+  final String key;
+
+  /// `true` where the schema marks a secret; `false` where nothing describes
+  /// the value, which may be no secret at all.
+  final bool declared;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SecretPlace && other.key == key && other.declared == declared;
+
+  @override
+  int get hashCode => Object.hash(key, declared);
+
+  @override
+  String toString() => declared ? "'$key' (declared)" : "'$key' (not declared)";
+}
+
 /// The secrets `unredact` would not put back.
 class SecretsRefused extends BadValue {
   SecretsRefused(Iterable<Bound> refused)
@@ -101,6 +124,13 @@ class SecretsRefused extends BadValue {
 List<Bound> boundsFrom(Object? list) => [
   for (final item in (list! as List).cast<Map<Object?, Object?>>())
     Bound(item['key']! as String, item['by'] as String?),
+];
+
+/// The `[{key, declared}]` `secretPlaces` wrote, as plain Dart. Not part of
+/// the package's API.
+List<SecretPlace> secretPlacesFrom(Object? list) => [
+  for (final item in (list! as List).cast<Map<Object?, Object?>>())
+    SecretPlace(item['key']! as String, item['declared']! as bool),
 ];
 
 class AllocFailed extends GuatiaoException {

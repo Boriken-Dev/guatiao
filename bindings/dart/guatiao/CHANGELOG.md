@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and refuses nothing. A list whose elements mark a field `x-identity` pairs
   by it and not by index. On the VM and the web.
 
+- **`secretPlaces(schema, value)`**: where the secrets of a value stand, each
+  place `redact` replaces as a `SecretPlace` (its `key` and whether the schema
+  marks it `declared`), never a value. On the VM and the web.
+
 - **A kind that grew**: a description's `since` and `generations` are
   read and written (`KindSlot(since:)`, `Kind(generations:)`), a slot
   declared `@optional @Since(n)` in Dart is of generation `n`, a table

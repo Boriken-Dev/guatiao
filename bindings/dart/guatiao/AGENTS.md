@@ -994,6 +994,17 @@ are kept apart from the settings. When a form can change the provider its
 settings belong to, refuse every placeholder yourself. The rule:
 `docs/encodings.md`. The same on the VM and the web.
 
+**Where the secrets stand.** `secretPlaces(schema, value)` answers the places
+`redact` replaces, in the document's order, as `List<SecretPlace>`:
+`SecretPlace(key, declared)`, `key` the path (`relays[0].key`, empty for the
+whole value) and `declared` whether the schema marks a secret there (`false`
+where nothing describes the value: an undeclared key, a value no arm takes, a
+container where a scalar is named; the host may decide it by a rule of its
+own). A null is a place, a secret holding a map or a list is one. No value is
+in it or in its `toString`. For a host that keeps secrets apart from its
+settings, taking each out when they are saved. `WrongKind` for a schema that is
+not a map. The same on the VM and the web.
+
 **Checking a value**: `validate(schema, value)` answers `null` when
 `schema` accepts `value`, else the error map `guatiao_schema_validate`
 writes (`key`, `known` or `expected`, and `message`), never quoting the
