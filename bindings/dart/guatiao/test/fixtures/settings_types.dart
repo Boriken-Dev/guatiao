@@ -35,6 +35,8 @@ final class Settings {
     this.root,
     this.tls,
     this.class_,
+    this.address,
+    this.peer,
     this.options,
     this.steps,
     this.extra,
@@ -103,6 +105,8 @@ final class Settings {
       root: g.optional(map, 'root', path, Node.fromDart),
       tls: g.optional(map, 'tls', path, SettingsTls.fromDart),
       class_: g.optional(map, 'class', path, g.readString),
+      address: g.optional(map, 'address', path, g.readString),
+      peer: g.optional<String?>(map, 'peer', path, g.nullable(g.readString)),
       options: g.optional(map, 'options', path, g.mapOf(g.readAny)),
       steps: g.optional(map, 'steps', path, g.listOf(g.readAny)),
       extra: g.optional<Object?>(map, 'extra', path, g.readAny),
@@ -157,6 +161,10 @@ final class Settings {
 
   final String? class_;
 
+  final String? address;
+
+  final String? peer;
+
   /// A plugin's own settings, by name.
   final Map<String, Object?>? options;
 
@@ -193,6 +201,8 @@ final class Settings {
     if (root case final v?) 'root': v.toDart(),
     if (tls case final v?) 'tls': v.toDart(),
     'class': ?class_,
+    'address': ?address,
+    'peer': ?peer,
     'options': ?options,
     'steps': ?steps,
     'extra': ?extra,
@@ -229,6 +239,8 @@ final class Settings {
           g.equal(root, other.root) &&
           g.equal(tls, other.tls) &&
           g.equal(class_, other.class_) &&
+          g.equal(address, other.address) &&
+          g.equal(peer, other.peer) &&
           g.equal(options, other.options) &&
           g.equal(steps, other.steps) &&
           g.equal(extra, other.extra) &&
@@ -260,6 +272,8 @@ final class Settings {
     root,
     tls,
     class_,
+    address,
+    peer,
     options,
     steps,
     extra,
@@ -291,6 +305,8 @@ final class Settings {
       'root: $root, '
       'tls: $tls, '
       'class_: $class_, '
+      'address: $address, '
+      'peer: $peer, '
       'options: [any value], '
       'steps: [any value], '
       'extra: [any value], '
@@ -790,7 +806,7 @@ final class SettingsJobLimited extends SettingsJob {
   @override
   Map<String, Object?> toDart() => {
     'kind': 'limited',
-    ...{for (final e14 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e14.key: e14.value.toDart()},
+    ...{for (final e15 in g.checkOpenKeys(openKeys, const {'kind'}).entries) e15.key: e15.value.toDart()},
   };
 
   @override

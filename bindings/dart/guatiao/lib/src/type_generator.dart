@@ -80,15 +80,45 @@ const _annotations = {
   r'$comment',
 };
 
+/// Whether the key [k] of a schema constrains no value.
+bool _annotates(Object? k) =>
+    _annotations.contains(k) || (k is String && k.startsWith('x-'));
+
 /// Whether the schema [node] accepts any value: `true`, or a map that
 /// constrains nothing.
 bool _acceptsAny(Object? node) =>
-    node == true ||
-    (node is Map &&
-        node.keys.every(
-          (k) =>
-              _annotations.contains(k) || (k is String && k.startsWith('x-')),
-        ));
+    node == true || (node is Map && node.keys.every(_annotates));
+
+/// What an arm of an `anyOf` may say and only narrow the `type` beside it.
+const _narrowing = {
+  'format',
+  'pattern',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minItems',
+  'maxItems',
+  'minProperties',
+  'maxProperties',
+};
+
+/// Whether the `anyOf` of [s] only narrows the `type` beside it: no arm
+/// names a kind of its own, as with the two formats of an IP address.
+bool _onlyNarrows(Map<String, Object?> s) {
+  final any = s['anyOf'];
+  return s['type'] is String &&
+      any is List &&
+      any.isNotEmpty &&
+      any.every(
+        (arm) =>
+            arm is Map &&
+            arm.keys.every((k) => _narrowing.contains(k) || _annotates(k)),
+      );
+}
 
 Never _refuse(String path, String why) => throw FormatException('$path: $why');
 
@@ -302,7 +332,8 @@ final class _Generator {
 
   /// `object`, `enum` or `variant`, for a schema that is one, else null.
   String? _shapeOf(Map<String, Object?> s) {
-    if (s.containsKey(r'$ref') || s.containsKey('anyOf')) return null;
+    if (s.containsKey(r'$ref')) return null;
+    if (s.containsKey('anyOf') && !_onlyNarrows(s)) return null;
     if (s['type'] is List) return null;
     if (s.containsKey('x-variant-tag') && s['oneOf'] is List) return 'variant';
     final choices = s['enum'];
@@ -412,7 +443,7 @@ final class _Generator {
     }
 
     final any = s['anyOf'];
-    if (any is List) {
+    if (any is List && !_onlyNarrows(s)) {
       final arms = <int>[];
       var hasNull = false;
       for (var i = 0; i < any.length; i++) {

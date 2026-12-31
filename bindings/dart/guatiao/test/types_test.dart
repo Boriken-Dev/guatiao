@@ -257,6 +257,23 @@ void main() {
       );
     });
 
+    test('an IP address is its text, optional or not', () {
+      final settings = _read({
+        ..._minimal(),
+        'address': '10.0.0.1',
+        'peer': '::1',
+      });
+      final String? address = settings.address;
+      final String? peer = settings.peer;
+      expect(address, '10.0.0.1');
+      expect(peer, '::1');
+      expect(_read({..._minimal(), 'peer': null}).peer, isNull);
+      expect(
+        _refused(() => _read({..._minimal(), 'address': 1})),
+        r'$.address: expected text, found a number',
+      );
+    });
+
     test('a value no schema describes is not shown by toString', () {
       final settings = _read({
         ..._minimal(),
@@ -852,6 +869,68 @@ void main() {
       expect(text, contains('final int? size;'));
       expect(text, isNot(contains('class Stamp')));
       expect(text, contains('// dart format off'));
+    });
+
+    test('an anyOf that only narrows the type beside it', () {
+      final ip = [
+        {'format': 'ipv4'},
+        {'format': 'ipv6', 'title': 'v6'},
+      ];
+      final address = {'type': 'string', 'anyOf': ip};
+      final optional = {
+        'anyOf': [
+          address,
+          {'type': 'null'},
+        ],
+      };
+      final text = generateTypes({
+        ..._root(
+          {
+            'a': address,
+            'b': optional,
+            'c': {
+              'type': ['string', 'null'],
+              'anyOf': ip,
+            },
+            'd': {
+              'type': 'integer',
+              'anyOf': [
+                {'maximum': 0},
+                {'minimum': 10, 'multipleOf': 5},
+              ],
+            },
+            'e': {
+              'type': 'array',
+              'items': {r'$ref': r'#/$defs/Ip'},
+            },
+            'f': {
+              'type': 'object',
+              'x-variant-tag': 't',
+              'oneOf': [
+                {
+                  'properties': {
+                    't': {'const': 'on'},
+                    'from': optional,
+                  },
+                  'required': ['t'],
+                },
+              ],
+            },
+          },
+          required: ['a', 'c'],
+        ),
+        r'$defs': {'Ip': address},
+      });
+      for (final field in [
+        'final String a;',
+        'final String? b;',
+        'final String? c;',
+        'final int? d;',
+        'final List<String>? e;',
+        'final String? from;',
+      ]) {
+        expect(text, contains(field));
+      }
     });
 
     test('a root that is a reference to a definition', () {

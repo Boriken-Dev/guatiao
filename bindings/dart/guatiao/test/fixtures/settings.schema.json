@@ -48,6 +48,16 @@
       "additionalProperties": false
     },
     "class": {"type": "string"},
+    "address": {
+      "type": "string",
+      "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}]
+    },
+    "peer": {
+      "anyOf": [
+        {"type": "string", "anyOf": [{"format": "ipv4"}, {"format": "ipv6"}]},
+        {"type": "null"}
+      ]
+    },
     "options": {
       "type": "object",
       "description": "A plugin's own settings, by name.",
