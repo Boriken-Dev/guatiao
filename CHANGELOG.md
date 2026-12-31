@@ -14,6 +14,7 @@ write now.
 
 ### Added
 
+- Rust's `Instance::sibling` calls another kind on the same built provider instance, with destruction shared by its handles.
 - The crate `guatiao-guamo`: the options of a connection string by a guatiao
   schema, as a [guamo](https://github.com/Boriken-Dev/guamo) dialect
   (`SchemaDialect`) and as a typed value (`read`, `read_in`, `OptionError`).

@@ -2463,17 +2463,20 @@ impl ShelfWrapper for Lent {
   and there is no second type and no `TryFrom`. The host reads the
   schema (`offer.config_schema()`), fills it in, and calls
   `offer.instantiate(&config) -> Result<Instance<dyn K>, InstantiateError>`,
-  which checks it against that schema first;
-  the `Instance` derefs to the trait, its address is the `ctx` every call
-  on it takes (what `&self` is in the impl), and dropping it runs the
-  provider's `destroy`. Many instances per provider, each its own
-  configuration. **An `Instance<dyn K>` is also a `K`**: store one as
+  which checks it against that schema first. The `Instance` derefs to the
+  trait, and each call passes the built instance's address as `ctx`.
+  `Provider::instantiate` and `ProviderInfo::instantiate`
+  also return an `Instance<dyn K>`.
+  `instance.sibling::<dyn O>() -> Result<Instance<dyn O>, KindMismatch>`
+  checks the provider's table for `O` and calls it over the same built
+  instance. A missing table returns `KindMismatch::NoTable`.
+  An `Instance<dyn K>` also implements `K`, so you can store it as
   `let shared: Arc<dyn K> = Arc::new(instance);` or `Box<dyn K>::from(instance)`,
   beside `offer.shared()` / `offer.boxed()` for a provider that is its
-  one instance, and `destroy` runs when the last owner goes.
-  `instance.remote()` is `&Remote<K>`, borrowed from the instance; never
-  clone it into an `Arc` (`K::shared(instance.remote().clone())`), which
-  outlives the instance. With `config` and no `new`/`new_with_host` there is no
+  one instance. `instance.remote()` borrows `&Remote<K>`, and cloning it
+  shares ownership of the instance. The provider's `destroy` runs once,
+  after the last owner drops and before the library lease is released.
+  With `config` and no `new`/`new_with_host` there is no
   default instance (`ctx` null) and `available` is refused. A provider
   without `config` is its one instance and `instantiate` answers
   `GUATIAO_ERR_NULL`; `offer.builds_instances()` says which. A panic in an
