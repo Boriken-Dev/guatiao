@@ -916,13 +916,23 @@ class _Switch extends StatelessWidget {
     final locked = form.switchLocked(path, on: on);
     final editable = form.canEdit(path, schema) && locked == null;
     final theme = Theme.of(context);
+    final size = _tileSubtitleSize(context);
+    final help = form.helpOf(path, schema);
     final subtitle = problem != null
-        ? Text(problem, style: TextStyle(color: theme.colorScheme.error))
+        ? Text(
+            problem,
+            style: TextStyle(color: theme.colorScheme.error)
+                .merge(_tileSubtitleSize(context, problem: true)),
+          )
         : locked != null
-        ? form.prose(context, locked, TextStyle(color: theme.disabledColor))
-        : form.helpOf(path, schema).isEmpty
+        ? form.prose(
+            context,
+            locked,
+            TextStyle(color: theme.disabledColor).merge(size),
+          )
+        : help.isEmpty
         ? null
-        : form.prose(context, form.helpOf(path, schema), null);
+        : form.prose(context, help, size);
     void set(bool? value) => form.model.setValue(path, value == true);
     if (form.bare) {
       final Widget bare = checkbox
@@ -969,6 +979,21 @@ class _Switch extends StatelessWidget {
         ? tile
         : Tooltip(message: FormProse.plain(locked), child: tile);
   }
+}
+
+/// The size of a switch's or a checkbox's subtitle, that of the text under a
+/// box; `null` where the app's tile theme styles subtitles. Only the size: the
+/// colors stay the tile's.
+TextStyle? _tileSubtitleSize(BuildContext context, {bool problem = false}) {
+  if (ListTileTheme.of(context).subtitleTextStyle != null) return null;
+  final boxes = InputDecorationTheme.of(context);
+  final own = WidgetStateProperty.resolveAs(
+    problem ? boxes.errorStyle : boxes.helperStyle,
+    const <WidgetState>{},
+  );
+  return TextStyle(
+    fontSize: own?.fontSize ?? Theme.of(context).textTheme.bodySmall!.fontSize,
+  );
 }
 
 /// The position of what [path] holds among [values], or `null`.
@@ -1557,6 +1582,10 @@ class _NumberOrWordState extends State<_NumberOrWord> {
     // The word is a choice like any other: held unavailable, it is
     // locked; unavailable, it is not newly chosen.
     final wordReason = widget.form.choiceReason(widget.path, _word);
+    final subtitle = _under(
+      wordReason == null ? null : Text(wordReason),
+      widget.form.choiceDetail(widget.path, schema, _word),
+    );
     _sync.sync();
     final secret = schema.sensitive || widget.hints.masks;
     return Column(
@@ -1608,10 +1637,12 @@ class _NumberOrWordState extends State<_NumberOrWord> {
           controlAffinity: ListTileControlAffinity.leading,
           dense: true,
           title: Text(widget.form.choiceLabel(widget.path, schema, _word)),
-          subtitle: _under(
-            wordReason == null ? null : Text(wordReason),
-            widget.form.choiceDetail(widget.path, schema, _word),
-          ),
+          subtitle: subtitle == null
+              ? null
+              : DefaultTextStyle.merge(
+                  style: _tileSubtitleSize(context),
+                  child: subtitle,
+                ),
           value: lifted,
           onChanged: editable && wordReason == null
               ? (value) => value == true

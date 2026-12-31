@@ -117,6 +117,70 @@ void main() {
     );
   });
 
+  testWidgets('switch and checkbox subtitles match boxes or the tile theme', (
+    tester,
+  ) async {
+    // The tile theme's subtitle size, and the size the theme gives under boxes.
+    for (final (size, under) in [(null, null), (23.0, null), (null, 9.0)]) {
+      final boxes = under == null ? null : TextStyle(fontSize: under);
+      final theme = ThemeData(
+        listTileTheme: ListTileThemeData(
+          subtitleTextStyle: size == null ? null : TextStyle(fontSize: size),
+        ),
+        inputDecorationTheme: InputDecorationThemeData(
+          helperStyle: boxes,
+          errorStyle: boxes,
+        ),
+      );
+      final form = {
+        'fields': {
+          for (final key in ['checkHelp', 'checkProblem', 'checkLocked'])
+            key: {'widget': 'checkbox'},
+        },
+      };
+      const boolean = {'type': 'boolean', 'title': 'Toggle'};
+      await show(
+        tester,
+        obj({
+          'box': {'type': 'string', 'description': 'Box help'},
+          'switchHelp': {...boolean, 'description': 'Switch help'},
+          'checkHelp': {...boolean, 'description': 'Check help'},
+          'switchProblem': boolean,
+          'checkProblem': boolean,
+          'switchLocked': boolean,
+          'checkLocked': boolean,
+        }),
+        theme: theme,
+        form: form,
+        problems: {
+          'switchProblem': 'Switch problem',
+          'checkProblem': 'Check problem',
+        },
+        unavailableChoices: {
+          'switchLocked': {true: 'Switch locked'},
+          'checkLocked': {true: 'Check locked'},
+        },
+      );
+      await tester.pumpAndSettle();
+      double? fontSizeOf(String text) {
+        final found = find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == text,
+        );
+        return tester.widget<RichText>(found).text.style?.fontSize;
+      }
+
+      final expected = size ?? under ?? fontSizeOf('Box help');
+      expect(expected, isNotNull);
+      for (final control in ['Switch', 'Check']) {
+        for (final message in ['help', 'problem', 'locked']) {
+          final text = '$control $message';
+          expect(fontSizeOf(text), expected, reason: text);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('code asks for no font but the one around it', (tester) async {
     Future<TextStyle?> codeStyle(FormProse prose) async {
       await tester.pumpWidget(MaterialApp(home: prose));
