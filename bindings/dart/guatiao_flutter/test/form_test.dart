@@ -329,6 +329,39 @@ void main() {
     });
   });
 
+  group('a given form', () {
+    final schema = obj({
+      'password': {'type': 'string', 'x-sensitive': true},
+      'key': {'type': 'string', 'format': 'file-path'},
+    });
+    const oneHint = <String, Object?>{
+      'fields': {
+        'key': {'placeholder': 'id_ed25519'},
+      },
+    };
+
+    testWidgets('keeps the widgets the schema implies', (tester) async {
+      final m = await show(tester, schema, form: oneHint);
+      expect(m.hints('', 'password').widget, 'password');
+      expect(m.hints('', 'key').widget, 'file');
+      expect(m.hints('', 'key').placeholder, 'id_ed25519');
+    });
+
+    test('laid over the implied one again is the same form', () {
+      final once = FormModel(schema: schema, form: oneHint);
+      addTearDown(once.dispose);
+      final twice = FormModel(schema: schema, form: once.form);
+      addTearDown(twice.dispose);
+      expect(twice.form, once.form);
+      final provider = FormModel.forProvider(
+        schema: schema,
+        meta: {'form': oneHint},
+      );
+      addTearDown(provider.dispose);
+      expect(provider.form, once.form);
+    });
+  });
+
   group('a framed switch', () {
     Widget row(BuildContext context, FormFieldSlot slot, Widget control) => Row(
       children: [

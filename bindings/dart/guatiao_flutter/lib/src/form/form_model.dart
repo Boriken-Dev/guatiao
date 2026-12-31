@@ -88,7 +88,7 @@ sealed class FormPart {
 }
 
 /// A part whose schema is known: its fields are drawn from [schema] and
-/// [form] (guatiao_intake's `forSchema` of [schema] when `null`).
+/// [form], laid over the one guatiao_intake's `forSchema` of [schema] makes.
 final class FormPartReady extends FormPart {
   FormPartReady(
     super.id, {
@@ -146,9 +146,10 @@ class _Untaken {
 ///
 /// It holds native or module memory: [close] it, or [dispose] it.
 class FormModel extends ChangeNotifier {
-  /// A model over [schema], shown with [form] (or, when it is `null`, the
-  /// form guatiao_intake's `forSchema` implies), holding [value]: a plain
-  /// Dart map or a `guatiao.Ref` onto one, copied either way.
+  /// A model over [schema], shown with [form] laid over the form
+  /// guatiao_intake's `forSchema` implies (that one alone when [form] is
+  /// `null`), holding [value]: a plain Dart map or a `guatiao.Ref` onto
+  /// one, copied either way.
   ///
   /// Its issues, and what the view draws, are in [words].
   ///
@@ -3795,24 +3796,26 @@ class _Scope {
     }
   }
 
-  /// [written] with its references followed, and [formJson] or the form
-  /// guatiao_intake implies for it.
+  /// [written] with its references followed, and [formJson] laid over the
+  /// form guatiao_intake implies for it, or that form alone.
   factory _Scope.of(
     Map<String, Object?> written,
     Map<String, Object?>? formJson,
   ) {
     final schemaJson = inlineRefs(written);
-    if (formJson != null) return _Scope(schemaJson, formJson);
     final schema = guatiao.Value.fromDart(schemaJson);
     try {
-      final implied = intake.forSchema(schema);
+      final shown = intake.providerForm(
+        schema,
+        formJson == null ? null : {intake.providerFormKey: formJson},
+      )!;
       try {
         return _Scope(
           schemaJson,
-          (implied.toDart() as Map).cast<String, Object?>(),
+          (shown.toDart() as Map).cast<String, Object?>(),
         );
       } finally {
-        implied.close();
+        shown.close();
       }
     } finally {
       schema.close();
