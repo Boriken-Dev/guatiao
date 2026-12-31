@@ -97,6 +97,13 @@ write now.
   before it come and go, and `ownerPath` (exported) what holds it.
 - `guatiao_flutter`'s `FormFieldSlot.pathKind` says the kind of path a
   field's box offers to choose.
+- `guatiao_flutter`'s `FormModel.fieldNamedIn` names a field inside an entry
+  of a list or a map, or the entry itself, where a refusal says one; it
+  answered nothing for them. An index or a key that nothing holds names the
+  list or the map.
+- `guatiao_flutter`'s `FormWords` has a new member, `defaultChoice`, the words
+  of the radio button that is a field's default. An app whose words replace
+  every text overrides it too.
 - **A stored secret does not follow a changed destination.** A field marked
   `x-destination` (`#[schema(destination)]`, or `destination = "origin"` for
   a URL whose path may change; `FieldBuilder::destination`,
@@ -2475,6 +2482,11 @@ write now.
   with a remote: suggestions show on OK, an arrow into a list or a map lands
   in a box or a row and not on a button that adds or removes, Left leaves an
   empty box, and an add box keeps the focus after Done.
+- `guatiao_flutter`'s radio buttons say the default in its own choice's row,
+  "TCP (default)", which stands chosen while the field holds nothing and empties
+  it when chosen. The row "Default: TCP" above the choices is drawn only for a
+  default that is not one of them, for a secret, and where the app words the
+  field's `unset`.
 - **guatiao-source-remote: WebSocket and WebTransport run on
   [coqui-transport-web](https://github.com/Boriken-Dev/coqui-transport-web)**,
   the library the entry further down names, under its new name and at a newer
@@ -3240,6 +3252,9 @@ write now.
   dropdown empty entries use the hint style. Switch and checkbox subtitles
   use the text-box helper size by default. Titled radio, slider, bytes, list
   and map controls mark values that still need input.
+- `guatiao_flutter`'s box with suggestions and its number-or-word box show the
+  field's placeholder while empty, as a text box does; they showed the default
+  alone.
 - **`guatiao_flutter`: a group emptied again is as if never touched.** Typing
   into a group and emptying the field left it behind as `{}`, so `check()`
   asked for its required fields. It goes, and one around it, unless the

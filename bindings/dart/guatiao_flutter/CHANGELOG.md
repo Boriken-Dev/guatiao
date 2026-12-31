@@ -18,9 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (`UnsetChoice`) in place of a `bool`, so one view holds switches and
   choices of three: `unsetChoice: true` becomes `(_) => true`, and `false` is
   left out.
+- Radio buttons say the default in its own choice's row, "TCP (default)",
+  which stands chosen while the field holds nothing and empties it when
+  chosen. The row "Default: TCP" above the choices is drawn only for a default
+  that is not one of them, for a secret, and where the app words the field's
+  `unset`.
 
 ### Added
 
+- `FormWords.defaultChoice(label)`, the words of the radio button that is a
+  field's default. An app whose words replace every text overrides it too.
 - `IntakeFormView(framed:)` says by the slot which fields `frame` draws
   around; the others are drawn as in a view with no `frame`.
 - `IntakeFormView(onAdded:)` reports the new entry's path and a required
@@ -79,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `FormModel.fieldNamedIn` answered `null` for a refusal naming a field inside
+  an entry of a list or a map. It names the entry's field or the entry, at any
+  depth; an index or a key that nothing holds names the list or the map.
+- A box with suggestions and a number-or-word box show the field's placeholder
+  while empty, as a text box does; they showed the default alone.
 - Secret default hints use a fixed mask, and numeric text-box defaults use
   the spelling used for input.
 - Closed dropdown empty entries use the theme's hint style. Switch and

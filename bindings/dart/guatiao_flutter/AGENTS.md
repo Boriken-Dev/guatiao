@@ -226,6 +226,17 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   stands over it. A box with nothing to show has its label inside. A numeric
   default in a box uses its spelling for input. A secret's default is
   displayed and announced with a fixed mask. Custom unset text is used as given.
+  A placeholder (`FieldText`'s, else the form's) stands in place of the
+  default, in a box with suggestions and a number-or-word box too; the latter
+  shows neither while its word is chosen.
+- Radio buttons (`widget: radio`) say a default that is one of the choices in
+  that choice's row (`FormWords.defaultChoice`), with no row for nothing: it is
+  chosen while the field holds nothing, as while it holds that value, and
+  choosing it removes the value, for a required field too. An unavailable
+  default is shown chosen the same way and cannot be chosen. A default that is
+  no choice, or none, has the row for nothing (no required field has one). So
+  has a field the app gives an `unset` word, and a secret: their default's row
+  is an ordinary choice and says nothing of being the default.
 - A titled radio group, slider or bytes field marks a missing required value.
   A list or map title is marked when more entries are needed to meet its
   `minItems` or `minProperties`; one that may be empty is not marked.
@@ -400,7 +411,7 @@ answering `null` keeps the schema's and the form's words.
   sentence. `needed(field)` words a required field with no value.
 - The rest: `requiredTitle`, `deprecatedTitle`, `defaultIs`, `switchedOn`, `switchedOff`,
   `number`, `several`, `notSet`, `trueChoice`, `falseChoice`,
-  `notOffered`, `none`, `byDefault`, `custom`, `moreSettings`,
+  `notOffered`, `defaultChoice`, `none`, `byDefault`, `custom`, `moreSettings`,
   `secretHeld`, `reveal`, `conceal`, `copy`, `clearSecret`, `keepSecret`,
   `empty`, `held`, `bytes`, `choose`, `save`, `clear`, `edit`, `view`,
   `close`, `entry`, `addTo`, `add`, `remove`, `removeEntry`, `moveUp`,
@@ -573,7 +584,13 @@ configuration.
   `partFor`, what is inside a hidden field (no part was asked there; the
   group is an empty map). A map's entry that is a secret has no key. A value
   hidden for now is in it, as in `value()`, and a `null` `value()` writes.
-- `fieldNamedIn(reason)` the longest field path a refusal's text names.
+- `fieldNamedIn(reason)` the longest path a refusal's text names, spelled as
+  the model spells it: a field's (hidden ones and every arm's included), that
+  of an entry of a list or a map held now (`frontends[0]`, `tags[2]`,
+  `env[PATH]`), or that of a field in such an entry, at any depth. An index or a
+  key that nothing holds leaves what holds it (`frontends[7].listen` of two
+  entries: `frontends`). A one-or-many field's single value is at the field's
+  own path. `null` when it names none; a closed model knows no entries.
 - `problemsIn(path, [given = const {}])` (`Map<String, String>`): the problems
   at or under `path` (`''` for all), by path: those of `given`, the app's, not
   mended yet, where each is now, and the model's `issues`, a given one standing
