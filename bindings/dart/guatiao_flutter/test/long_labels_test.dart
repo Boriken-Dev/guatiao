@@ -76,9 +76,13 @@ void main() {
   };
   for (final MapEntry(key: what, value: schema) in fields.entries) {
     testWidgets('a long label of $what wraps, open and closed', (tester) async {
+      const hint = TextStyle(color: Colors.purple, fontStyle: FontStyle.italic);
       await show(
         tester,
         obj({'pick': schema}),
+        theme: ThemeData(
+          inputDecorationTheme: const InputDecorationThemeData(hintStyle: hint),
+        ),
         choicesFor: (slot) => slot.schema.format == 'named'
             ? const FieldChoices(
                 ['a', 'b'],
@@ -90,8 +94,21 @@ void main() {
       tester.view.physicalSize = const Size(360, 640);
       await tester.pumpAndSettle();
       final closed = tester.getSize(field('pick')).height;
+      final empty = switch (what) {
+        'choices from the app' => 'None',
+        'a union' => 'Default',
+        _ => 'Not set',
+      };
+      final closedEmpty = find.descendant(
+        of: field('pick'),
+        matching: find.text(empty),
+      );
+      expect(tester.widget<Text>(closedEmpty).style?.color, hint.color);
+      expect(tester.widget<Text>(closedEmpty).style?.fontStyle, hint.fontStyle);
+
       await tester.tap(field('pick'));
       await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.text(empty).last).style, isNull);
       expect(tester.takeException(), isNull);
       expectWhole(tester, find.text(long));
       await tester.tap(find.text(long).first);
@@ -102,6 +119,7 @@ void main() {
         matching: find.text(long),
       );
       expectWhole(tester, shown);
+      expect(tester.widget<Text>(shown).style, isNull);
       expect(tester.getSize(field('pick')).height, greaterThan(closed));
 
       // A short one takes the one line it took.

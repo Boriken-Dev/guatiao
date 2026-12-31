@@ -39,6 +39,7 @@ Future<FormModel> show(
   Iterable<String> held = const [],
   PartFor? partFor,
   CopySecret? copySecret,
+  ThemeData? theme,
 }) async {
   final model = FormModel(
     schema: schema,
@@ -54,6 +55,7 @@ Future<FormModel> show(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: Scaffold(
         body: SingleChildScrollView(
           child: IntakeFormView(

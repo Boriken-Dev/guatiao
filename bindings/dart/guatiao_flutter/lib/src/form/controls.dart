@@ -295,12 +295,27 @@ class _RewordedState extends State<_Reworded> {
 
 /// What a closed dropdown of [entries] shows, for its `selectedItemBuilder`:
 /// the label chosen, on as many lines as it takes. The others are blank,
-/// since the closed box is as high as the highest of them.
-List<Widget> _closedOn<T>(BuildContext context, Map<T, String> entries) {
+/// since the closed box is as high as the highest of them. The [empty] entry
+/// reads as a hint; a dropdown not [enabled] greys all of them alike.
+List<Widget> _closedOn<T>(
+  BuildContext context,
+  Map<T, String> entries, {
+  T? empty,
+  bool enabled = true,
+}) {
   final chosen = context.findAncestorStateOfType<FormFieldState<T>>()?.value;
+  final theme = Theme.of(context);
+  final hint = TextStyle(color: theme.hintColor).merge(
+    WidgetStateProperty.resolveAs(
+      InputDecorationTheme.of(context).hintStyle,
+      {},
+    ),
+  );
   return [
     for (final MapEntry(:key, :value) in entries.entries)
-      key == chosen ? Text(value) : const SizedBox(height: 24),
+      key == chosen
+          ? Text(value, style: key == empty && enabled ? hint : null)
+          : const SizedBox(height: 24),
   ];
 }
 
@@ -1034,10 +1049,15 @@ class _Choice extends StatelessWidget {
       itemHeight: null,
       initialValue: current ?? (required ? null : -1),
       decoration: _decoration(form, path, schema, required: required),
-      selectedItemBuilder: (context) => _closedOn(context, {
-        if (!required) -1: unchosen(),
-        for (var at = 0; at < values.length; at++) at: label(at),
-      }),
+      selectedItemBuilder: (context) => _closedOn(
+        context,
+        {
+          if (!required) -1: unchosen(),
+          for (var at = 0; at < values.length; at++) at: label(at),
+        },
+        empty: -1,
+        enabled: editable,
+      ),
       items: [
         if (!required)
           DropdownMenuItem(
@@ -1327,10 +1347,12 @@ class _PickerState extends State<_Picker> {
         itemHeight: null,
         initialValue: stored ?? '',
         decoration: _decoration(form, path, schema, required: widget.required),
-        selectedItemBuilder: (context) => _closedOn(context, {
-          '': none(),
-          for (final value in values) value: label(value),
-        }),
+        selectedItemBuilder: (context) => _closedOn(
+          context,
+          {'': none(), for (final value in values) value: label(value)},
+          empty: '',
+          enabled: editable && heldReason == null,
+        ),
         items: [
           DropdownMenuItem(
             value: '',
@@ -1649,12 +1671,20 @@ class _ArmChoice extends StatelessWidget {
           itemHeight: null,
           initialValue: current,
           decoration: _decoration(form, path, schema),
-          selectedItemBuilder: (context) => _closedOn(context, {
-            '': unchosen(),
-            for (final word in words) word: label(word),
-            ?unlisted: unlisted,
-            _memberValue: memberLabel(),
-          }),
+          selectedItemBuilder: (context) => _closedOn(
+            context,
+            {
+              '': unchosen(),
+              for (final word in words) word: label(word),
+              ?unlisted: unlisted,
+              _memberValue: memberLabel(),
+            },
+            empty: '',
+            enabled:
+                form.canEdit(path, schema) &&
+                heldReason == null &&
+                dropsLocked == null,
+          ),
           items: [
             DropdownMenuItem(
               value: '',
@@ -1788,10 +1818,15 @@ class _VariantChoice extends StatelessWidget {
             schema,
             required: control.required,
           ),
-          selectedItemBuilder: (context) => _closedOn(context, {
-            if (!control.required) -1: unchosen(),
-            for (var i = 0; i < arms.length; i++) i: label(i),
-          }),
+          selectedItemBuilder: (context) => _closedOn(
+            context,
+            {
+              if (!control.required) -1: unchosen(),
+              for (var i = 0; i < arms.length; i++) i: label(i),
+            },
+            empty: -1,
+            enabled: editable && dropsLocked == null,
+          ),
           items: [
             if (!control.required)
               DropdownMenuItem(
