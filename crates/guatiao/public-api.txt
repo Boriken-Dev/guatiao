@@ -1170,6 +1170,11 @@ pub fn guatiao::library::kind::Instance<K>::fmt(&self, &mut core::fmt::Formatter
 impl<K: ?core::marker::Sized + guatiao::library::kind::Kind> core::ops::deref::Deref for guatiao::library::kind::Instance<K>
 pub type guatiao::library::kind::Instance<K>::Target = K
 pub fn guatiao::library::kind::Instance<K>::deref(&self) -> &K
+pub struct guatiao::library::kind::InstanceKinds<T>
+impl<T: core::marker::Send + core::marker::Sync + 'static> guatiao::library::kind::InstanceKinds<T>
+pub fn guatiao::library::kind::InstanceKinds<T>::serves<K: ?core::marker::Sized + guatiao::library::kind::Kind>(self) -> Self where <K as guatiao::library::kind::Kind>::Vtable: Serves<T, Kind = K>
+impl<T> core::fmt::Debug for guatiao::library::kind::InstanceKinds<T>
+pub fn guatiao::library::kind::InstanceKinds<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao::library::kind::KindDescription
 impl guatiao::library::kind::KindDescription
 pub fn guatiao::library::kind::KindDescription::carry_refusals(&mut [guatiao::library::kind::KindDescription])
@@ -1353,6 +1358,7 @@ pub fn guatiao::library::kind::ProviderPartsBuilder::config(self, guatiao::value
 pub fn guatiao::library::kind::ProviderPartsBuilder::create(self, guatiao::library::raw::CreateFn) -> Self
 pub fn guatiao::library::kind::ProviderPartsBuilder::ctx(self, *mut core::ffi::c_void) -> Self
 pub fn guatiao::library::kind::ProviderPartsBuilder::destroy(self, guatiao::library::raw::DestroyFn) -> Self
+pub fn guatiao::library::kind::ProviderPartsBuilder::instance<T: core::marker::Send + core::marker::Sync + 'static>(self, alloc::sync::Arc<T>, impl core::ops::function::FnOnce(guatiao::library::kind::InstanceKinds<T>) -> guatiao::library::kind::InstanceKinds<T>) -> Self
 pub fn guatiao::library::kind::ProviderPartsBuilder::keep(self, impl core::any::Any + core::marker::Send + core::marker::Sync) -> Self
 pub fn guatiao::library::kind::ProviderPartsBuilder::kind_descriptions(self, alloc::string::String) -> Self
 pub fn guatiao::library::kind::ProviderPartsBuilder::kinds(self, &[&str]) -> Self

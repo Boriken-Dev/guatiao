@@ -30,6 +30,11 @@ write now.
   once when the link ends, also while a call of the peer's still runs in a
   provider, so a registry that call keeps can be woken. One given after the
   link ended runs at once.
+- **A Rust instance registered by type.** `ProviderPartsBuilder::instance`
+  keeps an `Arc` the program already holds and, for each kind the closure
+  names, adds that kind's name, its table for the instance's type and its
+  description. A type that does not implement the trait does not compile,
+  and neither does an object kind.
 - **`guatiao_flutter`: form drawing chosen per field.**
   `IntakeFormView(framed:)` says which fields `frame` draws around, and
   `unsetChoice` is now a function of the field's slot in place of a `bool`

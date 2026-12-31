@@ -1826,6 +1826,19 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
     });
 
+    // A provider kind's table for `__T`. Not an object kind: those slots
+    // read an `ObjectCell`, which `TableFor` names, and these read a `&__T`.
+    let serves_for = (!object).then(|| {
+        quote! {
+            // SAFETY: `of::<__T>()` is this kind's table for `__T`: its
+            // slots read `ctx` as a `&__T`.
+            unsafe impl<__T: #trait_ident> ::guatiao::library::kind::Serves<__T> for #table {
+                type Kind = dyn #trait_ident;
+                const TABLE: Self = Self::of::<__T>();
+            }
+        }
+    });
+
     // What a C provider of a table with a tree answer needs to know.
     let carrier_doc = methods
         .iter()
@@ -2211,6 +2224,8 @@ fn emit(tr: &ItemTrait, attr: &KindAttr, methods: &[MethodPlan]) -> TokenStream 
         }
 
         #table_for
+
+        #serves_for
 
         #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
         impl #trait_ident for ::guatiao::library::Remote<dyn #trait_ident> {
@@ -4024,6 +4039,7 @@ mod tests {
                 "impl inherent",
                 "impl :: guatiao :: library :: Kind",
                 "impl :: guatiao :: library :: kind :: Lend",
+                "impl :: guatiao :: library :: kind :: Serves < __T >",
                 "impl Greeter",
                 "impl :: core :: convert :: From < :: guatiao :: library :: Remote < dyn Greeter > >",
                 "impl Greeter",

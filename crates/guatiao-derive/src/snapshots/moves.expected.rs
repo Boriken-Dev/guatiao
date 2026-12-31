@@ -252,6 +252,10 @@ impl ::guatiao::library::Kind for dyn Moves {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Moves {}
+unsafe impl<__T: Moves> ::guatiao::library::kind::Serves<__T> for MovesVtable {
+    type Kind = dyn Moves;
+    const TABLE: Self = Self::of::<__T>();
+}
 #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Moves for ::guatiao::library::Remote<dyn Moves> {
     fn keep(&self, v: Value, name: &str, m: Map) -> Result<i64, ProviderError> {

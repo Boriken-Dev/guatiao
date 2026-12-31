@@ -22,9 +22,9 @@ use std::time::Instant;
 use guatiao_source_remote::transport::FrameWrite;
 
 use common::{described, eventually};
-use greeter_kind::{Counter, CounterVtable};
+use greeter_kind::Counter;
 use guatiao::library::kind::{LibraryParts, ProviderParts};
-use guatiao::library::{Host, KindTable, LocalLibrary, Note, ProviderError, Registry, Source};
+use guatiao::library::{Host, LocalLibrary, Note, ProviderError, Registry, Source};
 use guatiao_source_remote::transport::{Connect, Connection, memory};
 use guatiao_source_remote::{LinkError, LinkOptions, PerLinkServer, RemoteSource, Server, Trust};
 
@@ -129,8 +129,6 @@ impl Cores {
     }
 }
 
-static COUNTER: CounterVtable = CounterVtable::of::<Core>();
-
 /// A source offering nothing, with a note once `noting` is set.
 struct Noting(Arc<Cores>);
 
@@ -160,14 +158,7 @@ fn registry(cores: &Arc<Cores>) -> Registry {
         cores: Arc::clone(cores),
     });
     let provider = ProviderParts::builder("core")
-        .kinds(&["counter"])
-        .table(KindTable::new(
-            "counter",
-            (&raw const COUNTER).cast(),
-            size_of::<CounterVtable>(),
-        ))
-        .ctx(Arc::as_ptr(&core).cast_mut().cast())
-        .keep(core)
+        .instance(core, |i| i.serves::<dyn Counter>())
         .build();
     let mut registry = Registry::new("core", "1.0");
     let parts = Mutex::new(Some(LibraryParts::new("core", "1.0.0", vec![provider])));

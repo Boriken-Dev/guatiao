@@ -245,6 +245,10 @@ impl ::guatiao::library::Kind for dyn Lends {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Lends {}
+unsafe impl<__T: Lends> ::guatiao::library::kind::Serves<__T> for LendsVtable {
+    type Kind = dyn Lends;
+    const TABLE: Self = Self::of::<__T>();
+}
 #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Lends for ::guatiao::library::Remote<dyn Lends> {
     fn check(&self, config: &mut Map) -> Result<bool, ProviderError> {

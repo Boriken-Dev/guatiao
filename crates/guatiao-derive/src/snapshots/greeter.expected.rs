@@ -220,6 +220,10 @@ impl ::guatiao::library::Kind for dyn Greeter {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Greeter {}
+unsafe impl<__T: Greeter> ::guatiao::library::kind::Serves<__T> for GreeterVtable {
+    type Kind = dyn Greeter;
+    const TABLE: Self = Self::of::<__T>();
+}
 #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Greeter for ::guatiao::library::Remote<dyn Greeter> {
     fn greet(&self, name: &str) -> Result<String, ProviderError> {

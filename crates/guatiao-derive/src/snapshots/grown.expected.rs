@@ -278,6 +278,10 @@ impl ::guatiao::library::Kind for dyn Pages {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Pages {}
+unsafe impl<__T: Pages> ::guatiao::library::kind::Serves<__T> for PagesVtable {
+    type Kind = dyn Pages;
+    const TABLE: Self = Self::of::<__T>();
+}
 #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Pages for ::guatiao::library::Remote<dyn Pages> {
     fn page_in(&self, at: u64, alloc: ::guatiao::Alloc) -> Result<Value, ProviderError> {

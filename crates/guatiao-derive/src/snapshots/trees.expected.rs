@@ -314,6 +314,10 @@ impl ::guatiao::library::Kind for dyn Trees {
     }
 }
 unsafe impl ::guatiao::library::kind::Lend for dyn Trees {}
+unsafe impl<__T: Trees> ::guatiao::library::kind::Serves<__T> for TreesVtable {
+    type Kind = dyn Trees;
+    const TABLE: Self = Self::of::<__T>();
+}
 #[allow(non_snake_case, clippy::needless_question_mark, clippy::redundant_closure_call)]
 impl Trees for ::guatiao::library::Remote<dyn Trees> {
     fn map_in(&self, name: &str, alloc: ::guatiao::Alloc) -> Result<Map, ProviderError> {

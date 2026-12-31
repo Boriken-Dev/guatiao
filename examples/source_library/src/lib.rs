@@ -20,9 +20,9 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 
-use greeter_kind::{Greeter, GreeterVtable};
+use greeter_kind::Greeter;
 use guatiao::library::kind::{LibraryParts, ProviderParts};
-use guatiao::library::{Candidate, Host, KindTable, LocalLibrary, Note, ProviderError, Source};
+use guatiao::library::{Candidate, Host, LocalLibrary, Note, ProviderError, Source};
 use guatiao::{Map, Status};
 
 /// One library's greeter: its word.
@@ -43,8 +43,6 @@ impl Greeter for Hello {
         Ok(answer)
     }
 }
-
-static TABLE: GreeterVtable = GreeterVtable::of::<Hello>();
 
 /// The libraries the configuration names, and their words.
 struct Shelf {
@@ -74,17 +72,9 @@ impl Source for Shelf {
             .iter()
             .find(|(known, _)| known == id)
             .ok_or_else(|| ProviderError::new(Status::GUATIAO_ERR_NOT_FOUND, "no such library"))?;
-        // The greeter the table's `ctx` names, kept with the provider.
         let hello = Arc::new(Hello { word: word.clone() });
         let provider = ProviderParts::builder(&format!("{id}_greeter"))
-            .kinds(&["greeter"])
-            .table(KindTable::new(
-                "greeter",
-                (&TABLE as *const GreeterVtable).cast(),
-                size_of::<GreeterVtable>(),
-            ))
-            .ctx(Arc::as_ptr(&hello).cast_mut().cast())
-            .keep(hello)
+            .instance(hello, |i| i.serves::<dyn Greeter>())
             .build();
         Ok(LibraryParts::new(id, "1.0.0", vec![provider]).into())
     }

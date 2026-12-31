@@ -142,8 +142,8 @@ impl core::fmt::Debug for Kept {
 }
 
 // SAFETY: built once and never written; every pointer in `info` addresses
-// this struct's own heap storage, a `static`, or an instance that lives
-// for the process.
+// this struct's own heap storage, a `static`, or an instance `kept` owns
+// or that lives for the process.
 unsafe impl Send for ProviderParts {}
 // SAFETY: as above.
 unsafe impl Sync for ProviderParts {}
@@ -169,6 +169,8 @@ impl ProviderParts {
             destroy: None,
             kind_descriptions: String::new(),
             kept: Kept::default(),
+            instance_kinds: None,
+            instance_tables: None,
         }
     }
 
@@ -181,13 +183,16 @@ impl ProviderParts {
 /// One provider's descriptor, assembled field by field. See
 /// [`ProviderParts::builder`].
 ///
-/// What it is given is the builder's contract, as a descriptor's fields
-/// are its producer's: each table is one for the kind it names, built for
-/// what `ctx` points at; `available`, `create` and `destroy` expect that
-/// `ctx`; an instance `create` writes is what each table expects as its
-/// `ctx`; and `ctx` and every table live for the process, as a `static`
-/// or a leaked instance does. A registry checks what can be checked where
-/// the descriptor enters.
+/// What it is given by hand is the builder's contract, as a descriptor's
+/// fields are its producer's: each table is one for the kind it names,
+/// built for what `ctx` points at; `available`, `create` and `destroy`
+/// expect that `ctx`; an instance `create` writes is what each table
+/// expects as its `ctx`; and `ctx` and every table live for the process,
+/// as a `static` or a leaked instance does, or are kept with
+/// [`keep`](Self::keep). [`instance`](Self::instance) does this for a
+/// Rust value the program already holds: it keeps the `Arc` and names
+/// each kind's table for that type. A registry checks what can be checked
+/// where the descriptor enters.
 #[derive(Debug)]
 #[must_use = "a builder does nothing until it is built"]
 pub struct ProviderPartsBuilder {
@@ -205,6 +210,11 @@ pub struct ProviderPartsBuilder {
     destroy: Option<DestroyFn>,
     kind_descriptions: String,
     kept: Kept,
+    /// Where the kind names an earlier [`instance`](Self::instance)
+    /// appended sit (`start`, `count`), so a later one replaces them.
+    instance_kinds: Option<(usize, usize)>,
+    /// The same, for the tables that call added.
+    instance_tables: Option<(usize, usize)>,
 }
 
 impl ProviderPartsBuilder {
@@ -281,6 +291,106 @@ impl ProviderPartsBuilder {
         self
     }
 
+    /// The provider's default instance, and the kinds `kinds` names it as.
+    ///
+    /// Each kind's name is added to [`kinds`](Self::kinds), its table for
+    /// `T` to the tables, and its description to the kind description
+    /// document, the same document `#[derive(Provider)]` writes
+    /// ([`kind_document`]); a [`kind_descriptions`](Self::kind_descriptions)
+    /// given afterwards replaces that document. [`create`](Self::create)
+    /// and [`destroy`](Self::destroy) stay as given: this instance is the
+    /// default one, and those slots build and release others. The parts
+    /// keep `instance` and the tables, and a registry holds the parts
+    /// while a handle into the provider lives.
+    ///
+    /// A later call replaces that instance and the kinds named with it;
+    /// the parts keep the replaced `Arc` too.
+    ///
+    /// A type that does not implement the kind's trait does not compile,
+    /// and neither does an object kind: its table reads an [`ObjectCell`],
+    /// not this instance.
+    ///
+    /// ```
+    /// extern crate alloc;
+    /// use alloc::sync::Arc;
+    /// use greeter_kind::Counter;
+    /// use guatiao::library::kind::ProviderParts;
+    ///
+    /// struct N(i64);
+    /// impl Counter for N {
+    ///     fn count(&self) -> i64 {
+    ///         self.0
+    ///     }
+    /// }
+    /// let _parts = ProviderParts::builder("n")
+    ///     .instance(Arc::new(N(1)), |i| i.serves::<dyn Counter>())
+    ///     .build();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// extern crate alloc;
+    /// use alloc::sync::Arc;
+    /// use greeter_kind::Counter;
+    /// use guatiao::library::kind::ProviderParts;
+    /// let _parts = ProviderParts::builder("n")
+    ///     .instance(Arc::new(7u8), |i| i.serves::<dyn Counter>());
+    /// ```
+    ///
+    /// ```compile_fail
+    /// extern crate alloc;
+    /// use alloc::sync::Arc;
+    /// use greeter_kind::Conversation;
+    /// use guatiao::library::ProviderError;
+    /// use guatiao::library::kind::ProviderParts;
+    /// struct Talk;
+    /// impl Conversation for Talk {
+    ///     fn say(&mut self, _: &str) -> Result<(), ProviderError> {
+    ///         Ok(())
+    ///     }
+    ///     fn read(&mut self, _: &mut [u8]) -> i64 {
+    ///         0
+    ///     }
+    ///     fn turns(&self) -> i64 {
+    ///         0
+    ///     }
+    /// }
+    /// let _parts = ProviderParts::builder("talk")
+    ///     .instance(Arc::new(Talk), |i| i.serves::<dyn Conversation>());
+    /// ```
+    pub fn instance<T: Send + Sync + 'static>(
+        mut self,
+        instance: Arc<T>,
+        kinds: impl FnOnce(InstanceKinds<T>) -> InstanceKinds<T>,
+    ) -> Self {
+        let chosen = kinds(InstanceKinds::new());
+        let replaced = self.instance_kinds.is_some();
+        self.clear_instance();
+        let kinds_at = self.kinds.len();
+        let tables_at = self.tables.len();
+        self.kinds.extend(chosen.names);
+        self.tables.extend(chosen.tables);
+        self.instance_kinds = Some((kinds_at, self.kinds.len() - kinds_at));
+        self.instance_tables = Some((tables_at, self.tables.len() - tables_at));
+        if !chosen.describes.is_empty() || replaced {
+            self.kind_descriptions = kind_document(&chosen.describes);
+        }
+        self.ctx = Arc::as_ptr(&instance).cast_mut().cast();
+        self.kept.0.push(Box::new(instance));
+        self.kept.0.push(Box::new(chosen.owned));
+        self
+    }
+
+    /// Drops the kinds and tables an earlier [`instance`](Self::instance)
+    /// appended. What was given by hand, before or after that call, stays.
+    fn clear_instance(&mut self) {
+        if let Some((start, count)) = self.instance_kinds.take() {
+            self.kinds.drain(start..start + count);
+        }
+        if let Some((start, count)) = self.instance_tables.take() {
+            self.tables.drain(start..start + count);
+        }
+    }
+
     /// The descriptions of the kinds it serves and the object kinds they
     /// reach, as one JSON document. See [`ProviderInfo::kind_descriptions`]
     /// and [`kind_document`]. Empty, the default, for none.
@@ -314,6 +424,8 @@ impl ProviderPartsBuilder {
             destroy,
             kind_descriptions,
             kept,
+            instance_kinds: _,
+            instance_tables: _,
         } = self;
         // The names first, never pushed to after: their heap text is what
         // the views below address.
@@ -461,4 +573,72 @@ pub const fn fnv1a(s: &str) -> u32 {
         i += 1;
     }
     hash
+}
+
+/// The table a provider kind's attribute builds for one implementation.
+///
+/// `#[guatiao::kind]` implements it on the kind's `Vtable` for every `T`
+/// that implements the kind's trait. An object kind does not: its slots
+/// read an [`ObjectCell`], which [`TableFor`] names, and a provider
+/// kind's slots read a `&T`. The two are different traits so a cell
+/// cannot be built from a provider table.
+///
+/// # Safety
+///
+/// [`TABLE`](Serves::TABLE) is [`Self::Kind`](Serves::Kind)'s table for
+/// `T`. Every slot reads its `ctx` as a `&T`.
+#[doc(hidden)]
+pub unsafe trait Serves<T>: Sized + Send + Sync + 'static {
+    /// The kind this is the table of.
+    type Kind: ?Sized + Kind<Vtable = Self>;
+    /// The table for `T`.
+    const TABLE: Self;
+}
+
+/// The kinds named for [`ProviderPartsBuilder::instance`]. Each
+/// [`serves`](Self::serves) adds one the instance implements.
+#[must_use = "return it from the closure passed to instance"]
+#[derive(Debug)]
+pub struct InstanceKinds<T> {
+    names: Vec<String>,
+    tables: Vec<(String, *const c_void, u32)>,
+    describes: Vec<Describe>,
+    /// What `tables` point into, kept by the parts.
+    owned: Vec<Arc<dyn core::any::Any + Send + Sync>>,
+    _ty: PhantomData<fn() -> T>,
+}
+
+impl<T: Send + Sync + 'static> InstanceKinds<T> {
+    fn new() -> Self {
+        Self {
+            names: Vec::new(),
+            tables: Vec::new(),
+            describes: Vec::new(),
+            owned: Vec::new(),
+            _ty: PhantomData,
+        }
+    }
+
+    /// `T` serves `K`. `K`'s name, its table for `T` and its description
+    /// go on the provider.
+    ///
+    /// The table is the kind attribute's own for `T`, the one
+    /// `#[derive(Provider)]` builds.
+    pub fn serves<K>(mut self) -> Self
+    where
+        K: ?Sized + Kind,
+        K::Vtable: Serves<T, Kind = K>,
+    {
+        // On the heap: a table of a generic type cannot be a `static`.
+        let table = Arc::new(<K::Vtable as Serves<T>>::TABLE);
+        self.names.push(String::from(K::NAME));
+        self.tables.push((
+            String::from(K::NAME),
+            Arc::as_ptr(&table).cast(),
+            size_of::<K::Vtable>() as u32,
+        ));
+        self.owned.push(table);
+        self.describes.push(K::describe);
+        self
+    }
 }
