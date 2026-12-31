@@ -166,7 +166,7 @@ void main() {
       form: form,
       words: const Nada(),
       choicesFor: places,
-      unsetChoice: true,
+      unsetChoice: (_) => true,
     );
     for (final path in [
       'mode',
@@ -219,7 +219,7 @@ void main() {
       form: form,
       words: const TitlesOnly(),
       choicesFor: places,
-      unsetChoice: true,
+      unsetChoice: (_) => true,
     );
     expect(shownIn('mode', 'Not set'), findsWidgets);
     expect(shownIn('level', 'Default: low'), findsWidgets);

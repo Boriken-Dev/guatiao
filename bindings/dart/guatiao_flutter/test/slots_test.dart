@@ -412,7 +412,7 @@ void main() {
     };
 
     testWidgets('offers on, off and not set', (tester) async {
-      final m = await show(tester, required, unsetChoice: true);
+      final m = await show(tester, required, unsetChoice: (_) => true);
       expect(field('must'), findsOneWidget);
       expect(find.byType(Switch), findsOneWidget);
       await tester.tap(find.byType(DropdownButtonFormField<int>));

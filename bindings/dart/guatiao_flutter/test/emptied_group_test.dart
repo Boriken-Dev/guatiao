@@ -124,7 +124,7 @@ void main() {
   });
 
   testWidgets('a switch or a choice cleared leaves no group', (tester) async {
-    final model = await show(tester, _schema, unsetChoice: true);
+    final model = await show(tester, _schema, unsetChoice: (_) => true);
     for (final (path, choice) in [('window.on', 'On'), ('window.mode', 'b')]) {
       await _pick(tester, path, choice);
       expect(model.value().keys, ['window']);

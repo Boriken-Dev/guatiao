@@ -31,7 +31,7 @@ Future<FormModel> show(
   FieldBuilder? fieldBuilder,
   EntryBuilder? entryBuilder,
   FieldFrame? frame,
-  bool unsetChoice = false,
+  UnsetChoice? unsetChoice,
   FieldSubmitted? onSubmitted,
   EntryAdded? onAdded,
   FormProseBuilder? prose,

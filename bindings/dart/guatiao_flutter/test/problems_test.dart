@@ -477,7 +477,7 @@ void main() {
           'radio': {'widget': 'radio'},
         },
       },
-      unsetChoice: true,
+      unsetChoice: (_) => true,
       value: {
         'flag': true,
         'few': ['x'],

@@ -37,7 +37,8 @@ export 'src/form/form_view.dart'
         NewEntry,
         PickBytes,
         PickPath,
-        SaveBytes;
+        SaveBytes,
+        UnsetChoice;
 export 'src/form/paths.dart'
     show entryPath, isBareName, keyedPath, memberPath, needsQuoting, ownerPath;
 export 'src/form/prose.dart' show FormProse, FormProseBuilder;

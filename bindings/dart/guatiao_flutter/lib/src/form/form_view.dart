@@ -69,6 +69,11 @@ typedef FieldFrame = Widget Function(
   Widget control,
 );
 
+/// Whether the optional boolean [field] describes is a choice of on, off or
+/// not set, in place of a switch. It is called while drawing: it changes
+/// nothing.
+typedef UnsetChoice = bool Function(FormFieldSlot field);
+
 /// Draws the entry of a list or a map of groups [entry] describes:
 /// [standard], the form's own entry, as it is, wrapped, or another drawing
 /// of [FormEntrySlot.members] and [FormEntrySlot.buttons].
@@ -215,7 +220,7 @@ class IntakeFormView extends StatefulWidget {
     this.entryBuilder,
     this.newEntry,
     this.frame,
-    this.unsetChoice = false,
+    this.unsetChoice,
     this.onSubmitted,
     this.onAdded,
     this.prose,
@@ -304,9 +309,10 @@ class IntakeFormView extends StatefulWidget {
   /// which is then drawn bare but tells a screen reader all of them.
   final FieldFrame? frame;
 
-  /// `true` draws an optional boolean as a choice of on, off or not set,
-  /// for when a value not given means something of its own.
-  final bool unsetChoice;
+  /// Answers which optional booleans are drawn as a choice of on, off or
+  /// not set, for when a value not given means something of its own; without
+  /// it each is a switch. Called while drawing, for an optional boolean only.
+  final UnsetChoice? unsetChoice;
 
   /// Hears Enter in a one-line field; a text area takes Enter as a new
   /// line, and the box adding an entry adds it.
@@ -651,7 +657,7 @@ class _FormContext {
   final EntryBuilder? entryBuilder;
   final NewEntry? newEntry;
   final FieldFrame? frame;
-  final bool unsetChoice;
+  final UnsetChoice? unsetChoice;
   final FieldSubmitted? onSubmitted;
 
   /// The key named [prefix], [path] and [suffix], matched from one build
@@ -1332,7 +1338,9 @@ class _Control extends StatelessWidget {
       control = values.hasMembers
           ? _MapOfGroups(form, slot, values)
           : _MapOfValues(form, path, schema, values);
-    } else if (schema.isBool && form.unsetChoice && !required) {
+    } else if (schema.isBool &&
+        !required &&
+        (form.unsetChoice?.call(slot) ?? false)) {
       control = _Choice(
         form,
         path,

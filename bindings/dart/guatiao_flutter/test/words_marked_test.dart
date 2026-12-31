@@ -415,7 +415,7 @@ void main() {
           form: _form,
           value: _value(),
           words: Marked(paths),
-          unsetChoice: true,
+          unsetChoice: (_) => true,
           held: ['held'],
           onPickBytes: (path, field) async => null,
           onSaveBytes: (path, bytes, field) async {},
