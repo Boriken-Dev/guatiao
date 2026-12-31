@@ -31,7 +31,8 @@ end
 @testset "a place is a path and a flag" begin
     schema = Dict{String,Any}("type" => "object",
         "properties" => Dict{String,Any}("password" => Dict{String,Any}("type" => "string", "x-sensitive" => true)))
-    found = secret_places(schema, Dict{String,Any}("password" => "s3cret-1", "extra" => 1))
+    # A NamedTuple keeps its keys' order, which the places follow.
+    found = secret_places(schema, (password = "s3cret-1", extra = 1))
     @test found == [Guatiao.SecretPlace("password", true), Guatiao.SecretPlace("extra", false)]
     @test sprint(show, found[2]) == "'extra' (not declared)"
     e = try
