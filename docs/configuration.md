@@ -321,3 +321,33 @@ left out of the value, so the caller puts in the rest and judges the whole with
 The crate's
 [README](https://github.com/Boriken-Dev/guatiao/blob/main/crates/guatiao-guamo/README.md)
 has a worked example, and its `AGENTS.md` beside it states every rule.
+
+## Renaming a setting
+
+A field has one name, the one its schema shows, so there is no `alias`. A
+program that still reads files with the old name moves the value to the new
+key after reading the text and before checking it:
+
+```rust
+use guatiao::{FromValue, Map, Schema, ToValue, Value};
+
+#[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+struct Limits {
+    max_peers: u32,
+}
+
+// A file written while the field was called `peers`.
+let mut table = Map::new();
+table.set("peers", 8u32);
+
+// Before the check: the old key's value under the new one, unless the
+// file has both.
+if !table.contains_key("max_peers")
+    && let Some(peers) = table.remove("peers")
+{
+    table.set("max_peers", peers);
+}
+let limits = Limits::from_value(&Value::from(table))?;
+```
+
+A file with both keys keeps its old one, and the check refuses it by name.

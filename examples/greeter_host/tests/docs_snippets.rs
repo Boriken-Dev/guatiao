@@ -1328,6 +1328,35 @@ fn the_configuration_page_s_rest_field_takes_the_undeclared_keys()
 }
 
 #[test]
+fn the_configuration_page_moves_a_renamed_setting() -> Result<(), Box<dyn core::error::Error>> {
+    // CONFIG-RENAME-BEGIN
+    use guatiao::{FromValue, Map, Schema, ToValue, Value};
+
+    #[derive(Debug, PartialEq, ToValue, FromValue, Schema)]
+    struct Limits {
+        max_peers: u32,
+    }
+
+    // A file written while the field was called `peers`.
+    let mut table = Map::new();
+    table.set("peers", 8u32);
+
+    // Before the check: the old key's value under the new one, unless the
+    // file has both.
+    if !table.contains_key("max_peers")
+        && let Some(peers) = table.remove("peers")
+    {
+        table.set("max_peers", peers);
+    }
+    let limits = Limits::from_value(&Value::from(table))?;
+    // CONFIG-RENAME-END
+    assert_eq!(limits, Limits { max_peers: 8 });
+
+    assert_eq!(rust_block(CONFIGURATION, 8), marked("CONFIG-RENAME"));
+    Ok(())
+}
+
+#[test]
 fn the_bridges_page_writes_lines_from_any_walk() -> Result<(), Box<dyn core::error::Error>> {
     // BRIDGE-WRITE-BEGIN
     use guatiao::value::visit::{Flat, Sink};
