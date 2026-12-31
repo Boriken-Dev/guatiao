@@ -376,8 +376,8 @@ answering `null` keeps the schema's and the form's words.
 
 `FormModel({required schema, form, value, words = const FormWords(), held
 = [], partFor})`: `schema` and `form` plain maps;
-`form == null` uses guatiao_intake's `forSchema`. `value` is a map or a
-`Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field, a
+`form` lies over guatiao_intake's `forSchema` (that alone when `null`).
+`value` is a map or a `Ref`, copied. A schema with an `x-sensitive` or `writeOnly` field, a
 `held` path or a `partFor` keeps the whole value in the wiping allocator.
 Throws `StateError` when the form does not fit the schema,
 `ArgumentError` when the value is not a map, or when `schema` as a whole is
@@ -596,8 +596,8 @@ another; which settings those are is known once the provider is chosen.
   is the model's own: `problem` is the model's issue, `note` is `null`, it
   is `enabled` unless `readOnly`.
 - `FormPartReady(id, {required schema, form, beside = false, held = []})`:
-  the part's fields are drawn from `schema` and `form` (`forSchema` when
-  `null`), as the field's own value, under its title. Its schema is compiled
+  the part's fields are drawn from `schema` and `form` (laid over
+  `forSchema`, that alone when `null`), as the field's own value, under its title. Its schema is compiled
   once per place and `id`: an answer with the same `id` rebuilds no schema,
   no control and no focus, and a provider whose schema changed must answer
   another `id`. A form that does not fit is a `StateError` naming the `id`.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A `form:` given to a `FormModel`, or a part's `form`, is laid over the one
+  the schema implies, hint by hint, so it keeps the `password` and file
+  widgets without naming them, and the schema's sections unless it writes
+  its own. `FormModel.forProvider` answers a provider's declared
+  form the same way.
+
 ### Added
 
 - `IntakeFormView(words:)` says what that view draws and says in place of
