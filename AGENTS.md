@@ -120,6 +120,8 @@ The crate builds for a browser; the module carries the C surface:
 rustup target add wasm32-unknown-unknown
 cargo check --target wasm32-unknown-unknown -p guatiao -p guatiao-serde -p guatiao-intake \
   --features guatiao/derive,guatiao/provider,guatiao-serde/json,guatiao-serde/toml,guatiao-serde/yaml
+cargo check --target wasm32-unknown-unknown -p guatiao \
+  --features guatiao/registry,guatiao/provider,guatiao/derive
 cargo build -p guatiao --target wasm32-unknown-unknown --release
 ```
 
@@ -217,9 +219,9 @@ MIRIFLAGS="-Zmiri-ignore-leaks" cargo +nightly-2026-09-21 miri test -p guatiao \
 ```
 
 The loader, the kind runtime and sources, through descriptors the host
-links, under Stacked Borrows and again with `-Zmiri-tree-borrows` appended. Registering
-resolves a path (isolation off) and a registry leaks its host block by
-design (leak check off); `scan::` holds no `unsafe` and runs natively only:
+links, under Stacked Borrows and again with `-Zmiri-tree-borrows` appended.
+Source tests use paths (isolation off), and a registry leaks its host block
+(leak check off). Scans run natively:
 
 ```bash
 MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-ignore-leaks" \

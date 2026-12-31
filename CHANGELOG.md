@@ -21,6 +21,8 @@ write now.
   the full view of the same model, and `FormModel.problemsIn(path, problems)`
   answers the problems there. What is mended of a `problems` map is judged once
   for the model and the map, so every view given it agrees.
+- `guatiao`'s feature `registry`, which pulls in no dependency: a `Registry`
+  of linked providers, on `wasm32-unknown-unknown` too. `loader` turns it on.
 - The crate `guatiao-guamo`: the options of a connection string by a guatiao
   schema, as a [guamo](https://github.com/Boriken-Dev/guamo) dialect
   (`SchemaDialect`) and as a typed value (`read`, `read_in`, `OptionError`).

@@ -22,16 +22,17 @@ A C, C++ or Dart consumer reads a whole tree through
 | --- | --- | --- |
 | `derive` | `#[derive(ToValue, FromValue, Schema)]` | off |
 | `provider` | `#[guatiao::kind]`, `#[derive(Provider)]`, `guatiao::providers!` (implies `derive`; turns on `syn/full` in the derive crate) | off |
-| `load` | `Registry` and the scans (`load_file`, `scan_dir*`, `scan_path*`, `probe`): everything a host does; `loader` and `static-dlopen` | off |
-| `loader` | `load` without the foreign loader: the platform's own loader alone | off |
+| `registry` | `Registry` for linked libraries on native targets and WebAssembly | off |
+| `loader` | Native file loading and scans, sources and refresh, verified loading and the C registry exports (implies `registry`) | off |
+| `load` | `loader` and `static-dlopen` | off |
 | `static-dlopen` | `library::foreign`: a statically linked Linux host (x86_64, aarch64) loads through the system's `ld.so` (implies `loader`; nothing on other targets) | off |
 | `regex` | enforcing a schema's `pattern` in `validate_*` (carried and read either way) | off |
 | `c-header` | regenerating the committed `include/guatiao.h` | off |
 
 MSRV 1.89. No required dependencies; `derive` pulls `guatiao-derive`,
 `loader` pulls `libloading`, `object` and `sha2` (and `winapi-util` on
-Windows), and `regex` pulls `regex`. `static-dlopen` pulls nothing and
-needs no C compiler or linker.
+Windows), and `regex` pulls `regex`. `registry` adds no dependencies,
+and `static-dlopen` needs no C compiler or linker.
 
 ## A statically linked host (`static-dlopen`)
 
@@ -1651,11 +1652,21 @@ owned container would make a second owner of one buffer on every read.
 plain pointer (`guatiao_map_ptr` in the header); `unsafe fn get()` is the
 read, and `is_null()` needs no contract.
 
-Host side:
+### The host registry
+
+Enable `registry` to register linked libraries with `register_local` or
+`register_entry`, use scoped hosts and peers, rank and list providers,
+and retire libraries. A registry with only linked libraries has nothing
+to collect, and `unload` returns `UnloadError::Linked` for a registered key.
+The registry's host offers file reads with `loader`.
+
+On native targets, `loader` adds `load_file`, scans, sources and
+`refresh`, digests and verified loading, import search, and the C
+registry exports.
 
 ```rust
 let mut reg = Registry::new("my-host", "1.0");
-reg.load_file(&path)?;                     // Result<Loading, LoadError>
+reg.load_file(&path)?;                     // loader: Result<Loading, LoadError>
 reg.register_local("engine", crate::library)?;   // a library the host LINKS: the same absorb, keys,
                                                  // dedup and `Loaded` record, from `<engine>` instead
                                                  // of a file; `library` is what `local_providers!`
