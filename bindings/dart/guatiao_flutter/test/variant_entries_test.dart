@@ -65,6 +65,14 @@ Future<void> _press(WidgetTester tester, String key) async {
 int? _chosen(WidgetTester tester, String path) =>
     tester.state<FormFieldState<int>>(field(path)).value;
 
+class _Titles extends FormWords {
+  const _Titles();
+
+  @override
+  String? entryOf(String path, String fieldPath, FieldSchema field) =>
+      'Step at $path';
+}
+
 void main() {
   setUpAll(setUpGuatiao);
 
@@ -131,6 +139,119 @@ void main() {
     });
   });
 
+  group('adding', () {
+    testWidgets('a new entry holds no arm, and one is needed', (tester) async {
+      final added = <String>[];
+      final m = await show(
+        tester,
+        _steps(),
+        value: {'steps': <Object?>[]},
+        onAdded: (path, {required pressed}) => added.add(path),
+      );
+      await _press(tester, 'form-add-steps');
+      expect(added, ['steps[0]']);
+      expect(m.value(), {
+        'steps': [<String, Object?>{}],
+      });
+      expect(m.openValue(), {
+        'steps': [<String, Object?>{}],
+      });
+      expect(_chosen(tester, 'steps[0]'), isNull);
+      expect(field('steps[0].command'), findsNothing);
+      expect(m.check(), {'steps[0]': const FormWords().needed(_nothing)});
+      await _pick(tester, 'steps[0]', 'run');
+      expect(m.value(), {
+        'steps': [
+          {'kind': 'run'},
+        ],
+      });
+      expect(m.check().keys, ['steps[0].command']);
+      await tester.enterText(textIn('steps[0].command'), 'ls');
+      expect(m.check(), isEmpty);
+    });
+
+    testWidgets('a default says what a new entry is', (tester) async {
+      final m = await show(
+        tester,
+        _steps({..._step(), 'default': _wait}),
+        value: {'steps': <Object?>[]},
+      );
+      await _press(tester, 'form-add-steps');
+      expect(m.value(), {
+        'steps': [_wait],
+      });
+      expect(_chosen(tester, 'steps[0]'), 1);
+    });
+
+    testWidgets('a single arm is what a new entry is', (tester) async {
+      final m = await show(
+        tester,
+        _steps({
+          'x-variant-tag': 'kind',
+          'oneOf': [
+            _arm('run', {'command': _text}),
+          ],
+        }),
+        value: {'steps': <Object?>[]},
+      );
+      await _press(tester, 'form-add-steps');
+      expect(m.value(), {
+        'steps': [
+          {'kind': 'run'},
+        ],
+      });
+      expect(field('steps[0].command'), findsOneWidget);
+    });
+
+    testWidgets('newEntry, entryOf and entryBuilder serve it', (tester) async {
+      final asked = <String>[];
+      final slots = <String, FormEntrySlot>{};
+      final model = FormModel(
+        schema: _steps(),
+        value: {'steps': <Object?>[]},
+        words: const _Titles(),
+      );
+      addTearDown(model.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: IntakeFormView(
+                model: model,
+                newEntry: (slot) {
+                  asked.add(slot.path);
+                  return _run;
+                },
+                entryBuilder: (context, slot, standard) {
+                  slots[slot.path] = slot;
+                  return Column(
+                    children: [
+                      Text(slot.title),
+                      ...slot.buttons,
+                      ...slot.members.values,
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await _press(tester, 'form-add-steps');
+      expect(asked, ['steps']);
+      expect(model.value(), {
+        'steps': [_run],
+      });
+      expect(find.text('Step at steps[0]'), findsOneWidget);
+      expect(slots['steps[0]']!.members.keys, ['kind', 'command', 'note']);
+      expect(slots['steps[0]']!.advanced, isEmpty);
+      expect(field('steps[0]'), findsOneWidget);
+      expect(field('steps[0].command'), findsOneWidget);
+      await _pick(tester, 'steps[0]', 'wait');
+      expect(slots['steps[0]']!.members.keys, ['kind', 'seconds', 'note']);
+    });
+  });
+
   group('checking', () {
     testWidgets('an entry and its fields answer each for itself', (
       tester,
@@ -194,6 +315,13 @@ void main() {
     expect(m.check(), isEmpty);
     expect(field('steps[0].command'), findsNothing);
     expect(field('steps[0].seconds'), findsOneWidget);
+    // With no arm chosen, the entry stays.
+    m.chooseVariant('steps[0]', m.field('steps[0]')!, null);
+    await tester.pumpAndSettle();
+    expect(m.value(), {
+      'steps': [<String, Object?>{}],
+    });
+    expect(field('steps[0]'), findsOneWidget);
   });
 
   testWidgets('a problem inside an entry is said on its field', (tester) async {
@@ -322,6 +450,33 @@ void main() {
       'steps': [
         {'kind': 'login', 'token': '***'},
       ],
+    });
+  });
+
+  testWidgets('an entry that may be null need hold no arm', (tester) async {
+    final drawn = <String, bool>{};
+    final m = await show(
+      tester,
+      _steps({
+        'anyOf': [
+          _step(),
+          {'type': 'null'},
+        ],
+      }),
+      value: {
+        'steps': [null, _run],
+      },
+      fieldBuilder: (context, slot, standard) {
+        drawn[slot.path] = slot.required;
+        return standard;
+      },
+    );
+    expect(m.check(), isEmpty);
+    expect(drawn['steps[0]'], isFalse);
+    expect({for (final s in m.fields()) s.path: s.required}, drawn);
+    await _pick(tester, 'steps[1]', 'Not set');
+    expect(m.value(), {
+      'steps': [null, null],
     });
   });
 

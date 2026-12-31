@@ -690,11 +690,21 @@ class _FormContext {
         '$prefix${entryPlace(path, model.entryIds)}${same ?? suffix}',
       );
 
-  /// What a new entry of the list or map of groups [field] describes
-  /// begins with: [newEntry]'s answer, else an empty map.
-  Map<String, Object?> entryBegun(FormFieldSlot field) {
+  /// What a new entry of the list or map [field] describes, each of
+  /// [entry], begins with: [newEntry]'s answer. Else, of variants, [entry]'s
+  /// `default` or the tag of its only arm; else an empty map, which of
+  /// variants holds no arm yet.
+  Map<String, Object?> entryBegun(FormFieldSlot field, FieldSchema entry) {
     final begun = newEntry?.call(field);
-    if (begun == null) return <String, Object?>{};
+    if (begun == null) {
+      final tag = entry.variantTag;
+      if (tag == null) return <String, Object?>{};
+      if (entry.defaultValue case final Map<Object?, Object?> said) {
+        return Map<String, Object?>.from(said);
+      }
+      final arms = entry.variantArms;
+      return {if (arms.length == 1) tag: arms.single.name};
+    }
     // The value is not named: it may hold a secret.
     if (begun is! Map || begun.keys.any((key) => key is! String)) {
       final what = begun.runtimeType;

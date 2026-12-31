@@ -2844,7 +2844,7 @@ class _ListOfGroups extends StatelessWidget {
               onPressed: editable
                   ? () => form.adds(
                       model,
-                      () => model.addToList(path, form.entryBegun(slot)),
+                      () => model.addToList(path, form.entryBegun(slot, items)),
                       pressed: true,
                     )
                   : null,
@@ -3538,7 +3538,7 @@ class _MapOfGroups extends StatelessWidget {
           editable
               ? (path, key) => model.mapKeys(path).contains(key)
                     ? model.addToMap(path, key)
-                    : model.addToMap(path, key, form.entryBegun(slot))
+                    : model.addToMap(path, key, form.entryBegun(slot, values))
               : null,
         ),
       ],

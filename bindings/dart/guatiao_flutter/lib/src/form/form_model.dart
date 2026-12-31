@@ -2321,11 +2321,20 @@ class FormModel extends ChangeNotifier {
 
   /// Picks the arm named [name] of the tagged variant at [path], whose
   /// schema is [at]: what the new arm also declares is kept, the rest
-  /// dropped. `null` clears the field.
+  /// dropped. `null` clears the field; an entry of a list or a map stays,
+  /// holding no arm: as `null` where it may be that, else as an empty map.
   void chooseVariant(String path, FieldSchema at, Object? name) {
     final arm = at.variantArm(name);
     if (name == null || arm == null) {
-      remove(path);
+      if (!_isEntry(path)) {
+        remove(path);
+        return;
+      }
+      _touch(path);
+      _forgetUnder(path);
+      _put(path, _entryRequired(path, at) ? <String, Object?>{} : null);
+      _unwrote(path);
+      _changed();
       return;
     }
     _touch(path);
