@@ -35,8 +35,8 @@ use alloc::vec::Vec;
 use super::pairing::{names, same_record};
 use super::read::{Destination, Kind, SchemaRef, is_nullable, peel_once, prefix_items};
 use super::redact::{
-    Part, Restored, chosen_arm, declared_part, destination_of, is_container, marks_flag,
-    marks_secret, redact_node, restore, undeclared, variant_part,
+    Part, Restored, chosen_arm, declared_part, destination_of, hidden_alike, is_container,
+    marks_flag, marks_secret, restore, undeclared, variant_part,
 };
 use super::validate::{accepts, at_index, nested};
 use super::vocab;
@@ -661,7 +661,7 @@ impl<'v> Tree<'v> {
             if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
                 self.secret(place, Class::Marked, Some(value), true);
                 first = Reading::Marks;
-            } else if !redacted_alike(&accepting, value)? {
+            } else if !hidden_alike(&accepting, value)? {
                 self.undescribed(place, value, reading);
                 first = Reading::Marks;
             }
@@ -720,24 +720,6 @@ fn is_bare(schema: &Value, depth: u32) -> bool {
 /// Whether what `schema` describes is a secret or the name of one.
 pub(super) fn is_private(schema: &Value, depth: u32) -> bool {
     marks_secret(schema, depth) || marks_flag(schema, vocab::X_SECRET_NAME, depth)
-}
-
-/// Whether every arm hides the same parts of `value`.
-pub(super) fn redacted_alike(arms: &[&Value], value: &Value) -> Result<bool, ValueError> {
-    let [first, rest @ ..] = arms else {
-        return Ok(true);
-    };
-    if rest.is_empty() {
-        return Ok(true);
-    }
-    let alloc = Alloc::wiping();
-    let shown = redact_node(first, value, "", alloc)?;
-    for arm in rest {
-        if redact_node(arm, value, "", alloc)? != shown {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// Whether the place `at` is `entry` or inside it.

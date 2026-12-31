@@ -4270,6 +4270,31 @@
       "placeholder": "***",
       "changed": [{"key": "api_key", "by": "relays"}, {"key": "relays[0].key", "by": "relays"}],
       "refused": [{"key": "api_key", "by": "relays"}, {"key": "relays[0].key", "by": "relays"}]
+    },
+    {
+      "name": "a placeholder in a union whose arms hide different parts, with nothing stored",
+      "schema": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "properties": {"a": {"type": "string", "x-sensitive": true}, "b": {"type": "string"}},
+                "type": "object"
+              },
+              {
+                "properties": {"a": {"type": "string"}, "b": {"type": "string", "x-sensitive": true}},
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "stored": {},
+      "submitted": {"auth": {"a": "***", "b": "x"}},
+      "placeholder": "***",
+      "changed": [{"key": "auth.a"}],
+      "refused": [{"key": "auth.a"}]
     }
   ]
 }

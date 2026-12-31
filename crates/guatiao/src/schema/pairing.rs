@@ -35,9 +35,11 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::destinations::{arms_of, default_of, has_content, is_private, redacted_alike};
+use super::destinations::{arms_of, default_of, has_content, is_private};
 use super::read::{Kind, prefix_items};
-use super::redact::{chosen_arm, is_container, marks_flag, marks_secret, redact_node, undeclared};
+use super::redact::{
+    chosen_arm, hidden_alike, is_container, marks_flag, marks_secret, redact_node, undeclared,
+};
 use super::validate::accepts;
 use super::vocab;
 use crate::value::alloc::Alloc;
@@ -381,7 +383,7 @@ impl Content<'_> {
         // Two arms may give one content to two values, each leaving out a
         // default of its own, so the content names every arm it is read by.
         let mut out = List::new_in(self.alloc);
-        if taking.is_empty() || !redacted_alike(&taking, shown)? {
+        if taking.is_empty() || !hidden_alike(&taking, shown)? {
             out.push_in(Value::null(), self.alloc)?;
             out.push_in(self.sorted(shown, depth + 1)?, self.alloc)?;
             return Ok(Some(out.into()));

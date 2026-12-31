@@ -118,6 +118,11 @@ write now.
   `guatiao-source-remote`'s settings mark what decides who receives their
   `key` and `token`.
   `guatiao-builder` carries the same marks into schemas from coqui-builder descriptions.
+- `schema::secret_places` (C `guatiao_schema_secret_places`): where the secrets
+  of a value stand, each place `redact` replaces with its path and whether the
+  schema marks it or nothing describes it, for a host that keeps secrets apart
+  from its settings. The encoding is in `docs/encodings.md`, its vectors in
+  `crates/guatiao/tests/vectors/secret_places.json`.
 - `dart run guatiao_intake:web` builds the WebAssembly module a page draws
   forms with into the application's `web/` folder, or says what is missing.
 - `Value::same_pairs` and `Map::same_pairs`: whether two hold the same pairs

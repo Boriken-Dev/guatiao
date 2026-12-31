@@ -9,7 +9,7 @@
 //! a support request holds such fields at any depth: inside a nested
 //! object, in every element of a list, in the payload of a variant's
 //! selected arm. [`redact`] walks the value with its schema and returns a
-//! copy with each of them replaced.
+//! copy with each of them replaced; [`secret_places`] says where they stand.
 //!
 //! **Where the schema stops describing the value, the value is hidden**,
 //! because a secret may be there and nothing says it is not: a key the
@@ -37,7 +37,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use super::destinations::{Bound, changes, entry_at, field_at, has_content, holds_place};
+use super::destinations::{Bound, arms_of, changes, entry_at, field_at, has_content, holds_place};
 use super::pairing::pairs;
 use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
 use super::validate::{accepts, at_index};
@@ -90,12 +90,80 @@ pub fn redact_in(
     placeholder: &str,
     alloc: Alloc,
 ) -> Result<Value, ValueError> {
-    Redactor { placeholder, alloc }.node(schema.as_value(), value, 0)
+    redact_node(schema.as_value(), value, placeholder, alloc)
 }
 
-struct Redactor<'p> {
-    placeholder: &'p str,
-    alloc: Alloc,
+/// One place of a value that [`redact`] hides, as [`secret_places`] answers
+/// it. Its `Debug` leaves the value out.
+#[derive(Clone)]
+pub struct SecretPlace<'v> {
+    /// Where it is, in `guatiao-intake`'s grammar (`relays[0].key`), as a
+    /// [`ValidationError`](super::ValidationError) spells a path; empty for
+    /// the whole value.
+    pub key: String,
+    /// What is there: a record or a list when the secret is one.
+    pub value: &'v Value,
+    /// Whether the schema marks it a secret. `false` where nothing describes
+    /// it: a key not declared, a value no arm takes, a container where a
+    /// scalar is named.
+    pub declared: bool,
+}
+
+impl core::fmt::Debug for SecretPlace<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SecretPlace")
+            .field("key", &self.key)
+            .field("declared", &self.declared)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where the secrets of `value` stand: each place [`redact`] replaces, in
+/// the document's order, whatever it holds, a null included.
+///
+/// For a host that keeps secrets apart from the settings, taking each out
+/// when they are saved and putting it back when they are used. A secret that
+/// is a record or a list is one place. A value that several arms of a union
+/// accept and would hide differently is one place too, `declared` when any of
+/// them marks a secret in it. **Run [`inline_refs`](super::inline_refs)
+/// first**: everything under a reference is a place not declared.
+///
+/// # Errors
+///
+/// [`ValueError::TooDeep`] for a value nested past `MAX_DEPTH`.
+pub fn secret_places<'v>(
+    schema: SchemaRef<'_>,
+    value: &'v Value,
+) -> Result<Vec<SecretPlace<'v>>, ValueError> {
+    hidden(schema.as_value(), value, Some(""))
+}
+
+/// `places` as a value: `[{key, declared}]`.
+pub(crate) fn places_value(places: &[SecretPlace<'_>], alloc: Alloc) -> Result<Value, ValueError> {
+    let mut out = List::new_in(alloc);
+    for place in places {
+        let mut entry = Map::new_in(alloc);
+        entry.set_in("key", Text::new_in(alloc, &place.key)?, alloc)?;
+        entry.set_in("declared", place.declared, alloc)?;
+        out.push_in(entry, alloc)?;
+    }
+    Ok(out.into())
+}
+
+/// What is hidden of `value` as the schema node `schema` describes it, each
+/// place with its path below `at` when that is given.
+fn hidden<'v>(
+    schema: &Value,
+    value: &'v Value,
+    at: Option<&str>,
+) -> Result<Vec<SecretPlace<'v>>, ValueError> {
+    let mut finder = Finder { places: Vec::new() };
+    finder.node(schema, value, at, 0)?;
+    Ok(finder.places)
+}
+
+struct Finder<'v> {
+    places: Vec<SecretPlace<'v>>,
 }
 
 /// What becomes of one entry of a map.
@@ -233,91 +301,80 @@ pub(super) fn undeclared(owner: &Value) -> Option<&Value> {
         .filter(|v| TryAsRef::<Map>::try_as_ref(*v).is_some())
 }
 
-impl Redactor<'_> {
-    fn mask(&self) -> Result<Value, ValueError> {
-        Ok(Text::new_in(self.alloc, self.placeholder)?.into())
+impl<'v> Finder<'v> {
+    fn hide(&mut self, value: &'v Value, at: Option<&str>, declared: bool) {
+        self.places.push(SecretPlace {
+            key: at.unwrap_or_default().to_string(),
+            value,
+            declared,
+        });
     }
 
-    fn keep(&self, value: &Value) -> Result<Value, ValueError> {
-        value.to_value_in(self.alloc)
-    }
-
-    /// `value` as `schema` describes it, secrets replaced.
-    fn node(&self, schema: &Value, value: &Value, depth: u32) -> Result<Value, ValueError> {
+    /// Finds what is hidden of `value` as `schema` describes it. `at` is
+    /// where it is, when the places are to say so.
+    fn node(
+        &mut self,
+        schema: &Value,
+        value: &'v Value,
+        at: Option<&str>,
+        depth: u32,
+    ) -> Result<(), ValueError> {
         if depth >= MAX_DEPTH {
             return Err(ValueError::TooDeep);
         }
         if marks_secret(schema, depth) {
-            return self.mask();
+            self.hide(value, at, true);
+            return Ok(());
         }
         let kind = Kind::read(Some(schema));
         match kind {
             Kind::List { items, .. } => {
-                let Some(elements) = TryAsRef::<List>::try_as_ref(value) else {
-                    return self.fallback(value);
-                };
-                let mut out = List::new_in(self.alloc);
-                for element in elements.iter() {
-                    out.push_in(self.node(items, element, depth + 1)?, self.alloc)?;
+                if let Some(elements) = TryAsRef::<List>::try_as_ref(value) {
+                    for (i, element) in elements.iter().enumerate() {
+                        let at = at.map(|at| at_index(at, i));
+                        self.node(items, element, at.as_deref(), depth + 1)?;
+                    }
+                    return Ok(());
                 }
-                Ok(out.into())
             }
             Kind::Tuple(owner) => {
-                let Some(elements) = TryAsRef::<List>::try_as_ref(value) else {
-                    return self.fallback(value);
-                };
-                let positions = prefix_items(owner);
-                let mut out = List::new_in(self.alloc);
-                for (i, element) in elements.iter().enumerate() {
-                    // An element past the positions is described by nothing.
-                    let redacted = match positions.get(i) {
-                        Some(position) => self.node(position, element, depth + 1)?,
-                        None => self.fallback(element)?,
-                    };
-                    out.push_in(redacted, self.alloc)?;
+                if let Some(elements) = TryAsRef::<List>::try_as_ref(value) {
+                    let positions = prefix_items(owner);
+                    for (i, element) in elements.iter().enumerate() {
+                        let at = at.map(|at| at_index(at, i));
+                        match positions.get(i) {
+                            Some(position) => {
+                                self.node(position, element, at.as_deref(), depth + 1)?;
+                            }
+                            // An element past the positions is described by
+                            // nothing.
+                            None => self.fallback(element, at.as_deref()),
+                        }
+                    }
+                    return Ok(());
                 }
-                Ok(out.into())
             }
             Kind::MapOf(owner) | Kind::Map(owner) => {
-                let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
-                    return self.fallback(value);
-                };
-                let extra = undeclared(owner);
-                self.entries(map, depth, |key, _| declared_part(kind, extra, key))
+                if let Some(map) = TryAsRef::<Map>::try_as_ref(value) {
+                    let extra = undeclared(owner);
+                    let part = |key: &str, _: &Value| declared_part(kind, extra, key);
+                    return self.entries(map, at, key_spelling(kind), depth, part);
+                }
             }
             Kind::Variant { tag, .. } => {
-                let Some(map) = TryAsRef::<Map>::try_as_ref(value) else {
-                    return self.fallback(value);
-                };
-                let arm = chosen_arm(kind, tag, map);
-                self.entries(map, depth, |key, entry| variant_part(tag, arm, key, entry))
-            }
-            Kind::Union(any_of) => {
-                let accepting: Vec<&Value> = TryAsRef::<List>::try_as_ref(any_of)
-                    .map(|list| &list[..])
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|arm| accepts(arm, value))
-                    .collect();
-                let Some((first, rest)) = accepting.split_first() else {
-                    return self.fallback(value);
-                };
-                if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
-                    return self.mask();
+                if let Some(map) = TryAsRef::<Map>::try_as_ref(value) {
+                    let arm = chosen_arm(kind, tag, map);
+                    let part = |key: &str, entry: &Value| variant_part(tag, arm, key, entry);
+                    return self.entries(map, at, field_at, depth, part);
                 }
-                // Two arms accepting one value may describe it differently,
-                // and the copy must hide what either would.
-                let redacted = self.node(first, value, depth + 1)?;
-                for arm in rest {
-                    if self.node(arm, value, depth + 1)? != redacted {
-                        return self.mask();
-                    }
-                }
-                Ok(redacted)
             }
+            Kind::Union(any_of) => return self.union(arms_of(any_of), value, at, depth),
             // A reference not inlined: its definition may carry the mark,
             // so nothing under it is shown.
-            Kind::Unknown(vocab::REF) => self.mask(),
+            Kind::Unknown(vocab::REF) => {
+                self.hide(value, at, false);
+                return Ok(());
+            }
             // A scalar with no mark is not a secret, and a container
             // where the schema names a scalar is not what it described.
             Kind::Null
@@ -328,37 +385,153 @@ impl Redactor<'_> {
             | Kind::Bytes
             | Kind::Enum(_)
             | Kind::Unknown(_)
-            | Kind::Missing => self.fallback(value),
+            | Kind::Missing => {}
         }
+        self.fallback(value, at);
+        Ok(())
     }
 
-    /// What a value becomes when no part of the schema tells what is in
-    /// it: a scalar is kept, a container is hidden.
-    fn fallback(&self, value: &Value) -> Result<Value, ValueError> {
+    /// Two arms accepting one value may describe it differently, and what
+    /// either would hide is hidden: the whole value.
+    fn union(
+        &mut self,
+        arms: &[Value],
+        value: &'v Value,
+        at: Option<&str>,
+        depth: u32,
+    ) -> Result<(), ValueError> {
+        let accepting: Vec<&Value> = arms.iter().filter(|arm| accepts(arm, value)).collect();
+        let Some((first, rest)) = accepting.split_first() else {
+            self.fallback(value, at);
+            return Ok(());
+        };
+        if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
+            self.hide(value, at, true);
+            return Ok(());
+        }
+        let start = self.places.len();
+        self.node(first, value, at, depth + 1)?;
+        let mut alike = true;
+        for arm in rest {
+            let end = self.places.len();
+            self.node(arm, value, None, depth + 1)?;
+            let theirs = self.places.split_off(end);
+            let ours = &mut self.places[start..];
+            alike &= same_places(ours, &theirs);
+            if alike {
+                for (ours, theirs) in ours.iter_mut().zip(&theirs) {
+                    ours.declared |= theirs.declared;
+                }
+            } else {
+                // One place in the end, declared when any of these is.
+                self.places.extend(theirs);
+            }
+        }
+        if !alike {
+            let declared = self.places.drain(start..).any(|place| place.declared);
+            self.hide(value, at, declared);
+        }
+        Ok(())
+    }
+
+    /// When no part of the schema tells what is in a value, a scalar is
+    /// shown and a container is hidden.
+    fn fallback(&mut self, value: &'v Value, at: Option<&str>) {
         if is_container(value) {
-            self.mask()
-        } else {
-            self.keep(value)
+            self.hide(value, at, false);
         }
     }
 
     /// A map's entries, each treated as `part` says for its key and value.
     fn entries<'s>(
-        &self,
-        map: &Map,
+        &mut self,
+        map: &'v Map,
+        at: Option<&str>,
+        spell: fn(&str, &str) -> String,
         depth: u32,
         part: impl Fn(&str, &Value) -> Part<'s>,
-    ) -> Result<Value, ValueError> {
-        let mut out = Map::new_in(self.alloc);
+    ) -> Result<(), ValueError> {
         for entry in map {
-            let child = match part(entry.key(), entry.value()) {
-                Part::Keep => self.keep(entry.value())?,
-                Part::Described(schema) => self.node(schema, entry.value(), depth + 1)?,
-                Part::Hide => self.mask()?,
-            };
-            out.set_in(entry.key(), child, self.alloc)?;
+            let at = at.map(|at| spell(at, entry.key()));
+            match part(entry.key(), entry.value()) {
+                Part::Keep => {}
+                Part::Described(schema) => {
+                    self.node(schema, entry.value(), at.as_deref(), depth + 1)?;
+                }
+                Part::Hide => self.hide(entry.value(), at.as_deref(), false),
+            }
         }
-        Ok(out.into())
+        Ok(())
+    }
+}
+
+/// How a key is written after its map, as an error spells it: `at.key` in an
+/// object that declares fields, `at[key]` in one whose keys are data.
+fn key_spelling(kind: Kind<'_>) -> fn(&str, &str) -> String {
+    match kind {
+        Kind::MapOf(_) => entry_at,
+        _ => field_at,
+    }
+}
+
+fn same_places(ours: &[SecretPlace<'_>], theirs: &[SecretPlace<'_>]) -> bool {
+    ours.len() == theirs.len()
+        && ours
+            .iter()
+            .zip(theirs)
+            .all(|(ours, theirs)| core::ptr::eq(ours.value, theirs.value))
+}
+
+/// Whether every arm hides the same parts of `value`.
+pub(super) fn hidden_alike(arms: &[&Value], value: &Value) -> Result<bool, ValueError> {
+    let [first, rest @ ..] = arms else {
+        return Ok(true);
+    };
+    if rest.is_empty() {
+        return Ok(true);
+    }
+    let places = hidden(first, value, None)?;
+    for arm in rest {
+        if !same_places(&places, &hidden(arm, value, None)?) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Copies a value with the places found in it replaced.
+struct Redactor<'p> {
+    /// Those not met yet, in the order the copy meets them.
+    places: &'p [SecretPlace<'p>],
+    placeholder: &'p str,
+    alloc: Alloc,
+}
+
+impl Redactor<'_> {
+    /// Recurses only into what the schema describes: every other container is
+    /// a place.
+    fn copy(&mut self, value: &Value) -> Result<Value, ValueError> {
+        if let [next, rest @ ..] = self.places
+            && core::ptr::eq(next.value, value)
+        {
+            self.places = rest;
+            return placeholder_value(self.placeholder, self.alloc);
+        }
+        if let Some(map) = TryAsRef::<Map>::try_as_ref(value) {
+            let mut out = Map::new_in(self.alloc);
+            for entry in map {
+                out.set_in(entry.key(), self.copy(entry.value())?, self.alloc)?;
+            }
+            return Ok(out.into());
+        }
+        if let Some(list) = TryAsRef::<List>::try_as_ref(value) {
+            let mut out = List::new_in(self.alloc);
+            for element in list.iter() {
+                out.push_in(self.copy(element)?, self.alloc)?;
+            }
+            return Ok(out.into());
+        }
+        value.to_value_in(self.alloc)
     }
 }
 
@@ -749,13 +922,7 @@ impl<'p> Unredactor<'p> {
                 };
                 let extra = undeclared(owner);
                 let paired = stored.and_then(TryAsRef::<Map>::try_as_ref);
-                // As an error spells it: `at.key` in an object that declares
-                // fields, `at[key]` in one whose keys are data.
-                let spell = match kind {
-                    Kind::MapOf(_) => entry_at,
-                    _ => field_at,
-                };
-                self.entries(map, paired, at, spell, depth, |key, _| {
+                self.entries(map, paired, at, key_spelling(kind), depth, |key, _| {
                     declared_part(kind, extra, key)
                 })
             }
@@ -789,18 +956,19 @@ impl<'p> Unredactor<'p> {
                     .iter()
                     .filter(|arm| accepts(arm, shape))
                     .collect();
-                let Some((first, rest)) = accepting.split_first() else {
+                let Some(first) = accepting.first() else {
                     return self.fallback(Some(schema), submitted, stored, at);
                 };
                 if accepting.iter().any(|arm| marks_secret(arm, depth + 1)) {
                     return self.resolve(submitted, stored, at);
                 }
-                // Arms that would redact `shape` differently hid it whole.
-                let hidden = redact_node(first, shape, self.placeholder, self.alloc)?;
-                for arm in rest {
-                    if redact_node(arm, shape, self.placeholder, self.alloc)? != hidden {
-                        return self.resolve(submitted, stored, at);
-                    }
+                // Arms that would redact it differently hid it whole. With
+                // nothing stored nothing was hidden, and a placeholder inside
+                // stands for nothing.
+                if let Some(stored) = stored
+                    && !hidden_alike(&accepting, stored)?
+                {
+                    return self.resolve(submitted, Some(stored), at);
                 }
                 self.node(first, submitted, stored, at, depth + 1)
             }
@@ -860,10 +1028,16 @@ pub(super) fn redact_node(
     placeholder: &str,
     alloc: Alloc,
 ) -> Result<Value, ValueError> {
-    Redactor { placeholder, alloc }.node(schema, value, 0)
+    let places = hidden(schema, value, None)?;
+    Redactor {
+        places: &places,
+        placeholder,
+        alloc,
+    }
+    .copy(value)
 }
 
 /// The placeholder as a value.
 pub(super) fn placeholder_value(placeholder: &str, alloc: Alloc) -> Result<Value, ValueError> {
-    Redactor { placeholder, alloc }.mask()
+    Ok(Text::new_in(alloc, placeholder)?.into())
 }

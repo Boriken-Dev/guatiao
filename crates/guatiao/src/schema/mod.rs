@@ -122,7 +122,10 @@ pub use differences::{
 };
 pub use doc::{DocError, SchemaDoc};
 pub use read::{ArmRef, ChoiceRef, Destination, FieldRef, Kind as KindRef, SchemaRef};
-pub use redact::{UnredactError, redact, redact_in, unredact, unredact_in};
+pub(crate) use redact::places_value;
+pub use redact::{
+    SecretPlace, UnredactError, redact, redact_in, secret_places, unredact, unredact_in,
+};
 pub use refs::{inline_refs, inline_refs_in};
 pub use validate::{validate_map, validate_text, validate_value};
 

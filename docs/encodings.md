@@ -705,7 +705,8 @@ What honours the marks:
   placeholder, at any depth: inside a nested record, in every element of
   a list, in a variant's arm. Where the schema stops describing the
   value (a key it does not declare, say), the value is hidden too,
-  since nothing says it is not a secret.
+  since nothing says it is not a secret. [Where they
+  stand](#where-a-values-secrets-stand) is a question of its own.
 - **Writing the secrets back.** A form that showed a redacted value
   returns the placeholder wherever the person left a secret alone.
   `guatiao_schema_unredact` in C, and `unredact` in Rust, Python, Dart,
@@ -736,6 +737,33 @@ What honours the marks:
 What a mark does not do: encrypt the value or compare it in constant
 time. It says who may see it, and the code that shows, logs or returns
 values honours it.
+
+### Where a value's secrets stand
+
+A host that keeps secrets apart from its settings takes each one out when the
+settings are saved and puts it back when they are used.
+`guatiao_schema_secret_places` in C and `schema::secret_places` in Rust answer
+where they are: every place redaction replaces, and no other, in the document's
+order, as a list of maps.
+
+```json
+[{"key": "relays[0].key", "declared": true}, {"key": "extra", "declared": false}]
+```
+
+| key | what |
+| --- | --- |
+| `key` | the place, a path in the grammar of `guatiao-intake`, spelled as a validation refusal's `key` is and read by `guatiao_intake_path_get`; empty text for the whole value, which has no path |
+| `declared` | `true` where the schema marks a secret; `false` where nothing describes the value: a key not declared, a value no arm takes, a map or a list where a scalar is named |
+
+Both are always there, and no value is. A place that is not declared may be no
+secret at all, so a host may decide it by a rule of its own. A place is listed
+whatever it holds, a null included; a secret left out is none. A secret that is
+a record or a list is one place, and so is a value several arms of an `anyOf`
+accept and would hide differently, declared when any of them marks a secret in
+it. A name marked `x-secret-name` is no secret and no place.
+
+`crates/guatiao/tests/vectors/secret_places.json` holds the cases every
+language is held to.
 
 ### A stored secret does not follow a changed destination
 

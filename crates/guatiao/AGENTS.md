@@ -1322,13 +1322,15 @@ schema::validate::{bool_is_true, text_of, BOOL_WORDS}   // the text grammar
 schema::validate::text_for(field, &value) -> Option<String>      // a value's spelling under a field
 schema::validate::read_text(field, text, alloc) -> Result<Value, ValidationError>   // and back
 schema::redact(schema, &value, "***") -> Result<Value, ValueError>
+schema::secret_places(schema, &value) -> Result<Vec<SecretPlace<'_>>, ValueError>   // where redact hides, in order
+SecretPlace<'v> { key: String, value: &'v Value, declared: bool }   // Clone; its Debug leaves the value out
 schema::unredact(schema, &submitted, &stored, "***") -> Result<Value, UnredactError>   // the write-back half
 schema::destinations_changed(schema, &submitted, &stored, "***") -> Result<Vec<Bound>, ValueError>   // its comparison alone
 enum UnredactError { Refused(Vec<Bound>), Value(ValueError) }   // #[non_exhaustive]
 Bound { key: String, by: Option<String> }                       // paths, never a value
 schema::differences(schema, &value, baseline: Option<&Value>, "***") -> Result<Vec<Difference>, ValueError>
 schema::differences_value(schema, &value, baseline, "***") -> Result<Value, ValueError>  // the list below, as a value
-// each but `destinations_changed` has an `_in` form naming the allocator
+// each but `secret_places` and `destinations_changed` has an `_in` form naming the allocator
 Difference { path: Vec<String>, value: Option<Value>, baseline: Option<Value> };  difference.key() -> String
 ```
 
@@ -1390,6 +1392,19 @@ From C, `guatiao_schema_redact(schema, value, placeholder, alloc, out)`
 does the same and follows local `$ref`s itself; `GUATIAO_ERR_WRONG_KIND`
 for a schema that is not a map, `GUATIAO_ERR_BAD_VALUE` for a placeholder
 that is not UTF-8.
+
+**`secret_places` says where the secrets stand**: exactly the places `redact`
+replaces, for a host that keeps secrets apart from the settings. `key` is the
+path (`relays[0].key`, as `guatiao-intake` reads it; empty for the whole
+value), `declared` whether the schema marks a secret there or nothing
+describes it (an undeclared key, a value no arm takes, a container where a
+scalar is named). A null is a place; a secret holding a record or a list is
+one, and so is a value whose accepting arms hide differently, `declared` when
+any marks a secret in it. Run `inline_refs` first. From C,
+`guatiao_schema_secret_places(schema, value, alloc, out)` follows local
+`$ref`s and answers `[{key, declared}]`, with no value in it; read each with
+`guatiao_intake_path_get`. `tests/vectors/secret_places.json` is the shared
+vector file.
 
 **`unredact` puts the secrets back, and does not protect** a schema that
 marks no `x-destination` (whoever submits the form sends the stored password
