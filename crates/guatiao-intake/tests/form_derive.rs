@@ -463,3 +463,22 @@ fn every_new_attribute_lands_and_behaves() {
         );
     }
 }
+
+#[derive(Form)]
+struct Listed {
+    #[form(option("rowTitle", "name"), option("rowsOpen", true))]
+    agents: Vec<String>,
+}
+
+#[test]
+fn a_hint_by_name_is_written_as_given() {
+    let form = Listed::form(Alloc::rust()).expect("it builds");
+    let hints = FormRef::new(&form).expect("a form").hints("agents");
+    assert_eq!(
+        hints
+            .extra("rowTitle")
+            .and_then(TryAsRef::<str>::try_as_ref),
+        Some("name")
+    );
+    assert_eq!(hints.extra("rowsOpen"), Some(&Value::from(true)));
+}

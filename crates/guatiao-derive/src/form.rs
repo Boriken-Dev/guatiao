@@ -29,10 +29,11 @@
 //! in display order. On a field: `widget = ".."`, `placeholder = ".."`,
 //! `unit = ".."`, `visible_when(field = "..", equals = <expr>)` or
 //! `visible_when(field = "..", in(<expr>, ..))`, `form` (or
-//! `form = Ty`), which gives the member a form of its OWN, and `nested`,
-//! which says
-//! the field's type derives `Form` too and composes its hints under
-//! `<key>.`. Keys follow `#[map(rename = "..")]`, so the form names the
+//! `form = Ty`), which gives the member a form of its OWN,
+//! `option("name", <value>)`, repeated, for a hint with no spelling of its
+//! own (the builder's `Hints::option`), and `nested`, which says the
+//! field's type derives `Form` too and composes its hints under `<key>.`.
+//! Keys follow `#[map(rename = "..")]`, so the form names the
 //! same paths the schema and the value do; a `#[map(skip)]` field cannot
 //! carry hints, since it has no key to name.
 //!
@@ -91,6 +92,8 @@ struct FieldHints {
     form: Option<Type>,
     /// `form` was written without naming a type.
     form_own: bool,
+    /// `option("name", value)`, in the order written, each name once.
+    options: Vec<(String, syn::Expr)>,
 }
 
 impl FieldHints {
@@ -102,6 +105,7 @@ impl FieldHints {
             && !self.nested
             && self.form.is_none()
             && !self.form_own
+            && self.options.is_empty()
     }
 }
 
@@ -350,6 +354,7 @@ fn only_nested(hints: &FieldHints) -> bool {
         && hints.visible_when.is_none()
         && hints.form.is_none()
         && !hints.form_own
+        && hints.options.is_empty()
 }
 
 fn read_hints(attr: &Attribute, hints: &mut FieldHints) -> syn::Result<()> {
@@ -368,6 +373,44 @@ fn read_hints(attr: &Attribute, hints: &mut FieldHints) -> syn::Result<()> {
             } else {
                 hints.form_own = true;
             }
+        } else if meta.path.is_ident("option") {
+            let content;
+            syn::parenthesized!(content in meta.input);
+            let name: LitStr = content.parse()?;
+            content.parse::<syn::Token![,]>()?;
+            let value: syn::Expr = content.parse()?;
+            content.parse::<Option<syn::Token![,]>>()?;
+            if !content.is_empty() {
+                return Err(content.error("`option` takes a name and one value"));
+            }
+            let spelled = match name.value().as_str() {
+                "widget" => Some("widget = \"..\""),
+                "placeholder" => Some("placeholder = \"..\""),
+                "unit" => Some("unit = \"..\""),
+                "visible_when" | "visibleWhen" => Some("visible_when(..)"),
+                "form" => Some("form"),
+                _ => None,
+            };
+            if let Some(spelled) = spelled {
+                return Err(syn::Error::new_spanned(
+                    &name,
+                    format!(
+                        "`{}` has its own spelling: write `#[form({spelled})]`",
+                        name.value()
+                    ),
+                ));
+            }
+            if hints
+                .options
+                .iter()
+                .any(|(given, _)| *given == name.value())
+            {
+                return Err(syn::Error::new_spanned(
+                    &name,
+                    format!("the option `{}` is given twice", name.value()),
+                ));
+            }
+            hints.options.push((name.value(), value));
         } else if meta.path.is_ident("visible_when") {
             let mut field = None;
             let mut equals = None;
@@ -425,8 +468,8 @@ fn read_hints(attr: &Attribute, hints: &mut FieldHints) -> syn::Result<()> {
             return Err(meta.error(format!(
                 "unrecognised `#[form(..)]` option. {LABEL} knows `widget`, `placeholder`, \
                  `unit`, `visible_when(field = \"..\", equals = <value>)` or \
-                 `visible_when(field = \"..\", in(<value>, ..))`, `nested` and `form` (or \
-                 `form = Ty`) on a field"
+                 `visible_when(field = \"..\", in(<value>, ..))`, `option(\"name\", <value>)`, \
+                 `nested` and `form` (or `form = Ty`) on a field"
             )));
         }
         Ok(())
@@ -469,6 +512,11 @@ fn emit(
                     Shown::Equals(equals) => quote! { .visible_when(#field, #equals) },
                     Shown::In(values) => quote! { .visible_when_in(#field, [#(#values),*]) },
                 });
+            let options = f
+                .hints
+                .options
+                .iter()
+                .map(|(name, value)| quote! { .option(#name, #value) });
             // The member's own screen, as this field's form. `form_value`
             // rather than `form`, because `Screen::form` answers a
             // `Result` and the builder is where the first error waits.
@@ -482,12 +530,14 @@ fn emit(
                 || f.hints.unit.is_some()
                 || f.hints.visible_when.is_some()
                 || f.hints.form.is_some()
+                || !f.hints.options.is_empty()
             {
                 quote! {
                     __form = __form.field(
                         &::guatiao_intake::__private::guatiao::__private::alloc::format!("{}{}", __prefix, #key),
                         ::guatiao_intake::Hints::new_in(__alloc)
-                            #(#widget)* #(#placeholder)* #(#unit)* #(#visible)* #(#form)*,
+                            #(#widget)* #(#placeholder)* #(#unit)* #(#visible)* #(#form)*
+                            #(#options)*,
                     );
                 }
             } else {
@@ -597,6 +647,20 @@ mod tests {
         assert!(
             !out.contains("\"host\"") && !out.contains("\"plain\"") && !out.contains("\"cache\""),
             "a field without hints is not named: {out}"
+        );
+    }
+
+    #[test]
+    fn options_become_the_builder_s_option_calls() {
+        let out = expand_str(
+            "struct S { #[form(option(\"rowTitle\", \"name\"), option(\"rows\", 2 + 1,))] #[form(option(\"open\", true))] agents: Vec<A> }",
+        )
+        .unwrap();
+        assert!(
+            out.contains(
+                "Hints :: new_in (__alloc) . option (\"rowTitle\" , \"name\") . option (\"rows\" , 2 + 1) . option (\"open\" , true)"
+            ),
+            "{out}"
         );
     }
 
@@ -714,6 +778,46 @@ mod tests {
             (
                 "struct S { #[form(colour = \"x\")] a: i64 }",
                 "unrecognised `#[form(..)]` option",
+            ),
+            (
+                "struct S { #[form(option(\"widget\", \"x\"))] a: i64 }",
+                "write `#[form(widget = \"..\")]`",
+            ),
+            (
+                "struct S { #[form(option(\"placeholder\", \"x\"))] a: i64 }",
+                "write `#[form(placeholder = \"..\")]`",
+            ),
+            (
+                "struct S { #[form(option(\"unit\", \"x\"))] a: i64 }",
+                "write `#[form(unit = \"..\")]`",
+            ),
+            (
+                "struct S { #[form(option(\"visible_when\", 1))] a: i64 }",
+                "write `#[form(visible_when(..))]`",
+            ),
+            (
+                "struct S { #[form(option(\"visibleWhen\", 1))] a: i64 }",
+                "write `#[form(visible_when(..))]`",
+            ),
+            (
+                "struct S { #[form(option(\"form\", 1))] a: A }",
+                "write `#[form(form)]`",
+            ),
+            (
+                "struct S { #[form(option(\"a\", 1))] #[form(option(\"a\", 2))] a: i64 }",
+                "the option `a` is given twice",
+            ),
+            (
+                "struct S { #[form(option(\"a\", 1, 2))] a: i64 }",
+                "a name and one value",
+            ),
+            (
+                "struct S { #[map(skip)] #[form(option(\"a\", 1))] a: i64 }",
+                "cannot place a `#[map(skip)]` field",
+            ),
+            (
+                "struct S { #[map(flatten)] #[form(option(\"a\", 1), nested)] a: A }",
+                "places a `#[map(flatten)]` field's members",
             ),
             (
                 "struct S { #[form(visible_when(field = \"b\"))] a: i64 }",

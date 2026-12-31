@@ -14,6 +14,9 @@ write now.
 
 ### Added
 
+- **A hint by name in `#[form(..)]`.** `option("rowTitle", "name")` on a
+  field, repeated for several, writes what `Hints::option` does; `widget`,
+  `placeholder`, `unit`, `visible_when` and `form` keep their own spelling.
 - **`guatiao_flutter`: the words are given to the form view.**
   `IntakeFormView(words:)` draws one view in words of its own, others given
   on a rebuild appearing in that frame, open dialogs and menus included; two

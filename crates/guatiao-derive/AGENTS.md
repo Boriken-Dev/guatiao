@@ -232,6 +232,16 @@ struct Connection {
 }
 ```
 
+**`#[form(...)]`** (`#[derive(Form)]`, feature `form`). On the type:
+`section(id = "..", label = "..", help = "..")`, repeated in display order,
+and `crate = <path>`. On a field: `widget = ".."`, `placeholder = ".."`,
+`unit = ".."`, `visible_when(field = "..", equals = <value>)` or
+`visible_when(field = "..", in(<value>, ..))`, `nested`, `form` (or
+`form = Ty`), and `option("name", <value>)`, repeated for several: a hint
+with no spelling of its own, the value anything `Hints::option` takes. A
+name that has a spelling (`widget`, `placeholder`, `unit`, `visible_when`
+or `visibleWhen`, `form`) and a name given twice are refused.
+
 ## `#[guatiao::kind]` and `#[derive(Provider)]` (feature `provider`)
 
 `provider = ["syn/full"]`: parsing a whole `trait` item needs the full

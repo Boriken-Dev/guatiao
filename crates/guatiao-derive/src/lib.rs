@@ -319,7 +319,8 @@ pub fn derive_record_layout(input: TokenStream) -> TokenStream {
 /// repeated in display order. On a field, `#[form(widget = "..",
 /// placeholder = "..", unit = "..", visible_when(field = "..", equals =
 /// <value>), nested)]`, or `visible_when(field = "..", in(<value>, ..))`
-/// for several values; `nested` composes the field type's own hints under
+/// for several values; `option("name", <value>)`, repeated, gives a hint
+/// with no spelling of its own, as `Hints::option` does; `nested` composes the field type's own hints under
 /// `<key>.`. Keys follow `#[map(rename)]`; which section a field is in
 /// stays `#[schema(section)]`'s.
 #[cfg(feature = "form")]
