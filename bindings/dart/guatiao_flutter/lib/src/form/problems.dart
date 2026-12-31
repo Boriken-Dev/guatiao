@@ -179,7 +179,7 @@ String _about(
 }
 
 /// The schema of the member [key] of what is at [path], whose schema is [at],
-/// one of an arm not chosen included, or `null`.
+/// by the arm chosen there, else one of an arm not chosen, or `null`.
 FieldSchema? _memberNamed(
   FormModel model,
   String path,
@@ -189,6 +189,8 @@ FieldSchema? _memberNamed(
   final members = at.hasMembers ? at : at.memberArm ?? at;
   final found = memberAt(model, path, members, key)?.schema;
   if (found != null) return found;
+  final chosen = at.variantArm(model.variantName(path, at));
+  if (chosen?.schema.member(key) case final member?) return member;
   for (final arm in at.variantArms) {
     if (arm.schema.member(key) case final member?) return member;
   }

@@ -1854,7 +1854,9 @@ class _VariantChoice extends StatelessWidget {
       fields.add((
         key,
         _Control(
-          key: ValueKey('form-control-$key'),
+          key: ValueKey(
+            'form-control-$key:${firstDeclaring(control.schema, arm, key)}',
+          ),
           form: form,
           scopePath: control.scopePath,
           scopeSchema: control.scopeSchema,

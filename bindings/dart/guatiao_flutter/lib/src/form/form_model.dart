@@ -14,6 +14,7 @@ import 'judgement.dart';
 import 'paths.dart';
 import 'paths.dart' as paths;
 import 'refs.dart';
+import 'schema_at.dart';
 import 'standing.dart';
 import 'words.dart';
 
@@ -322,7 +323,11 @@ class FormModel extends ChangeNotifier {
   Worded? _answered;
 
   final _Scope _scope;
-  final _scopes = <String, _Scope>{};
+
+  /// The scope of each group asked for: the schema it was made of, the one
+  /// it was last asked with, and whether an arm on the way can change it.
+  final _scopes =
+      <String, ({Object? of, Object? asked, bool varies, _Scope scope})>{};
 
   /// The value being filled in. Read it freely; change it through this
   /// model, so the view hears of it.
@@ -510,15 +515,43 @@ class FormModel extends ChangeNotifier {
     );
   }
 
-  /// The schema of the field at [path].
+  /// The schema of the field at [path]: at each variant on the way, of the
+  /// arm the value holds there. Where it holds none, or one the schema does
+  /// not know, and for a name that arm does not declare, the first arm that
+  /// declares it answers.
   FieldSchema? field(String path) {
+    final found = _schemaAt(path);
+    return found == null ? null : FieldSchema(_nodeOf(found.node));
+  }
+
+  SchemaAt? _schemaAt(String path) {
     final (root, relative) = _rootOf(path);
-    if (!identical(root, _scope) && relative.isEmpty) {
-      return FieldSchema(root.schemaJson);
+    final whole = !identical(root, _scope) && relative.isEmpty;
+    final List<Step> steps;
+    try {
+      steps = parsePath(whole ? '' : relative);
+    } on FormatException {
+      return null;
     }
-    final resolved = intake.resolve(root.schema, relative);
-    if (resolved == null) return null;
-    return FieldSchema((resolved.toDart() as Map).cast<String, Object?>());
+    return schemaAt(
+      root.schemaJson,
+      relative,
+      steps,
+      (depth, tag) => _tagAt(path, steps.length - depth, tag),
+      whole: whole,
+    );
+  }
+
+  /// What the key [tag] holds in the map [up] steps above [path], or `null`.
+  Object? _tagAt(String path, int up, String tag) {
+    if (_closed) return null;
+    var at = path;
+    for (var step = 0; step < up; step++) {
+      at = ownerPath(at);
+    }
+    final held = at.isEmpty ? tree : _at(at);
+    if (held == null || held.tag != guatiao.Tag.map) return null;
+    return held.asMap()[tag]?.toDart();
   }
 
   /// What [FormWords] takes as the `fieldPath` of [path]: [path] without
@@ -717,21 +750,38 @@ class FormModel extends ChangeNotifier {
     final (root, relative) = _rootOf(path);
     if (!identical(root, _scope) && relative.isEmpty) return root;
     final known = _scopes[path];
-    if (known != null) return known;
+    // The arm held on the way may be another than when it was made. A walk
+    // asks with one schema for all the members it draws, which tells the arm.
+    if (known != null &&
+        (!known.varies || at != null && identical(known.asked, at.node))) {
+      return known.scope;
+    }
+    final here = _schemaAt(path);
+    final Object? of = here?.node ?? at?.node;
+    final varies = here?.varies ?? false;
+    if (known != null && identical(known.of, of)) {
+      final scope = known.scope;
+      _scopes[path] = (of: of, asked: at?.node, varies: varies, scope: scope);
+      return scope;
+    }
     final found = at ?? field(path);
     final members = found?.hasMembers == true ? found : found?.memberArm;
     if (members == null) return null;
     Map<String, Object?>? formJson;
     // A list's or a map's own form is its entries'.
+    final written = _schemaAt(_ownerOfEntry(path))?.narrowed;
+    final narrowed = written == null ? null : guatiao.Value.fromDart(written);
     guatiao.Value? assigned;
     try {
       assigned = intake.formFor(
         root.form,
-        root.schema,
+        narrowed ?? root.schema,
         _ownerOfEntry(relative),
       );
     } on guatiao.GuatiaoException {
       assigned = null;
+    } finally {
+      narrowed?.close();
     }
     if (assigned != null) {
       try {
@@ -740,7 +790,10 @@ class FormModel extends ChangeNotifier {
         assigned.close();
       }
     }
-    return _scopes[path] = _Scope.of(members.node, formJson);
+    final made = _Scope.of(members.node, formJson);
+    known?.scope.close();
+    _scopes[path] = (of: of, asked: at?.node, varies: varies, scope: made);
+    return made;
   }
 
   /// A borrowed read-only view of what is at [path], or `null`.
@@ -1596,7 +1649,7 @@ class FormModel extends ChangeNotifier {
   /// Releases the schemas and forms held for paths [where] answers for.
   void _dropCachesWhere(bool Function(String path) where) {
     for (final key in _scopes.keys.toList()) {
-      if (where(key)) _scopes.remove(key)?.close();
+      if (where(key)) _scopes.remove(key)?.scope.close();
     }
     for (final key in _oneOrManySchemas.keys.toList()) {
       if (where(key)) _oneOrManySchemas.remove(key)?.close();
@@ -2321,8 +2374,11 @@ class FormModel extends ChangeNotifier {
 
   /// Picks the arm named [name] of the tagged variant at [path], whose
   /// schema is [at]: what the new arm also declares is kept, the rest
-  /// dropped. `null` clears the field; an entry of a list or a map stays,
-  /// holding no arm: as `null` where it may be that, else as an empty map.
+  /// dropped. Of a name the two arms declare otherwise, what cannot stand
+  /// under the new one goes too, with what was typed there, and a secret
+  /// never goes where it would not be one. `null` clears the field; an entry
+  /// of a list or a map stays, holding no arm: as `null` where it may be
+  /// that, else as an empty map.
   void chooseVariant(String path, FieldSchema at, Object? name) {
     final arm = at.variantArm(name);
     if (name == null || arm == null) {
@@ -2338,25 +2394,181 @@ class FormModel extends ChangeNotifier {
       return;
     }
     _touch(path);
-    final keep = arm.memberKeys.toSet();
-    final held = _at(path);
-    if (held != null && held.tag == guatiao.Tag.map) {
-      for (final key in held.asMap().keys) {
-        if (key != arm.tag && !keep.contains(key)) {
-          final entry = memberPath(path, key);
-          _forgetUnder(entry);
-          _remove(entry);
-          _unwrote(entry);
-        }
-      }
-    } else {
+    if (_at(path)?.tag != guatiao.Tag.map) {
       _forgetUnder(path);
       _put(path, <String, Object?>{});
       _unwrote(path);
     }
+    final was = at.variantArm(variantName(path, at));
+    // By name: what is held, and what may have been typed or cleared.
+    final keys = <String>{
+      ..._at(path)!.asMap().keys,
+      ...?was?.memberKeys,
+      ...arm.memberKeys,
+    }..remove(arm.tag);
+    for (final key in keys) {
+      final entry = memberPath(path, key);
+      final now = arm.schema.member(key);
+      if (now != null) {
+        _carry(entry, _memberBefore(at, was, key), now);
+        continue;
+      }
+      final there = _at(path)!.asMap().keys.contains(key);
+      _forgetUnder(entry);
+      if (there) _takeOut(entry);
+    }
     _put(memberPath(path, arm.tag), name);
     _wrote(memberPath(path, arm.tag));
     _changed();
+  }
+
+  /// What the variant [at] declared [key] as while it held [arm]: that
+  /// arm's, else that of an arm that has it, a secret's before another.
+  static FieldSchema? _memberBefore(
+    FieldSchema at,
+    VariantArm? arm,
+    String key,
+  ) {
+    if (arm?.schema.member(key) case final member?) return member;
+    final all = [for (final arm in at.variantArms) ?arm.schema.member(key)];
+    return all.where((member) => _hasSecret(member.node)).firstOrNull ??
+        all.firstOrNull;
+  }
+
+  /// Settles what the model keeps at [path] as a field declared as [was]
+  /// becomes one declared as [now]: declared alike, all of it stays as it is.
+  /// Else what was typed there goes, and the value unless it stands.
+  void _carry(String path, FieldSchema? was, FieldSchema now) {
+    if (was == null || _same(was.node, now.node)) return;
+    // What was typed, refused or cleared there was the other field's.
+    _forgetUnder(path);
+    _dropPartsWhere((key) => key == path);
+    _forgetOriginals(path);
+    if (_at(path) != null && !_carried(path, was, now)) _takeOut(path);
+  }
+
+  /// Takes out what is at [path], and the number of its write.
+  void _takeOut(String path) {
+    _remove(path);
+    _unwrote(path);
+  }
+
+  /// Whether what is held at [path], for a field declared as [was] (`null`
+  /// where it was not declared), stands for one declared as [now]. What is
+  /// in a group, a list or a map and does not stand is taken out of it.
+  bool _carried(String path, FieldSchema? was, FieldSchema now) {
+    if (was != null && _same(was.node, now.node)) return true;
+    final held = _at(path)!;
+    // It reads as nothing held, whatever the field.
+    if (held.tag == guatiao.Tag.nullValue) return true;
+    final map = held.tag == guatiao.Tag.map;
+    final list = held.tag == guatiao.Tag.list;
+    // What each thing in it was declared as and is, and whether [was] holds
+    // things the same way; no [after] for a value judged whole.
+    FieldSchema? Function(String key)? after;
+    FieldSchema? Function(String key) before = (_) => null;
+    var alike = false;
+    var keyed = true;
+    String? tag;
+    final object = now.hasMembers ? now : now.memberArm;
+    if (now.variantTag case final named?) {
+      final name = variantName(path, now);
+      final arm = now.variantArm(name);
+      // A map holding nothing holds no arm yet.
+      if (arm == null) return map && held.asMap().keys.isEmpty;
+      tag = named;
+      after = arm.schema.member;
+      if (was != null && was.variantTag == named) {
+        alike = true;
+        before = (key) => _memberBefore(was, was.variantArm(name), key);
+      }
+    } else if (map && object != null) {
+      after = object.member;
+      final old = was == null || was.hasMembers ? was : was.memberArm;
+      if (old != null && old.hasMembers) {
+        alike = true;
+        before = old.member;
+      }
+    } else if (map && now.isOpenMap && now.values != null) {
+      keyed = false;
+      final values = now.values;
+      after = (_) => values;
+      if (was != null && was.isOpenMap) {
+        alike = true;
+        final old = was.values;
+        before = (_) => old;
+      }
+    } else if (list && now.items != null) {
+      final items = now.items;
+      after = (_) => items;
+      if (was?.items case final old?) {
+        alike = true;
+        before = (_) => old;
+      }
+    }
+    // A secret never goes where it would be shown.
+    if (was != null &&
+        !now.sensitive &&
+        (after != null && alike ? was.sensitive : _hasSecret(was.node))) {
+      return false;
+    }
+    final root = _rootOf(path).$1.schemaJson;
+    if (after == null) {
+      if (now.hasMembers) return false;
+      if (now.isBase64 &&
+          !now.sensitive &&
+          held.tag == guatiao.Tag.string &&
+          !_isBase64(held.toDart() as String)) {
+        return false;
+      }
+      return _refusal(now.node, held, false, root: root) == null;
+    }
+    // A `null` entry stays where the new entries take one.
+    final raw = now.node[list ? 'items' : 'additionalProperties'];
+    bool refusedNull(String entry) =>
+        _at(entry)!.tag == guatiao.Tag.nullValue &&
+        !(raw is Map && _takesNull(entry, _nodeOf(raw)));
+    final int count;
+    if (list) {
+      count = held.asList().length;
+      for (var i = count - 1; i >= 0; i--) {
+        final entry = entryPath(path, i);
+        if (!refusedNull(entry) && _carried(entry, before(''), after('')!)) {
+          continue;
+        }
+        final length = lengthOf(path);
+        _takeOut(entry);
+        _renumber(path, {
+          for (var next = i + 1; next < length; next++) next: next - 1,
+        });
+      }
+    } else {
+      final keys = held.asMap().keys.toList();
+      count = keys.length;
+      for (final key in keys) {
+        if (key == tag) continue;
+        final child = keyed ? memberPath(path, key) : keyedPath(path, key);
+        final declared = after(key);
+        if (declared == null ||
+            !keyed && refusedNull(child) ||
+            !_carried(child, before(key), declared)) {
+          _takeOut(child);
+        }
+      }
+    }
+    final left = _at(path)!;
+    // Emptied, it is as none.
+    if (count > 0 &&
+        (list ? left.asList().length : left.asMap().keys.length) == 0) {
+      return false;
+    }
+    if (!list && keyed) return true;
+    // A list or a map says of itself how many it takes; one of groups or of
+    // variants leaves its entries to their own fields.
+    final entries = list ? now.items : now.values;
+    final walked =
+        entries != null && (entries.hasMembers || entries.variantTag != null);
+    return _refusal(now.node, left, walked, root: root) == null;
   }
 
   // --- the whole value ------------------------------------------------------
@@ -3214,16 +3426,22 @@ class FormModel extends ChangeNotifier {
     _dropCachesWhere((key) => isAtOrUnder(key, path) && key != path);
   }
 
-  /// Forgets all the model keeps for an entry at [path] that is gone.
-  void _dropEntry(String path) {
-    _forgetUnder(path);
+  /// Forgets what the secrets at and under [path] held before they were
+  /// changed or cleared.
+  void _forgetOriginals(String path) {
     for (final key in _original.keys.toList()) {
       if (isAtOrUnder(key, path)) _original.remove(key)?.close();
     }
     _originalStamps.removeWhere((key, _) => isAtOrUnder(key, path));
+    _cleared.removeWhere((key) => isAtOrUnder(key, path));
+  }
+
+  /// Forgets all the model keeps for an entry at [path] that is gone.
+  void _dropEntry(String path) {
+    _forgetUnder(path);
+    _forgetOriginals(path);
     _unwrote(path);
     _touched.removeWhere((key) => isAtOrUnder(key, path));
-    _cleared.removeWhere((key) => isAtOrUnder(key, path));
     _held.removeWhere((key) => isAtOrUnder(key, path));
     _spent.removeWhere((key) => isAtOrUnder(key, path));
     _dropPartsWhere((key) => isAtOrUnder(key, path));
@@ -3295,10 +3513,18 @@ class FormModel extends ChangeNotifier {
       if (at.node['properties'] is! Map) {
         final arm = at.memberArm;
         if (arm != null) walk(path, arm);
+        final chosen = at.variantTag == null || _closed
+            ? null
+            : at.variantArm(variantName(path, at));
         for (final variant in at.variantArms) {
           for (final key in variant.memberKeys) {
             final here = memberPath(path, key);
             paths.add(here);
+            // A name the chosen arm declares holds what that arm says.
+            if (variant.name != chosen?.name &&
+                chosen?.schema.member(key) != null) {
+              continue;
+            }
             walk(here, variant.schema.member(key)!);
           }
         }
@@ -3392,8 +3618,8 @@ class FormModel extends ChangeNotifier {
     _addBoxes.clear();
     tree.close();
     _scope.close();
-    for (final scope in _scopes.values) {
-      scope.close();
+    for (final known in _scopes.values) {
+      known.scope.close();
     }
     for (final schemas in _oneOrManySchemas.values) {
       schemas.close();
@@ -3924,6 +4150,16 @@ bool needsFormInput(
     found.schema,
   );
   return (schema: found.schema, required: required, partId: found.partId);
+}
+
+/// The first arm of the variant [at] that declares [key] as [arm] does: a
+/// control is kept from one arm to another only where both declare it alike.
+int firstDeclaring(FieldSchema at, VariantArm arm, String key) {
+  final own = arm.schema.member(key)!.node;
+  return at.variantArms.indexWhere((other) {
+    final member = other.schema.member(key);
+    return member != null && _same(member.node, own);
+  });
 }
 
 /// Whether the field [key] of [arm], the chosen arm of the variant at
