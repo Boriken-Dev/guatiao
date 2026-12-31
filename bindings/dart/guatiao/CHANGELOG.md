@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The value classes of `dart run guatiao:kind types` keep a record's open
+  keys.** Where a schema states `additionalProperties` as `true` or a schema
+  beside `properties`, a variant's arm included, the class has `openKeys`
+  (`openKeys_` beside a declared field of that name), a map of those keys
+  that is read and written back; before, they were dropped. Writing an open
+  key that names the tag or a declared key throws `BadValue`. Write such
+  files again.
+
 - **The build hook runs again when a workspace's `Cargo.toml` or
   `Cargo.lock` changes.** It watched the crates' own manifests and sources
   alone, so a dependency revision moved in the workspace left the old library

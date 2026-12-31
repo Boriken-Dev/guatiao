@@ -660,7 +660,7 @@ texts, a `sealed class` per `x-variant-tag` with a `final class` per arm
   strict: a missing required field or a node of another kind throws
   `BadValue` naming its path (`$.limits['cpu'].max: expected an integer,
   found text`) and never quoting the value; keys the schema does not
-  declare are ignored;
+  declare are ignored, unless it leaves the record open (below);
 - `toDart()` (plain `Map`/`List` data, an absent optional left out) and
   `toValue()` (a `Value` to close);
 - `==`, `hashCode` (lists and maps by contents) and `toString` (a field the
@@ -679,6 +679,7 @@ An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
 | `array` with `items` | `List<T>` (`uniqueItems` too) |
 | `object` with `additionalProperties` a schema | `Map<String, T>` |
 | `object` with `properties` | a class; a field is `T?` unless it is in `required` |
+| the same with `additionalProperties` `true` or a schema | the class also has `openKeys`, a `Map<String, T>` of that schema's values |
 | `enum` of texts | an `enum` |
 | `oneOf` with `x-variant-tag` | a sealed class and one subclass per arm |
 | `type: [T, "null"]`, `anyOf: [T, null]`, `enum` with `null` | `T?` (a required one is written as `null`, an optional one left out) |
@@ -687,6 +688,17 @@ An enum has `wire` (the text), `fromValue`, `fromDart` and `toValue`; its
 
 A field holding any value compares by its contents and prints `[any
 value]`: no schema says whether a secret is in it.
+
+**Open keys.** A record, or a variant's arm, with `properties` and
+`additionalProperties` `true` or a schema keeps the keys it declares no
+name for in `openKeys` (`openKeys_` beside a declared field of that name):
+`const {}` unless given, never null, compared, hashed and printed as a map
+field is. Reading never puts a declared key or the tag there, and refuses a
+value of another kind by its path (`$.job.retries`); `toDart()` and
+`toValue()` throw `BadValue` for an open key that names the tag or a
+declared key. `toString` prints what a map field of those values would:
+`x-sensitive` on the values' schema does not hide them. With
+`additionalProperties: false`, or none, there is no such member.
 
 Refused: a tuple
 (`prefixItems`), an `anyOf` of several alternatives, a `oneOf` without

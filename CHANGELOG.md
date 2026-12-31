@@ -415,9 +415,12 @@ write now.
   renders, a class per object, an enum per choice of texts and a sealed
   class per variant, each reading itself from a `Value` (`fromValue`,
   strict, refusing a missing field or a wrong kind with its path) and
-  writing itself back (`toValue`), with `==` and `hashCode`. Constructs with
-  no Dart type (any value, a tuple, a union of several kinds) are refused
-  naming where. Plain Dart, on the web too.
+  writing itself back (`toValue`), with `==` and `hashCode`. A record or a
+  variant's arm that leaves its keys open (`additionalProperties` `true` or
+  a schema beside `properties`) keeps them in a map, `openKeys`, read and
+  written back; writing one that names the tag or a declared key is refused.
+  Constructs with no Dart type (a tuple, a union of several kinds) are
+  refused naming where. Plain Dart, on the web too.
 - **`schema::unredact`, the write-back half of `redact`.** A form that
   showed a value through `redact` returns the placeholder wherever the
   person left a secret alone; `unredact(schema, &submitted, &stored,
