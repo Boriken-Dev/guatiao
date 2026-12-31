@@ -1638,18 +1638,21 @@ declares no `struct_size` and so has no way to grow. Build them with
 by filling the `repr(C)` structs: every slot defaults to absent, so a slot
 the envelope appends later leaves it compiling and correct, and the
 builder owns the strings and the schema the descriptor points into.
+`instance` does this for a Rust value the program already holds: it keeps
+the `Arc` and, for each kind the closure names, adds that kind's name, its
+table for the value's type and its description.
 
 ```rust
-static TABLE: GreeterVtable = GreeterVtable::of::<Hello>();     // a kind's table, or a C one
-let ctx: *mut c_void = Box::into_raw(Box::new(Hello)).cast();    // lives for the process
+let hello = Arc::new(Hello);
 let provider = ProviderParts::builder("acme_hello")   // id; then any of:
     .name("Hello")                       // .version(..)  empty = the library's
-    .kinds(&["greeter"])
-    .table(KindTable::new("greeter", &TABLE as *const _ as *const c_void,
-                          size_of::<GreeterVtable>()))
-    .ctx(ctx)                            // .config(schema) .meta(map) .available(f) .create(f) .destroy(f)
-    .kind_descriptions(kind_document(&[<dyn Greeter as Kind>::describe]))   // the kinds as data; "" = none
-    .build();                            // safe: what it was given is the builder's contract
+    .instance(hello, |i| i.serves::<dyn Greeter>())
+    // .kind_descriptions(document) replaces the document instance wrote
+    // .create(f) .destroy(f) build and release other instances; this one is the default
+    // .config(schema) .meta(map) .available(f)
+    // a table written by hand, such as a C one:
+    //   .kinds(&["greeter"]).table(KindTable::new("greeter", table, size)).ctx(ctx).keep(owner)
+    .build();                            // the parts keep `hello` while they live
 let library = LibraryParts::new("acme", "1.0.0", vec![provider]);   // .unloading(slot)
 // keep it for the process (a OnceLock of the library's own), then:
 //   loaded: guatiao_library!(describe), describe answering Some(library.info())
@@ -1745,6 +1748,8 @@ each crate's `KINDS`; `undescribed_kinds(document, <T as ProviderDecl>::KINDS)`
 -> `Result<Vec<String>, DescriptionError>` names the served kinds a document
 leaves out, for a test; `Provider::kinds()` of a loaded one works the same); empty text reads as none. Read lazily: a
 malformed document refuses at `kind_descriptions()`, never at load.
+`ProviderPartsBuilder::instance` writes that same document for the kinds
+its closure names. A later `kind_descriptions` replaces it.
 guatiao-bridge's described providers and guatiao-source-remote's
 providers carry one too, written from the descriptions they serve.
 
