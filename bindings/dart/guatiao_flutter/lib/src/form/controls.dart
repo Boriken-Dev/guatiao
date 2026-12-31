@@ -15,7 +15,6 @@ InputDecoration _decoration(
   String? hint,
   String? suffix,
   Widget? suffixIcon,
-  bool held = false,
   bool saysIssue = true,
 }) {
   final title = form.titleOf(path, schema);
@@ -34,7 +33,7 @@ InputDecoration _decoration(
   final drawn = form.drawsProse(help);
   return InputDecoration(
     labelText: required ? form.words.requiredTitle(title) : title,
-    floatingLabelBehavior: _labelOver(held),
+    floatingLabelBehavior: _labelOver(hint),
     helperText: help.isEmpty || drawn ? null : help,
     helper: drawn ? _Helper(form, help) : null,
     helperMaxLines: 6,
@@ -47,11 +46,10 @@ InputDecoration _decoration(
   );
 }
 
-/// Where the label of a box stands: over it while a secret is [held], since
-/// a label in the box hides the hint that says so until the box is
-/// focused, and a held secret must not look empty.
-FloatingLabelBehavior? _labelOver(bool held) =>
-    held ? FloatingLabelBehavior.always : null;
+/// Where the label of a box stands: over it while the box has a [hint] to
+/// show, since a label in the box hides it until the box is focused.
+FloatingLabelBehavior? _labelOver(String? hint) =>
+    hint == null || hint.isEmpty ? null : FloatingLabelBehavior.always;
 
 /// A field a host holds whole and gives no value for, whatever its kind:
 /// that it is set, and a button that clears it.
@@ -559,7 +557,6 @@ class _TextControlState extends State<_TextControl> {
           schema,
           required: widget.required,
           hint: hint,
-          held: held,
           saysIssue: !unrepeated,
           suffix: isNumber
               ? widget.form.unitOf(path, schema, widget.hints)
@@ -1520,7 +1517,10 @@ class _NumberOrWordState extends State<_NumberOrWord> {
               widget.form,
               widget.path,
               schema,
-              hint: _defaultHint(widget.form, widget.path, schema),
+              // With the word chosen the box stands for nothing.
+              hint: lifted
+                  ? null
+                  : _defaultHint(widget.form, widget.path, schema),
               suffix: widget.form.unitOf(widget.path, schema, widget.hints),
             ),
             onSubmitted: widget.form.submitted(widget.path),
@@ -2337,6 +2337,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
         (secret ? null : _defaultText(form, path, widget.schema));
     final editable = form.canEdit(path, widget.schema);
     final isNumber = items.isInteger || items.isNumber;
+    final addHint = form.placeholderOf(path, items, widget.hints);
     Widget withReason(Widget chip, String? reason) => reason == null
         ? chip
         : Column(
@@ -2474,7 +2475,8 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: words.addTo(form.nameOf(path, widget.schema)),
-                    hintText: form.placeholderOf(path, items, widget.hints),
+                    hintText: addHint,
+                    floatingLabelBehavior: _labelOver(addHint),
                     suffixText: isNumber
                         ? form.unitOf(path, items, widget.hints)
                         : null,
@@ -3176,6 +3178,7 @@ class _EntryTextState extends State<_EntryText> {
     final helped = widget.form.drawsProse(widget.reason ?? '');
     final held =
         _secret && _controller.text.isEmpty && model.holds(widget.path);
+    final hint = held ? widget.form.words.secretHeld : null;
     final box = SecretBox(
       secret: _secret,
       copy: _secret ? widget.form.copySecret : null,
@@ -3199,10 +3202,10 @@ class _EntryTextState extends State<_EntryText> {
                 )
               : null,
           labelText: widget.form.words.valueOf(widget.name),
-          floatingLabelBehavior: _labelOver(held),
+          floatingLabelBehavior: _labelOver(hint),
           helperText: helped ? null : widget.reason,
           helper: helped ? _Helper(widget.form, widget.reason!) : null,
-          hintText: held ? widget.form.words.secretHeld : null,
+          hintText: hint,
           errorText: widget.form.problemAt(widget.path),
           errorMaxLines: _everyLine,
         ),
