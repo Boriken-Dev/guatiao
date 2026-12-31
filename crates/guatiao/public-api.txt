@@ -141,6 +141,7 @@ pub mod guatiao::exports::schema
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_destinations_changed(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_differences(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_redact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
+#[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_secret_places(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_unredact(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::value::Value, guatiao::value::types::text::Str<'_>, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 #[no_mangle] pub unsafe c fn guatiao::exports::schema::guatiao_schema_validate(*const guatiao::value::value::Value, *const guatiao::value::value::Value, *const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
 pub unsafe fn guatiao::exports::schema::schema_export<T: guatiao::schema::describe::Schema>(*const guatiao::value::alloc::Allocator, *mut guatiao::value::value::Value) -> guatiao::value::status::Status
@@ -1172,8 +1173,8 @@ pub type guatiao::library::kind::Instance<K>::Target = K
 pub fn guatiao::library::kind::Instance<K>::deref(&self) -> &K
 pub struct guatiao::library::kind::InstanceKinds<T>
 impl<T: core::marker::Send + core::marker::Sync + 'static> guatiao::library::kind::InstanceKinds<T>
-pub fn guatiao::library::kind::InstanceKinds<T>::serves<K: ?core::marker::Sized + guatiao::library::kind::Kind>(self) -> Self where <K as guatiao::library::kind::Kind>::Vtable: Serves<T, Kind = K>
-impl<T> core::fmt::Debug for guatiao::library::kind::InstanceKinds<T>
+pub fn guatiao::library::kind::InstanceKinds<T>::serves<K>(self) -> Self where K: ?core::marker::Sized + guatiao::library::kind::Kind, <K as guatiao::library::kind::Kind>::Vtable: Serves<T, Kind = K>
+impl<T: core::fmt::Debug> core::fmt::Debug for guatiao::library::kind::InstanceKinds<T>
 pub fn guatiao::library::kind::InstanceKinds<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao::library::kind::KindDescription
 impl guatiao::library::kind::KindDescription
@@ -4462,6 +4463,14 @@ pub fn guatiao::schema::read::SchemaRef<'a>::clone(&self) -> Self
 impl<'a> core::fmt::Debug for guatiao::schema::read::SchemaRef<'a>
 pub fn guatiao::schema::read::SchemaRef<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for guatiao::schema::read::SchemaRef<'a>
+pub struct guatiao::schema::SecretPlace<'v>
+pub guatiao::schema::SecretPlace::declared: bool
+pub guatiao::schema::SecretPlace::key: alloc::string::String
+pub guatiao::schema::SecretPlace::value: &'v guatiao::value::value::Value
+impl core::fmt::Debug for guatiao::schema::SecretPlace<'_>
+pub fn guatiao::schema::SecretPlace<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'v> core::clone::Clone for guatiao::schema::SecretPlace<'v>
+pub fn guatiao::schema::SecretPlace<'v>::clone(&self) -> Self
 pub const guatiao::schema::PATTERNS_ENFORCED: bool
 pub trait guatiao::schema::Extras: core::marker::Sized
 pub fn guatiao::schema::Extras::extra(self, &str, core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>) -> Self
@@ -4811,6 +4820,7 @@ pub fn guatiao::schema::inline_refs(&guatiao::value::value::Value) -> core::resu
 pub fn guatiao::schema::inline_refs_in(&guatiao::value::value::Value, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
 pub fn guatiao::schema::redact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::value::error::ValueError>
+pub fn guatiao::schema::secret_places<'v>(guatiao::schema::read::SchemaRef<'_>, &'v guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<guatiao::schema::SecretPlace<'v>>, guatiao::value::error::ValueError>
 pub fn guatiao::schema::unredact(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str) -> core::result::Result<guatiao::value::value::Value, guatiao::schema::UnredactError>
 pub fn guatiao::schema::unredact_in(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value, &guatiao::value::value::Value, &str, guatiao::value::alloc::Alloc) -> core::result::Result<guatiao::value::value::Value, guatiao::schema::UnredactError>
 pub fn guatiao::schema::validate_map(guatiao::schema::read::SchemaRef<'_>, &guatiao::value::value::Value) -> core::result::Result<(), guatiao::schema::ValidationError>

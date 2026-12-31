@@ -143,6 +143,7 @@ pub guatiao_source_remote::link::LinkError::Protocol(guatiao_source_remote::prot
 pub guatiao_source_remote::link::LinkError::Refused
 pub guatiao_source_remote::link::LinkError::Refused::status: guatiao::value::status::Status
 pub guatiao_source_remote::link::LinkError::Refused::why: alloc::string::String
+pub guatiao_source_remote::link::LinkError::Registry(alloc::string::String)
 pub guatiao_source_remote::link::LinkError::Trust(alloc::string::String)
 impl core::convert::From<core::io::error::Error> for guatiao_source_remote::link::LinkError
 pub fn guatiao_source_remote::link::LinkError::from(core::io::error::Error) -> guatiao_source_remote::link::LinkError
@@ -164,8 +165,8 @@ pub fn guatiao_source_remote::link::Link::end(&self)
 pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<(u64, u64)>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
-pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::on_end(&self, impl core::ops::function::FnOnce() + core::marker::Send + 'static)
+pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>
@@ -483,9 +484,23 @@ pub fn guatiao_source_remote::protocol::start_call(&mut alloc::vec::Vec<u8>, u64
 pub fn guatiao_source_remote::protocol::start_instantiate(&mut alloc::vec::Vec<u8>, u64, u64, &guatiao::value::value::Value) -> core::result::Result<usize, guatiao_source_remote::protocol::ProtocolError>
 pub fn guatiao_source_remote::protocol::start_reply(&mut alloc::vec::Vec<u8>, u64, u32) -> usize
 pub mod guatiao_source_remote::server
+pub struct guatiao_source_remote::server::PerLinkServer
+impl guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::end_links(&self)
+pub fn guatiao_source_remote::server::PerLinkServer::links(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::links_holding(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::objects_out(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::options(&self) -> &guatiao_source_remote::link::LinkOptions
+pub fn guatiao_source_remote::server::PerLinkServer::refresh(&self) -> guatiao::library::source::Refreshed
+pub fn guatiao_source_remote::server::PerLinkServer::serve(&self, guatiao_source_remote::transport::Connection) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao_source_remote::link::LinkError>
+impl core::clone::Clone for guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::clone(&self) -> Self
+impl core::fmt::Debug for guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct guatiao_source_remote::server::Server
 impl guatiao_source_remote::server::Server
 pub fn guatiao_source_remote::server::Server::end_links(&self)
+pub fn guatiao_source_remote::server::Server::for_each_link<F, E>(F, guatiao_bridge::kinds::Kinds, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::server::PerLinkServer where F: core::ops::function::Fn(&guatiao_source_remote::link::Link) -> core::result::Result<guatiao::library::registry::Registry, E> + core::marker::Send + core::marker::Sync + 'static, E: core::fmt::Display
 pub fn guatiao_source_remote::server::Server::links(&self) -> usize
 pub fn guatiao_source_remote::server::Server::links_holding(&self) -> usize
 pub fn guatiao_source_remote::server::Server::new(guatiao::library::registry::Registry, guatiao_bridge::kinds::Kinds, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::server::Server
@@ -769,6 +784,8 @@ pub fn guatiao_source_remote::transport::ws::WsListen::local_addr(&self) -> core
 pub fn guatiao_source_remote::transport::ws::WsListen::plain_beyond_loopback(&self) -> bool
 impl core::fmt::Debug for guatiao_source_remote::transport::ws::WsListen
 pub fn guatiao_source_remote::transport::ws::WsListen::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn guatiao_source_remote::transport::ws::from_channel(impl coqui_transport::channel::Channel + 'static, &str, bool) -> guatiao_source_remote::transport::Connection
+pub fn guatiao_source_remote::transport::ws::limits() -> coqui_transport_web::pump::Limits
 pub struct guatiao_source_remote::transport::Connection
 pub guatiao_source_remote::transport::Connection::closer: core::option::Option<alloc::boxed::Box<(dyn core::ops::function::Fn() + core::marker::Send + core::marker::Sync)>>
 pub guatiao_source_remote::transport::Connection::peer: alloc::string::String
@@ -852,6 +869,7 @@ pub guatiao_source_remote::LinkError::Protocol(guatiao_source_remote::protocol::
 pub guatiao_source_remote::LinkError::Refused
 pub guatiao_source_remote::LinkError::Refused::status: guatiao::value::status::Status
 pub guatiao_source_remote::LinkError::Refused::why: alloc::string::String
+pub guatiao_source_remote::LinkError::Registry(alloc::string::String)
 pub guatiao_source_remote::LinkError::Trust(alloc::string::String)
 impl core::convert::From<core::io::error::Error> for guatiao_source_remote::link::LinkError
 pub fn guatiao_source_remote::link::LinkError::from(core::io::error::Error) -> guatiao_source_remote::link::LinkError
@@ -891,8 +909,8 @@ pub fn guatiao_source_remote::link::Link::end(&self)
 pub fn guatiao_source_remote::link::Link::instantiate(&self, u64, &guatiao::value::value::Value) -> core::result::Result<alloc::vec::Vec<(u64, u64)>, guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::kinds(&self) -> alloc::sync::Arc<guatiao_bridge::kinds::Kinds>
 pub fn guatiao_source_remote::link::Link::list(&self) -> core::result::Result<guatiao::value::value::Value, guatiao::library::kind::ProviderError>
-pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::on_end(&self, impl core::ops::function::FnOnce() + core::marker::Send + 'static)
+pub fn guatiao_source_remote::link::Link::open(&self, &str, &str) -> core::result::Result<(), guatiao::library::kind::ProviderError>
 pub fn guatiao_source_remote::link::Link::peer(&self) -> &str
 pub fn guatiao_source_remote::link::Link::peer_id(&self) -> core::option::Option<&str>
 pub fn guatiao_source_remote::link::Link::ping(&self) -> core::result::Result<core::time::Duration, guatiao::library::kind::ProviderError>
@@ -918,6 +936,19 @@ impl core::clone::Clone for guatiao_source_remote::link::LinkOptions
 pub fn guatiao_source_remote::link::LinkOptions::clone(&self) -> Self
 impl core::fmt::Debug for guatiao_source_remote::link::LinkOptions
 pub fn guatiao_source_remote::link::LinkOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct guatiao_source_remote::PerLinkServer
+impl guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::end_links(&self)
+pub fn guatiao_source_remote::server::PerLinkServer::links(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::links_holding(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::objects_out(&self) -> usize
+pub fn guatiao_source_remote::server::PerLinkServer::options(&self) -> &guatiao_source_remote::link::LinkOptions
+pub fn guatiao_source_remote::server::PerLinkServer::refresh(&self) -> guatiao::library::source::Refreshed
+pub fn guatiao_source_remote::server::PerLinkServer::serve(&self, guatiao_source_remote::transport::Connection) -> core::result::Result<alloc::sync::Arc<guatiao_source_remote::link::Link>, guatiao_source_remote::link::LinkError>
+impl core::clone::Clone for guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::clone(&self) -> Self
+impl core::fmt::Debug for guatiao_source_remote::server::PerLinkServer
+pub fn guatiao_source_remote::server::PerLinkServer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct guatiao_source_remote::RemoteSettings
 pub guatiao_source_remote::RemoteSettings::child: core::option::Option<alloc::vec::Vec<alloc::string::String>>
 pub guatiao_source_remote::RemoteSettings::connect: core::option::Option<alloc::string::String>
@@ -980,6 +1011,7 @@ pub fn guatiao_source_remote::client::RemoteSource::open(&self, guatiao::library
 pub struct guatiao_source_remote::Server
 impl guatiao_source_remote::server::Server
 pub fn guatiao_source_remote::server::Server::end_links(&self)
+pub fn guatiao_source_remote::server::Server::for_each_link<F, E>(F, guatiao_bridge::kinds::Kinds, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::server::PerLinkServer where F: core::ops::function::Fn(&guatiao_source_remote::link::Link) -> core::result::Result<guatiao::library::registry::Registry, E> + core::marker::Send + core::marker::Sync + 'static, E: core::fmt::Display
 pub fn guatiao_source_remote::server::Server::links(&self) -> usize
 pub fn guatiao_source_remote::server::Server::links_holding(&self) -> usize
 pub fn guatiao_source_remote::server::Server::new(guatiao::library::registry::Registry, guatiao_bridge::kinds::Kinds, guatiao_source_remote::link::LinkOptions) -> guatiao_source_remote::server::Server
