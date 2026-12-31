@@ -132,10 +132,13 @@ _Node? _patched(_Node? was, _Node? now, List<Step> steps) {
   final key = FormModel._keyOf(step);
   final members = {...?was?.members};
   final member = _patched(members[key], now?.members?[key], rest);
-  if (member == null) {
-    members.remove(key);
-  } else {
+  if (member != null) {
     members[key] = member;
+  } else if (was == null && !out.present && !out.held && out.draft == null) {
+    // Nothing was there to take, so the beginning gets no group for it.
+    return null;
+  } else {
+    members.remove(key);
   }
   return out..members = members;
 }

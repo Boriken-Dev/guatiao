@@ -832,6 +832,7 @@ class FormModel extends ChangeNotifier {
     if (text == null || text.isEmpty) {
       _remove(path);
       _unwrote(path);
+      _dropEmptied(ownerPath(path));
     } else if (schema.isAny && text == _textOf(_at(path))) {
       // An untouched value of no declared kind keeps the kind it came as.
     } else if (schema.arms.any((arm) => arm.isList) &&
@@ -943,6 +944,7 @@ class FormModel extends ChangeNotifier {
     _forgetUnder(path);
     _remove(path);
     _unwrote(path);
+    _dropEmptied(ownerPath(path));
     _changed();
   }
 
@@ -1528,6 +1530,74 @@ class FormModel extends ChangeNotifier {
       for (final stash in byId.values) ...stash.memory,
   ];
 
+  // --- a group emptied again ----------------------------------------------
+
+  /// Takes out the group at [path], and those around it, where an emptied or
+  /// removed field left nothing in them, putting back a `null` the beginning
+  /// had there.
+  void _dropEmptied(String path) {
+    for (var at = path; at.isNotEmpty; at = ownerPath(at)) {
+      if (!(field(at)?.hasMembers ?? false) || !_isEmptied(at)) return;
+      if (_began(at) == null) {
+        _remove(at);
+      } else {
+        _put(at, null);
+      }
+    }
+  }
+
+  /// Whether nothing is left at [path] to keep: an empty list or map, or a
+  /// group holding only such. An entry of a list or a map stays, and so does
+  /// what the beginning had, [setValue] wrote or a host holds.
+  bool _isEmptied(String path) {
+    final held = _at(path);
+    final list = held?.tag == guatiao.Tag.list;
+    if (!list && held?.tag != guatiao.Tag.map) return false;
+    final owner = ownerPath(path);
+    final was = _began(path);
+    if ((owner.isNotEmpty && _keysEntries(owner)) ||
+        // A `null` there was no group.
+        (was != null && was.leaf == null) ||
+        _wasWritten(path) ||
+        _held.any((other) => isAtOrUnder(other, path))) {
+      return false;
+    }
+    if (list) return held!.asList().length == 0;
+    final keys = held!.asMap().keys;
+    final schema = field(path);
+    if (schema?.isOpenMap ?? false) return keys.isEmpty;
+    return (schema?.hasMembers ?? false) &&
+        keys.every((key) => _isEmptied(memberPath(path, key)));
+  }
+
+  /// Whether [setValue] wrote what is at [path], itself or a group around it.
+  /// Adding an entry writes no group inside it.
+  bool _wasWritten(String path) {
+    for (var at = path; at.isNotEmpty; at = ownerPath(at)) {
+      final owner = ownerPath(at);
+      if (owner.isNotEmpty && _keysEntries(owner)) return false;
+      if (_secretWrites.containsKey(at)) return true;
+    }
+    return false;
+  }
+
+  /// What the beginning has at [path], its list entries found by their ids.
+  _Node? _began(String path) {
+    if (path.isEmpty) return _beginning?._node;
+    final owner = ownerPath(path);
+    final was = _began(owner);
+    if (was == null || was.unread != null) return null;
+    final step = parsePath(path).last;
+    final entries = was.entries;
+    if (step is PositionStep && entries != null) {
+      final ids = entryIds(owner);
+      if (step.position >= ids.length) return null;
+      final found = was.ids!.indexOf(ids[step.position]);
+      return found < 0 ? null : entries[found];
+    }
+    return was.members?[_keyOf(step)];
+  }
+
   // --- writing the tree ---------------------------------------------------
 
   void _put(String path, Object? value) => _putIn(tree, path, value);
@@ -1887,6 +1957,7 @@ class FormModel extends ChangeNotifier {
         _unwrote(path);
         _ids[path] = [];
         _checkWhole(path, owner!);
+        _dropEmptied(ownerPath(path));
         _changed();
         return;
       }
@@ -1898,6 +1969,7 @@ class FormModel extends ChangeNotifier {
         _unwrote(path);
         _ids[path] = [];
         _checkWhole(path, owner!);
+        _dropEmptied(ownerPath(path));
         _changed();
         return;
       }
@@ -1935,6 +2007,7 @@ class FormModel extends ChangeNotifier {
     });
     _ids[path] = ids;
     if (oneOrMany) _checkWhole(path, owner!);
+    _dropEmptied(ownerPath(path));
     _changed();
   }
 
@@ -2055,6 +2128,7 @@ class FormModel extends ChangeNotifier {
     final entry = keyedPath(path, key);
     _dropEntry(entry);
     _remove(entry);
+    _dropEmptied(ownerPath(path));
     _changed();
   }
 
@@ -2077,6 +2151,7 @@ class FormModel extends ChangeNotifier {
     } else if (word.isEmpty) {
       _remove(path);
       _unwrote(path);
+      _dropEmptied(ownerPath(path));
     } else {
       _put(path, word);
       _wrote(path);
@@ -2390,6 +2465,7 @@ class FormModel extends ChangeNotifier {
     _empty(path);
     _unwrote(path);
     _cleared.add(path);
+    _dropEmptied(ownerPath(path));
     _changed();
   }
 
