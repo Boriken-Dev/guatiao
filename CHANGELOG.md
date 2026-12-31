@@ -15,6 +15,12 @@ write now.
 ### Added
 
 - Rust's `Instance::sibling` calls another kind on the same built provider instance, with destruction shared by its handles.
+- **`guatiao_flutter`: a form view of what is under one path.**
+  `IntakeFormView(at: 'sources[3]')` draws a group's or an entry's members, a
+  list or a map with its add box, or one field, on a route of its own or beside
+  the full view of the same model, and `FormModel.problemsIn(path, problems)`
+  answers the problems there. What is mended of a `problems` map is judged once
+  for the model and the map, so every view given it agrees.
 - The crate `guatiao-guamo`: the options of a connection string by a guatiao
   schema, as a [guamo](https://github.com/Boriken-Dev/guamo) dialect
   (`SchemaDialect`) and as a typed value (`read`, `read_in`, `OptionError`).

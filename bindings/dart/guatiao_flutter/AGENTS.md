@@ -15,11 +15,32 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 ### `IntakeFormView`
 
-`IntakeFormView({required model, choicesFor, problems = {}, notes = {},
+`IntakeFormView({required model, at = '', choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
+
+- `at` is the one path the view draws, `''` the whole record; every path it
+  takes and answers stays the record's. It draws there:
+  - the members of a group, or of an entry of a list or a map of groups, with
+    their sections, parts and `$ref`s, and no title, note or entry buttons
+    (`entryBuilder` is not asked for that entry);
+  - a list or a map with its entries and add box, or a field with a part, with
+    its help and problem and no title or `frame` around it;
+  - one plain field, and the value box of a map's entry (`env[PATH]`), as the
+    full view draws it;
+  - nothing while nothing stands there (an entry not there yet, a hidden
+    field, an entry of a list of values, what a host holds whole above it),
+    and it is drawn when it comes.
+  It does not follow an entry: once another stands at the path, it draws that
+  one, with new controls. A changed `at` is another place, and what was typed
+  and not taken in the old one is held by the model as when a view goes. A
+  path off the grammar throws `FormatException`. The page's title and any way
+  to take the entry out are the app's.
+- Two views of one model may be up at once, on two routes or side by side:
+  what one changes the other draws, text typed and not taken included;
+  folding and focus are each view's own.
 
 - `copySecret(context, text)` (`typedef CopySecret = Future<bool>
   Function(BuildContext context, String text)`; `null`, the default, copies
@@ -71,7 +92,9 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   unknown, malformed); also `false` where a later request, typing or a move
   of the focus came first, or an open dialog or the app's own drawing keeps
   it from being shown. A dialog opened on the way takes the text of the add
-  box left, as any does: that is no typing. One view at a time.
+  box left, as any does: that is no typing. A controller moves the last view
+  given it, so give each view its own. A view with `at` reaches what it draws
+  and answers `false` for the rest.
 
   `focusProblem(path)` (`Future<bool>`) goes to where the problem of `path`
   is shown, one given in `problems` or the model's issue: its own control,
@@ -117,6 +140,13 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   group drawn as a dialog is said in the dialog. `focusField` answers `false`
   for a path with no control of its own; `focusProblem` goes to where its
   problem is said.
+
+  A view with `at` shows the problems of that path alone: one no control there
+  says is at the top of that view, its steps named from `at`; one outside it
+  is not shown.
+
+  The judgement is one for a model and a map: every view given the map and
+  `problemsIn` share it, so what is mended in one is mended in all.
 
   A problem goes once what it is about changes after the map was given: what
   stands at its path, or, for one said on a field above where nothing stands
@@ -469,6 +499,13 @@ configuration.
   group is an empty map). A map's entry that is a secret has no key. A value
   hidden for now is in it, as in `value()`, and a `null` `value()` writes.
 - `fieldNamedIn(reason)` the longest field path a refusal's text names.
+- `problemsIn(path, [given = const {}])` (`Map<String, String>`): the problems
+  at or under `path` (`''` for all), by path: those of `given`, the app's, not
+  mended yet, where each is now, and the model's `issues`, a given one standing
+  for the issue of its path. `given` is judged as a view given the same map
+  judges it, with no view needed, from the first time either asks. It is as
+  live as the model: ask in a listener. A closed model answers its `issues`
+  alone. `FormatException` for a path off the grammar.
 - `commitPendingEntries()` takes the text of each add box as Enter would
   and returns a path-to-message map for the entries that remain
   unfinished. A refusal keeps the text and shows its message in the box.

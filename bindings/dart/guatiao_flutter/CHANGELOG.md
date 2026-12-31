@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(at: 'sources[3]')` draws what is under one path: a group's or
+  an entry's members, a list or a map with its add box, or one field, over or
+  beside a view of the whole record on the same model.
+- `FormModel.problemsIn(path, problems)`: the app's problems not mended yet and
+  the model's issues at or under a path. What is mended of a `problems` map is
+  judged once for the model and the map, so every view given it agrees.
 - `FormModel.fields()`: every field that shows now, at any depth, in the order
   a view draws them, each as a `FormFieldSlot`.
 - `FormModel.openValue()`: the value without its secrets, only what is known
