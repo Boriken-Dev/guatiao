@@ -254,6 +254,31 @@ void destinations(view doc) {
   CHECK_MSG(seen > 0 && refusals > 0, "the vector file holds cases");
 }
 
+// Where a value's secrets stand.
+void secret_places(view doc) {
+  std::size_t seen = 0;
+  for (view c : doc["cases"].as_list()) {
+    ++seen;
+    std::string name(c["name"].string_or("?"));
+    std::vector<guatiao::secret_place> want;
+    for (view e : c["places"].as_list())
+      want.push_back({std::string(e["key"].string_or("")), e["declared"].bool_or(false)});
+    auto found = guatiao::try_secret_places(c["schema"], c["value"]);
+    CHECK_MSG(found.ok() && *found == want, name + ": its places");
+    if (!found.ok()) continue;
+    auto hidden = guatiao::try_redact(c["schema"], c["value"], c["placeholder"].string_or(""));
+    CHECK_MSG(hidden.ok() && *hidden == c["redacted"], name + ": redacted");
+    // No value is in the answer; every secret of the file starts so.
+    std::string shown;
+    for (const auto& p : *found) shown += p.key;
+    CHECK_MSG(shown.find("s3cret") == std::string::npos, name + ": no secret in the answer");
+  }
+  std::printf("%zu secret_places cases ran\n", seen);
+  CHECK_MSG(seen > 0, "the vector file holds cases");
+  guatiao::value five = MUST(guatiao::try_make(item(5)));
+  CHECK(guatiao::try_secret_places(five, five).code() == guatiao::status::wrong_kind);
+}
+
 }  // namespace
 
 int main() {
@@ -266,5 +291,8 @@ int main() {
   guatiao::value secrets =
       MUST(gt_test::read_json(gt_test::read_repo_file("crates/guatiao/tests/vectors/destinations.json")));
   destinations(secrets);
+  guatiao::value places =
+      MUST(gt_test::read_json(gt_test::read_repo_file("crates/guatiao/tests/vectors/secret_places.json")));
+  secret_places(places);
   return gt_test::finish("vectors");
 }

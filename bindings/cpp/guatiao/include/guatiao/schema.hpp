@@ -68,6 +68,21 @@ struct bound {
   friend bool operator!=(const bound& a, const bound& b) { return !(a == b); }
 };
 
+/// One place a value holds a secret, or something nothing describes. A path
+/// and a flag, never a value.
+struct secret_place {
+  /// The place's path, `relays[0].key`; empty for the whole value.
+  std::string key;
+  /// Whether the schema marks a secret there; false where nothing describes
+  /// the value, which may be no secret at all.
+  bool declared = false;
+
+  friend bool operator==(const secret_place& a, const secret_place& b) {
+    return a.key == b.key && a.declared == b.declared;
+  }
+  friend bool operator!=(const secret_place& a, const secret_place& b) { return !(a == b); }
+};
+
 namespace detail {
 
 /// The `[{key, by}]` a refusal or a comparison wrote.
@@ -174,6 +189,29 @@ inline result<std::vector<bound>> try_destinations_changed(view schema, view sub
   return detail::read_bounds(list);
 }
 
+/// Where the secrets of `v` stand: every place `try_redact` replaces, in the
+/// document's order. For a host that keeps secrets apart from its settings.
+///
+/// `key` is the path (`relays[0].key`), empty for the whole value;
+/// `declared` is true where the schema marks a secret and false where
+/// nothing describes the value (a key it does not declare, a value no arm
+/// takes, a map or a list where a scalar is named), which the host may
+/// decide by a rule of its own. A place is listed whatever it holds, a null
+/// included; a secret that is a map or a list is one place. Paths and flags
+/// only, never a value. Local `$ref`s are followed. `wrong_kind` for a
+/// schema that is not a map, `bad_value` for a tree nested too deep.
+inline result<std::vector<secret_place>> try_secret_places(view schema, view v,
+                                                           const guatiao_alloc* alloc = default_alloc()) {
+  guatiao_value out = detail::blank();
+  guatiao_status s = guatiao_schema_secret_places(schema.raw(), v.raw(), alloc, &out);
+  value list = value::adopt(out);
+  if (s != GUATIAO_OK) return detail::error_of(s, "the secrets could not be placed");
+  std::vector<secret_place> places;
+  for (view entry : view(list).as_list())
+    places.push_back(secret_place{std::string(entry["key"].string_or("")), entry["declared"].bool_or(false)});
+  return places;
+}
+
 /// How two maps layer.
 enum class merge_mode : std::uint32_t {
   /// Top-level keys replace; nested maps are not recursed into.
@@ -245,6 +283,9 @@ inline value unredact(view schema, view submitted, view stored, std::string_view
 inline std::vector<bound> destinations_changed(view schema, view submitted, view stored, std::string_view placeholder,
                                                const guatiao_alloc* alloc = default_alloc()) {
   return try_destinations_changed(schema, submitted, stored, placeholder, alloc).value();
+}
+inline std::vector<secret_place> secret_places(view schema, view v, const guatiao_alloc* alloc = default_alloc()) {
+  return try_secret_places(schema, v, alloc).value();
 }
 inline value merge(merge_mode mode, view earlier, view later, const merge_options& options = {},
                    const guatiao_alloc* alloc = default_alloc()) {

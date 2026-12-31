@@ -58,6 +58,7 @@ void values() {
   guatiao::value form = guatiao::make(item::map({{"host", "b"}, {"pw", "***"}}));
   const std::vector<guatiao::bound> bound{{"pw", "host"}};
   CHECK(guatiao::destinations_changed(schema, form, stored, "***") == bound);
+  CHECK((guatiao::secret_places(schema, stored) == std::vector<guatiao::secret_place>{{"pw", true}}));
   CHECK(thrown([&] { guatiao::unredact(schema, form, stored, "***"); }) == guatiao::status::bad_value);
   try {
     guatiao::unredact(schema, form, stored, "***");

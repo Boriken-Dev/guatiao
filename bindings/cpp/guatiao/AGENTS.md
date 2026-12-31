@@ -246,6 +246,17 @@ secrets are kept apart from the settings. When a form can change the provider
 its settings belong to, refuse every placeholder yourself. The rule:
 `docs/encodings.md`.
 
+`secret_places(schema, value, alloc)` (`try_secret_places`) answers where the
+secrets stand: the places `redact` replaces, in the document's order, as a
+`std::vector<secret_place>`: `key` the path (`relays[0].key`, empty for the
+whole value) and `declared` whether the schema marks a secret there (false
+where nothing describes the value: an undeclared key, a value no arm takes, a
+container where a scalar is named; the host may decide it by a rule of its
+own). A null is a place, and a secret holding a map or a list is one. No value
+is in it. For a host that keeps secrets apart from its settings, taking each
+out when they are saved. `wrong_kind` for a schema that is not a map. Local
+`$ref`s are followed.
+
 `merge(merge_mode::{simple, deep, substitute}, earlier, later,
 merge_options{merge_lists, overrides}, alloc)`: a new tree, later winning;
 a disagreement's detail is the map describing it.

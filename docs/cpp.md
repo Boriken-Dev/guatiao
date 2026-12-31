@@ -62,7 +62,7 @@ The text forms ([Encodings](encodings.md)) are `date`, `time_of_day`,
 `date_time`, `timestamp`, `span` and `length`, each read and written by
 the library's own functions; `to_wire`/`from_wire` and a `receiver` carry
 values and channels; `validate`, `redact`, `unredact`,
-`destinations_changed` and `merge` act on schemas.
+`destinations_changed`, `secret_places` and `merge` act on schemas.
 `guatiao::serde::parse`/`emit` read and write JSON, TOML and YAML;
 `guatiao::intake` checks forms, lays them out and stores values flat.
 
