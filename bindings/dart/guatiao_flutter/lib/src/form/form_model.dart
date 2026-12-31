@@ -1271,7 +1271,7 @@ class FormModel extends ChangeNotifier {
   bool _askPass(PartFor partFor) {
     for (final visit in _walk()) {
       if (visit.depth >= _deepest) continue;
-      final answer = partFor(_slotOf(visit));
+      final answer = partFor(_slotOf(visit, words));
       if (_closed) return false;
       if (_apply(visit, answer) || _askAgain) return true;
     }
@@ -1287,14 +1287,19 @@ class FormModel extends ChangeNotifier {
   /// Each slot is the model's own: its `problem` is the model's issue, it
   /// has no `note`, and it is `enabled` unless `readOnly`, whatever a view
   /// was given besides.
-  List<FormFieldSlot> fields() => [
-    for (final visit in _walk(asDrawn: true))
-      if (visit.drawn) _slotOf(visit),
-  ];
+  /// [words] gives its titles, help and issues, using [FormModel.words]
+  /// when omitted.
+  List<FormFieldSlot> fields({FormWords? words}) {
+    final chosen = words ?? this.words;
+    return [
+      for (final visit in _walk(asDrawn: true))
+        if (visit.drawn) _slotOf(visit, chosen),
+    ];
+  }
 
   /// The slot [_partFor] is asked with for [visit]'s field, and [fields]
   /// lists, by its own schema.
-  FormFieldSlot _slotOf(_Visit visit) {
+  FormFieldSlot _slotOf(_Visit visit, FormWords words) {
     final declared = visit.declared;
     final text = words.textOf(visit.path, fieldPath(visit.path), declared);
     return FormFieldSlot._(

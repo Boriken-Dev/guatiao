@@ -49,8 +49,43 @@ List<String> _paths(FormModel model) => [
   for (final slot in model.fields()) slot.path,
 ];
 
+class _Words extends FormWords {
+  const _Words(this.language);
+
+  final String language;
+
+  @override
+  FieldText textOf(String path, String fieldPath, FieldSchema field) =>
+      FieldText(title: '$language title', help: '$language help');
+
+  @override
+  String get notWhole => '$language issue';
+}
+
 void main() {
   setUpAll(setUpGuatiao);
+
+  test('fields can read the same model in different words', () {
+    final model = FormModel(
+      schema: obj({
+        'count': {'type': 'integer'},
+      }),
+      words: const _Words('Model'),
+    );
+    addTearDown(model.dispose);
+    model.setText('count', 'many');
+
+    final other = model.fields(words: const _Words('Other')).single;
+    expect(
+      (other.title, other.help, other.problem),
+      ('Other title', 'Other help', 'Other issue'),
+    );
+    final own = model.fields().single;
+    expect(
+      (own.title, own.help, own.problem),
+      ('Model title', 'Model help', 'Model issue'),
+    );
+  });
 
   testWidgets('groups, entries and arms, with and without a value', (
     tester,
