@@ -248,7 +248,10 @@ model.words = const FormWords();
 ```
 
 Setting `words` draws the labels, refusals and hints anew; what is typed,
-folded, focused and held stays.
+folded, focused and held stays. It tells the model's listeners, so it cannot
+be set while building: where the words come from a build method (the app's
+locale), give them to the view, `IntakeFormView(model: model, words: ...)`,
+and they are drawn in that same frame.
 
 Each agent of a list on one line, its members side by side and then its
 buttons, and a new one named after its place:

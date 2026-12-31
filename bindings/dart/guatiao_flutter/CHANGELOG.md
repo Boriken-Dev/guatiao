@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(words:)` says what that view draws and says in place of
+  `FormModel.words`. Others given on a rebuild are drawn in that frame, open
+  dialogs and menus included, over what is typed and focused, so changing
+  language needs nothing set on the model while building. A refusal is said
+  in the words of whoever reads it, so two views of one model may be in two
+  languages. An open dialog's title and close button now follow a change of
+  `model.words` too.
 - `IntakeFormView(at: 'sources[3]')` draws what is under one path: a group's or
   an entry's members, a list or a map with its add box, or one field, over or
   beside a view of the whole record on the same model.

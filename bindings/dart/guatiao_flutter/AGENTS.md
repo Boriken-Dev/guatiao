@@ -15,12 +15,29 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 
 ### `IntakeFormView`
 
-`IntakeFormView({required model, at = '', choicesFor, problems = {}, notes = {},
+`IntakeFormView({required model, words, at = '', choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
 false, onSubmitted, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
+- `words` (`FormWords?`) is what this view draws and says, what a screen
+  reader hears, its dialogs and its menus included; `null`, the default, is
+  `model.words`. Others given on a later build are drawn in that same frame,
+  open dialogs, menus and suggestions too, with nothing told by the model:
+  what is typed, folded, focused and held stays. So a change of language is
+  a rebuild with other words.
+  - A refusal the model keeps (`issues`, an add box's) is said in the words
+    of whoever reads it: two views of one model may be in two languages at
+    once.
+  - A `FormFieldSlot` or `FormEntrySlot` given to a builder (`fieldBuilder`,
+    `entryBuilder`, `frame`, `choicesFor`, `newEntry`) has its texts in the
+    view's words; one the model makes (`fields()`, `partFor`) and whatever
+    the model answers itself (`issues`, `check`, `problemsIn`,
+    `commitPendingEntries`, `addTextToList`, `addToMap`, `layout`) are in
+    `model.words`.
+  - `problems`, `notes`, `unavailable`, `unavailableChoices`, a `refuse`
+    reason and `FieldChoices` labels are the app's text, shown as given.
 - `at` is the one path the view draws, `''` the whole record; every path it
   takes and answers stays the record's. It draws there:
   - the members of a group, or of an entry of a list or a map of groups, with
@@ -291,10 +308,11 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 Every text the package draws or answers: titles' marks, defaults, buttons,
 tooltips, semantics labels, dialog buttons, the texts of `issues` and
 `check()`, and the schema's and the form's own texts. English by default; an
-app subclasses it and gives it to `FormModel(words:)`, which the view reads.
-Setting `model.words` on an open form draws every text anew, refusals
-included (`issues`, the add boxes'), and keeps what is typed, folded,
-focused and held; a reason the app gave (`refuse`, `unavailable`,
+app subclasses it and gives it to `IntakeFormView(words:)`, or to
+`FormModel(words:)` for the views given none and for what the model answers.
+Setting `model.words` on an open form draws every text anew in such a view,
+refusals included (`issues`, the add boxes'), and keeps what is typed,
+folded, focused and held; a reason the app gave (`refuse`, `unavailable`,
 `unavailableChoices`) stays as it gave it, and `partFor` is asked again.
 
 A method taking a path gets two, both in guatiao_intake's grammar: `path`
@@ -399,7 +417,8 @@ configuration.
   out would remove it. Held paths move and go with list entries. An app
   that names none sees no change.
 
-- `words`: the `FormWords` in use; settable (see "`FormWords`").
+- `words`: the `FormWords` of what the model answers, and of a view given
+  none; settable (see "`FormWords`").
 - Properties: `schema` (`FieldSchema`), `tree` (the `guatiao.Value` being
   filled in; change it through the model), `form` (plain Dart), `issues`
   (path to text that did not read as its kind or that its schema

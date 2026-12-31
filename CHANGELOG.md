@@ -14,6 +14,11 @@ write now.
 
 ### Added
 
+- **`guatiao_flutter`: the words are given to the form view.**
+  `IntakeFormView(words:)` draws one view in words of its own, others given
+  on a rebuild appearing in that frame, open dialogs and menus included; two
+  views of one model may be in two languages at once, and what the model
+  answers itself stays in `FormModel.words`.
 - Rust's `Instance::sibling` calls another kind on the same built provider instance, with destruction shared by its handles.
 - **`guatiao_flutter`: a form view of what is under one path.**
   `IntakeFormView(at: 'sources[3]')` draws a group's or an entry's members, a
