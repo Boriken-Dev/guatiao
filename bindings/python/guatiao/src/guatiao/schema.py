@@ -13,10 +13,10 @@ from collections.abc import Iterator
 from typing import Any
 
 from . import _abi, _lib
-from .errors import Bound, SecretsRefused, check
+from .errors import Bound, SecretPlace, SecretsRefused, check
 from .value import Ref, Value, _make_str, _reading
 
-__all__ = ["destinations_changed", "differences", "redact", "unredact"]
+__all__ = ["destinations_changed", "differences", "redact", "secret_places", "unredact"]
 
 
 def redact(
@@ -185,6 +185,40 @@ def destinations_changed(
             )
         )
         return _bounds(out, alloc_struct)
+
+
+def secret_places(
+    schema: Any,
+    value: Any,
+    *,
+    alloc: "_abi.Alloc | None" = None,
+) -> "list[SecretPlace]":
+    """Where the secrets of `value` stand: every place `redact` replaces,
+    in the document's order, as `SecretPlace(key, declared)`.
+
+    For a host that keeps secrets apart from its settings. `key` is the
+    path (`relays[0].key`), empty for the whole value; `declared` is `True`
+    where the schema marks a secret and `False` where nothing describes the
+    value (a key it does not declare, a value no arm takes, a map or a list
+    where a scalar is named), which the host may decide by a rule of its
+    own. A place is listed whatever it holds, a null included; a secret
+    that is a map or a list is one place. Paths only, never a value; local
+    `$ref`s are followed.
+
+    `schema` and `value` are `Value`s or `Ref`s, or what `Value(...)` takes.
+    Raises `WrongKind` for a schema that is not a map, `BadValue` for a tree
+    nested too deep."""
+    lib = _lib.core()
+    alloc_struct = alloc if alloc is not None else lib.alloc
+    with _nodes(schema, value) as pointers:
+        out = _abi.Value()
+        check(
+            lib.guatiao_schema_secret_places(
+                *pointers, ctypes.byref(alloc_struct), ctypes.byref(out)
+            )
+        )
+        with Value(_raw=out, alloc=alloc_struct) as listed:
+            return [SecretPlace(item["key"], item["declared"]) for item in listed.to_python()]
 
 
 def differences(

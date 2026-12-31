@@ -694,6 +694,17 @@ may keep a secret on a change, or when secrets are kept apart from the
 settings. When a form can change the provider its settings belong to, refuse
 every placeholder yourself. The rule: `docs/encodings.md`.
 
+**Where the secrets stand.** `secret_places(schema, value)` answers the places
+`redact` replaces, in the document's order, as `list[SecretPlace]`:
+`SecretPlace(key, declared)`, a `NamedTuple`. `key` is the path
+(`relays[0].key`, empty for the whole value); `declared` is `True` where the
+schema marks a secret there and `False` where nothing describes the value (an
+undeclared key, a value no arm takes, a container where a scalar is named),
+which the host may decide by a rule of its own. A null is a place, and a
+secret holding a map or a list is one. No value is in it. For a host that keeps
+secrets apart from its settings, taking each out when they are saved.
+`WrongKind` for a schema that is not a map. Local `$ref`s are followed.
+
 **Where a value differs.** `differences(schema, value, baseline=None,
 placeholder="***")` lists where `value` departs from `baseline`, or from the
 schema's defaults when there is none. A new `Value` to close: a list of maps

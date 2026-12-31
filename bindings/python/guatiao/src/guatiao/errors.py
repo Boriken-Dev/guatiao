@@ -94,6 +94,17 @@ class Bound(NamedTuple):
     by: Optional[str] = None
 
 
+class SecretPlace(NamedTuple):
+    """One place a value holds a secret, or something nothing describes. A
+    path and a flag, never a value."""
+
+    #: The place's path, `relays[0].key`; empty for the whole value.
+    key: str
+    #: `True` where the schema marks a secret; `False` where nothing
+    #: describes the value, which may be no secret at all.
+    declared: bool
+
+
 class SecretsRefused(BadValue):
     """The secrets `unredact` would not put back. `refused` holds a `Bound`
     for each one to type again, in the document's order."""

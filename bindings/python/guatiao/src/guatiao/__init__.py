@@ -22,6 +22,7 @@ from .errors import (
     Internal,
     NotFound,
     NullArgument,
+    SecretPlace,
     SecretsRefused,
     Unparsed,
     Unsupported,
@@ -29,7 +30,7 @@ from .errors import (
 )
 from ._lib import LibraryNotFound, MissingSymbol, use_library
 from .registry import Allowance, Checked, ImportSearch, Instance, Placement, Registry, Role
-from .schema import destinations_changed, differences, redact, unredact
+from .schema import destinations_changed, differences, redact, secret_places, unredact
 from .value import ABSENT, List, Map, Ref, Value, wiping_alloc
 from . import wire
 
@@ -50,9 +51,11 @@ __all__ = [
     "Checked",
     "Instance",
     "Bound",
+    "SecretPlace",
     "destinations_changed",
     "differences",
     "redact",
+    "secret_places",
     "unredact",
     "wiping_alloc",
     "wire",
