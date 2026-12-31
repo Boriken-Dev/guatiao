@@ -60,7 +60,7 @@ class _Placed {
     final model = form.model;
     final placed = _Placed._(given);
     final at = form.view.widget.at;
-    final shape = at.isEmpty ? null : _shapeAt(model, at);
+    final shape = at.isEmpty ? null : shapeAt(model, at);
     // A view of one path where nothing stands draws nothing.
     if (at.isNotEmpty && shape == null) return placed;
     var drawn = fieldsDrawn(model);
@@ -153,7 +153,7 @@ String _about(
     } else if (step is PositionStep) {
       final position = step.position + 1;
       named.add((said) => form.words.entryProblem(position, said));
-      at = at == null ? null : _entriesOf(at) ?? at.oneOrManyArm?.items;
+      at = at == null ? null : entriesOf(at) ?? at.oneOrManyArm?.items;
     } else {
       final member = at == null ? null : _memberNamed(model, holder, at, key);
       final name = member == null

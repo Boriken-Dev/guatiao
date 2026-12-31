@@ -906,16 +906,6 @@ String _schemaLabel(FieldSchema schema, Object? value) {
   return value is BigInt ? '$value' : schema.labelOf(value);
 }
 
-/// What the entries of a list field are: a list's own, or those of the list
-/// arm of a union.
-FieldSchema? _entriesOf(FieldSchema schema) {
-  if (schema.items case final items?) return items;
-  for (final arm in schema.arms) {
-    if (arm.isList) return arm.items;
-  }
-  return null;
-}
-
 /// A key that a finder matches by [name], the path it is drawn at, and
 /// that a rebuild matches by [place], that path with each list position
 /// spelled as its entry's identity: a widget keeps its element, and its
@@ -942,54 +932,6 @@ final class _PlaceKey extends LocalKey {
   String toString() => "[<'$name'>]";
 }
 
-/// A field as [fieldAt] answers it.
-typedef _FieldAt = ({
-  FieldSchema schema,
-  FieldSchema scopeSchema,
-  String scopePath,
-  String relative,
-  bool required,
-});
-
-/// What a view of the one path [at] draws there, one of the three, or `null`
-/// where nothing stands: the members of a group or of an entry of a list or a
-/// map of groups; a field by its own control; the box of an entry of a map of
-/// values.
-({FieldSchema? members, _FieldAt? field, FieldSchema? value})? _shapeAt(
-  FormModel model,
-  String at,
-) {
-  // A host's hold is shown where it is, and nothing under it.
-  for (var up = ownerPath(at); up.isNotEmpty; up = ownerPath(up)) {
-    if (isHeldWhole(model, up)) return null;
-  }
-  final field = fieldAt(model, at);
-  if (field != null) {
-    final schema = field.schema;
-    final group =
-        schema.hasMembers &&
-        partAt(model, at) == null &&
-        !isHeldWhole(model, at) &&
-        !isHeldCleared(model, at);
-    return group
-        ? (members: schema, field: null, value: null)
-        : (members: null, field: field, value: null);
-  }
-  if (at.isEmpty || !drawsAt(model, at)) return null;
-  final owner = fieldAt(model, ownerPath(at))?.schema;
-  if (owner == null) return null;
-  if (owner.isOpenMap) {
-    final values = owner.values ?? FieldSchema(const {});
-    return values.hasMembers
-        ? (members: values, field: null, value: null)
-        : (members: null, field: null, value: values);
-  }
-  final items = _entriesOf(owner);
-  return items != null && items.hasMembers
-      ? (members: items, field: null, value: null)
-      : null;
-}
-
 /// What stands at the one path a view draws, with no title of its own.
 class _At extends StatelessWidget {
   const _At(this.form, this.path);
@@ -1000,7 +942,7 @@ class _At extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = form.model;
-    final shape = _shapeAt(model, path);
+    final shape = shapeAt(model, path);
     if (shape == null) return const SizedBox.shrink();
     final Widget shown;
     if (shape.field case final field?) {

@@ -530,6 +530,43 @@ class FormModel extends ChangeNotifier {
     (owner) => (owner.isEmpty ? schema : field(owner))?.isOpenMap ?? false,
   );
 
+  /// The groups, lists, maps and entries [path] is in, outermost first, and
+  /// [path] itself last when it is one of them: each a path a view draws
+  /// with `IntakeFormView(at:)`, spelled as the form spells it, [isEntry]
+  /// saying that it is an entry of a list or a map. Open one after the other,
+  /// they lead to what [path] names, such as where a refusal is. Where
+  /// nothing stands on the way (an entry that is not there, a hidden field),
+  /// it ends with what does.
+  ///
+  /// Throws [FormatException] for a path off the grammar.
+  List<({String path, bool isEntry})> placesTo(String path) {
+    final places = <({String path, bool isEntry})>[];
+    for (final at in prefixesOf(_spelled(path))) {
+      final shape = shapeAt(this, at);
+      if (shape == null) break;
+      final field = shape.field;
+      if (field != null) {
+        if (_isContainer(at, field.schema)) {
+          places.add((path: at, isEntry: false));
+        }
+      } else {
+        places.add((path: at, isEntry: fieldAt(this, at) == null));
+      }
+    }
+    return places;
+  }
+
+  /// Whether the field at [path], of [schema], is one that holds others.
+  bool _isContainer(String path, FieldSchema schema) =>
+      schema.hasMembers ||
+      schema.isList ||
+      schema.isOpenMap ||
+      schema.variantTag != null ||
+      schema.memberArm != null ||
+      schema.oneOrManyArm != null ||
+      (schema.arms.any((arm) => arm.isList) &&
+          _at(path)?.tag == guatiao.Tag.list);
+
   /// The form's hints for [key] (a member, or `owner.member` for a
   /// variant's field) of what is at [path].
   FieldHints hints(String path, String key, [FieldSchema? at]) {
@@ -3364,6 +3401,64 @@ fieldAt(FormModel model, String path) {
 
 /// Whether [model] was closed, and has nothing left to read.
 
+
+/// What the entries of a list field are: a list's own, or those of the list
+/// arm of a union.
+FieldSchema? entriesOf(FieldSchema schema) {
+  if (schema.items case final items?) return items;
+  for (final arm in schema.arms) {
+    if (arm.isList) return arm.items;
+  }
+  return null;
+}
+
+/// A field as [fieldAt] answers it.
+typedef _FieldAt = ({
+  FieldSchema schema,
+  FieldSchema scopeSchema,
+  String scopePath,
+  String relative,
+  bool required,
+});
+
+/// What a view of the one path [at] draws there, one of the three, or `null`
+/// where nothing stands: the members of a group or of an entry of a list or a
+/// map of groups; a field by its own control; the box of an entry of a map of
+/// values.
+({FieldSchema? members, _FieldAt? field, FieldSchema? value})? shapeAt(
+  FormModel model,
+  String at,
+) {
+  // A host's hold is shown where it is, and nothing under it.
+  for (var up = ownerPath(at); up.isNotEmpty; up = ownerPath(up)) {
+    if (isHeldWhole(model, up)) return null;
+  }
+  final field = fieldAt(model, at);
+  if (field != null) {
+    final schema = field.schema;
+    final group =
+        schema.hasMembers &&
+        partAt(model, at) == null &&
+        !isHeldWhole(model, at) &&
+        !isHeldCleared(model, at);
+    return group
+        ? (members: schema, field: null, value: null)
+        : (members: null, field: field, value: null);
+  }
+  if (at.isEmpty || !drawsAt(model, at)) return null;
+  final owner = fieldAt(model, ownerPath(at))?.schema;
+  if (owner == null) return null;
+  if (owner.isOpenMap) {
+    final values = owner.values ?? FieldSchema(const {});
+    return values.hasMembers
+        ? (members: values, field: null, value: null)
+        : (members: null, field: null, value: values);
+  }
+  final items = entriesOf(owner);
+  return items != null && items.hasMembers
+      ? (members: items, field: null, value: null)
+      : null;
+}
 
 /// Whether a view of [model] draws something at [path], in a part closed or
 /// not: a field shown, or an entry of a list or a map.

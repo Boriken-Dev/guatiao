@@ -186,7 +186,7 @@ String? _defaultText(_FormContext form, String path, FieldSchema schema) {
           path,
           schema,
           item,
-          from: _entriesOf(schema) ?? FieldSchema(const {}),
+          from: entriesOf(schema) ?? FieldSchema(const {}),
         ),
     ]),
     _ => null,
@@ -2533,7 +2533,7 @@ class _ReadOnlyListUnion extends StatelessWidget {
     final open = !secret && marksSecret(schema, hints)
         ? openEntries(form.model, path)
         : null;
-    final items = _entriesOf(schema) ?? FieldSchema(const {});
+    final items = entriesOf(schema) ?? FieldSchema(const {});
     // A listed number is looked up as a number, any other shown exactly.
     final held = form.model.read(
       path,

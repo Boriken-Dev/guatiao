@@ -55,6 +55,17 @@ String ownerPath(String path) {
   return starts.isEmpty ? '' : path.substring(0, starts.last);
 }
 
+/// What [path] goes through, one step more each, [path] itself last; none
+/// for `''`. Throws [FormatException] for text off the grammar.
+List<String> prefixesOf(String path) {
+  final starts = <int>[];
+  _parse(path, starts);
+  return [
+    for (var at = 1; at < starts.length; at++) path.substring(0, starts[at]),
+    if (starts.isNotEmpty) path,
+  ];
+}
+
 /// The path of the entry under [key] of the map at [owner].
 String keyedPath(String owner, String key) => '$owner${_bracket(key)}';
 
