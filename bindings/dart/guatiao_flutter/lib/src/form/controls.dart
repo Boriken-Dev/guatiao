@@ -423,6 +423,7 @@ class _Titled extends StatelessWidget {
     required this.schema,
     required this.children,
     this.problem,
+    this.required = false,
     super.key,
   });
 
@@ -430,6 +431,7 @@ class _Titled extends StatelessWidget {
   final String path;
   final FieldSchema schema;
   final String? problem;
+  final bool required;
   final List<Widget> children;
 
   @override
@@ -444,11 +446,15 @@ class _Titled extends StatelessWidget {
         children: children,
       );
     }
+    final title = form.titleOf(path, schema);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!untitled)
-          Text(form.titleOf(path, schema), style: theme.textTheme.bodyMedium),
+          Text(
+            required ? form.words.requiredTitle(title) : title,
+            style: theme.textTheme.bodyMedium,
+          ),
         if (help.isNotEmpty)
           form.prose(context, help, theme.textTheme.bodySmall),
         if (problem case final problem?)
@@ -834,12 +840,19 @@ class _SecretViewState extends State<_SecretView> {
 
 /// A number between its `minimum` and `maximum`, by a slider.
 class _SliderControl extends StatelessWidget {
-  const _SliderControl(this.form, this.path, this.schema, this.hints);
+  const _SliderControl(
+    this.form,
+    this.path,
+    this.schema,
+    this.hints, {
+    required this.required,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldHints hints;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
@@ -861,6 +874,10 @@ class _SliderControl extends StatelessWidget {
       path: path,
       schema: schema,
       problem: problem,
+      // The knob stands somewhere while nothing is held.
+      required:
+          !form.model.holds(path) &&
+          needsFormInput(form.model, path, schema, required: required),
       children: [
         Row(
           children: [
@@ -1175,6 +1192,9 @@ class _RadioChoice extends StatelessWidget {
       path: path,
       schema: schema,
       problem: form.problemAt(path),
+      required:
+          current == null &&
+          needsFormInput(form.model, path, schema, required: required),
       children: [
         RadioGroup<int>(
           groupValue: current ?? -1,
@@ -2121,11 +2141,12 @@ class _DialogGroupState extends State<_DialogGroup> {
 /// Bytes (`{"type": "bytes"}`): their length and media type, filled and
 /// saved through the app's callbacks.
 class _BytesControl extends StatelessWidget {
-  const _BytesControl(this.form, this.path, this.schema);
+  const _BytesControl(this.form, this.path, this.schema, this.required);
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
@@ -2152,6 +2173,9 @@ class _BytesControl extends StatelessWidget {
       path: path,
       schema: schema,
       problem: form.problemAt(path),
+      required:
+          !present &&
+          needsFormInput(form.model, path, schema, required: required),
       children: [
         Wrap(
           spacing: 8,
@@ -2336,6 +2360,7 @@ class _ListOfValues extends StatefulWidget {
     this.items,
     this.choices, {
     this.hints,
+    required this.required,
     this.oneOrMany = false,
   });
 
@@ -2345,6 +2370,7 @@ class _ListOfValues extends StatefulWidget {
   final FieldSchema items;
   final FieldChoices? choices;
   final FieldHints? hints;
+  final bool required;
   final bool oneOrMany;
 
   @override
@@ -2468,6 +2494,13 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
       path: path,
       schema: widget.schema,
       problem: form.problemAt(path),
+      required: needsFormInput(
+        model,
+        path,
+        widget.schema,
+        required: widget.required,
+        count: entries.length,
+      ),
       children: [
         Wrap(
           spacing: 6,
@@ -2727,6 +2760,13 @@ class _ListOfGroups extends StatelessWidget {
       path: path,
       schema: schema,
       problem: form.problemAt(path),
+      required: needsFormInput(
+        model,
+        path,
+        schema,
+        required: slot.required,
+        count: ids.length,
+      ),
       children: [
         for (var at = 0; at < ids.length; at++)
           _entry(
@@ -3152,12 +3192,19 @@ Object? _blank(FieldSchema values) {
 }
 
 class _MapOfValues extends StatelessWidget {
-  const _MapOfValues(this.form, this.path, this.schema, this.values);
+  const _MapOfValues(
+    this.form,
+    this.path,
+    this.schema,
+    this.values, {
+    required this.required,
+  });
 
   final _FormContext form;
   final String path;
   final FieldSchema schema;
   final FieldSchema values;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
@@ -3169,6 +3216,13 @@ class _MapOfValues extends StatelessWidget {
       path: path,
       schema: schema,
       problem: form.problemAt(path),
+      required: needsFormInput(
+        model,
+        path,
+        schema,
+        required: required,
+        count: model.mapKeys(path).length,
+      ),
       children: [
         for (final key in model.mapKeys(path))
           Padding(
@@ -3363,6 +3417,13 @@ class _MapOfGroups extends StatelessWidget {
       path: path,
       schema: schema,
       problem: form.problemAt(path),
+      required: needsFormInput(
+        model,
+        path,
+        schema,
+        required: slot.required,
+        count: model.mapKeys(path).length,
+      ),
       children: [
         for (final key in model.mapKeys(path))
           _entry(

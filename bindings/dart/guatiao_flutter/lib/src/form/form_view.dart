@@ -1346,7 +1346,7 @@ class _Control extends StatelessWidget {
     if (part != null) {
       control = _PartControl(drawing, path, schema, part.answer, part.schema);
     } else if (schema.isBytes) {
-      control = _BytesControl(drawing, path, schema);
+      control = _BytesControl(drawing, path, schema, required);
     } else if (schema.variantTag != null) {
       control = _VariantChoice(this, drawing);
     } else if (schema.memberArm != null) {
@@ -1360,6 +1360,7 @@ class _Control extends StatelessWidget {
         items,
         choices,
         hints: hints,
+        required: required,
         oneOrMany: true,
       );
     } else if (schema.numberArm != null &&
@@ -1374,7 +1375,15 @@ class _Control extends StatelessWidget {
       final items = schema.items ?? FieldSchema(const {});
       control = items.hasMembers
           ? _ListOfGroups(drawing, slot, items)
-          : _ListOfValues(drawing, path, schema, items, choices, hints: hints);
+          : _ListOfValues(
+              drawing,
+              path,
+              schema,
+              items,
+              choices,
+              hints: hints,
+              required: required,
+            );
     } else if (schema.arms.any((arm) => arm.isList) &&
         (form.model.read(path) is List ||
             !schema.arms.any((arm) => !arm.isList))) {
@@ -1383,7 +1392,7 @@ class _Control extends StatelessWidget {
       final values = schema.values ?? FieldSchema(const {});
       control = values.hasMembers
           ? _MapOfGroups(drawing, slot, values)
-          : _MapOfValues(drawing, path, schema, values);
+          : _MapOfValues(drawing, path, schema, values, required: required);
     } else if (schema.isBool &&
         !required &&
         (form.unsetChoice?.call(slot) ?? false)) {
@@ -1443,7 +1452,13 @@ class _Control extends StatelessWidget {
     } else if (widget == 'slider' &&
         (schema.isInteger || schema.isNumber) &&
         schema.hasRange) {
-      control = _SliderControl(drawing, path, schema, hints);
+      control = _SliderControl(
+        drawing,
+        path,
+        schema,
+        hints,
+        required: required,
+      );
     } else {
       control = _TextControl(
         drawing,

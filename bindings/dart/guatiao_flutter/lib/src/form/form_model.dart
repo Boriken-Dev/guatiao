@@ -1296,11 +1296,7 @@ class FormModel extends ChangeNotifier {
   /// lists, by its own schema.
   FormFieldSlot _slotOf(_Visit visit) {
     final declared = visit.declared;
-    final text = words.textOf(
-      visit.path,
-      fieldPath(visit.path),
-      declared,
-    );
+    final text = words.textOf(visit.path, fieldPath(visit.path), declared);
     return FormFieldSlot._(
       model: this,
       path: visit.path,
@@ -2510,9 +2506,7 @@ class FormModel extends ChangeNotifier {
           (held.tag == guatiao.Tag.nullValue &&
               _refuses(visit.node, held, visit.descends, root: visit.root));
       if (unset) {
-        if (visit.required &&
-            !visit.schema.hasDefault &&
-            !_takesNull(visit.path, visit.node)) {
+        if (_needsValue(path, visit.required, visit.schema, node: visit.node)) {
           found[path] = words.needed(visit.schema);
         }
         continue;
@@ -2874,6 +2868,15 @@ class FormModel extends ChangeNotifier {
       checked.close();
     }
   }
+
+  /// Whether an unset field needs a value of its own.
+  bool _needsValue(
+    String path,
+    bool required,
+    FieldSchema schema, {
+    Map<String, Object?>? node,
+  }) =>
+      required && !schema.hasDefault && !_takesNull(path, node ?? schema.node);
 
   /// Whether the field at [path], [required] by its holder and declared as
   /// [node], must hold a value: a part drawn as its value says what it takes.
@@ -3401,7 +3404,6 @@ fieldAt(FormModel model, String path) {
 
 /// Whether [model] was closed, and has nothing left to read.
 
-
 /// What the entries of a list field are: a list's own, or those of the list
 /// arm of a union.
 FieldSchema? entriesOf(FieldSchema schema) {
@@ -3678,6 +3680,25 @@ FormFieldSlot formFieldSlot({
   toggle: toggle,
 );
 
+/// Whether a titled control needs a value, or more entries when given [count].
+bool needsFormInput(
+  FormModel model,
+  String path,
+  FieldSchema schema, {
+  required bool required,
+  int? count,
+}) {
+  final needsValue = model._needsValue(path, required, schema);
+  if (count == null) return needsValue;
+  final least = schema.isOpenMap ? 'minProperties' : 'minItems';
+  final tooFew = switch ((schema.oneOrManyArm ?? schema).node[least]) {
+    final num minimum => count < minimum,
+    final BigInt minimum => BigInt.from(count) < minimum,
+    _ => false,
+  };
+  return tooFew && (model.holds(path) || needsValue);
+}
+
 /// The member [key] of what [model] holds at [path], whose schema is [at]:
 /// its schema, whether it must hold a value (required, and not written as
 /// `null` while it holds nothing), and the id of the part beside a field it
@@ -3734,7 +3755,6 @@ void hearTyping(FormModel model, void Function() heard, void Function() hear) {
 /// show (`held`); for the view, which draws such a field as a secret.
 bool isHeldPath(FormModel model, String path) =>
     model._held.any((held) => isAtOrUnder(held, path));
-
 
 /// [FormModel.layout] in [words].
 List<FormGroup> layoutIn(
