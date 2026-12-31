@@ -180,7 +180,8 @@ class FormEntrySlot {
 typedef FieldSubmitted = void Function(String path);
 
 /// Hears that the person added an entry, reached by [path].
-typedef EntryAdded = void Function(String path);
+/// [pressed] is true for an explicit add and false when leaving an add box.
+typedef EntryAdded = void Function(String path, {required bool pressed});
 
 /// Asks the person for the bytes of the field at [path], whose schema is
 /// [field] (its `contentMediaType` says what they are); `null` when they
@@ -330,8 +331,9 @@ class IntakeFormView extends StatefulWidget {
   final FieldSubmitted? onSubmitted;
 
   /// Called with the path of each entry the person adds in this view (a
-  /// list's Add, an add box, an offered chip, a new key), from the press
-  /// itself once the model has told its listeners, never while building: a
+  /// list's Add, an add box, an offered chip, a new key). The flag is true
+  /// for an explicit add and false when leaving an add box. The model
+  /// tells its listeners first, and the callback runs outside build: a
   /// page pushed in it comes in the same frame as the entry. Not called for
   /// a refused add, nor for what the app adds through the model. For a
   /// one-or-many field, the first entry's path is the field's own.
@@ -709,12 +711,13 @@ class _FormContext {
   String? entryName(String path, FieldSchema schema) =>
       words.entryOf(path, fieldPath(path), schema);
 
-  /// Runs [add], what a press of the person's does to [model], and tells the
-  /// view's `onAdded` of the entry it added.
-  T adds<T>(FormModel model, T Function() add) {
+  /// Runs [add] on [model] and tells the view's `onAdded` of the entry it added.
+  T adds<T>(FormModel model, T Function() add, {required bool pressed}) {
     final (answer, path) = addedBy(model, add);
     // Read now: a dialog keeps the context it was opened with.
-    if (path != null && view.mounted) view.widget.onAdded?.call(path);
+    if (path != null && view.mounted) {
+      view.widget.onAdded?.call(path, pressed: pressed);
+    }
     return answer;
   }
 
@@ -725,9 +728,9 @@ class _FormContext {
     final box = view._addBox;
     if (box == null || !box.mounted || !box.canAdd) return;
     if (view._ownAdd case final own?) {
-      own(box._commit);
+      own(() => box._commit(pressed: false));
     } else {
-      box._commit();
+      box._commit(pressed: false);
     }
   }
 

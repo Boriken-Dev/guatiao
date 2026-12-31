@@ -2298,7 +2298,7 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
       final form = this.form;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!model.isClosed && !_covered(route)) {
-          form.adds(model, () => takeAddBox(model, adding));
+          form.adds(model, () => takeAddBox(model, adding), pressed: false);
         }
       });
     }
@@ -2344,12 +2344,15 @@ abstract class _AddEntryState<W extends StatefulWidget> extends State<W> {
   void _left() {
     _waiting = false;
     if (form.view._addBox == this) form.view._addBox = null;
-    if (!_covered(_route) && canAdd) _commit();
+    if (!_covered(_route) && canAdd) _commit(pressed: false);
   }
 
   void _edited(String _) => editedAddBox(_adding);
 
-  void _commit() => form.adds(_model, () => takeAddBox(_model, _adding));
+  void _commit({required bool pressed}) =>
+      form.adds(_model, () => takeAddBox(_model, _adding), pressed: pressed);
+
+  void _pressAdd() => _commit(pressed: true);
 }
 
 class _ListOfValues extends StatefulWidget {
@@ -2575,6 +2578,7 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                               value,
                               schema: widget.schema,
                             ),
+                            pressed: true,
                           )
                         : null,
                   ),
@@ -2638,19 +2642,19 @@ class _ListOfValuesState extends _AddEntryState<_ListOfValues> {
                               _AsideButton(
                                 tooltip: words.add,
                                 icon: const Icon(Icons.add),
-                                onPressed: editable ? _commit : null,
+                                onPressed: editable ? _pressAdd : null,
                               ),
                             ],
                           )
                         : _AsideButton(
                             tooltip: words.add,
                             icon: const Icon(Icons.add),
-                            onPressed: editable ? _commit : null,
+                            onPressed: editable ? _pressAdd : null,
                           ),
                   ),
                   onChanged: _edited,
                   onEditingComplete: () => _stayInBox(_adding),
-                  onSubmitted: (_) => _commit(),
+                  onSubmitted: (_) => _pressAdd(),
                 ),
               ),
             ),
@@ -2801,6 +2805,7 @@ class _ListOfGroups extends StatelessWidget {
                   ? () => form.adds(
                       model,
                       () => model.addToList(path, form.entryBegun(slot)),
+                      pressed: true,
                     )
                   : null,
               icon: const Icon(Icons.add),
@@ -3030,12 +3035,12 @@ class _NewKeyState extends _AddEntryState<_NewKey> {
           suffixIcon: _AsideButton(
             tooltip: widget.form.words.add,
             icon: const Icon(Icons.add),
-            onPressed: canAdd ? _commit : null,
+            onPressed: canAdd ? _pressAdd : null,
           ),
         ),
         onChanged: _edited,
         onEditingComplete: () => _stayInBox(_adding),
-        onSubmitted: (_) => _commit(),
+        onSubmitted: (_) => _pressAdd(),
       ),
     );
   }
@@ -3096,7 +3101,11 @@ class _NameChoiceState extends State<_NameChoice> {
     if (name == null) return;
     final _NameChoice(:form, :path, :onAdd) = widget;
     final route = ModalRoute.of(context);
-    final refused = form.adds(form.model, () => onAdd?.call(path, name));
+    final refused = form.adds(
+      form.model,
+      () => onAdd?.call(path, name),
+      pressed: true,
+    );
     // It holds nothing: the next name is picked from the same place.
     _choice.currentState?.reset();
     // What the person does next is in the new entry, and with the last name

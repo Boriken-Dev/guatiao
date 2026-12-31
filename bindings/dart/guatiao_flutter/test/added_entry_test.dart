@@ -61,7 +61,7 @@ void main() {
   setUpAll(setUpGuatiao);
 
   testWidgets('onAdded hears what each control adds', (tester) async {
-    final added = <String>[];
+    final added = <(String, bool)>[];
     // Whether the entry was there, and listeners told, at each call.
     var told = 0;
     final seen = <bool>[];
@@ -69,8 +69,8 @@ void main() {
     model = await show(
       tester,
       _schema,
-      onAdded: (path) {
-        added.add(path);
+      onAdded: (path, {required pressed}) {
+        added.add((path, pressed));
         seen.add(model.read(path) != null && told > 0);
         told = 0;
       },
@@ -92,15 +92,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(added, [
-      'sources[0]',
-      'tags[0]',
-      'counts[0]',
-      'colors[0]',
-      'one',
-      'one[1]',
-      'env[PATH]',
-      'named[first]',
-      'fixed[b]',
+      ('sources[0]', true),
+      ('tags[0]', true),
+      ('counts[0]', true),
+      ('colors[0]', true),
+      ('one', true),
+      ('one[1]', true),
+      ('env[PATH]', true),
+      ('named[first]', true),
+      ('fixed[b]', true),
     ]);
     expect(seen, everyElement(isTrue));
   });
@@ -108,12 +108,29 @@ void main() {
   testWidgets('onAdded hears an add box left for another field', (
     tester,
   ) async {
-    final added = <String>[];
-    await show(tester, _schema, onAdded: added.add);
+    final added = <(String, bool)>[];
+    await show(
+      tester,
+      _schema,
+      onAdded: (path, {required pressed}) => added.add((path, pressed)),
+    );
     await tester.enterText(_addBox('tags'), 'a');
     await tester.tap(_addBox('env'));
     await tester.pumpAndSettle();
-    expect(added, ['tags[0]']);
+    expect(added, [('tags[0]', false)]);
+    await tester.enterText(_addBox('env'), 'HOME');
+    await tester.tap(_addBox('counts'));
+    await tester.pumpAndSettle();
+    expect(added, [('tags[0]', false), ('env[HOME]', false)]);
+    // The box's own button is asking.
+    added.clear();
+    await tester.enterText(_addBox('tags'), 'b');
+    await tester.pump();
+    await tester.tap(
+      find.descendant(of: _addBox('tags'), matching: find.byIcon(Icons.add)),
+    );
+    await tester.pumpAndSettle();
+    expect(added, [('tags[1]', true)]);
   });
 
   testWidgets('onAdded is not told of a refused add, or of the app\'s own', (
@@ -126,7 +143,7 @@ void main() {
       value: {
         'env': {'PATH': 'kept'},
       },
-      onAdded: added.add,
+      onAdded: (path, {required pressed}) => added.add(path),
     );
     await _enter(tester, 'env', 'PATH');
     await _enter(tester, 'counts', 'many');
@@ -166,13 +183,17 @@ void main() {
           home: Scaffold(
             body: IntakeFormView(
               model: model,
-              onAdded: (path) => navigator.currentState!.push(
-                PageRouteBuilder<void>(
-                  pageBuilder: (_, _, _) =>
-                      Scaffold(body: IntakeFormView(model: model, at: path)),
-                  transitionDuration: Duration.zero,
-                ),
-              ),
+              onAdded: (path, {required pressed}) {
+                if (!pressed) return;
+                navigator.currentState!.push(
+                  PageRouteBuilder<void>(
+                    pageBuilder: (_, _, _) => Scaffold(
+                      body: IntakeFormView(model: model, at: path),
+                    ),
+                    transitionDuration: Duration.zero,
+                  ),
+                );
+              },
             ),
           ),
         ),
