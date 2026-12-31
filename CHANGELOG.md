@@ -17,6 +17,12 @@ write now.
 - **A hint by name in `#[form(..)]`.** `option("rowTitle", "name")` on a
   field, repeated for several, writes what `Hints::option` does; `widget`,
   `placeholder`, `unit`, `visible_when` and `form` keep their own spelling.
+- **`guatiao_flutter`: what a list on pages of its own needs.**
+  `IntakeFormView(onAdded:)` hears each entry the person adds,
+  `FormModel.placesTo(path)` answers the pages that lead to a path, and
+  `FormWords.entryOf` names an entry in the app's words. Also
+  `FormModel.fieldPath` and `isClosed`, and `FormModel.addToList` answers the
+  path of the entry it added (an override of it answers a `String` too).
 - **`guatiao_flutter`: the words are given to the form view.**
   `IntakeFormView(words:)` draws one view in words of its own, others given
   on a rebuild appearing in that frame, open dialogs and menus included; two

@@ -123,7 +123,7 @@ class FormEntrySlot {
   final int? position;
   final String? entryKey;
 
-  /// What the entry is called (`Agent 2`, or its key).
+  /// What the entry is called (`FormWords.entryOf`, else `Agent 2` or its key).
   final String title;
 
   /// Whether a person may change it now.

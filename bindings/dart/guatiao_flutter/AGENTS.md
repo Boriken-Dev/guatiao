@@ -18,7 +18,7 @@ Import `package:guatiao_flutter/guatiao_flutter.dart`.
 `IntakeFormView({required model, words, at = '', choicesFor, problems = {}, notes = {},
 prose, enabled = true, unavailable = {}, unavailableChoices = {}, onPickBytes,
 onPickPath, onSaveBytes, fieldBuilder, entryBuilder, newEntry, frame, unsetChoice =
-false, onSubmitted, initialFocusPath, onInitialFocusResult,
+false, onSubmitted, onAdded, initialFocusPath, onInitialFocusResult,
 focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 
 - `words` (`FormWords?`) is what this view draws and says, what a screen
@@ -242,6 +242,16 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
   as many lines as it takes, open and closed. Which control a field gets
   never depends on how long its labels are: ask for radio buttons with
   `widget: radio`.
+- `onAdded(path)` hears each entry the person adds in this view, with the new
+  entry's path: a list's Add, an add box, an offered chip, a map's new key
+  typed or picked. (A list or a map of variants takes its entries by these;
+  no control picks an arm to add one.) It is called from the press itself,
+  or as an add box left holding text adds, once the entry is in the model and
+  the model has told its listeners, never while building: a route pushed in
+  it, with `IntakeFormView(at: path)`, comes in the same frame as the entry.
+  Not called for a refused add, for `commitPendingEntries` or for anything
+  else the app adds through the model. The first entry of a one-or-many field
+  is the value itself, so its path is the field's.
 - `unavailable`: path to reason. The field is disabled and greyed with its
   reason, its value kept. Everything under it is disabled too, and an entry
   of a list or map can be named (`tags[1]`, `env[PATH]`). A container whose
@@ -299,8 +309,8 @@ focusController, copySecret})` draws a `FormModel`; put it in a scrollable.
 - A number-or-word field holding `null` shows the word chosen where the
   schema's `default` is that word, and otherwise an empty box with the
   default; nothing is written until it is touched.
-- Typedefs `FormProseBuilder`, `ChoicesFor`, `CopySecret`, `EntryBuilder`,
-  `FieldBuilder`, `FieldFrame`, `FieldSubmitted`, `NewEntry`, `PickBytes`,
+- Typedefs `FormProseBuilder`, `ChoicesFor`, `CopySecret`, `EntryAdded`,
+  `EntryBuilder`, `FieldBuilder`, `FieldFrame`, `FieldSubmitted`, `NewEntry`, `PickBytes`,
   `SaveBytes`.
 
 ### `FormWords`
@@ -345,6 +355,15 @@ answering `null` keeps the schema's and the form's words.
   offered (a dropdown's entry, a radio button, a suggestion), a chip's or a
   map key's tooltip. Choices an app gives (`choicesFor`) are its own words
   (`FieldChoices.labels`, `details`) and are not asked for.
+- `entryOf(path, fieldPath, field)` answers what an entry of a list or a map
+  is called, `path` the entry's (`sources[1]`, `env[PATH]`) and `field` its
+  schema (the list's `items`, the map's values); `null` keeps `entry`'s
+  `Sources 2`, or the map's key. It is the entry's title (`FormEntrySlot.title`
+  too), what its Remove, Move up and Move down buttons name, and what a problem
+  in it is named by where the list or above says it. A list of plain values
+  still shows each value in its chip, and an answer names it in the chip's
+  delete button and in such a problem. Asked as it is drawn, so a name made
+  from what is typed follows it; what is secret is the app's to leave out.
 - `armOf(path, fieldPath, field, name)` answers what a variant's arm is
   called, `name` being what its tag holds, or a union's arm of fields of its
   own, `name` being `null` (without an answer, its `title`, else `custom`).
@@ -419,6 +438,19 @@ configuration.
 
 - `words`: the `FormWords` of what the model answers, and of a view given
   none; settable (see "`FormWords`").
+- `fieldPath(path)` is what `FormWords` gets as the `fieldPath` of `path`
+  (`agents[1].env[PATH]` as `agents.env`); `isClosed` says whether `close` was
+  called.
+- `placesTo(path)` answers the groups, lists, maps and entries `path` is in,
+  outermost first, `path` itself last when it is one of them, as
+  `List<({String path, bool isEntry})>`: each is a path `IntakeFormView(at:)`
+  draws, spelled as the form spells it, and `isEntry` says it is an entry of a
+  list or a map. A variant, a union and a field with a part count as what holds
+  others; an entry of a list of plain values is not drawn alone, so it is not
+  listed. Where nothing stands on the way (an entry not there, a hidden field,
+  what a host holds whole) it ends with what does. A path off the grammar
+  throws `FormatException`. An app opens one page after the other from it to
+  show a refusal at `path`.
 - Properties: `schema` (`FieldSchema`), `tree` (the `guatiao.Value` being
   filled in; change it through the model), `form` (plain Dart), `issues`
   (path to text that did not read as its kind or that its schema
@@ -462,7 +494,10 @@ configuration.
 - Writing: `setText(path, text, {at})` reads text as the field's kind (an
   integer past 2^53 stays exact, bounds compare exactly, `0x1F` is not a
   number) and keeps text that does not read in a draft named in `issues`;
-  `setValue`, `remove`; `addToList(path, value)`, `addTextToList(path, text,
+  `setValue`, `remove`; `addToList(path, value)` (answers the path of the entry
+  added, which stays right while none is moved; a one-or-many field's first
+  entry is the value itself, reached by `path` until a second makes it
+  `path[0]`), `addTextToList(path, text,
   {at})` (answers why it refused, or `null`), `moveInList(path, from, to)`
   (drafts, issues, cleared secrets and entry ids move along),
   `removeFromList` (for an

@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `IntakeFormView(onAdded:)` hears the path of each entry the person adds in
+  that view, from the press, once the model holds it: an app may push a page of
+  the new entry, `IntakeFormView(at: path)`, and both come in one frame.
+- `FormModel.placesTo(path)`: the groups, lists, maps and entries a path is in,
+  each one a view draws with `at:`.
+- `FormWords.entryOf(path, fieldPath, field)` names an entry of a list or a map:
+  its title, its buttons and a problem in it.
+- `FormModel.fieldPath(path)` and `FormModel.isClosed`.
+- `FormModel.addToList` answers the path of the entry it added, where it
+  answered nothing; an override of it answers a `String` too.
 - `IntakeFormView(words:)` says what that view draws and says in place of
   `FormModel.words`. Others given on a rebuild are drawn in that frame, open
   dialogs and menus included, over what is typed and focused, so changing
