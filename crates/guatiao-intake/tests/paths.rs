@@ -440,3 +440,56 @@ fn an_errors_path_parses_and_reaches_what_it_is_about() {
         assert_eq!(path::parse(path).expect(path).segments().count(), segments);
     }
 }
+
+/// A key nobody declared, inside an entry of an open map or of a list, is
+/// told by a path this grammar reads.
+#[cfg(feature = "derive")]
+#[test]
+fn an_undeclared_keys_path_has_its_separator() {
+    use alloc::collections::BTreeMap;
+
+    use guatiao::{FromValue, Map, Value};
+
+    #[derive(Debug, FromValue)]
+    #[map(deny_unknown_fields)]
+    struct Agent {
+        #[allow(dead_code)]
+        #[map(default)]
+        listen: u8,
+    }
+    #[derive(Debug, FromValue)]
+    #[allow(dead_code)]
+    struct Host {
+        #[map(default)]
+        agents: BTreeMap<String, Agent>,
+        #[map(default)]
+        members: Vec<Agent>,
+    }
+    #[derive(Debug, FromValue)]
+    #[allow(dead_code)]
+    struct Config {
+        host: Host,
+    }
+    let within = |key: &str, value: Value| {
+        let mut map = Map::new();
+        map.set(key, value);
+        Value::from(map)
+    };
+    let agent = || within("lsten", Value::from(1u8));
+    let mut members = guatiao::List::new();
+    members.push(agent());
+    for (host, path) in [
+        (
+            within("agents", within("a", agent())),
+            "host.agents[a].lsten",
+        ),
+        (
+            within("members", Value::from(members)),
+            "host.members[0].lsten",
+        ),
+    ] {
+        let refused = Config::from_value(&within("host", host)).unwrap_err();
+        assert_eq!(refused.key(), path);
+        assert_eq!(path::parse(path).unwrap().to_string(), path);
+    }
+}
